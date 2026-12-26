@@ -93,6 +93,8 @@ Where this plan departs from the design:
 
 **After the rebase of 25 December:** `main` took number 130 (`130_backup_cleanup.sql`), so this migration is `131_live_relay_grants.sql`. Every pinned number below is one higher, `billing-migration.test.ts` says 87, and the upgrade test starts from release 130.
 
+**After the branch review of 26 December:** the first live approval no longer publishes a monthly number, and no published number limits a live restaurant (`publishLiveMailAllowance` and the `liveMail` option in Tasks 2, 3, 4, 5 and 7 are gone). `recordLiveMail` writes each live email's record without a policy version; migration 131 allows a missing version for emails only. Practice does not count those records. Nothing upgrades a lock any more, so departure 2's stronger lock is gone too.
+
 Commands are run from the repository root. In the steps, `REG` means:
 
 ```sh
@@ -371,18 +373,13 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 | `account-http/test/installations.test.ts:79-81`: a replaced practice box states its private address after Go live | `401 invalid_proof` | `403 {error: 'revoked', wentLive: true}` | Row 5 makes that question valid for a live restaurant, so the box gets the answer it already gets without an address (`:83`). It is given nothing: its signature is checked first, and the forged request stays `401` (reader) | 5 |
 | `registration/test/installations.test.ts:77`, `:101`, `:121`; `deploy/test-cloud/free-services-relay.test.mjs:165`, `:227` | An enabled permission without `remoteLinks` | With `remoteLinks: true` | The announcement | 6 |
 | The pinned migration lists of Task 1 | 130 | 131 | One more migration | 1 |
-| `apps/portal/test/staff-email-browser.test.ts:12`: live tick box words | I agree that Waitron Cloud sends this restaurant's emails. | I agree to Waitron Cloud sending this restaurant's emails, including invoices and messages to guests. | Change 3 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:58`: the button | Live: "Send emails with Waitron Cloud"; practice: "Enable Cloud staff email" | Both: "Enable Cloud email" | Change 2 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:73`: practice, done | Status line contains "Cloud staff email is on" | Status line is exactly "Cloud email is on. Go back to System → Email on your box." | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:76`: live, done | "Waitron Cloud now sends this restaurant's emails." | The same done line as practice | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:82`: `session-changed` (`forbidden`) | Status line contains "Sign in as the venue owner" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:86`: `account-changed` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:91`: `expired` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid.", in the button's row | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:94`: `pilot-ended` (`relay_disabled`) | "Set up your mail server on the box" anywhere | Error line is exactly "Cloud email is not available." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:95`: `sign-in` (no link left) | "Open this page again from your box" anywhere | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
-| `apps/portal/test/staff-email-browser.test.ts:95`: `bad-date` (an answer the page cannot read) | "Open this page again from your box" anywhere | Error line is exactly "Request unsuccessful, please try again." | Changes 5 and 6: any other failure while loading (lane P's read, watcher 25 Dec 23:33) | 9 |
-
-The portal's line numbers are those before the change.
+| `apps/portal/test/staff-email-browser.test.ts:55`: the button | "Enable Cloud staff email" | "Enable Cloud email" | Change 2 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:65`: practice, done | Status line contains "Cloud staff email is on" | Status line is exactly "Cloud email is on. Go back to System → Email on your box." | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:71`: `session-changed` (`forbidden`) | Status line contains "Sign in as the venue owner" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:75`: `account-changed` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:80`: `expired` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid.", in the button's row | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:83`: `pilot-ended` (`relay_disabled`) | "Set up your mail server on the box" anywhere | Error line is exactly "Cloud email is not available." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:84`: `sign-in` (no link left) | "Open this page again from your box" anywhere | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
 
 The reader ran the whole `account-http` suite against a trial (1,587 tests): only `:79-81` changed.
 

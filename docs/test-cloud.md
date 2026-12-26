@@ -2617,11 +2617,11 @@ proofs. These local results qualify no deployment or published image.
 Your paired test box can request `POST /api/installations/configuration` with the
 existing signed `configuration` action and exact body `{"servicesVersion":2}`.
 The separate `emailRelay` hint reports the grant identity, revision, expiry and
-switch state, or null when current authority is unavailable. Replaying the same
+switch state. The contract says when it is off and when it is null. Replaying the same
 configuration request reads the current hint. It does not enable delivery or approve
 a grant. The [relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
-defines the one-submit and status-only recovery rule. The test-only private-origin
-approval core is described below. The [local owner commands](test-cloud-service-controls.md)
+defines the one-submit and status-only recovery rule. The owner tool's private-origin approval,
+for practice boxes only, is described below. The [local owner commands](test-cloud-service-controls.md)
 control guest pages, independent remote-access and backup off/on, box relay grants
 and the relay-wide sending switch. The configured test layout captures approved
 box email in Mailpit through its account and email processes. SES startup remains unfinished.

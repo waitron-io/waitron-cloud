@@ -110,7 +110,7 @@ and translation. It does not add fields or reconciliation sources to the owner
 usage summary above. Supply explicit test limits and the test/UTC options described
 in the [registration guide](../packages/registration/README.md#monthly-allowances-in-test-fixtures).
 Missing options preserve the existing service behavior, and production enforcement
-stays off.
+stays off. A live restaurant's emails are recorded without them.
 
 The relay adapter spends one unit in the message-admission transaction. Delivery,
 cancellation and uncertain handoff retain the original debit. Translation holds

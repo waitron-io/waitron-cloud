@@ -74,7 +74,7 @@ control or public reachability. Remote access is not a prerequisite, and deliver
 can reach the venue. The setup screen must explain that local access may be needed.
 
 A live restaurant is a venue whose stored environment is `production`. One grant
-covers every email its box can send through Cloud, with no paid level. The grant has no end date:
+covers every email its box can send through Cloud, with no paid level or monthly limit. The grant has no end date:
 `expiresAt` is `9999-12-31T23:59:59.999Z`, because the field needs a date.
 Revoking it or accepting an ownership transfer ends it. The `test-free-paid` and
 `test-venue-levels` plan modes refuse live restaurants.
@@ -238,7 +238,7 @@ revoke it. Changing the box's mail choice later does not revoke a grant in Cloud
 The box controls for this flow are part of Waitron A1652. Once your paired
 test box has them, open **System → Email → Enable Cloud staff email**.
 Sign in to Cloud as the venue owner, then reopen the page from the box if
-Cloud asks you to. Check the venue, read what Cloud will send and approve.
+Cloud says it is no longer valid. Check the venue, read what Cloud will send and approve.
 Back on the box, choose **Check Cloud staff email**. If you leave your mail
 server settings blank, Waitron uses Cloud for the covered staff messages.
 
@@ -718,7 +718,8 @@ and switch both services to the same release before restarting. Before retiring
 report uploads, finish retries of old submissions and switch the box to signed
 totals. If an old upload is still eligible to send after the switch, the worker
 ends it as `payload_unavailable`. A worker from before migration 131 cannot open
-an email that carries `dashboardOrigin` or a link to the box's remote address, and ends it the same way. Keep a rollback build that accepts signed totals and matches the applied
+an email that carries `dashboardOrigin` or a link to the box's remote address, and ends it the same way.
+It cancels every queued email of a live restaurant. Keep a rollback build that accepts signed totals and matches the applied
 migration ledger.
 
 Use the disposable PostgreSQL and Mailpit check to exercise the daily report, the
@@ -962,7 +963,7 @@ Insert the encrypted queue record in that transaction and roll back both on fail
 The core returns derived account/period attribution and whether this is a replay.
 Only new reservations may create queue records.
 
-One account's installations share the configured period allowance. Exact retries
+One account's practice installations share the configured period allowance. Exact retries
 retain their original period and consume no new unit, including after a restart or
 period boundary. A changed replay binding or grant revision conflicts. Revoked,
 expired, replaced or key-changed installations and grants, lost ownership, disabled
@@ -1000,8 +1001,8 @@ routes over loopback HTTP and writes encrypted queue records.
 You can inject `relay: {mode: 'local-proof', grants, payloadKeys, replayKeys, bounds}` into
 `startAccountServer`, with a lease issuer and the explicit grant configuration
 above. Both key rings use `{activeKeyId, keys}` with separately supplied 32-byte
-hex keys. There is no CLI/environment enablement switch. Production installations
-remain refused by the grant core. The test fixture in
+hex keys. There is no CLI/environment enablement switch. The trusted owner tool and setup consent still
+refuse live restaurants. The test fixture in
 `packages/account-http/test/fixtures/relay.ts` supplies synthetic accounts, grants
 and keys; it is not production configuration.
 
@@ -1138,7 +1139,8 @@ venue-email admission configuration, passes its committed attempt and saves the
 optional provider receipt after settling the queue outcome. Invalid SMTP settings
 refuse construction as `relay_unavailable`. These internal settings are not selected
 by the test email entrypoint yet. Version 1 templates are
-plain text in English or Spanish; their links use the verified management origin and
+plain text in English or Spanish; their links use the
+[Dashboard address](#choose-the-address-a-link-opens); legacy token links use the verified management origin and
 Waitron's existing token/purpose query parameters and recipient email fragment.
 The version 2 sections above describe the other emails.
 

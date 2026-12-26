@@ -29,8 +29,8 @@ venue does not subscribe to remote access or backups.
   Waitron integration and fresh trial clearance.
 - **Transactional email.** For a live restaurant, one agreement covers every email and there is no free
   or paid part (owner, 25 December 2026). It is built and off:
-  [D779](venue-email.md#one-permission-for-every-email-of-a-live-restaurant-d779). The rest of this entry
-  is about practice restaurants. The [test relay](../transactional-email-relay-contract.md)
+  [D779](venue-email.md#one-permission-for-every-email-of-a-live-restaurant-d779). The free scope below
+  is for practice restaurants only. The [test relay](../transactional-email-relay-contract.md)
   covers staff invitations, password resets and email-change codes, plus old-address
   warnings, security changes, role changes, box alerts and certificate reminders.
   The latter two still need a joint inbox check. Cloud also accepts

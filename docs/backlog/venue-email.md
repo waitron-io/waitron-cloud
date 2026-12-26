@@ -218,11 +218,11 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Still to decide
 
-- **Data protection.** At level 2 Cloud handles the venue's customers' email addresses,
+- **Data protection.** For a live restaurant, or a practice one at level 2, Cloud handles the venue's customers' email addresses,
   invoice PDFs, order numbers and private order links, so Cloud becomes a data processor for them. The free relay carries staff account email and notices.
 - **The box's half.** Without a mail server, a paid venue's box hands every email to Cloud.
   Waitron's backlog has the entry, next to its A987 entry.
-- **What an email costs Cloud**, so the paid plan covers it.
+- **What an email costs Cloud.** No price plan covers a live restaurant's email.
 
 ## Outside facts this relies on
 
