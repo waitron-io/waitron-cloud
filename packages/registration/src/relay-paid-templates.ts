@@ -6,31 +6,35 @@ import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay
 const reportCopy = {
  en: {
   title: 'Sales & takings', received: 'Payments received', deferred: 'Deferred payments',
-  tips: 'Tips', billsClosed: 'Bills closed', gross: 'Total including VAT', download: 'Download full report',
+  tips: 'Tips', billsClosed: 'Bills closed', gross: 'Total including VAT', fullReport: 'View full report',
  },
  es: {
-  title: 'Ventas y cobros', received: 'Pagos recibidos', deferred: 'Pagos aplazados',
-  tips: 'Propinas', billsClosed: 'Cuentas cerradas', gross: 'Total con IVA', download: 'Descargar informe completo',
+  title: 'Ventas y recaudación', received: 'Pagos recibidos', deferred: 'Pagos aplazados',
+  tips: 'Propinas', billsClosed: 'Cuentas cerradas', gross: 'Total con IVA', fullReport: 'Ver informe completo',
  },
 };
 
-export function relayDailyReport(body: RelayDailyReport) {
+export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  const copy = body.locale.startsWith('es') ? reportCopy.es : reportCopy.en;
  const {businessDay, totals} = body.facts;
  const format = new Intl.NumberFormat(body.locale, {style: 'currency', currency: 'EUR'});
- const money = (value: string) => format.format(value as `${number}`);
- const subject = `${copy.title} · ${mailDay(businessDay, body.locale, 'UTC')}`;
- // Keep the venue label on one line even when it contains a Unicode line separator.
+ const money = (value: string) => format.format(value as `${number}`).replaceAll('\u00a0', ' ');
+ const day = mailDay(businessDay, body.locale, 'UTC');
  const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
- const lines = [
-  venue, subject, '',
-  `${copy.received}  ${money(totals.received)}`,
-  `${copy.deferred}  ${money(totals.deferredPayments)}`,
-  `${copy.tips}  ${money(totals.tips)}`,
-  `${copy.billsClosed}  ${totals.billsClosed.count} · ${money(totals.billsClosed.total)}`,
-  `${copy.gross}  ${money(totals.gross)}`,
- ];
- return {subject, text: lines.join('\n'), linkLabel: copy.download};
+ return {
+  subject: copy.title + ' · ' + day,
+  ...renderEmail(WAITRON_DEFAULTS, {
+   sender: venue, language: body.locale, title: copy.title, subtitle: day,
+   highlight: {label: copy.gross, value: money(totals.gross)},
+   rows: [
+    [copy.billsClosed, totals.billsClosed.count + ' · ' + money(totals.billsClosed.total)],
+    [copy.received, money(totals.received)],
+    [copy.tips, money(totals.tips)],
+    [copy.deferred, money(totals.deferredPayments)],
+   ],
+   action: {label: copy.fullReport, url: salesUrl},
+  }),
+ };
 }
 
 const invoiceCopy = {

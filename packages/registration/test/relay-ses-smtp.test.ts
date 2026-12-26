@@ -189,6 +189,6 @@ test('SES keeps invoice and receipt PDFs and the daily report link',async t=>{
  const report=(await receive({...dailyReportTotals(common()),managementOrigin})).replace(/=\r?\n/g,'');
  assert.doesNotMatch(report,/Content-Disposition: attachment/i);
  assert.ok(report.includes('Payments received  =E2=82=AC10.00'));
- assert.ok(report.includes('Total including VAT  =E2=82=AC12.10'));
+ assert.ok(report.includes('Total including VAT\r\n=E2=82=AC12.10'));
  assert.ok(report.includes('https://manage.example.test/sales/daily-report/2026-11-29'));
 });

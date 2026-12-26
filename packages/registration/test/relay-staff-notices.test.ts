@@ -615,10 +615,9 @@ test('paid report renders only the five signed totals and the verified dated dow
  const rendered = relayTemplate({...body, facts: {...body.facts, salesUrl: link}, managementOrigin});
  assert.equal(rendered.subject, 'Sales & takings · 29 Nov 2026');
  assert.equal(rendered.text.trim(), [
-  'Cafe Norte', 'Sales & takings · 29 Nov 2026', '',
-  'Payments received  €10.00', 'Deferred payments  €1.00', 'Tips  €0.25',
-  'Bills closed  3 · €12.00', 'Total including VAT  €12.10', '',
-  'Download full report ' + link,
+  'Cafe Norte', 'Sales & takings', '29 Nov 2026', 'Total including VAT', '€12.10', '',
+  'Bills closed  3 · €12.00', 'Payments received  €10.00', 'Tips  €0.25',
+  'Deferred payments  €1.00', '', 'View full report:', link,
  ].join('\n'));
  assert.match(rendered.html!, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
 });
@@ -629,10 +628,12 @@ test('Spanish report requires the verified origin and business day', () => {
  const path = '/sales/daily-report/2026-11-29';
  const render = (salesUrl: string) => relayTemplate({...body, facts: {...body.facts, salesUrl}, managementOrigin});
  const rendered = render(managementOrigin + path);
- assert.equal(rendered.subject, 'Ventas y cobros · 29 nov 2026');
+ assert.equal(rendered.subject, 'Ventas y recaudación · 29 nov 2026');
  assert.match(rendered.text, /Pagos recibidos  10,00/);
  assert.match(rendered.text, /Cuentas cerradas  3 · 12,00/);
- assert.match(rendered.text, /Descargar informe completo https:/);
+ assert.match(rendered.text, /Ver informe completo:\nhttps:/);
+ assert.match(rendered.html!, /<strong[^>]*>12,10 €<\/strong>/);
+ assert.match(rendered.html!, /<tr><th[^>]*>Propinas<\/th><td[^>]*>0,25 €<\/td><\/tr>/);
  for (const url of [managementOrigin + '/sales', 'https://unverified.example.test' + path,
   managementOrigin + '/sales/daily-report/2026-11-30', managementOrigin + path + '?extra=1',
   managementOrigin + path + '#extra']) {
@@ -659,7 +660,7 @@ test('the summary keeps the venue label on one line and escapes it in HTML', () 
  const body = dailyReportTotals({...common, displayName: 'Cafe\u2028North & Bar', locale: 'en-GB', token: ''});
  const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
  assert.ok(rendered.text.startsWith('Cafe North & Bar\n'));
- assert.ok(rendered.html?.includes('Cafe North &amp; Bar\n'));
+ assert.ok(rendered.html?.includes('Cafe North &amp; Bar<'));
 });
 
 test('invoice numbers refuse text direction controls in the subject', () => {

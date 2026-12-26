@@ -32,12 +32,9 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  }
  if(body.class==='collection_ready')return relayCollectionReady(body);
  if(body.class==='daily_report'){
-  const {subject,text,linkLabel}=relayDailyReport(body);
-  const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
   const link=relayDailyReportLink(body,origin);
   if(!link)throw new Error('relay_unavailable');
-  return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
-   html:html+'<p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+  return relayDailyReport(body,link);
  }
  if(body.version===2&&body.class!=='invoice'){
   const {subject,text}=relayStaffNotice(body);
