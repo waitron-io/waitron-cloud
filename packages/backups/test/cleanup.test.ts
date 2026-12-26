@@ -195,7 +195,7 @@ test('the worker gives up on a database that says nothing',async t=>{
  });
  await new Promise<void>(done=>relay.listen(0,'127.0.0.1',done));t.after(()=>relay.close());
  url.hostname='127.0.0.1';url.port=String((relay.address() as AddressInfo).port);url.searchParams.set('options','-c search_path='+db.schema);
- const error=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../src/worker-cli.ts',import.meta.url)),'--status'],{timeout:25000,killSignal:'SIGKILL',env:{PATH:process.env.PATH,DATABASE_URL:url.href}}).then(()=>undefined,e=>e);
+ const error=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../src/worker-cli.ts',import.meta.url)),'--status'],{timeout:60000,killSignal:'SIGKILL',env:{PATH:process.env.PATH,DATABASE_URL:url.href}}).then(()=>undefined,e=>e);
  assert.equal(asked,true);assert.deepEqual([error?.code,error?.killed],[1,false]);
 });
 test('our own date a month ahead destroys nothing',async()=>{

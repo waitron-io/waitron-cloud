@@ -539,8 +539,8 @@ Only configured test venues are eligible. Verification runs immediately for new
 snapshots and weekly after success; retention and upload cleanup run every minute.
 Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
 attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search in
-storage is given up after 20 to 40 seconds, and a deletion after 20, or about 45 if the database does not answer.
-Until then the venue is locked: a new backup,
+storage is given up after 20 to 40 seconds and a deletion after 20, each about 25 more if the database does not answer.
+Until then, or longer if the network fails without closing the connection, the venue is locked: a new backup,
 a restore or a go-live waits up to 10 seconds, then is refused and must be tried again. Connect for a replacement
 box waits 2 seconds, then finishes without moving the backup place. Storage can still carry out a deletion already sent.
 A random claim and 120-second lease fence database mutations so a late verifier cannot

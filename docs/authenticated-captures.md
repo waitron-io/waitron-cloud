@@ -100,8 +100,9 @@ worker deleted remain as old versions; this worker does not go back to them.
 The last good copy can still go in three rare cases:
 
 - **The database was put back to before the kept copy failed its check.** Cloud counts the old pass again. After a
-  database restore, set every copy's next check to more than a day ago before the worker starts. A copy that is only
-  just due still counts as checked.
+  database restore, before the worker starts, set every copy's next check to more than a day ago, and set every copy
+  already marked for deletion to unchecked (`verification='pending'`). A copy that is only just due still counts as
+  checked.
 - **The kept copy's file was damaged since its last check and is still the same size.** The clean-up compares only
   the size; the next check reads the contents.
 - **A deletion was already under way when the database connection dropped or the worker gave up waiting.** Storage can
