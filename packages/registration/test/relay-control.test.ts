@@ -5,6 +5,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {Pool, type PoolClient} from 'pg';
 import * as registration from '../src/index.ts';
 import {migrate} from '../src/migrate.ts';
+import {reserveRelay} from '../src/relay-connection.ts';
+import {setup} from './fixtures/relay-stop-barrier.ts';
 
 async function fixture() {
   const schema = `relay_control_${randomUUID().replaceAll('-', '')}`;
@@ -130,4 +132,23 @@ test('concurrent stop and resume serialize their committed results', async () =>
     await held.query('ROLLBACK'); held.release();
     await Promise.all([stop?.catch(() => {}), resume?.catch(() => {})]); await f.close();
   }
+});
+
+test('a stop waits for a submission in progress, and the next one is refused', async t => {
+  const f = await setup(t), v = await f.venue(), operator = f.labelled('operator'), submission = await f.pool.connect();
+  const reserve = () => reserveRelay(submission, {installationId: v.installation, grantId: v.installation, grantRevision: 1,
+    messageId: randomUUID(), binding: 'synthetic'}, 'free-submit');
+  let stop: Promise<unknown> | undefined;
+  try {
+    await submission.query('BEGIN');
+    const pid = (await submission.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    await reserve();
+    let acknowledged = false;
+    stop = control(operator.pool).stopVenue(v.grant.venueId).then(() => {acknowledged = true;}); void stop.catch(() => {});
+    await waitLock(f.pool, operator.name, 'venues', pid);
+    assert.equal(acknowledged, false);
+    await submission.query('COMMIT'); await stop;
+    await submission.query('BEGIN');
+    await assert.rejects(reserve(), {code: 'grant_unavailable'});
+  } finally {await submission.query('ROLLBACK'); submission.release(); await stop?.catch(() => {});}
 });

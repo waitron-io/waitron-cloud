@@ -4,6 +4,8 @@ import {messageError} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 
 export interface RelayControlStatus {stopped: boolean}
+export interface RelayVenueStatus {venueId: string; stopped: boolean}
+export interface RelayStops extends RelayControlStatus {venues: {venueId: string; stoppedAt: string}[]}
 
 export class RelayControl {
   readonly #pool: Pool;
@@ -39,4 +41,22 @@ export class RelayControl {
 
   stop(): Promise<RelayControlStatus> {return this.#set(true);}
   resume(): Promise<RelayControlStatus> {return this.#set(false);}
+
+  // The update waits for every reservation in progress, which holds the restaurant's row until it commits.
+  async #setVenue(venueId: string, stopped: boolean): Promise<RelayVenueStatus> {
+    const {rowCount} = await this.#pool.query(`UPDATE venues
+      SET relay_stopped_at=CASE WHEN $2 THEN coalesce(relay_stopped_at,clock_timestamp()) END WHERE id=$1`, [venueId, stopped]);
+    if (!rowCount) messageError('relay_unavailable');
+    return {venueId, stopped};
+  }
+
+  stopVenue(venueId: string): Promise<RelayVenueStatus> {return this.#setVenue(venueId, true);}
+  resumeVenue(venueId: string): Promise<RelayVenueStatus> {return this.#setVenue(venueId, false);}
+
+  async list(): Promise<RelayStops> {
+    const {stopped} = await this.status();
+    const {rows} = await this.#pool.query<{id: string; relay_stopped_at: Date}>(
+      'SELECT id,relay_stopped_at FROM venues WHERE relay_stopped_at IS NOT NULL ORDER BY relay_stopped_at,id');
+    return {stopped, venues: rows.map(row => ({venueId: row.id, stoppedAt: row.relay_stopped_at.toISOString()}))};
+  }
 }

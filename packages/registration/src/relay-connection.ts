@@ -15,7 +15,7 @@ const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
  JOIN cloud_accounts a ON a.id=m.account_id AND a.disabled_at IS NULL
  JOIN cloud_credentials k ON k.account_id=a.id AND k.email_verified_at IS NOT NULL
  WHERE i.id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.lease_expires_at>clock_timestamp()
- AND v.venue_kind IS DISTINCT FROM 'demo' AND v.environment IN ('test','production')`;
+ AND v.relay_stopped_at IS NULL AND v.venue_kind IS DISTINCT FROM 'demo' AND v.environment IN ('test','production')`;
 interface Connection {account_id:string;organisation_id:string;legal_business_id:string;venue_id:string;management_origin:string|null}
 
 export interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}

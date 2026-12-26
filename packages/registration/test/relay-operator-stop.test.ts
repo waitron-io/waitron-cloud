@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
+import {InstallationStore} from '../src/installations.ts';
+import {readRelayConfiguration} from '../src/relay-connection.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {RelayWorker} from '../src/relay-worker.ts';
 import {EmailOutbox, EmailWorker} from '../src/email-outbox.ts';
@@ -9,6 +11,8 @@ import {SignupStore} from '../src/signup.ts';
 import {PasswordRecoveryStore} from '../src/password-recovery.ts';
 import {MonitorWorker} from '../src/monitoring.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
+import {transaction} from '../src/transaction.ts';
+import {emailOn, losses} from './fixtures/relay-connection.ts';
 import {deferred, processWorker, setup, smtp, spend, waitLock} from './fixtures/relay-stop-barrier.ts';
 
 test('relay fixture keeps the one-hour lease valid when successive clock reads advance', async t => {
@@ -268,4 +272,43 @@ test('account verification, password reset and venue alerts still deliver with r
   assert.equal(await new RelayWorker(f.pool, {...f.config, smtpPort: s.port}).runOnce(), false);
   assert.deepEqual(await f.row(relay.messageId), before); assert.deepEqual(await new RelayControl(f.pool).status(), {stopped: true});
   assert.ok(owner.accountId);
+});
+
+test('one restaurant stopped, another still sends', async t => {
+  const f = await setup(t), s = await smtp(t), stopped = await f.venue(undefined, true), other = await f.venue();
+  const control = new RelayControl(f.pool), worker = new RelayWorker(f.pool, {...f.config, smtpPort: s.port});
+  const installations = new InstallationStore(f.pool, f.issuer, 'http://localhost', undefined, 'existing', true);
+  const answer = async () => (await installations.execute('configuration', stopped.proof('configuration', {servicesVersion: 2}))).emailRelay;
+  const {venueId} = stopped.grant, waiting = await stopped.submit(), sent = await other.submit();
+  assert.deepEqual(await answer(), emailOn(stopped.installation));
+  await control.stopVenue(venueId);
+  assert.deepEqual(await answer(), {version: 1, grant: null});
+  while (await worker.runOnce()) {/* Send everything that may leave. */}
+  assert.equal((await f.row(waiting.messageId)).state, 'cancelled');
+  assert.equal((await f.row(sent.messageId)).state, 'accepted');
+  assert.equal(s.captured.length, 1);
+  await assert.rejects(stopped.submit(), {code: 'grant_unavailable'});
+  assert.equal((await f.row((await other.submit()).messageId)).state, 'queued');
+
+  await control.resumeVenue(venueId);
+  assert.deepEqual(await answer(), emailOn(stopped.installation));
+  const resumed = await stopped.submit();
+  while (await worker.runOnce()) {/* Send everything that may leave. */}
+  assert.equal((await f.row(resumed.messageId)).state, 'accepted');
+  assert.equal((await f.row(waiting.messageId)).state, 'cancelled');
+});
+
+for (const change of ['replacement', 'going live']) test(`a stopped restaurant stays stopped after ${change}`, async t => {
+  const f = await setup(t), box = await f.venue(), {venueId} = box.grant, control = new RelayControl(f.pool);
+  await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
+  await control.stopVenue(venueId);
+  await losses[change]!(f, box);
+  // A box made by going live has no pass until its first call.
+  const {rows: [next]} = await f.pool.query(`UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour'
+    WHERE venue_id=$1 AND revoked_at IS NULL RETURNING id`, [venueId]);
+  assert.notEqual(next.id, box.installation);
+  const answer = () => transaction(f.pool, client => readRelayConfiguration(client, next.id, true));
+  assert.deepEqual(await answer(), {version: 1, grant: null});
+  await control.resumeVenue(venueId);
+  assert.deepEqual(await answer(), emailOn(next.id));
 });
