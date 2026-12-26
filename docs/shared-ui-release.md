@@ -58,7 +58,7 @@ published source, archive pins and current-head authenticated CI using the steps
 ## Keep Cloud within seven days of a release
 
 When your checked-out branch contains `scripts/ci-ui-lag.mjs`, normal CI
-checks both consumers' exact package pins against the
+checks all three consumers' exact package pins against the
 GitHub package versions API before selecting tests. Its version creation dates
 supply publication times, which [GitHub omits from npm metadata](https://github.blog/changelog/2021-03-05-packages-time-has-been-dropped-from-npm-package-metadata-responses/). You can run the same check locally
 with an existing package-read token in `NODE_AUTH_TOKEN`:

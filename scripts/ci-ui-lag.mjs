@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const consumers = ['apps/portal', 'packages/ui-smoke'];
+const consumers = ['apps/portal', 'packages/ui-smoke', 'packages/registration'];
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
 const stableVersion = version => typeof version === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/.test(version)
   ? version.split('+')[0].split('.').map(BigInt) : null;

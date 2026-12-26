@@ -66,9 +66,9 @@ async function run({versions = ['0.1.0', '0.2.12'], brokenManifest, fetchImpl = 
   const root = mkdtempSync(join(tmpdir(), 'cloud-ui-lag-'));
   const messages = [];
   try {
-    for (const [i, path] of ['apps/portal', 'packages/ui-smoke'].entries()) {
+    for (const [i, path] of ['apps/portal', 'packages/ui-smoke', 'packages/registration'].entries()) {
       mkdirSync(join(root, path), {recursive: true});
-      writeFileSync(join(root, path, 'package.json'), JSON.stringify({dependencies: {'@waitron-io/ui-core': versions[i]}}));
+      writeFileSync(join(root, path, 'package.json'), JSON.stringify({dependencies: {'@waitron-io/ui-core': versions[i] ?? '0.2.12'}}));
     }
     if (brokenManifest === 'missing') rmSync(join(root, 'packages/ui-smoke/package.json'));
     if (brokenManifest === 'invalid') writeFileSync(join(root, 'packages/ui-smoke/package.json'), '{');
@@ -76,10 +76,15 @@ async function run({versions = ['0.1.0', '0.2.12'], brokenManifest, fetchImpl = 
     return {code, messages};
   } finally { rmSync(root, {recursive: true, force: true}); }
 }
-test('both consumers are checked so a current portal cannot hide an overdue smoke package', async () => {
+test('a current portal cannot hide an overdue smoke package', async () => {
   const result = await run({versions: ['0.2.12', '0.1.0']});
   assert.equal(result.code, 1);
   assert(result.messages.some(line => line.includes('packages/ui-smoke') && line.includes('::error::')));
+});
+test('the email renderer cannot fall behind the two browser packages', async () => {
+  const result = await run({versions: ['0.2.12', '0.2.12', '0.1.0']});
+  assert.equal(result.code, 1);
+  assert(result.messages.some(line => line.includes('::error::packages/registration')));
 });
 test('current pins pass the CI command', async () => {
   assert.equal((await run({versions: ['0.2.12', '0.2.12']})).code, 0);
@@ -135,7 +140,7 @@ test('the actual CI command exits nonzero only for known overdue pins', async ()
   try {
     mkdirSync(join(root, 'scripts'));
     copyFileSync(new URL('./ci-ui-lag.mjs', import.meta.url), join(root, 'scripts/ci-ui-lag.mjs'));
-    for (const path of ['apps/portal', 'packages/ui-smoke']) {
+    for (const path of ['apps/portal', 'packages/ui-smoke', 'packages/registration']) {
       mkdirSync(join(root, path), {recursive: true});
       writeFileSync(join(root, path, 'package.json'), JSON.stringify({dependencies: {'@waitron-io/ui-core': '0.1.0'}}));
     }
