@@ -171,15 +171,43 @@ test('the browser check starts only once another code is asked for, and the code
   assert.ok(checking!.y - check!.y - check!.height >= 8, 'the line under the check does not touch it');
   assert.deepEqual([sent.length, await resend.isDisabled(), await button(page, c.continue).isEnabled()], [1, true, true]);
 
+  const failed = async () => {
+    await page.locator('.form-message').filter({hasText: c.browserCheckFailed}).waitFor();
+    assert.deepEqual([await redLines(page), await button(page, c.retry).count(), await page.getByText(c.browserCheckNotice).count(), await page.locator('turnstile-widget').count(), await resend.isEnabled()],
+      [[c.browserCheckFailed], 0, 0, 0, true]);
+    await resend.click();
+    await verify.waitFor();
+    assert.deepEqual([await redLines(page), await resend.isDisabled()], [[], true]);
+  };
   await verify.dispatchEvent('error-fixture');
-  await page.locator('.form-message').filter({hasText: c.browserCheckFailed}).waitFor();
-  assert.deepEqual(await redLines(page), [c.browserCheckFailed]);
-  await press(page, c.retry);
+  await failed();
+  await page.route('**/email-code/request', route => route.fulfill({status: 400, json: {error: 'browser_check_failed'}}), {times: 1});
+  await verify.click();
+  await failed();
   // A number of its own: Cloud takes each proof once, and the stand-in counts afresh on every page.
   await verify.click();
   await page.getByText(c.connectCheckSpam, {exact: true}).waitFor();
-  assert.match(String(sent[1]!.turnstileToken), /^email_code-proof-\d+$/);
-  assert.deepEqual([sent.length, await page.locator('turnstile-widget').count(), await redLines(page), await mails(f)], [2, 0, [], 2]);
+  assert.match(String(sent[2]!.turnstileToken), /^email_code-proof-\d+$/);
+  assert.deepEqual([sent.length, await page.locator('turnstile-widget').count(), await redLines(page), await mails(f)], [3, 0, [], 2]);
+});
+
+test("a page of the code that came without Cloudflare's key says that the check failed, and the next press loads the page again", async t => {
+  const {page, c, sent} = await atCode(t, {browserCheck: true});
+  await changeRecord(page, {resendAt: Date.now()});
+  await page.route('**/connect-box', async route => {
+    const reply = await route.fetch();
+    await route.fulfill({response: reply, body: (await reply.text()).replace(/<meta name="turnstile-site-key"[^>]*>/, '')});
+  }, {times: 1});
+  await page.reload();
+  await press(page, c.connectResend);
+  await page.locator('.form-message').filter({hasText: c.browserCheckFailed}).waitFor();
+  assert.deepEqual([await button(page, c.retry).count(), await page.getByText(c.browserCheckNotice).count()], [0, 0]);
+  await Promise.all([page.waitForEvent('load'), press(page, c.connectResend)]);
+  await heading(page, c.checkEmail);
+  assert.deepEqual(await redLines(page), []);
+  await press(page, c.connectResend);
+  await button(page, 'Verify (stand-in)').waitFor();
+  assert.equal(sent.length, 1);
 });
 
 test('while checking a code is limited, another one can still be asked for, with its browser check', async t => {
@@ -209,7 +237,7 @@ test('a refusal of another code stands on the red line, and the code already sen
   await codeField(page).fill(code);
   for (const [status, body, sentence, wait] of [
     [429, {error: 'email_code_limited'}, 'Hoy no se pueden enviar más códigos a esta dirección.'],
-    [429, {error: 'signup_rate_limited'}, 'Demasiados registros desde esta conexión a internet.'],
+    [429, {error: 'signup_rate_limited'}, 'Demasiadas solicitudes desde esta conexión a internet.'],
     [403, {}, 'Ahora no se pueden enviar códigos.'], [502, {}, c.requestFailed],
     [400, {error: 'pairing_unavailable'}, 'Esta solicitud ya no está disponible.'],
     [429, {}, 'Demasiadas solicitudes.', 2],
@@ -339,7 +367,7 @@ test('a request taken meanwhile leaves the ordinary sign-in, which says so once'
     await page.clock.fastForward(61 * minute);
     await page.waitForURL(f.origin + '/login');
     await heading(page, c.login);
-    assert.deepEqual([await redLines(page), await readRecord(page), await button(page, c.pairSetupBack).count()], [[c.connectTaken], null, 0]);
+    assert.deepEqual([await redLines(page), await readRecord(page), await button(page, c.pairSetupBack).count()], [['The request to connect Waitron is no longer available.'], null, 0]);
     await page.reload();
     await heading(page, c.login);
     assert.deepEqual(await redLines(page), []);
@@ -385,7 +413,12 @@ test('the page of the code passes accessibility checks in both languages and the
     await verify.dispatchEvent('error-fixture');
     await page.locator('.form-message').filter({hasText: c.browserCheckFailed}).waitFor();
     await check('03-check-failed');
-    await press(page, c.retry);
+    await press(page, c.connectResend);
+    await page.route('**/email-code/request', route => route.fulfill({status: 429, json: {error: 'signup_rate_limited'}}), {times: 1});
+    await verify.click();
+    await page.locator('.form-message').filter({hasText: c.connectConnectionLimited}).waitFor();
+    await check('03-connection-limited');
+    await press(page, c.connectResend);
     await page.route('**/email-code/request', route => route.fulfill({status: 429, json: {error: 'email_code_limited'}}), {times: 1});
     await verify.click();
     await page.locator('.form-message').filter({hasText: c.connectCodesLimited}).waitFor();
@@ -397,7 +430,7 @@ test('the page of the code passes accessibility checks in both languages and the
     await check('03-again');
     await writeRecord(page, kit.f.origin, {taken: true} as never);
     await page.goto(kit.f.origin + '/login');
-    await page.locator('.form-message').filter({hasText: c.connectTaken}).waitFor();
+    await page.locator('.form-message').filter({hasText: c.connectTakenBefore}).waitFor();
     await check('login-taken');
     await context.close();
   }

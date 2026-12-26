@@ -123,7 +123,7 @@ export class PortalApp {
     });
     const returned = takeEmailRequestReturn(this.path);
     if (returned?.pairingId) this.pairing.open(returned.pairingId);
-    if (this.path === '/login' && takeSetupTaken()) this.error = 'connectTaken';
+    if (this.path === '/login' && takeSetupTaken()) this.error = 'connectTakenBefore';
     this.link = this.#capture();
     this.fields.email = this.#setupEmail;
     let saved: string | null = null;
@@ -425,6 +425,8 @@ export class PortalApp {
     if (token === null) {
       this.turnstileUnavailable = true;
       this.error = 'browserCheckFailed';
+      // On the page of the code, "Send another code" starts the next check.
+      this.connectEmail.resending = false;
     }
     this.draw();
     if (focusWasInCheck) this.#focusRefusal();
@@ -928,7 +930,7 @@ export class PortalApp {
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
       if (this.path === '/connect-box') { markSetupTaken(); this.#leaving(true); location.replace('/login'); return false; }
-      if (this.connect.active || this.connect.stage) this.error = 'connectTaken';
+      if (this.connect.active || this.connect.stage) this.error = 'connectTakenBefore';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
     } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);

@@ -57,7 +57,7 @@ export class AuthenticatorController {
     const email='emailRequired' in this.challenge;
     const step='recoveryRequired' in this.challenge;
     const recovery=step||'emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
-    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step||setupPairing?'connectCodeWrong':'factorCodeInvalid','proof');
+    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step||setupPairing||email&&!recovery?'connectCodeWrong':'factorCodeInvalid','proof');
     const generation=this.#start();if(generation===undefined)return false;
     const body={challengeToken:this.challenge.challengeToken,...(email||recovery?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
     const result=await this.#request<LoginCompletion>(recovery?'/login/recovery':email?'/login/email':'/login/factor',body);
@@ -85,7 +85,7 @@ export class AuthenticatorController {
       if(app&&lapsed)this.error='connectSignInExpired';else{this.error='connectCodeWrong';this.requiredField='proof';}
       this.#changed();return false;
     }
-    if(result.status===401&&email){this.error='connectCodeWrong';this.#changed();return false;}
+    if(result.status===401&&email){this.error='connectCodeWrong';if(!recovery)this.requiredField='proof';this.#changed();return false;}
     if(result.status===401){this.challenge=undefined;this.#changed();return 'reconcile';}this.#changed();return false;
   }
   async load(){if(!this.#account)return;const generation=this.#start();if(generation===undefined)return;

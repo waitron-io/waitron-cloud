@@ -97,6 +97,7 @@ test('an email that is empty or wrong is marked under the field and nothing is s
 test('Continue emails one code, also after the other pages of the box, and the end of the hour does not move', async t => {
   const {page, f, c, email, requestId} = await atBox(t), sent = asks(page), mails = () => count(f, 'email_outbox', "kind='email_code'");
   const {expiresAt} = (await readRecord(page))!;
+  assert.deepEqual([(await page.locator('.connect-box-name').textContent())!.trim(), await page.locator('.connect-box-name strong').textContent()], ['You are connecting box-cfac.', 'box-cfac']);
   await emailField(page).fill(' eva@example.test ');
   // Two presses at once.
   await button(page, c.continue).evaluate((element: HTMLElement) => { element.click(); element.click(); });
@@ -150,7 +151,7 @@ test('a refused code is said above Continue, and the other two ways stay open', 
   const {page, c} = await atBox(t, {locale: 'es'});
   for (const [status, body, sentence, wait] of [
     [429, {error: 'email_code_limited'}, 'Hoy no se pueden enviar más códigos a esta dirección.'],
-    [429, {error: 'signup_rate_limited'}, 'Demasiados registros desde esta conexión a internet.'],
+    [429, {error: 'signup_rate_limited'}, 'Demasiadas solicitudes desde esta conexión a internet.'],
     [403, {}, 'Ahora no se pueden enviar códigos.'], [403, {error: 'forbidden'}, c.requestFailed],
     [400, {error: 'pairing_unavailable'}, 'Esta solicitud ya no está disponible.'], [502, {}, c.requestFailed], [202, {}, c.requestFailed],
     [429, {}, 'Demasiadas solicitudes.', 2],

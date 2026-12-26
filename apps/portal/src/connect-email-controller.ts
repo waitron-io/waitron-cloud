@@ -57,21 +57,17 @@ export class ConnectEmailController {
     const reply = await this.#request<SentCode>('/email-code/request', {email, locale, setupPairing,
       ...(this.#token && {token: this.#token}), ...(turnstileToken && {turnstileToken})});
     if (opened !== this.#opened) return;
-    app.pending = this.asking = false;
+    app.pending = this.asking = this.resending = false;
     if (reply.ok) {
       const {token, resendInSeconds} = reply.value;
       // Cloud sends the same code again while it lasts, so what somebody is typing may still be right.
       if (this.codeError || token !== this.#token) this.#emptyCode();
       this.#token = token;
       this.sentTo = email;
-      this.resending = false;
       this.sentAgain = again;
       this.#resendFrom = performance.now() + resendInSeconds * 1000;
       changeSetupRecord({email, token, step: 'code', resendAt: Date.now() + resendInSeconds * 1000});
-    } else {
-      this.#refuse(reply, true);
-      if (app.error !== 'browserCheckFailed') this.resending = false;
-    }
+    } else this.#refuse(reply, true);
     const typing = again && app.root.querySelector('wt-input:focus-within');
     app.draw();
     if (typing) return;
@@ -80,10 +76,18 @@ export class ConnectEmailController {
   /** The browser check, where Cloud wants one, shows only from this press on, and the code goes once it passes. */
   async resend() {
     const app = this.#app, held = () => app.pending || this.resending || !!this.resendWaiting;
+    const checkFailed = app.error === 'browserCheckFailed';
     if (held() || !await app.setupLive() || held()) return;
     app.error = undefined;
     app.turnstileUnavailable = this.sentAgain = false;
     this.resending = true;
+    // Only a full load brings Cloudflare's key to a page without it.
+    if (app.requiresTurnstile && !app.turnstileSiteKey) {
+      if (checkFailed) { app.retryTurnstile(); return; }
+      app.checkResult(null);
+      focusRedLine(app.root);
+      return;
+    }
     await this.ask();
     app.root.querySelector<HTMLElement>('turnstile-widget')?.focus();
   }
@@ -109,7 +113,7 @@ export class ConnectEmailController {
   #refuse({status, code, retryAfterMs}: Extract<ApiResult<unknown>, {ok: false}>, asking: boolean) {
     // An ended request already takes the page back to the box.
     if (code === 'pairing_expired') return;
-    this.#app.error = code === 'browser_check_failed' ? 'browserCheckFailed' : code === 'signup_rate_limited' ? 'signupConnectionLimited'
+    this.#app.error = code === 'browser_check_failed' ? 'browserCheckFailed' : code === 'signup_rate_limited' ? 'connectConnectionLimited'
       : code === 'email_code_limited' ? 'connectCodesLimited' : code === 'pairing_unavailable' ? 'connectTaken'
       : status === 429 ? 'limited'
       // Something in front of Cloud refused it.

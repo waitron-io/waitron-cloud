@@ -252,6 +252,20 @@ test('a password-only mailbox check keeps its challenge and cannot use a saved r
   c.proofCode='654321';assert.equal(await c.completeLogin(),'authenticated');assert.equal(calls.length,3);
 });
 
+for(const code of ['12345','1234567','12345a','123456'])test(`an emailed code ${code} that is malformed or refused is marked under its field`,async()=>{
+  const calls:{path:string;body:unknown}[]=[],refused={ok:false,status:401,code:'credentials_invalid',retryAfterMs:0} as const;
+  const c=controller([ok({emailRequired:true,challengeToken:token,expiresAt}),refused],calls);
+  await c.startLogin('owner@example.test','password');c.proofCode=code;
+  assert.equal(await c.completeLogin(),false);assert.deepEqual([c.error,c.requiredField,calls.length],['connectCodeWrong','proof',code==='123456'?2:1]);
+});
+test('a recovery code in place of the emailed one keeps its own sentences',async()=>{
+  const refused={ok:false,status:401,code:'credentials_invalid',retryAfterMs:0} as const;
+  const c=controller([ok({emailRequired:true,challengeToken:token,expiresAt}),refused]);
+  await c.startLogin('owner@example.test','password');c.proofKind='recovery';c.proofCode='ABC';
+  assert.equal(await c.completeLogin(),false);assert.deepEqual([c.error,c.requiredField],['factorCodeInvalid','proof']);
+  c.proofCode='A'.repeat(32);assert.equal(await c.completeLogin(),false);assert.deepEqual([c.error,c.requiredField],['connectCodeWrong',undefined]);
+});
+
 test('remember browser is explicit, applies only to the email step and clears on navigation',async()=>{
  const calls:{path:string;body:unknown}[]=[],c=controller([ok({emailRequired:true,challengeToken:token,expiresAt}),ok({accountId:'owner'})],calls);
  assert.equal(c.rememberBrowser,false);c.rememberBrowser=true;

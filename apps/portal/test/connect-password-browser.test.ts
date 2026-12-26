@@ -271,7 +271,7 @@ test('a request that the box already used is said when the hour ends, on the ord
   await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
   await page.locator('input[name=email]').waitFor();
-  assert.deepEqual([await redLines(page), (await kept(page)).includes(token)], [[c.connectTaken], false]);
+  assert.deepEqual([await redLines(page), (await kept(page)).includes(token)], [[c.connectTakenBefore], false]);
 });
 
 test('the new password page returns to the box when its hour ends, and when it is cancelled', async t => {
