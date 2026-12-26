@@ -246,8 +246,8 @@ run "regional_alarm_metrics" {
     error_message = "Replication failure alarms use source-region metrics and the exact source destination and rule"
   }
   assert {
-    condition     = try(length(aws_cloudwatch_metric_alarm.infrastructure) == 5 && alltrue([for k, a in aws_cloudwatch_metric_alarm.infrastructure : a.alarm_name == "waitron-es-${k}" && a.actions_enabled && toset(a.alarm_actions) == toset([aws_sns_topic.operator.arn]) && length(a.ok_actions) == 0 && length(a.insufficient_data_actions) == 0 && a.treat_missing_data == "missing" && a.period == 60 && a.evaluation_periods == 2]), false)
-    error_message = "Only the five named alarms emit operator signals and missing metrics remain unknown"
+    condition     = try(length(aws_cloudwatch_metric_alarm.infrastructure) == 5 && alltrue([for k, a in aws_cloudwatch_metric_alarm.infrastructure : a.alarm_name == "waitron-es-${k}" && a.actions_enabled && toset(a.alarm_actions) == toset([aws_sns_topic.operator.arn]) && length(a.ok_actions) == 0 && length(a.insufficient_data_actions) == 0 && a.treat_missing_data == "missing" && a.period == 60 && a.evaluation_periods == (startswith(k, "replication-") ? 1 : 2)]), false)
+    error_message = "Only the five named alarms emit operator signals, one bad minute is enough for a failed copy to Paris, and missing metrics remain unknown"
   }
 }
 run "reference_only_handoff" {

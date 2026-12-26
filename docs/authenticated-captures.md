@@ -43,6 +43,22 @@ Configure the account server first. The [one-host stack](../deploy/one-host/READ
 does not supply backup settings. Use the server’s own environment, including
 `DATABASE_URL` and the same backup master key.
 
+The [Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable)
+makes one shared pair of snapshot buckets, but Cloud needs a pair for each venue. A bucket you make by hand gets
+nothing from that set-up. Before a real venue uses one, check that:
+
+- the bucket in Spain and a matching one in Paris both keep versions, block public access, refuse
+  insecure connections and other Amazon accounts, and are encrypted;
+- one enabled rule copies all of `snapshots/` to Paris, files encrypted with a KMS key included
+  (`SseKmsEncryptedObjects`), and its metrics are on;
+- an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the shared pair;
+- no rule in either bucket deletes a finished file because of its age;
+- the backup worker's key has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both.
+
+These `aws s3api` commands show a bucket's settings, each with `--bucket` and `--region`: `get-bucket-versioning`,
+`get-public-access-block`, `get-bucket-policy`, `get-bucket-encryption`, `get-bucket-lifecycle-configuration` and, in
+Spain, `get-bucket-replication`.
+
 Check the first assignment carefully. Confirm the venue ID, check that the bucket
 exists and belongs to this venue alone, and verify the endpoint and region. The
 command cannot detect a mistyped bucket or a different master key on first use.
@@ -91,7 +107,10 @@ remove the venue's files from the old storage by hand, then start the worker.
 
 A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
-its next one, and whose file is seen in both places. The pass must be from a check in the last eight days. Practice copies go 30 days after go-live, whatever else stays.
+its next one, and whose file is seen in both places. The pass must be from a check in the last eight days.
+
+Practice copies go 30 days after a restaurant goes live, whatever the state of the real copies. They hold practice
+sales only and cannot stand in for the real restaurant's.
 
 These rules do not catch every mistake. A wrong date that makes up to ten days' copies due deletes them. If the
 checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
@@ -138,8 +157,9 @@ SELECT venue_id, 'snapshots/' || id AS file FROM backup_captures WHERE unrecorde
 ```
 
 First check whether the database was restored to a moment before Cloud recorded this copy, even if the upload had
-already begun: the file may then be the venue's newest good copy. If so, leave it. If it is not needed, remove it by hand from both places. Cloud looks again a day after
-its last look and closes the finding.
+already begun: the file may then be the venue's newest good copy. If so, leave it. If it is not needed,
+[remove every version of it by hand](database-recovery.md#check-the-venues-stored-backups) from both places. Cloud
+looks again a day after its last look and closes the finding.
 A file sent wholly after the moment a database was restored to is unknown even here.
 
 Stop the older worker before migration 130: its ordinary delete hides a file and records the copy as deleted.

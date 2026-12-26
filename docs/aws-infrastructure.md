@@ -552,7 +552,9 @@ age rule aborts incomplete multipart uploads after seven days. Completed and
 noncurrent versions have no expiration or storage-class transition. The existing
 catalogue selects daily snapshots for 30 days, monthly snapshots for 12 calendar
 months and protects the last verified snapshot; bucket age alone cannot make
-that decision. These declarations enable neither Object Lock nor automatic
+that decision. So no bucket rule destroys an expired copy: the
+[backup worker does, by name](authenticated-captures.md#delete-expired-copies-for-good), with
+[its own rights](#what-the-backup-worker-may-do-in-storage). These declarations enable neither Object Lock nor automatic
 venue deletion. D101 owns the exit policy; P1 must qualify worker wiring to the
 country's existing snapshot catalogue. No retired P3 schema split is required.
 
@@ -612,8 +614,8 @@ separate deployment and key-administration bindings to custody. The KMS key
 policy delegates only enumerated use operations to IAM policies in the same account. Its `Resource = "*"` means
 [the key to which that policy is attached](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html),
 not every key. No wildcard Allow action or principal is generated. S3 object
-resources end in `streams/*` or `snapshots/*` because permissions apply to the
-objects under those exact adapter prefixes.
+resources end in `streams/*`, `snapshots/*` or, for the backup worker's removal of
+uploads, `incoming/*`, because permissions apply to the objects under those exact prefixes.
 
 Each cell gets its own signed EKS identity provider and roles. Trust requires
 [the exact audience and service-account subject](https://docs.aws.amazon.com/eks/latest/userguide/associate-service-account-role.html),
@@ -621,10 +623,9 @@ using `sts.amazonaws.com`, the agreed country/global namespace and the role's
 identically named service account. Role names include both scope and cell.
 Unknown roles, wildcard accounts, escaped namespaces and crossed country
 references refuse. Portal has no AWS grants. Other roles read only their named
-application secrets through the primary secrets key. The backup worker can read,
-write and delete current snapshot objects for catalogue retention; the verifier
-can only read them. Neither receives permanent object-version deletion or the
-RDS administrator secret. Application deployment still needs restricted database
+application secrets through the primary secrets key. The backup worker can read, write and
+[destroy snapshots](#what-the-backup-worker-may-do-in-storage); the verifier
+can only read them. Neither receives the RDS administrator secret. Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
 an application user. The console's admin-only database reduction belongs to D112-S.
 
@@ -665,6 +666,213 @@ issuing temporary credentials rather than creating long-lived IAM access keys.
 RDS manages its separate administrator secret; P7 must restore or reissue
 credentials during recovery instead of assuming that secret is replicated.
 
+### What the backup worker may do in storage
+
+These are the worker's requests to Amazon in `packages/backups/src/`, and the right that each one needs.
+They are declared, checked only as mocked plans, and in force nowhere.
+
+| Request | Right | Where |
+| --- | --- | --- |
+| Read a copy, to check it | `s3:GetObject`, with the storage key's `kms:Decrypt` | `snapshots/` in Spain |
+| Ask whether one version has been copied to Paris | `s3:GetObjectVersion` | `snapshots/` in Spain |
+| List every version of one name | `s3:ListBucketVersions` | both snapshot buckets, names under `snapshots/` or `incoming/` only |
+| Read the copy rule, which names the Paris bucket | `s3:GetReplicationConfiguration` | the bucket in Spain |
+| Destroy one version, or one deletion marker, by its name | `s3:DeleteObjectVersion` | `snapshots/` in both places, `incoming/` in Spain |
+
+The role also keeps `s3:PutObject` and `kms:GenerateDataKey`, which today's worker does not use to store anything: the
+account server stores copies. It has no `s3:DeleteObject`, the ordinary delete that only hides a file. It has no
+`s3:ListBucket` either. By [Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) the
+answer about something missing is then "forbidden", not "not found". With that answer from imitation storage, the pass
+stopped before deleting anything and the next one finished.
+
+**A destroyed copy cannot be brought back. Whoever takes over the worker, or the account server, which uses the same
+database user, can destroy every copy that these rights reach.** The module covers its one pair of snapshot buckets. Cloud keeps
+[one bucket for each venue](authenticated-captures.md#assign-storage-to-a-real-venue), so the live step must
+give the same rights for each venue's own pair. The worker signs in with the key in its settings
+(`CLOUD_BACKUP_ACCESS_KEY`), so that key must belong to an identity with these rights. The role declared here has no
+lasting key, and no role here lets the account server store copies. The live step must settle both.
+
+### Try the worker's deletion once on real storage
+
+**Nobody has run this.** The commands were tried only against imitation storage on one computer. It is a
+live step: the owner approves it first, and runs it. It proves the worker's rights, the copy rule, the
+copying state and the deletion on Amazon, with a throwaway file. It uses Amazon's own encryption, so it does
+not try the regional KMS keys, and it does not start the worker or touch Cloud's database.
+
+**Cost:** under one US cent: about 60 requests, the dearest $0.0053 per 1,000
+([prices](https://aws.amazon.com/s3/pricing/), read 25 December 2026), and a few bytes stored and copied.
+**Time:** the commands take minutes (an estimate), plus a wait of 15 minutes in step 2. Copying to Paris can take
+[24 to 48 hours, without a promise](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html).
+The two buckets can wait meanwhile.
+
+You need the AWS command line, an administrator sign-in to the test account, and a Cloud checkout after
+`pnpm install`. The account must allow both regions. `eu-south-2` is off in a new account until
+[somebody enables it](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html), and
+an organisation's rule can refuse either one. Run every step from the checkout's top folder. **If a step shows
+anything else than what is written here, stop, keep the output, and clean up.**
+
+1. Name everything, once. The number printed must be the test account's. **Write down the printed line.** In a new
+   terminal, set the same names again with the written `run` and `id` instead of new ones, and define the functions of
+   steps 5, 6 and 8 again before you go on. Do not store the files twice.
+
+   ```sh
+   export AWS_PROFILE='<test account profile>' AWS_PAGER=''
+   account=$(aws sts get-caller-identity --query Account --output text)
+   run=waitron-throwaway-$(date -u +%Y%m%d%H%M%S)
+   spain=$run-spain paris=$run-paris id=throwaway-$(date -u +%H%M%S)
+   echo "$account $run $id"
+   ```
+
+2. Make the two buckets. Each `get-bucket-versioning` must answer `Enabled`. Then wait 15 minutes before step 5, as
+   [Amazon advises](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutBucketVersioning.html) after versions are
+   first switched on.
+
+   ```sh
+   make() {
+     aws s3api create-bucket --bucket "$1" --region "$2" --create-bucket-configuration "LocationConstraint=$2" &&
+       aws s3api put-bucket-versioning --bucket "$1" --region "$2" --versioning-configuration Status=Enabled &&
+       aws s3api get-bucket-versioning --bucket "$1" --region "$2" --query Status --output text
+   }
+   make "$spain" eu-south-2
+   make "$paris" eu-west-3
+   ```
+
+3. Make two roles: one that Amazon uses to copy, and one with exactly the worker's rights for this pair.
+
+   ```sh
+   aws iam create-role --role-name "$run-copier" --assume-role-policy-document \
+     '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"s3.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+   aws iam put-role-policy --role-name "$run-copier" --policy-name copy --policy-document '{"Version":"2012-10-17","Statement":[
+     {"Effect":"Allow","Action":["s3:GetReplicationConfiguration","s3:ListBucket"],"Resource":"arn:aws:s3:::'"$spain"'"},
+     {"Effect":"Allow","Action":["s3:GetObjectVersionForReplication","s3:GetObjectVersionAcl","s3:GetObjectVersionTagging"],"Resource":"arn:aws:s3:::'"$spain"'/snapshots/*"},
+     {"Effect":"Allow","Action":["s3:ReplicateObject","s3:ReplicateTags"],"Resource":"arn:aws:s3:::'"$paris"'/snapshots/*"}]}'
+   aws iam create-role --role-name "$run-worker" --assume-role-policy-document \
+     '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::'"$account"':root"},"Action":"sts:AssumeRole"}]}'
+   aws iam put-role-policy --role-name "$run-worker" --policy-name worker --policy-document '{"Version":"2012-10-17","Statement":[
+     {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::'"$spain"'/snapshots/*"},
+     {"Effect":"Allow","Action":["s3:ListBucketVersions"],"Resource":["arn:aws:s3:::'"$spain"'","arn:aws:s3:::'"$paris"'"],
+      "Condition":{"StringLike":{"s3:prefix":["snapshots/*","incoming/*"]}}},
+     {"Effect":"Allow","Action":["s3:GetReplicationConfiguration"],"Resource":"arn:aws:s3:::'"$spain"'"},
+     {"Effect":"Allow","Action":["s3:DeleteObjectVersion"],"Resource":["arn:aws:s3:::'"$spain"'/snapshots/*","arn:aws:s3:::'"$spain"'/incoming/*","arn:aws:s3:::'"$paris"'/snapshots/*"]}]}'
+   ```
+
+4. Add the copy rule. A new role can take a minute to work: if Amazon refuses, wait and repeat. The
+   last command must show one rule, `Enabled`, with the prefix `snapshots/` and the Paris bucket.
+
+   ```sh
+   aws s3api put-bucket-replication --bucket "$spain" --region eu-south-2 --replication-configuration '{
+     "Role":"arn:aws:iam::'"$account"':role/'"$run"'-copier","Rules":[{"ID":"cold","Priority":1,"Status":"Enabled",
+     "Filter":{"Prefix":"snapshots/"},"DeleteMarkerReplication":{"Status":"Disabled"},
+     "Destination":{"Bucket":"arn:aws:s3:::'"$paris"'","StorageClass":"STANDARD"}}]}'
+   aws s3api get-bucket-replication --bucket "$spain" --region eu-south-2
+   ```
+
+5. Store two versions of one snapshot and one upload, then look.
+
+   ```sh
+   work=$(mktemp -d) && echo one > "$work/one" && echo two > "$work/two"
+   for text in one two; do
+     aws s3api put-object --bucket "$spain" --region eu-south-2 --key "snapshots/$id" --body "$work/$text"
+   done
+   aws s3api put-object --bucket "$spain" --region eu-south-2 --key "incoming/$id" --body "$work/one"
+   versions() {
+     aws s3api list-object-versions --bucket "$1" --region "$2" --output text \
+       --query '[Versions,DeleteMarkers][] | [?Key].[Key,VersionId]'
+   }
+   look() {
+     echo Spain; versions "$spain" eu-south-2
+     echo Paris; versions "$paris" eu-west-3
+     versions "$spain" eu-south-2 | while read -r key version; do
+       aws s3api head-object --bucket "$spain" --region eu-south-2 --key "$key" --version-id "$version" \
+         --query '[VersionId,ReplicationStatus]' --output text
+     done
+   }
+   look
+   ```
+
+   Spain must show two versions of `snapshots/…` and one of `incoming/…`. Repeat `look` until both snapshot
+   versions say `COMPLETED` and Paris shows the same two version names. The upload must stay out of Paris and
+   say `None`. `FAILED` means that the copy rule or its role is wrong.
+
+6. Become the worker for an hour, and check that it cannot delete in the ordinary way. This must answer
+   `AccessDenied`, and `look` must show what it showed before.
+
+   ```sh
+   WORKER=$(aws sts assume-role --region eu-south-2 --role-arn "arn:aws:iam::$account:role/$run-worker" \
+     --role-session-name throwaway --query Credentials --output json)
+   as_worker() {
+     WORKER="$WORKER" SPAIN="$spain" ID="$id" node --input-type=module -e '
+       import {CleanupObjects} from "./packages/backups/src/destroy.ts";
+       import {BackupObjects} from "./packages/backups/src/storage.ts";
+       const {WORKER, SPAIN, ID} = process.env, w = JSON.parse(WORKER);
+       const place = region => ({endpoint: `https://s3.${region}.amazonaws.com`, region});
+       const first = {...place("eu-south-2"), bucket: SPAIN};
+       const key = {accessKeyId: w.AccessKeyId, secretAccessKey: w.SecretAccessKey, sessionToken: w.SessionToken};
+       const worker = new CleanupObjects(first, place("eu-west-3"), key), ordinary = new BackupObjects(first, key);
+       const say = async (name, act) => console.log(name, await act().then(r => JSON.stringify(r) ?? "done", e => e.name + ": " + e.message));
+       const [step] = process.argv.slice(1);
+       if (step === "ordinary") await say("ordinary delete", () => ordinary.remove("snapshots/" + ID));
+       else {
+         await say("before", () => worker.look("snapshots/" + ID));
+         await say("snapshot", () => worker.remove("snapshots/" + ID));
+         await say("upload", () => worker.remove("incoming/" + ID));
+         await say("after", () => worker.look("snapshots/" + ID));
+       }
+       worker.close(); ordinary.close();' "$1"
+   }
+   as_worker ordinary
+   look
+   ```
+
+7. Destroy for good, with the worker's own code and rights, from the checkout's top folder.
+
+   ```sh
+   as_worker destroy
+   look
+   ```
+
+   It must print `before` with two versions under `main` and two under `second`, `snapshot done`, `upload done`, and
+   `after {"main":[],"second":[]}`. Then `look`, with your own sign-in, must show nothing under Spain or
+   Paris: no version and no deletion marker. `backup.copy_on_its_way` means that copying has not finished: go back
+   to `look`, and repeat step 6 first if its hour is over. `AccessDenied` names a right that is missing or a role
+   that is still too new: wait a minute and repeat once.
+
+8. Clean up, also after a failure. First define the two helpers. `empty` refuses any bucket that is not a throwaway one.
+
+   ```sh
+   versions() {
+     aws s3api list-object-versions --bucket "$1" --region "$2" --output text \
+       --query '[Versions,DeleteMarkers][] | [?Key].[Key,VersionId]'
+   }
+   empty() {
+     case "$1" in waitron-throwaway-?*) ;; *) echo "not a throwaway bucket: $1"; return 1 ;; esac
+     versions "$1" "$2" | while read -r key version; do
+       aws s3api delete-object --bucket "$1" --region "$2" --key "$key" --version-id "$version"
+     done
+   }
+   ```
+
+   A copy still on its way can arrive late, and then Amazon refuses to delete that bucket because it is not empty:
+   repeat this block.
+
+   ```sh
+   aws s3api delete-bucket-replication --bucket "$spain" --region eu-south-2
+   empty "$spain" eu-south-2
+   empty "$paris" eu-west-3
+   aws s3api delete-bucket --bucket "$spain" --region eu-south-2
+   aws s3api delete-bucket --bucket "$paris" --region eu-west-3
+   aws iam delete-role-policy --role-name "$run-copier" --policy-name copy
+   aws iam delete-role --role-name "$run-copier"
+   aws iam delete-role-policy --role-name "$run-worker" --policy-name worker
+   aws iam delete-role --role-name "$run-worker"
+   [ -d "$work" ] && rm "$work/one" "$work/two" && rmdir "$work"; unset WORKER
+   aws s3api list-buckets --query "Buckets[?starts_with(Name, 'waitron-throwaway-')].Name" --output text
+   aws iam list-roles --query "Roles[?starts_with(RoleName, 'waitron-throwaway-')].RoleName" --output text
+   ```
+
+   The last two commands must print nothing. Save the output of steps 4 to 8, without the account number, as the
+   evidence.
+
 ## Retain infrastructure evidence and expose signals
 
 You need local evidence before you can investigate a failed service. The
@@ -700,8 +908,9 @@ USD threshold as an external input and sends actual and forecast notifications
 when that threshold is exceeded. This is no cost estimate or spending stop.
 Named alarms observe database free space below 1 GiB, at least 80 database
 connections, failed EKS nodes and failed S3 replication operations. They send only
-to that topic, take no repair action and leave missing metrics unknown. Review
-those engineering thresholds against measured capacity before deployment.
+to that topic, take no repair action and leave missing metrics unknown. One bad minute
+raises the two copy alarms, because a failed copy may show only once; the others need
+two. Review those engineering thresholds against measured capacity before deployment.
 
 [Failed replication metrics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/repl-metrics.html)
 belong to the source region and identify the exact source bucket, destination and
