@@ -4,13 +4,13 @@
 
 `rg` in both repositories’ code, tests and docs for `invoice`, `privacy`, `logo`, `attachment`.
 Use Waitron’s `letterhead.legalName` (`packages/orders-sales/src/receipt-facts.ts:716–739`).
-Cloud’s current account name could differ on an old invoice. Extend the PDF transfer
+That is the saved issuer’s venueName, falling back to the document issuer, as in invoice-email.ts:58. Extend the PDF transfer
 (`cloud-email.ts:654–689`, `relay-payload.ts:345–351`). Keep registration’s queue (`relay-messages.ts:116–117`).
 
 **Current design**
 
 - Waitron `DESIGN.md:3999–4002`, A2357 `receipt-light`, `receipt-dark`, `copy-light`, `copy-dark`
-  (owner, 24 Dec 2026 13:02). Patterns → Emails, lines 1683–1701 (box approved 16:34 that day).
+  (owner, 24 Dec 2026 13:02, “Yes, build it (Recommended)”). Patterns → Emails, lines 1683–1701 (box approved 16:34 that day).
   Keep Formats → Money and the mail app’s PDF display.
 
 **Pieces used**
@@ -25,23 +25,32 @@ Cloud’s current account name could differ on an old invoice. Extend the PDF tr
 Keep “La Buena” as sender. Start the privacy sentence with “Charcutería La Buena SL” in both.
 Check the inline image, old wording without the fields and no notice on simplified receipts.
 In `relay-messages.test.ts` accept either field independently. Reject unmatched, altered,
-oversized or non-PNG images before charging. Watch valid new requests fail first.
+oversized or wrong-signature images before charging. Watch valid new requests fail first.
 
-For version 2 invoices only, use nonblank `facts.privacy.issuerName` in the notice alone,
-defaulting to `displayName`. Accept base64 `logo` beside `attachment` in either order.
-Check the signed `logo` length and SHA-256 checksum like the PDF. Cap the PNG at 98,304 bytes
-and 448 × 72 pixels. Show it at half size (maximum 224 × 36), inline as `logo@waitron` with
-empty alternative text. Rerun both files. Inspect Mailpit in both languages and themes at
-390 and 1280 px. With pictures blocked, expect no gap above the name and a fully readable notice.
-After Lane P passes and checks go green, notify the watcher for Cloud.
+Extend the paid grant like collectionMail with invoiceBranding: true. Pin both grant replies
+in installations and billing-allowance-relay. Only invoice notices use facts.privacy.issuerName.
+Reject blank names and those failing validRelayDisplayName. Use displayName when absent.
+Accept only PDF attachment plus optional base64 logo in either order. Extend the HTTP size check
+and RelayDetached. Check signed logo length and SHA-256 like the PDF on submit, replay and handoff.
+Check PNG signature and IHDR dimensions (2–448 × 2–72), without decoding. Cap at 98,304 bytes.
+Document the queue cost and test both maxima (1,529,176 base64 bytes before envelope).
+Check relay-ses-smtp and relay-worker, including inline cid logo@waitron at half size rounded down,
+empty alternative text and intact PDF. Rerun changed suites. Inspect Mailpit HTML in Chromium
+in both languages and themes at 390 and 1280 px. Block image requests and compare with local
+mail for no gap, visible sender and readable notice. After Lane P and CI pass, notify the watcher.
 
 Land-check:
-product: 45-85
-tests: 55-105
+product: 55-105
+tests: 65-130
 files:
 - docs/superpowers/plans/2026-12-26-d786-invoice-issuer.md
 - docs/transactional-email-relay-contract.md
-- docs/backlog.md
+- packages/registration/src/relay-grants.ts
+- packages/registration/test/installations.test.ts
+- packages/registration/test/billing-allowance-relay.test.ts
+- packages/registration/test/relay-ses-smtp.test.ts
+- packages/registration/test/relay-worker.test.ts
+- packages/registration/test/fixtures/paid-relay.ts
 - packages/account-http/src/relay-messages.ts
 - packages/account-http/test/relay-messages.test.ts
 - packages/registration/src/relay-payload.ts
@@ -55,14 +64,16 @@ files:
 Expect a copy to carry the original issuer and local mail’s PNG. In `cloud-email.test.ts`
 expect signed checksums, separate image bytes and an unchanged 1 MiB PDF. Watch both fail.
 
-Send the name only with a notice. Send the prepared logo even without a notice.
-Omit it if unreadable or too large for the image, signed body (4,096 bytes) or request
-(1,572,864 bytes). Leave local mail and fiscal records alone. Update all five appearance
-guides. Rerun both files. File the landing request for the owner through the gate.
+Test that cloud-email omits both fields unless the grant advertises invoiceBranding.
+Send the original name only with a notice. Send the prepared logo independently. Drop the logo
+first for size (image, 4,096 signed bytes or 1,572,864 request bytes) or unreadable image.
+For an invalid or still oversized name keep the old request so the PDF goes through. Test these limits.
+Leave local mail and fiscal records alone. Extend the own-server logo sentence in all five
+appearance guides to cover supporting Cloud servers. Rerun both suites and file with the gate.
 
 Land-check:
-product: 15-35
-tests: 30-65
+product: 25-50
+tests: 40-85
 files:
 - apps/server/src/invoice-email.ts
 - apps/server/src/invoice-email.test.ts
