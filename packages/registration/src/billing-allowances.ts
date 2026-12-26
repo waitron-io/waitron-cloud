@@ -116,6 +116,13 @@ export async function reserveAllowance(client:PoolClient,input:Input):Promise<Al
  return receipt(row);
 }
 
+/** Records an email whose scope the caller has locked. No published version limits it. */
+export async function recordMail(client:PoolClient,input:Omit<Input,'service'|'units'>&{organisationId:string;legalBusinessId:string}):Promise<void>{
+ validateInput({...input,service:'transactional_email',units:1n});await requireAllowanceTransaction(client);
+ await client.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,state)
+  VALUES($1,$2,$3,$4,$5,$6,'transactional_email',$7,$8,1,$9,'spent')`,[randomUUID(),input.accountId,input.organisationId,input.legalBusinessId,input.venueId,input.installationId,input.operationId,input.binding,allowanceMonth(await day(client)).from]);
+}
+
 async function savedReservation(client:PoolClient,id:string):Promise<Saved>{
  if(!uuid(id))fail('invalid_allowance_input');await requireAllowanceTransaction(client);
  const row=(await client.query<Saved>(reservationSelect+' WHERE id=$1 FOR UPDATE',[id])).rows[0];

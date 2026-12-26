@@ -50,8 +50,8 @@ test('044 upgrades preserve retained rows and digests while v2 invalidates old r
   const expected={...before,
    email_outbox:(before.email_outbox as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,operator_alert_at:null}})),
    cloud_accounts:(before.cloud_accounts as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,billing_address:null,tax_number:null}})),connection_requests:[],pairing_requests:[],venues:(before.venues as {row:Record<string,unknown>}[]).map(({row})=>{
-   const {local_venue_id,...retained}=row;return {row:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,waitron_mail_paid:false,venue_kind:null,demo_account_id:null,demo_expires_at:null}};
-  }),installations:(before.installations as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null}}))};
+   const {local_venue_id,...retained}=row;return {row:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,waitron_mail_paid:false,venue_kind:null,demo_account_id:null,demo_expires_at:null,relay_stopped_at:null}};
+  }),installations:(before.installations as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null,management_origin:null}}))};
   const actual = await rows(f.pool, Object.keys(before));
   const memberships = (actual.organisation_memberships as {row: Record<string, unknown>}[])
    .map(({row}) => ({row: retainedMembershipFields(row, migrationStart, migrationEnd)}));

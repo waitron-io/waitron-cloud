@@ -145,11 +145,13 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.venue_kind=null;
       entry.row.demo_account_id=null;
       entry.row.demo_expires_at=null;
+      entry.row.relay_stopped_at=null;
     }
     for(const entry of allBefore.installations as {row:Record<string,unknown>}[]){
       entry.row.portal_removed_at=null;
       entry.row.setup_pairing_account_id=null;
       entry.row.emergency_handover=null;
+      entry.row.management_origin=null;
     }
     for(const entry of allBefore.backup_locations as {row:Record<string,unknown>}[])Object.assign(entry.row,{stopped_told_at:null,cleanup_due:null,cleanup_allowed:null});
     for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null,recovery_enrollment_required:false});

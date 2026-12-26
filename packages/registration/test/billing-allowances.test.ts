@@ -4,6 +4,7 @@ import {setImmediate} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {Pool,PoolClient} from 'pg';
 import type {AllowanceVersion,AllowanceService} from '../src/billing-allowance-rules.ts';
+import {recordMail} from '../src/billing-allowances.ts';
 import {transaction} from '../src/transaction.ts';
 import {venueServiceFixture,set,event} from './fixtures/venue-service.ts';
 
@@ -320,4 +321,41 @@ test('a month-end bucket wait uses the new database month and configuration with
   assert.deepEqual([admitted.month,admitted.revision,admitted.units],['2026-12-01',2,'1']);
   assert.equal(await f.total("month='2026-11-01'"),2n);assert.equal(await f.total("month='2026-12-01'"),1n);
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});await client.query('ROLLBACK');client.query=query;client.release();holder.release();await f.close();}
+});
+
+async function mail(f:Awaited<ReturnType<typeof fixture>>){
+ return {accountId:f.accountId,organisationId:f.scope.organisationId,legalBusinessId:f.scope.legalBusinessId,venueId:f.production,
+  installationId:await f.installation(f.production),operationId:randomUUID(),binding:'body'};
+}
+
+test('an email is recorded as spent this month, against no published version',async()=>{
+ const f=await fixture();try{
+  const input=await mail(f);
+  await transaction(f.pool,client=>recordMail(client,input));
+  const {id,...saved}=(await f.pool.query('SELECT *,month::text FROM billing_allowance_reservations')).rows[0];
+  assert.deepEqual(saved,{account_id:input.accountId,organisation_id:input.organisationId,legal_business_id:input.legalBusinessId,venue_id:input.venueId,
+   installation_id:input.installationId,service:'transactional_email',operation_id:input.operationId,binding:'body',units:'1',
+   month:f.today.slice(0,7)+'-01',revision:null,state:'spent',attempted_at:null});
+ }finally{await f.close();}
+});
+
+test('an email needs a transaction and a valid identity',async()=>{
+ const f=await fixture();try{
+  const input=await mail(f),client=await f.pool.connect();
+  try{await assert.rejects(recordMail(client,input),{code:'invalid_allowance_input'});}finally{client.release();}
+  for(const change of [{operationId:'crossed'},{binding:''}])
+   await assert.rejects(transaction(f.pool,c=>recordMail(c,{...input,...change})),{code:'invalid_allowance_input'});
+  assert.equal(await f.total(),0n);
+ }finally{await f.close();}
+});
+
+test('only an email can be recorded against no published version',async()=>{
+ const f=await fixture();try{
+  await transaction(f.pool,async client=>recordMail(client,await mail(f)));
+  const copy=(service:string)=>f.pool.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,state)
+   SELECT gen_random_uuid(),account_id,organisation_id,legal_business_id,venue_id,installation_id,$1,gen_random_uuid(),binding,units,month,state FROM billing_allowance_reservations LIMIT 1`,[service]);
+  for(const service of ['address_lookup','sms','content_translation','rota_solver'])
+   await assert.rejects(copy(service),{code:'23514',constraint:'billing_allowance_reservations_revision_check'},service);
+  assert.equal((await copy('transactional_email')).rowCount,1);
+ }finally{await f.close();}
 });
