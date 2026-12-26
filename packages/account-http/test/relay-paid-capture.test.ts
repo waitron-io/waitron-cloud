@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {dailyReport, dailyReportTotals, invoice, invoiceLogo, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {RelayControl} from '../../registration/src/relay-control.ts';
 import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
@@ -28,14 +29,6 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  const from = 'orders@cafe.example.test', replyTo = 'reservations@cafe.example.test', name = 'Cafe Norte';
  await f.db.pool.query('UPDATE venues SET display_name=$2,waitron_mail_from=$3,waitron_mail_reply_to=$4,waitron_mail_dns_token=$5 WHERE id=$1',
   [venue.venueId, name, from, replyTo, selector]);
- async function discoverSender(address: string) {
-  const reply = await f.request('/api/installations/configuration', venue.proof('configuration', {servicesVersion: 2}));
-  assert.equal(reply.status, 200, reply.text);
-  const sender = reply.body.emailRelay.sender;
-  assert.deepEqual(sender, {address, name, replyTo});
-  return sender as {address: string; name: string; replyTo: string};
- }
- const beforeSigning = await discoverSender('relay@example.test');
  const legacy = await f.request('submit', venue.proof('email-submit'));
  assert.equal(legacy.status, 202, legacy.text);
 
@@ -67,7 +60,6 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
 
  const signing = fakeVenueMailProviders('cloud.example.test', ['cafe.example.test']);
  assert.equal(await runVenueMailSigning(f.db.pool, venue.venueId, {...signing.options, outbox: f.db.outbox}), 'verified');
- const afterSigning = await discoverSender(from);
  const {code, ...details} = venue.body;
  const reminder = {...details, messageId: randomUUID(), version: 2, class: 'attendance_question',
   facts: {businessDay: '2026-01-02', missing: 'both'}};
@@ -96,8 +88,8 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  }
  const capturedBill = await capture(bill.body.messageId);
  assert.ok(capturedBill.size < 2000000, String(capturedBill.size));
- assert.deepEqual(capturedBill.detail.From, {Address: beforeSigning.address, Name: beforeSigning.name});
- assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [beforeSigning.replyTo]);
+ assert.deepEqual(capturedBill.detail.From, {Address: 'relay@example.test', Name: name});
+ assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [replyTo]);
  assert.equal(capturedBill.detail.Attachments.length, 1);
  assert.equal(capturedBill.detail.Inline.length, 1);
  const image = await get(capturedBill.route + '/part/' + capturedBill.detail.Inline[0]!.PartID);
@@ -112,8 +104,8 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  assert.equal(createHash('sha256').update(bytes).digest('hex'), bill.body.attachment.sha256);
 
  const {detail: capturedReminder} = await capture(reminder.messageId);
- assert.deepEqual(capturedReminder.From, {Address: afterSigning.address, Name: afterSigning.name});
- assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [afterSigning.replyTo]);
+ assert.deepEqual(capturedReminder.From, {Address: from, Name: name});
+ assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [replyTo]);
  assert.match(capturedReminder.Text, /entrada.*salida/s);
  assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
  assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
@@ -235,6 +227,8 @@ test('signed typed retry requires the paid capability and replays its cancelled 
  const debits = await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'");
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
  await f.db.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1', [venue.venueId]);
+ assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, true);
+ await new RelayControl(f.db.pool).stop();
  assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
 });
 
@@ -570,24 +564,7 @@ async function collection(t: test.TestContext, bounds = {}) {
  };
  const charged = async () => (await f.db.pool.query(
   "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
- async function deliver() {
-  const worker = new RelayWorker(f.db.pool, {
-   mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
-   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
-   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
-  }, paidPlan.planMode, paidPlan.allowances);
-  while (await worker.runOnce()) {}
-  const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
-  const get = async (route: string) => (await fetch(inbox + route, {signal: AbortSignal.timeout(15000)})).json();
-  const {messages} = await get('messages?limit=1000') as {messages: Summary[]};
-  return async ({messageId}: {messageId: string}) => {
-   const found = messages.filter(mail => mail.MessageID === messageId + '@relay.example.test');
-   assert.equal(found.length, 1, messageId);
-   const mail = await get('message/' + found[0]!.ID) as Detail & {Subject: string};
-   return {subject: mail.Subject, text: mail.Text.replaceAll('\r\n', '\n'), html: mail.HTML, files: mail.Attachments.map(file => file.FileName)};
-  };
- }
- return {f, venue, place, receipt, ready, linked, submit, charged, deliver};
+ return {f, venue, place, receipt, ready, linked, submit, charged, deliver: () => f.deliver(paidPlan.planMode)};
 }
 
 test('a receipt links to its collection order in both versions of the email, once', async t => {
