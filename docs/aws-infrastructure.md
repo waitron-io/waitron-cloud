@@ -701,14 +701,22 @@ Without these rights Cloud cannot take in a copy from a box. In the bucket in Sp
 
 | Request | Right | Where |
 | --- | --- | --- |
-| Sign the link with which a box uploads | `s3:PutObject`, with the storage key's `kms:GenerateDataKey` | `incoming/` |
+| Sign the link with which a box uploads | `s3:PutObject`, only if the name is free, with the storage key's `kms:GenerateDataKey` | `incoming/` |
 | Read the upload, to compare it with what the box said | `s3:GetObject`, with `kms:Decrypt` | `incoming/` |
-| Store the finished copy | `s3:PutObject`, with `kms:GenerateDataKey` | `snapshots/` |
+| Store the finished copy | `s3:PutObject`, only if the name is free, with `kms:GenerateDataKey` | `snapshots/` |
 | Remove the upload, in the ordinary way | `s3:DeleteObject` | `incoming/` |
 | Read a finished copy, for an owner's download or when a repeated store finds the file already there | `s3:GetObject`, with `kms:Decrypt` | `snapshots/` |
 
+"Only if the name is free" is the condition `"Null": {"s3:if-none-match": "false"}` on the right
+([Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)). The server
+always asks for this, in the box's link too. With the condition, a stolen server key cannot put a new file over a good copy.
+
 It also hands out short-lived keys through the three roles named in `CLOUD_BACKUP_AUTHORITY`, for a restore among other
-things. This set-up does not declare those roles either. The table was read from the code, not tried on Amazon.
+things. This set-up does not declare those roles either. The roles alone are not enough: the server asks for these keys at
+the storage address (`grant` in `packages/backups/src/storage.ts`), but Amazon gives them at
+[a separate one](https://docs.aws.amazon.com/general/latest/gr/sts.html), in Spain `sts.eu-south-2.amazonaws.com`. So
+expect a restore from Cloud to fail on Amazon until the code can use that address. The table was read from the code,
+not tried on Amazon.
 
 ### Try the worker's deletion once on real storage
 
@@ -724,9 +732,9 @@ not try the regional KMS keys, and it does not start the worker or touch Cloud's
 The two buckets can wait meanwhile.
 
 Use the account named **Staging**, not Waitron Dev: that one belongs to an outside organisation whose rule refuses Paris.
-You need the AWS command line, an administrator sign-in to Staging, and a Cloud checkout after
-`pnpm install`. The account must allow both regions. Spain (`eu-south-2`) is off until somebody enables it. Paris
-(`eu-west-3`) is on by default and cannot be switched off
+You need the AWS command line, an administrator sign-in to Staging that is not the account's root sign-in (step 1
+checks this), and a Cloud checkout after `pnpm install`. The account must allow both regions. Spain (`eu-south-2`) is
+off until somebody enables it. Paris (`eu-west-3`) is on by default and cannot be switched off
 ([Amazon's list](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html)). Step 1 checks both.
 An organisation's rule can still refuse a region that is on; step 2 would show that. Run every step from the checkout's top folder. **If a step shows
 anything else than what is written here, stop, keep the output, and clean up.**
@@ -742,6 +750,19 @@ anything else than what is written here, stop, keep the output, and clean up.**
    spain=$run-spain paris=$run-paris id=throwaway-$(date -u +%H%M%S)
    echo "$account $run $id"
    ```
+
+   Then see which kind of sign-in this is:
+
+   ```sh
+   aws sts get-caller-identity --query Arn --output text
+   ```
+
+   The line must contain `:user/` or `:assumed-role/`, for an administrator. **If it ends in `:root`, stop:** that is
+   the account's root sign-in, made with the email address that opened the account. Amazon
+   [does not let it take on a role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-cli.html),
+   so step 6 would fail. [`aws login`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) takes
+   over a web sign-in, a root one too, so sign in to the web page as an administrator first. If Staging has no
+   administrator other than root, making one needs the owner's approval.
 
    Then check that both regions are on. This only reads
    ([Amazon's page](https://docs.aws.amazon.com/cli/latest/reference/account/get-region-opt-status.html)):

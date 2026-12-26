@@ -27,7 +27,9 @@ activation.
   [one try on real storage](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage), then the
   live step: the worker's settings, a key with its rights for each venue's own pair of buckets, and
   [the account server's rights](../aws-infrastructure.md#what-the-account-server-still-needs-in-storage), without which
-  no copy is stored: the set-up declares them for no role.
+  no copy is stored: the set-up declares them for no role. Also open, in the code: the server asks for the short-lived
+  keys of a restore at the storage address, but Amazon gives them at a separate one, so a restore there is
+  expected to fail.
 - **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
   In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
   Settle both before it opens to restaurants.

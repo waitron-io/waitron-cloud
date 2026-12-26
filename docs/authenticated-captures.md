@@ -8,10 +8,12 @@ or mark an upload as verified.
 ## Enable the local adapter
 
 Apply all current migrations, including 016. Configure the account server's usual
-email, rate-limit and installation-issuer settings, plus the backup worker's
-`CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
+email, rate-limit and installation-issuer settings, plus these, named as for the
+backup worker: `CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
 `CLOUD_BACKUP_ACCESS_KEY`, `CLOUD_BACKUP_SECRET_KEY` and optional
-`CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`.
+`CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`. The master key is the same for
+both. On Amazon the access key is not: the worker's cannot store copies, so give the server
+one with [its own rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage).
 
 Set `CLOUD_BACKUP_AUTHORITY` to a JSON object with `issuer`, `audience`, `keyId`,
 `privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`, `stream` and
@@ -48,7 +50,9 @@ makes one shared pair of snapshot buckets, but Cloud needs a pair for each venue
 nothing from that set-up. Before a real venue uses one, check that:
 
 - the bucket in Spain and a matching one in Paris both keep versions, block public access, refuse
-  insecure connections and other Amazon accounts, and are encrypted;
+  insecure connections and other Amazon accounts, and are encrypted, with S3 Bucket Key off: the worker's right to
+  decrypt is tied to the names of the files, and [with Bucket Key on](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html)
+  such a right does not work (`BucketKeyEnabled` must not be `true`);
 - one enabled rule copies all of `snapshots/` to Paris, files encrypted with a KMS key included
   (`SseKmsEncryptedObjects`), and its metrics are on;
 - an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the shared pair;
