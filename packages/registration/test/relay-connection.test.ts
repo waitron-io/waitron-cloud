@@ -7,6 +7,7 @@ import {readRelayConfiguration,relayConnected,reserveRelay,type RelayIntent,type
 import {RelayControl} from '../src/relay-control.ts';
 import {transaction} from '../src/transaction.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
+import {setRecoveryScope} from './fixtures/recovery-scope.ts';
 import {emailOff,emailOn,handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
 import {fixture} from './fixtures/relay-worker.ts';
 
@@ -128,6 +129,13 @@ test('a new owner agreed while a send waits on the account keeps the restaurant 
   assert.deepEqual((await c.f.pool.query(`SELECT account_id FROM relay_reservations WHERE message_id=$1
    UNION ALL SELECT account_id FROM billing_allowance_reservations WHERE operation_id=$1`,[message.messageId])).rows,[{account_id:kept},{account_id:kept}]);
  }
+});
+
+test('an owner whose account was recovered for another business keeps the restaurant sending',async t=>{
+ const c=await connection(t),box=await c.box(),other=await c.box();
+ await setRecoveryScope(c.f.pool,box.account,other.organisation);
+ assert.deepEqual(await c.answer(box),emailOn(box.installation));
+ assert.equal((await c.reserve(c.input(box),'free-submit')).replay,false);
 });
 
 test('an owner removed for good while a send waits on the account is refused',async t=>{
