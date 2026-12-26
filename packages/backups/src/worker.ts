@@ -69,16 +69,20 @@ export class BackupWorker {
   }
   return true;
  }
- /** One stuck copy never holds up the others; a place that does not answer ends the pass. */
+ /** Orders go first. One stuck copy never holds up the others; a place that does not answer ends the pass. */
  async #cleanUp(job:Job,signal:AbortSignal){
-  const skip:string[]=[],end=Date.now()+60000;let failed:unknown;
+  const skip:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
   const fence=(client:PoolClient)=>this.#fence(client,job);
   while(!signal.aborted&&Date.now()<end){
-   try{if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;}
+   try{
+    if(orders){if(!await this.#catalogue.destroyOrdered(job.venue_id,fence,skip))orders=false;continue;}
+    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
+   }
    catch(error){
     failed??=error;
-    const {copyId}=error as {copyId?:string};
-    if(!copyId||!cleanupReason(error).startsWith('copy_'))break;
+    const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
+    // Storage may refuse one ordered copy alone; for routine clean-up a refusal means the whole place.
+    if(!copyId||!(reason.startsWith('copy_')||orders&&reason==='storage_refused'))break;
     skip.push(copyId);
    }
   }
