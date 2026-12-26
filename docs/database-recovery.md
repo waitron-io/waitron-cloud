@@ -291,7 +291,7 @@ A venue with no copies in Cloud's list has nothing to mark.
 
 2. **Mark as deleted the copies whose file is gone.** `recorded` is true, `deleted_at` is empty and neither
    place holds the file. Otherwise Cloud can offer a destroyed copy as the venue's newest. If one place still holds the file,
-   leave the record as it is. If both are empty but Spain still lists `incoming/<id>`, a deletion stopped before its last
+   leave the record as it is. If neither `snapshots/` list has it but Spain still lists `incoming/<id>`, a deletion stopped before its last
    file: run the statement of step 3 instead of this one, and the backup worker removes that file too.
 
    ```bash
@@ -305,8 +305,8 @@ A venue with no copies in Cloud's list has nothing to mark.
 
    What is left is a deletion that was not finished. Such a copy would show as an ordinary backup again. Ask the owner
    which backups they deleted since the database backup. The email about each deletion gives the number
-   and the time, not which backups, so compare the number with the copies that step 2 marked, some of which may have
-   expired instead, and ask only about the rest. Match the answer by the backup's date, `captured_at`. For each one:
+   and the time, not which backups, so compare the number with the copies that you marked or ordered in step 2, some
+   of which may have expired instead, and ask only about the rest. Match the answer by the backup's date, `captured_at`. For each one:
 
    ```bash
    target_cloud exec -T postgres psql -U cloud -d cloud -c "UPDATE backup_points SET deleting = true, ordered_at = clock_timestamp() WHERE id = '<id>' AND venue_id = '<venue id>' AND deleted_at IS NULL AND ordered_at IS NULL"

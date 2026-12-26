@@ -35,6 +35,8 @@ activation.
   page's Delete window, and then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud),
   with the owner's approval and after D782's rights. The window asks for the passkey or code, but not again within
   ten minutes of the last check (owner, 2026-12-26). For "all" it loads every page of the list and sends the ids.
+  Before unpaid plans or ended service apply to customers, the clean-up must also put back a
+  [hidden copy](../authenticated-captures.md#delete-the-copies-an-owner-orders) there when no copy is listed.
 - **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
   In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
   Settle both before it opens to restaurants.

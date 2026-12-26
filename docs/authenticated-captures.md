@@ -195,13 +195,15 @@ nobody can download or restore it.
 - A copy that is not yet in Paris waits, and the others go. So does a copy that storage refuses or fails to delete.
 - A copy that a restore is using cannot be ordered. The whole order is refused.
 - An order that leaves the venue no listed copy also takes the hidden ones, if one of the copies just ordered had passed
-  its check. If none had, a hidden one may be the last good copy: the clean-up puts it back on the page.
+  its check. If none had, a hidden one may be the last good copy, so it stays. The clean-up puts it back on the page if
+  its file is whole. While the plan is unpaid or after the service has ended, the clean-up does not run: the copy stays
+  stored and hidden, and no email says so. Only the test plan modes know such a plan.
 - An order that has not finished after 24 hours is in the daily email, with the reasons in the table above.
 - After a database restore, [ask the owners](database-recovery.md#check-the-venues-stored-backups) what they deleted since.
 
 An order must not look like a box that stopped or a bad backup. So an ordered copy still counts as sent, and still
 counts for the checks while its own pass would. In the owner's alerts and in `pnpm operations:status` that pass ends
-when the checker changes.
+when the checker changes. In the daily email it hides an older refused copy until a newer copy has a check result.
 
 These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`), never on Amazon.
 
