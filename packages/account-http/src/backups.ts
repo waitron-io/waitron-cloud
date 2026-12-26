@@ -13,8 +13,6 @@ import {AccountHttpError} from './errors.ts';
 import {securityHeaders} from './portal.ts';
 import type {RateRule} from './rate-limit.ts';
 export const exitDownloadSession = (token:string) => createHash('sha256').update(token).digest('hex');
-/** A deletion takes only a sign-in check younger than this. At 600, a check made for anything else counts, as it does for a download. */
-const deletionProofSeconds=60;
 const uuid=(s:string)=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s);
 function cursor(value:string|undefined,venueId:string):string|null{
  if(value===undefined)return null;
@@ -65,7 +63,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
  await consume([{scope:rangeRead?'backup-exit-range':'backup-account',subject:identity.accountId,limit:rangeRead?180:30,windowSeconds:60}]);
  if(deletion&&backups){
   await backups.order(venueId,deletion.pointIds,async client=>{
-   await ownerVenue(client,venueId,(await requireConnectionProof(client,token,csrfToken,deletionProofSeconds)).accountId);
+   await ownerVenue(client,venueId,(await requireConnectionProof(client,token,csrfToken)).accountId);
   },async(client,{ids,noneLeft})=>{
    const {rows:[venue]}=await client.query('SELECT organisation_id,display_name FROM venues WHERE id=$1',[venueId]);
    await outbox.enqueueBackupsDeleted(client,venue.organisation_id,identity.accountId,{venueId,venueName:venue.display_name,count:ids.length,noneLeft});

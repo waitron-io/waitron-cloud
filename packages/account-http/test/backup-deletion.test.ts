@@ -69,15 +69,14 @@ for(const live of [false,true])test(`the owner of a ${live?'live':'practice'} re
  assert.equal((await web.list()).defaultPointId,null);
 });
 
-test('only the owner of the restaurant may delete, with a check of under a minute made in this session',async()=>{
+test('only the owner of the restaurant may delete, with a check made in this session in the last ten minutes',async()=>{
  const f=await recoveryFixture(db),other=await recoveryFixture(db),web=browser(f),ids=[f.point.id];
  const refused=async(name:string,status:number,error:string,response:Promise<Response>)=>{assert.deepEqual(await answer(await response),[status,error],name);await nothingHappened(name);};
  await refused('another business',403,'permission_denied',browser(f,other.session).remove(ids));
  await sql('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.owner.accountId]);
  await refused('not an owner',403,'permission_denied',web.remove(ids));
  await sql('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.owner.accountId]);
- await provedAgo(f,61);await refused('61 seconds old',403,'proof_required',web.remove(ids));
- assert.deepEqual(await answer(await web.send('/api/account/backups/export',{venueId:f.installed.venueId,pointId:f.point.id})),[503,'temporarily_unavailable'],'a download still counts that check, and only then opens storage');
+ await provedAgo(f,601);await refused('over ten minutes old',403,'proof_required',web.remove(ids));
  await sql('UPDATE cloud_sessions SET action_proved_at=NULL WHERE account_id=$1',[f.owner.accountId]);await refused('no check',403,'proof_required',web.remove(ids));
  await openProofWindow(db.pool,f.session.token);
  const {rows:[{email}]}=await sql('SELECT email FROM cloud_credentials WHERE account_id=$1',[f.owner.accountId]);
@@ -91,7 +90,7 @@ test('only the owner of the restaurant may delete, with a check of under a minut
  await refused('signed out',401,'unauthenticated',web.remove(ids,{cookie:''}));
  await refused('not a POST',405,'method_not_allowed',web.send('/api/account/backups/delete'));
  await refused('a Cloud without backup storage',404,'not_found',browser(f,f.session,false).remove(ids));
- await provedAgo(f,55);assert.equal((await web.remove(ids)).status,204);
+ await provedAgo(f,570);assert.equal((await web.remove(ids)).status,204);
 });
 
 test('one copy that may not go refuses the whole request, on either side',async()=>{

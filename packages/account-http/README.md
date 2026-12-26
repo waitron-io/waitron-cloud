@@ -776,7 +776,7 @@ You cannot use a preparation backup for Cloud restore.
 
 To delete backups for good, POST `venueId` and `pointIds`, a list of 1 to 400 different
 backup ids, to `/api/account/backups/delete` with the same browser credentials as the list.
-Only the venue's owner can, with a sign-in check made in this session less than one minute ago.
+Only the venue's owner can, with a sign-in check made in this session in the last ten minutes.
 Cloud orders every backup in the list or none, and answers 204. It adds one history
 line for each backup and queues one email to that owner. Repeating a request adds neither.
 A refusal deletes nothing: `backup_in_use` (409) means a restore is using one of them,
