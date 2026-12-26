@@ -348,7 +348,7 @@ than the address shown.
 
 If the answer to the password is lost, the page looks for a new session. It goes on with one only if Cloud had
 said, before the password was sent, who was signed in here. Otherwise it checks the token. A token that
-still works can be sent again. A used one says that the code is no longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
+still works can be sent again. A used one says that the emailed code is no longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
 If the lost sign-in had already connected the request, the page says that the request is no longer available,
 and the person cancels and starts again from the box.
 

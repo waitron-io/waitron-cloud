@@ -191,7 +191,7 @@ test('a new account whose reply is cut short goes on to its first passkey', asyn
 });
 
 for (const lost of losses)
-  test(`a new account whose reply is lost ${lost} says that the code is no longer valid, and the chosen password then signs in`, async t => {
+  test(`a new account whose reply is lost ${lost} says that the emailed code is no longer valid, and the chosen password then signs in`, async t => {
     const {f, page, token, email, c} = await atNewPassword(t);
     await loseAnswer(f, page, lost, 201);
     await sendPassword(page, c);
@@ -442,24 +442,64 @@ test('a device without passkeys asks at once for the password of an account that
   assert.ok((await returned(page)).get('code'));
 });
 
+/** From the next load, the browser says whether it has passkeys only when `answerSupport` is called, and the page's clock stands still. */
+async function holdSupport(page: Page, supported: boolean) {
+  const now = Date.now();
+  await page.clock.install({time: now});
+  await page.clock.pauseAt(now + 1000);
+  await page.addInitScript(supported => {
+    const answer = new Promise(resolve => { Object.assign(window, {answer: () => resolve(Object.fromEntries(['userVerifyingPlatformAuthenticator', 'passkeyPlatformAuthenticator', 'hybridTransport', 'conditionalGet'].map(name => [name, supported])))}); });
+    Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: () => answer});
+  }, supported);
+}
+const answerSupport = (page: Page) => page.evaluate(() => (window as unknown as {answer(): void}).answer());
+
 for (const passkeys of [true, false])
   test(`the page of an account with a passkey waits for the browser to say that it has ${passkeys ? '' : 'no '}passkeys`, async t => {
     const {page, url, c} = await atKnownAccount(t, {passkey: true});
-    await page.addInitScript(supported => {
-      const answer = new Promise(resolve => { Object.assign(window, {answer: () => resolve(Object.fromEntries(['userVerifyingPlatformAuthenticator', 'passkeyPlatformAuthenticator', 'hybridTransport', 'conditionalGet'].map(name => [name, supported])))}); });
-      Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: () => answer});
-    }, passkeys);
+    await holdSupport(page, passkeys);
     await page.goto('about:blank');
     const checked = page.waitForResponse('**/email-code/check');
     await page.goto(url);
     await (await checked).finished();
     await page.waitForTimeout(300);
     assert.deepEqual([await page.locator('wt-spinner').count(), await buttons(page), await page.locator('main input').count()], [1, [], 0]);
-    await page.evaluate(() => (window as unknown as {answer(): void}).answer());
+    await answerSupport(page);
     await heading(page, c.connectKnownTitle);
     assert.deepEqual([await buttons(page), await page.getByText(c.connectNoPasskeys, {exact: true}).count()],
       passkeys ? [[[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']], 0] : [[[c.continue, 'primary']], 1]);
   });
+
+test('a browser that never says whether it has passkeys still offers the passkey and the password', async t => {
+  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  await holdSupport(page, true);
+  await page.goto('about:blank');
+  const checked = page.waitForResponse('**/email-code/check');
+  await page.goto(url);
+  await (await checked).finished();
+  await page.locator('wt-spinner').waitFor();
+  await page.clock.fastForward(2000);
+  await page.getByRole('button', {name: c.connectUsePassword, exact: true}).waitFor({timeout: 10_000});
+  assert.deepEqual([await page.locator('wt-spinner').count(), await buttons(page)], [0, [[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']]]);
+  await usePassword(page, c);
+  assert.ok((await returned(page)).get('code'));
+});
+
+test('a cancellation that failed while the browser was asked about passkeys stays on the page after its answer', async t => {
+  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  await holdSupport(page, true);
+  await page.route('**/pairing/cancel', route => route.abort(), {times: 1});
+  await page.goto('about:blank');
+  const checked = page.waitForResponse('**/email-code/check');
+  await page.goto(url);
+  await (await checked).finished();
+  await press(page, c.pairSetupBack);
+  await page.getByText(c.requestFailed, {exact: true}).waitFor();
+  assert.equal(await page.locator('wt-spinner').count(), 1);
+  await answerSupport(page);
+  await heading(page, c.connectKnownTitle);
+  assert.deepEqual([await redLines(page), await buttons(page)], [[c.requestFailed], [[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']]]);
+});
 
 for (const name of ['new', 'known'] as const)
   test(`cancelling on the ${name} account's password page only dims Continue, and Continue then shows its own progress`, async t => {
@@ -490,7 +530,7 @@ test('a sign-in whose reply is cut short still goes to the box', async t => {
   assert.ok((await returned(page)).get('code'));
 });
 
-test('a sign-in whose reply is lost whole says that the code is no longer valid, and leaves the way to start again', async t => {
+test('a sign-in whose reply is lost whole says that the emailed code is no longer valid, and leaves the way to start again', async t => {
   const {f, page, c} = await atKnownAccount(t, {app: true});
   f.loseAccountReply('/email-code/password');
   await sendPassword(page, c, fixturePassword);
@@ -594,6 +634,10 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
     await usePassword(page, c);
     await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
     await check('password refused');
+    await page.addInitScript(() => { Reflect.deleteProperty(window, 'PublicKeyCredential'); });
+    await page.reload();
+    await page.getByText(c.connectNoPasskeys, {exact: true}).waitFor();
+    await check('known account in a browser without passkeys');
     answer = {status: 400, json: {error: 'email_code_ended'}};
     await page.reload();
     await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();

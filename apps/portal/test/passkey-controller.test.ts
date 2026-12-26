@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {setImmediate as nextTurn} from 'node:timers/promises';
 import {PasskeyController, type PasskeyBrowser} from '../src/passkey-controller.ts';
 import type {ApiResult} from '../src/api.ts';
 
@@ -62,6 +63,67 @@ test('unsupported browsers retain password sign-in and do not start ceremonies',
   assert.equal(await controller.signIn(), false);
   assert.equal(controller.notice, 'passkeyUnsupported');
   assert.equal(calls, 0);
+});
+
+test('a browser that does not answer within two seconds gets its prompt, and its late answer is ignored', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let answer!: (supported: boolean) => void;
+  const controller = new PasskeyController(() => {}, async <T>(path: string): Promise<ApiResult<T>> =>
+    ({ok: true, value: (path.endsWith('/options') ? authenticationOptions : {accountId: 'owner'}) as T}),
+  browser({supported: () => new Promise(resolve => { answer = resolve; })}));
+  let result: unknown = 'waiting';
+  const signIn = controller.signIn().then(value => { result = value; });
+  t.mock.timers.tick(1999); await nextTurn();
+  assert.deepEqual([controller.supported, result], [undefined, 'waiting']);
+  t.mock.timers.tick(1); await nextTurn();
+  assert.deepEqual([controller.supported, result], [true, 'authenticated']);
+  await signIn;
+  answer(false); await nextTurn();
+  assert.equal(controller.supported, true);
+});
+
+test('two presses while the browser is asked about passkeys start one sign-in', async () => {
+  const paths: string[] = [];
+  let answer!: (supported: boolean) => void, prompts = 0;
+  const controller = new PasskeyController(() => {}, async <T>(path: string): Promise<ApiResult<T>> => {
+    paths.push(path); return {ok: true, value: (path.endsWith('/options') ? authenticationOptions : {accountId: 'owner'}) as T};
+  }, browser({supported: () => support, authenticate: async () => { prompts++; return authenticationResponse; }}));
+  const support = new Promise<boolean>(resolve => { answer = resolve; });
+  const presses = [controller.signIn(), controller.signIn()];
+  answer(true);
+  assert.deepEqual(await Promise.all(presses), ['authenticated', false]);
+  assert.deepEqual([paths, prompts], [['/passkeys/authentication/options', '/passkeys/authentication/verify'], 1]);
+});
+
+test('a press during the question asked at start-up waits for that one, so no prompt opens later', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let asked = 0, prompts = 0;
+  const controller = new PasskeyController(() => {}, async <T>(path: string): Promise<ApiResult<T>> =>
+    ({ok: true, value: (path.endsWith('/options') ? authenticationOptions : {accountId: 'owner'}) as T}),
+  browser({supported: () => { asked++; return new Promise(() => {}); }, authenticate: async () => { prompts++; return authenticationResponse; }}));
+  void controller.checkSupport();
+  t.mock.timers.tick(1500);
+  void controller.signIn();
+  t.mock.timers.tick(500); await nextTurn();
+  assert.deepEqual([asked, prompts], [1, 1]);
+  assert.equal(await controller.signIn(), 'authenticated');
+  t.mock.timers.tick(2000); await nextTurn();
+  assert.equal(prompts, 2);
+});
+
+test('a press while an autofill offer asks the browser about passkeys takes over from it', async () => {
+  const modes: boolean[] = [];
+  let answer!: (supported: boolean) => void;
+  const support = new Promise<boolean>(resolve => { answer = resolve; });
+  const controller = new PasskeyController(() => {}, async <T>(path: string): Promise<ApiResult<T>> =>
+    ({ok: true, value: (path.endsWith('/options') ? authenticationOptions : {accountId: 'owner'}) as T}),
+  browser({supported: () => support, autofill: async () => true, authenticate: async (_options, autofill) => { modes.push(!!autofill); return authenticationResponse; }}),
+  () => ({getItem: () => 'true', setItem() {}, removeItem() {}}));
+  const offer = controller.signIn(true);
+  await nextTurn();
+  const press = controller.signIn();
+  answer(true);
+  assert.deepEqual([await offer, await press, modes], [false, 'authenticated', [false]]);
 });
 
 test('wrapped browser cancellation keeps cancellation feedback distinct from other failures', async () => {

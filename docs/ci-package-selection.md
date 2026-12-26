@@ -81,8 +81,7 @@ because neither ran every file; it keeps the higher value per file.
 The times of the five `connect-` files are newer: the higher value of
 [two](https://github.com/waitron-io/waitron-cloud/actions/runs/51865249956)
 [#1773 PR runs](https://github.com/waitron-io/waitron-cloud/actions/runs/51868086896),
-except `connect-password-browser`, which was split between them and has the later one,
-and `connect-dropout-browser`, which gained tests since and has an estimate.
+except `connect-password-browser` and `connect-dropout-browser`, which gained tests since and have estimates.
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).

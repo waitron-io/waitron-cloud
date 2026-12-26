@@ -57,7 +57,7 @@ export class PortalApp {
   requested = false;
   reveal = false;
   pending = false;
-  /** The box's request is being cancelled, so the page's main button only dims. */
+  /** The box's request is being cancelled, so Continue on the password page only dims. */
   cancelling = false;
   readonly #turnstileEnabled = !!document.querySelector('meta[name="turnstile-enabled"]');
   readonly turnstileSiteKey = document.querySelector<HTMLMetaElement>('meta[name="turnstile-site-key"]')?.content;

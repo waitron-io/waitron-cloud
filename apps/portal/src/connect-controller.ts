@@ -86,12 +86,13 @@ export class ConnectController {
   async checkProof() {
     const app = this.#app, proof = this.#proof;
     if (!proof) return;
+    // Not after the waits: a cancellation can fail meanwhile, and its refusal stays.
+    app.error = undefined;
     this.#stage = 'checking';
     const reply = await this.#check(proof);
     const hasPasskey = reply.ok && reply.value.passkey === true;
     if (hasPasskey && app.passkeys.supported === undefined) await app.passkeys.checkSupport();
     if (proof !== this.#proof) return;
-    app.error = undefined;
     if (reply.ok) {
       this.email = reply.value.email;
       this.hasPasskey = hasPasskey;
@@ -104,11 +105,9 @@ export class ConnectController {
   }
   /** The request may be refused because an earlier sign-in here holds it, so that one goes first. */
   async recheck() {
-    const app = this.#app;
-    app.error = undefined;
-    if (!await app.settleTie()) return;
+    if (!await this.#app.settleTie()) return;
     void this.checkProof();
-    app.draw();
+    this.#app.draw();
   }
   async #focusPassword() {
     const input = this.#app.root.querySelector<WtInput>('wt-input[name=password]');
