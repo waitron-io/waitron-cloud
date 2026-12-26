@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {chromium} from 'playwright';
+import {chromium,type Page} from 'playwright';
+import {openAccountMenu} from './open-account-menu.ts';
 import {loadPortalAssets,portalResponse} from '../../../packages/account-http/src/portal.ts';
 
 const origin='https://portal.test',path='/account/staff-email';
@@ -23,7 +24,14 @@ const words={
   failed:'No se ha podido completar la solicitud. Vuelve a intentarlo.',uncertain:'No hemos podido confirmar la aprobación.'},
 } as const;
 
-for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign-in','session-changed','account-changed'] as const) test('staff email consent: '+scenario,async()=>{
+async function signIn(page:Page){
+ await page.waitForURL(origin+'/login');
+ await page.locator('input[name=email]').fill('owner@example.test');
+ await page.locator('input[name=password]').fill('synthetic password');
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();
+}
+
+for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign-in','other-page','signed-out','session-changed','account-changed'] as const) test('staff email consent: '+scenario,async()=>{
  const assets=await loadPortalAssets(new URL('../dist',import.meta.url).pathname);
  const browser=await chromium.launch();
  try{
@@ -31,7 +39,7 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
   page.setDefaultTimeout(3000);
   await page.clock.install({time:date});
   if(scenario==='approve')await page.addInitScript(()=>{Reflect.deleteProperty(URLSearchParams.prototype,'size');});
-  let signedIn=scenario!=='sign-in',accountId='owner',previews=0,approvals=0;
+  let signedIn=scenario!=='sign-in'&&scenario!=='other-page',accountId='owner',previews=0,approvals=0;
   await page.context().addCookies([{name:'__Host-cloud_csrf',value:'synthetic-csrf',url:origin,secure:true}]);
   await page.route(origin+'/**',async route=>{
    const req=route.request(), url=new URL(req.url());
@@ -42,6 +50,7 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
    if(['/api/account/session','/api/account/session/activity'].includes(url.pathname))
     return signedIn?route.fulfill({json:{accountId,expiresAt:at(3_600_000)}}):route.fulfill({status:401,json:{error:'session_required'}});
    if(url.pathname==='/api/account/login'){signedIn=true;return route.fulfill({json:{accountId:'owner'}});}
+   if(url.pathname==='/api/account/logout'){signedIn=false;return route.fulfill({status:204});}
    if(url.pathname==='/api/account/staff-email/preview'){
     previews++;
     assert.equal(req.headers()['x-csrf-token'],'synthetic-csrf');
@@ -60,15 +69,27 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
   const entry=await page.goto(origin+path+'#'+new URLSearchParams(proof));
   assert.equal(entry?.status(),200);
   if(scenario==='sign-in'){
-   await page.waitForURL(origin+'/login');
-   await page.locator('input[name=email]').fill('owner@example.test');
-   await page.locator('input[name=password]').fill('synthetic password');
-   await page.getByRole('button',{name:'Sign in',exact:true}).click();
+   await signIn(page);
    await page.waitForURL(origin+path);
-   assert.equal(previews,0);
+  }else if(scenario==='other-page'){
+   await page.waitForURL(origin+'/login');
+   await page.getByRole('link',{name:'Forgot your password?',exact:true}).click();
+   await page.waitForURL(origin+'/forgot-password');
+   await page.goBack();
+   await signIn(page);
+   await page.waitForURL(origin+'/account');
+   await page.evaluate(()=>{history.go(-2);});
+   await page.waitForURL(origin+path);
+  }else if(scenario==='signed-out'){
+   await page.getByText('Café Sol',{exact:true}).waitFor();
+   await openAccountMenu(page);
+   await page.getByRole('button',{name:'Sign out',exact:true}).click();
+   accountId='other-owner';
+   await signIn(page);
+   await page.waitForURL(origin+path);
   }
   const button=page.getByRole('button',{name:'Enable Cloud email',exact:true});
-  if(scenario==='approve'||scenario==='live'||scenario==='expired'||scenario==='session-changed'||scenario==='account-changed'){
+  if(scenario==='approve'||scenario==='live'||scenario==='sign-in'||scenario==='expired'||scenario==='session-changed'||scenario==='account-changed'){
    await page.getByText('Café Sol',{exact:true}).waitFor();
    assert.equal(page.url(),origin+path);
    assert.equal(await page.evaluate(()=>JSON.stringify(history.state)), 'null');
@@ -83,7 +104,7 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
     assert.equal(await page.getByRole('status').count(),1);
     await button.press('Enter');
     await page.getByRole('status').getByText(words.en.done,{exact:true}).waitFor();
-   }else if(scenario==='live'){
+   }else if(scenario==='live'||scenario==='sign-in'){
     await button.click();
     await page.getByRole('status').getByText(words.en.done,{exact:true}).waitFor();
    }else if(scenario==='session-changed'){
@@ -106,7 +127,8 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
    }
   }else if(scenario==='pilot-ended')await page.getByRole('alert').getByText(words.en.disabled,{exact:true}).waitFor();
   else await page.getByRole('alert').getByText(scenario==='bad-date'?words.en.failed:words.en.invalid,{exact:true}).waitFor();
-  assert.equal(approvals,scenario==='approve'||scenario==='live'||scenario==='session-changed'?1:0);
+  assert.equal(previews,scenario==='other-page'?0:1);
+  assert.equal(approvals,scenario==='approve'||scenario==='live'||scenario==='sign-in'||scenario==='session-changed'?1:0);
  }finally{await browser.close();}
 });
 

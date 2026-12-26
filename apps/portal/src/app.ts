@@ -235,13 +235,14 @@ export class PortalApp {
     this.installations.showRecovery(this.path==='/recover');
     this.draw(); void this.session.check();
   }
-  #capture() {
+  #capture(keepStaffEmail=false) {
     const url = new URL(location.href);
     const setup = captureSetupPairingLink(url);
     this.setupPairing = setup?.link;
     this.#setupEndsAt = setup?.endsAt ?? 0;
     this.#watchSetup();
-    this.staffEmail.open(captureStaffEmailProof(url));
+    const staffEmailProof=captureStaffEmailProof(url);
+    if(staffEmailProof||!keepStaffEmail)this.staffEmail.open(staffEmailProof);
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
     if(url.pathname===operatorVenuesPath&&url.hash)
@@ -271,7 +272,8 @@ export class PortalApp {
     const ordinary = state.kind === 'authenticated' && !state.enrollmentRequired;
     const enrolling = this.enrollmentPage;
     if(this.path===staffEmailPath){
-      if(state.kind==='anonymous'||restricted)this.staffEmail.open();
+      if(restricted)this.staffEmail.open();
+      else if(state.kind==='anonymous')this.staffEmail.account(undefined);
       else if(ordinary)this.staffEmail.account(state.accountId);
     }
     if (state.kind === 'authenticated') this.#passkeyOffered = false;
@@ -534,6 +536,8 @@ export class PortalApp {
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
+    // The link to the approval page stays in memory only while its owner signs in.
+    const keepStaffEmail=this.#staffEmailSignin&&(path==='/login'||path===staffEmailPath);
     if(path!=='/login'){this.#operatorSignin=undefined;this.#staffEmailSignin=false;}
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
@@ -552,7 +556,7 @@ export class PortalApp {
     if(!this.alerts.pending&&!this.alerts.loaded)this.alerts.loadAttempted=false;
     if(!this.translationConsent.pending&&!this.translationConsent.loaded)this.translationConsent.loadAttempted=false;
     if (push) history.pushState(path===operatorVenuesPath?{operatorVenueId:venueId}:null, '', path);
-    this.link = this.#capture();
+    this.link = this.#capture(keepStaffEmail);
     this.#openOwnerRecovery();
     if (this.link.recoveryId || this.link.invalid) this.recovery.open(this.link.recoveryId);
     this.locale = this.link.locale ?? this.locale;
