@@ -134,15 +134,15 @@ test('sixty phones at one address opening a menu with 19 photos in the same inst
  assert.equal(answers.flat().length,1200);
 });
 
-test('only the withdrawn printed name can still reach the gate with its certificate',async t=>{
- const {ca}=await start(t);
+for(const staff of [false,true])test('the withdrawn printed name reaches the gate with staff routing '+(staff?'on':'off'),async t=>{
+ const {ca}=await start(t,false,staff);
  const accepted=(servername:string)=>new Promise<boolean>(resolve=>{
   const socket=connectTls({host:'127.0.0.1',port:8443,servername,ca});
   socket.once('secureConnect',()=>{resolve(true);socket.destroy();});
   socket.once('error',()=>resolve(false));
  });
  assert.equal(await accepted(withdrawn),true);
- assert.equal(await accepted(route.staffHostname),false);
+ assert.equal(await accepted(route.staffHostname),staff);
  assert.equal(await accepted(unknown),false);
 });
 

@@ -57,10 +57,10 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
   ...(o.guestOnly?[]:[`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }`]),
   `  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`,
  ]).join('\n');
- const retries=o.guestOnly?(o.retryNames??[]).map(name=>{
+ const retries=(o.retryNames??[]).map(name=>{
   if(!isHostname(name))throw new Error('invalid_gateway_options');
   return '  use_backend public_tls if { req.ssl_sni -m str '+name+' }\n';
- }).join(''):'';
+ }).join('');
  const backends=o.traffic?routes.map(r=>(['user','ops'] as const).map(kind=>`backend ${name(r,kind,'staff')}
   server venue ${r.address}:${r.port} maxconn 32
 backend ${name(r,kind,'public')}

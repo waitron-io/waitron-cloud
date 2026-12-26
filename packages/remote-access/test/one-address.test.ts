@@ -18,7 +18,7 @@ test('the rendered proxy keeps one address from taking every guest’s place',{t
   const output=result.stdout+result.stderr;for(const line of output.split('\n'))t.diagnostic(line);
   if(result.error)throw result.error;
   assert.equal(result.status,0,'the attack and the honest burst must pass');
-  assert.match(output,/^# pass 10$/m);assert.match(output,/^# fail 0$/m);assert.match(output,/^# skipped 0$/m);
+  assert.match(output,/^# pass 11$/m);assert.match(output,/^# fail 0$/m);assert.match(output,/^# skipped 0$/m);
  }finally{
   try{if(container)docker(['rm','--force',tag]);}finally{if(image)docker(['image','rm',tag]);}
  }

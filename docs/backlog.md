@@ -168,6 +168,13 @@ permissions, live qualification and independent alerts are open. The
 Snapshots remain unavailable in the delivered deployment and plan enforcement stays off
 until release qualification. Recheck active migration reservations before new database work.
 
+## Outside Dashboard access (A2407)
+
+Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
+forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
+Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
+downloads through the paired gateway. Several sources can still fill a venue’s 32 staff connections.
+
 ## Public customer menus (D643)
 
 In the 14 December Test Cloud rehearsals, both original links reached the spare
