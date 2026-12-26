@@ -20,6 +20,7 @@ import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
 import {ConnectController} from './connect-controller.ts';
+import {ConnectEmailController} from './connect-email-controller.ts';
 import {AccountSecurityController} from './account-security-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
@@ -39,7 +40,7 @@ import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
 export type Fields = {email: string; password: string};
 type PasskeyAddRequest = {accountId: string; app?: boolean};
-const emailRequestDocument = (path: string) => path === '/signup' || path === '/forgot-password';
+const emailRequestDocument = (path: string) => path === '/signup' || path === '/forgot-password' || path === '/connect-box';
 const operatorVenuesPath='/operator/venues';
 
 export class PortalApp {
@@ -87,6 +88,7 @@ export class PortalApp {
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
   readonly connect = new ConnectController(this, (...args) => this.#request(...args));
+  readonly connectEmail = new ConnectEmailController(this, (...args) => this.#request(...args));
   billing: BillingController;
   diagnostics: DiagnosticController;
   cloudActions:CloudActionsController;
@@ -228,6 +230,8 @@ export class PortalApp {
     // Fires when the browser gives up leaving, for instance on its Stop button. Without it, a reload frees the page.
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
     window.addEventListener('pageshow', event => {
+      // The record may have changed on the box's other pages.
+      if (event.persisted && this.path === '/connect-box') { location.reload(); return; }
       if (event.persisted) this.#leaving(false);
       void this.#returnEndedSetup();
       if (event.persisted) {
@@ -239,6 +243,8 @@ export class PortalApp {
     });
     this.installations.showRecovery(this.path==='/recover');
     this.draw(); void this.session.check();
+    // The new card shows its heading only after its first update.
+    if (this.path === '/connect-box') setTimeout(() => { void this.connectEmail.focus(); });
   }
   #capture() {
     const url = new URL(location.href);
@@ -257,6 +263,7 @@ export class PortalApp {
     if(url.pathname===operatorVenuesPath&&url.hash)
       history.replaceState({...history.state,operatorVenueId:link.operatorVenueId,operatorVenueLocale:link.locale},'');
     this.connect.open(setup && url.pathname === '/login' ? provedToken() : undefined);
+    this.connectEmail.open();
     if (link.requestId || link.invalid) this.pairing.open(link.requestId, pairingCode);
     if (url.pathname === '/connect' || url.pathname === '/login') {
       // Browsers may persist history state. The code stays in memory.
@@ -273,7 +280,7 @@ export class PortalApp {
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     // Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step.
-    const typed = this.path === '/login' && !!this.setupPairing && !this.connect.enrolling && (this.authenticator.pending || !!this.authenticator.challenge);
+    const typed = !!this.setupPairing && (this.path === '/login' ? !this.connect.enrolling && (this.authenticator.pending || !!this.authenticator.challenge) : this.connectEmail.busy);
     if (!typed) this.#resumeSetup(state);
     else if (state.kind === 'authenticated' && !this.#setupResumeAttempted) this.#tieUnsure = true;
     const signInAgain = this.connect.signInAgain(state);
@@ -349,7 +356,7 @@ export class PortalApp {
     this.#offerPasskeys();
   }
   #resumeSetup(state = this.session.state) {
-    if (this.path !== '/login' || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
+    if (!this.signInPage || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
       || state.enrollmentRequired || this.connect.enrolling || this.connect.tied || this.#setupResumeAttempted) return;
     this.#setupResumeAttempted = true;
     void this.returnToSetup(false, true);
@@ -378,6 +385,8 @@ export class PortalApp {
   get sessionPage() {
     return !!this.accountPage || ['/connect', '/recover', '/operator/actions',operatorVenuesPath].includes(this.path);
   }
+  /** The two pages where somebody signs in for a waiting box. */
+  get signInPage() { return this.path === '/login' || this.path === '/connect-box'; }
   get copy() { return translations[this.locale]; }
   get enrollmentPage() {
     const state = this.session.state;
@@ -392,7 +401,7 @@ export class PortalApp {
     return this.path;
   }
   get requiresTurnstile() {
-    return this.#turnstileEnabled && emailRequestDocument(this.path) && !this.completion && !this.link.invalid && !this.notice;
+    return this.#turnstileEnabled && emailRequestDocument(this.path) && !this.completion && !this.link.invalid && !this.notice && !this.connect.active && !this.connectEmail.sentTo;
   }
   get showTurnstile() {
     return this.requiresTurnstile && !this.waiting && !this.pending && !this.#pageHidden;
@@ -442,6 +451,7 @@ export class PortalApp {
       case 'staffEmailTitle': return this.session.waiting;
     }
     if (this.connect.stage) return this.connect.waiting;
+    if (this.path === '/connect-box') return this.connect.active ? this.connect.waiting : this.connectEmail.waiting;
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
@@ -502,7 +512,8 @@ export class PortalApp {
     if (this.path === '/login' && this.factorCodes.length) return c.factorCodesTitle;
     if (this.path === '/login' && this.authenticator.challenge) return 'recoveryRequired' in this.authenticator.challenge?c.factorRecovery:'emailRequired' in this.authenticator.challenge?(this.authenticator.proofKind==='recovery'&&!this.authenticator.challenge.rememberBrowserAllowed?c.factorRecovery:c.emailCheckTitle):c.factorTitle;
     if (this.connect.stage) return this.connect.title();
-    if (this.setupPairing && this.path === '/login') return c.pairSetupSignIn;
+    if (this.connectEmail.sentTo) return c.checkEmail;
+    if (this.setupPairing && this.signInPage) return c.pairSetupSignIn;
     if(this.path==='/operator/actions')return c.cloudActionsTitle;
     if(this.path===operatorVenuesPath){
       const venue=this.operatorVenues.venue;
@@ -528,8 +539,18 @@ export class PortalApp {
     // This carries only the operation IDs and language, never a code or a link's secret.
     saveEmailRequestReturn({path, pairingId: this.pairing.requestId, recoveryId: this.recovery.requestId, locale: this.locale});
   }
+  /** Always a full load, so that Cloudflare's script never shares a page with a password, the app's key or recovery codes. The tab's record carries everything. */
+  cross(path: string) {
+    this.readFields();
+    this.connectEmail.keepAddress();
+    location.assign(path);
+  }
   navigate(path: string, push = true) {
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
+    if (path === '/connect-box' || this.path === '/connect-box') {
+      if (push) this.cross(path); else location.reload();
+      return;
+    }
     if (!push && this.turnstileSiteKey && path === '/signup' && new URLSearchParams(location.hash.slice(1)).has('token')) {
       // An email link can arrive as a fragment change in the tab where the widget already ran.
       this.#carryEmailRequest(path);
@@ -652,7 +673,7 @@ export class PortalApp {
   /** Starting another attempt clears the last refusal. A field that is still wrong keeps its message. */
   #clearRefusal() {
     this.error = undefined;
-    if (this.path === '/login' && !this.enrollmentPage) {
+    if (this.signInPage && !this.enrollmentPage) {
       this.passkeys.error = undefined;
       if (!this.authenticator.requiredField) this.authenticator.error = undefined;
     }
@@ -768,7 +789,7 @@ export class PortalApp {
   }
   async submit() {
     if (!this.pending) this.cancelling = false;
-    if (this.path === '/login' && this.#setupEnded && !await this.#returnEndedSetup(true)) return;
+    if (this.signInPage && this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){const route=this.#route;this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery(route);return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
@@ -776,9 +797,9 @@ export class PortalApp {
     if(this.path==='/recover'){await this.inspectRecovery();return;}
     if (this.accountPage || this.enrollmentPage) return;
     if (this.path === '/connect') { await this.submitPairing(); return; }
-    if (this.pending || this.waiting || (this.path === '/login' && this.passkeys.pending)) return;
+    if (this.pending || this.waiting || (this.signInPage && this.passkeys.pending)) return;
     this.readFields(); this.errors = {}; this.error = undefined;
-    if (this.path === '/login') this.passkeys.fence();
+    if (this.signInPage) this.passkeys.fence();
     const f = this.fields;
     const emailNeeded = this.path === '/login' ? !this.connect.stage : !this.completion;
     const passwordNeeded = this.path === '/login' || this.completion;
@@ -788,6 +809,7 @@ export class PortalApp {
       this.errors.password = new TextEncoder().encode(f.password).length > 1024 ? 'passwordLong' : this.completion ? 'passwordHelp' : 'requiredPassword';
     if (Object.keys(this.errors).length) { this.draw(); this.#focusErrors(); return; }
     if (this.link.invalid || (this.path === '/reset-password' && !this.link.token)) return;
+    if (this.path === '/connect-box') { await this.connectEmail.ask(); return; }
     if (this.connect.stage) {
       if (this.#mayBeTied && !await this.settleTie()) return;
       const route = this.#route;
@@ -889,6 +911,7 @@ export class PortalApp {
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
+      if (this.path === '/connect-box') { forgetSetupPairingLink(); this.#leaving(true); location.replace('/login'); return false; }
       if (this.connect.active || this.connect.stage) this.error = 'connectTaken';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
@@ -925,6 +948,7 @@ export class PortalApp {
   /** The wait of today's passkey button, and of a step after the password that would first repeat the return. */
   get tieWaiting() {
     const {challenge} = this.authenticator;
+    if (this.path === '/connect-box') return this.connect.active || this.connectEmail.sentTo ? 0 : Math.max(this.connect.authorizeWaiting, this.passkeys.waiting);
     return this.path === '/login' && this.setupPairing && !this.connect.stage && (!challenge || challenge === this.#tieStep) ? this.connect.authorizeWaiting : 0;
   }
   /** An earlier sign-in may still hold the request when the return to the box failed, and Cloud then refuses every new one. True when a new one may go ahead; a return refused only for the moment is said in the caller's row instead.
@@ -1064,7 +1088,7 @@ export class PortalApp {
     if (!result) { if (!autofill && this.passkeys.error) this.#focusUnlessTyping(); return; }
     if (this.setupPairing) {
       // This session holds the request now, so only the return can be tried again, not another sign-in.
-      if (result === 'authenticated' && this.connect.stage) this.connect.tie(true);
+      if (result === 'authenticated' && (this.connect.stage || this.path === '/connect-box')) this.connect.tie(true);
       await this.returnToSetup(false, false, !this.connect.tied);
       return;
     }

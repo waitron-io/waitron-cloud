@@ -10,6 +10,7 @@ import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesSc
 import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
+import {connectEmailScreen} from './connect-email-screen.ts';
 import {codeFirstScreen, connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
 import {alertScreen} from './alert-screen.ts';
@@ -47,7 +48,7 @@ export function screen(app: PortalApp) {
     <wt-input name=${key} .label=${c[label]} .value=${app.fields[key]} .type=${type} .autocomplete=${autocomplete}
       .disabled=${app.pending||app.authenticator.pending} .required=${true} .error=${app.errors[key] ? c[app.errors[key]!] : ''}
       .passwordVisibility=${key === 'password' ? c : undefined}
-      @wt-change=${(event: CustomEvent<{value: string}>) => {app.fields[key] = event.detail.value; delete app.errors[key]; app.draw();}}>
+      @wt-change=${(event: CustomEvent<{value: string}>) => {app.fields[key] = event.detail.value; delete app.errors[key]; if (key === 'email') app.connectEmail.keepAddress(); app.draw();}}>
     </wt-input>`;
   const password = (label: keyof Copy = app.completion ? 'newPassword' : 'password') => field('password', label, 'password', app.completion ? 'new-password' : 'current-password');
   const signingIn = app.path === '/login' && !app.enrollmentPage;
@@ -59,7 +60,7 @@ export function screen(app: PortalApp) {
   const passkeyRefusal = returnRow === 'passkey' ? c[app.connect.returnError === 'limited' ? 'limited' : 'pairUnavailable']
     : signingIn && !returnRow && !refusal ? app.passkeys.error ? c[app.passkeys.error] as string : app.tieWaiting ? c[app.connect.returnError] : '' : '';
   // These pages have no code from the box to check, so they say only what happened.
-  const returnRefusal = c[app.authenticator.challenge || app.connect.stage ? app.connect.returnError : 'pairUnavailable'];
+  const returnRefusal = c[app.authenticator.challenge || app.connect.stage || app.path === '/connect-box' ? app.connect.returnError : 'pairUnavailable'];
   const refusalText = refusal === 'pairUnavailable' ? returnRefusal : refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
@@ -67,7 +68,7 @@ export function screen(app: PortalApp) {
   const browserCheckFailed = refusal === 'browserCheckFailed';
   const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}>${browserCheckFailed ? retryBrowserCheck(app, true) : nothing}<wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
     .loading=${app.pending} @click=${fn}>${app.pending ? c.wait : label}</wt-button></wt-form-actions>`;
-  const check = () => browserCheck(app, app.path === '/signup' ? 'signup' : 'password_reset', browserCheckFailed);
+  const check = () => browserCheck(app, app.path === '/signup' ? 'signup' : app.path === '/connect-box' ? 'email_code' : 'password_reset', browserCheckFailed);
   const retryLink = app.path === '/signup' ? '/signup' : '/forgot-password';
   const accountPage = app.accountPage;
   const state = app.session.state;
@@ -130,6 +131,8 @@ export function screen(app: PortalApp) {
   } else if(app.path==='/reset-password'&&app.ownerRecovery.stage!=='idle')content=ownerRecoveryScreen(app,redLine);
   else if (app.link.invalid || (app.path === '/reset-password' && !app.link.token)) {
     content = html`<p>${app.link.invalid ? c.linkUnavailable : c.missingLink}</p><nav>${link(retryLink, c.requestLink)} ${link('/login', c.login)}</nav>`;
+  } else if (app.path === '/connect-box') {
+    content = connectEmailScreen(app, redLine, () => field('email', 'email', 'email', 'email'), check);
   } else if (app.requested) {
     content = html`<p role="status">${c.emailSent}</p>
       ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}` : nothing}${check()}${action(c.resend)}
@@ -149,7 +152,7 @@ export function screen(app: PortalApp) {
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${content}
         ${refusalText && !refusalShown && !logoutError ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing && !app.connect.active ? html`${connectingWithCode(app) || app.connect.stage ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+        ${app.setupPairing && !app.connect.active ? html`${connectingWithCode(app) || app.connect.stage || app.path === '/connect-box' ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}

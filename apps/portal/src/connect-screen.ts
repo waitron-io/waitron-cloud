@@ -25,7 +25,7 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
   const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.forgot}</a>
     <button type="button" class="text-button" ?disabled=${busy} @click=${() => flow.signInAfresh()}>${c.changeEmail}</button></nav>` : nothing;
   if (flow.stage === 'choose') {
-    const refusal = redLine() || (app.error === 'pairUnavailable' && app.returnRow === 'passkey' ? c[flow.returnError] : sentence(app, keys.error));
+    const refusal = redLine() || passkeyRefusal(app);
     return html`${email}${keys.notice === 'passkeyCancelled' ? html`<p role="status">${c.passkeyCancelled}</p>` : nothing}
       <wt-form-actions class="in-place" stacked .error=${refusal}>
         <wt-button id="connect-passkey" variant="primary" .disabled=${limited} .loading=${keys.pending} @click=${() => { void flow.usePasskey(); }}>${c.passkeySignIn}</wt-button>
@@ -37,6 +37,12 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
     ${password()}${known || app.errors.password === 'passwordHelp' ? nothing : html`<p class="help">${c.passwordHelp}</p>`}
     <wt-form-actions class="in-place" .error=${redLine()}>${flow.offersPasskey ? html`<wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(false); }}>${c.connectAppBack}</wt-button>` : nothing}<wt-button id="submit" variant="primary" .disabled=${limited} .loading=${app.pending && !app.cancelling}
       @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>${ways}`;
+}
+/** What the row of a waiting box's passkey button says, also about the return to the box that follows it. */
+export function passkeyRefusal(app: PortalApp): string {
+  const {copy: c, connect, passkeys} = app;
+  if (app.error === 'pairUnavailable' && app.returnRow === 'passkey') return c[connect.returnError];
+  return passkeys.error ? sentence(app, passkeys.error) : app.path === '/connect-box' && !app.error && connect.authorizeWaiting ? c[connect.returnError] : '';
 }
 /** The account page's sentences send people to a list or settings that these pages lack, so a failure here says only what happened. */
 function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {

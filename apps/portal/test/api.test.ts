@@ -243,3 +243,24 @@ for (const path of ['/session', '/session/activity']) test(`${path} rejects malf
   }
   value={...session,enrollmentRequired:true};assert.equal((await accountRequest(path,path.endsWith('activity')?{}:undefined)).ok,true);
 });
+
+test('a sent code is accepted only with its token, its end and a wait of 0 to 60 whole seconds', async t => {
+  const good = {token: 't'.repeat(43), expiresAt: new Date().toISOString(), resendInSeconds: 60};
+  let status = 202, body: object = good;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body, {status}));
+  for (body of [good, {...good, resendInSeconds: 0}]) assert.deepEqual(await accountRequest('/email-code/request', {}), {ok: true, value: body});
+  for (body of [{...good, token: 't'}, {...good, expiresAt: 'soon'}, {...good, resendInSeconds: 61}, {...good, resendInSeconds: -1}, {...good, resendInSeconds: 1.5}, {...good, resendInSeconds: '60'}])
+    assert.equal((await accountRequest('/email-code/request', {})).ok, false, JSON.stringify(body));
+  body = good; status = 200;
+  assert.equal((await accountRequest('/email-code/request', {})).ok, false);
+});
+for (const [path, status, code, passes] of [
+  ['request', 400, 'browser_check_failed', true], ['request', 503, 'browser_check_failed', true], ['request', 429, 'signup_rate_limited', true],
+  ['request', 429, 'email_code_limited', true], ['request', 403, 'forbidden', true], ['request', 400, 'email_code_limited', false],
+  ['check', 429, 'email_code_limited', false], ['password', 400, 'browser_check_failed', false],
+] as const)
+  test(`${status} ${code} from /email-code/${path} ${passes ? 'reaches the page' : 'is not expected there'}`, async t => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({error: code}, {status}));
+    const result = await accountRequest('/email-code/' + path, {});
+    assert.equal(!result.ok && result.code, passes ? code : 'unexpected_response');
+  });

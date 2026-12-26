@@ -69,7 +69,8 @@ The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password
 and `/account` for sign-in settings. From Account, choose Venues (`/account/venues`),
 Remote access (`/account/remote-access`) or Billing (`/account/billing`, when available).
 Handover invitations open the public `/receive-business` page. Use `/connect` for
-pairing and `/recover` for snapshot recovery. `/report` and `/contact` are public and depend on
+pairing and `/recover` for snapshot recovery. `/connect-box` asks for the owner's email while a new
+box waits in the tab; without one it opens `/login`. `/report` and `/contact` are public and depend on
 [their settings](#report-and-contact-forms).
 Unknown paths still return 404, but browser requests receive a small English or Spanish
 error page chosen from `Accept-Language`, where Catalan, Galician and Basque count as Spanish. Rejected query strings and methods similarly

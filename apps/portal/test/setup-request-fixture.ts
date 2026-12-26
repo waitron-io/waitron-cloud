@@ -5,17 +5,18 @@ import {SetupPairingStore, SignupStore} from '@waitron-cloud/registration';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
 import {translations, type Locale} from '../src/locale.ts';
 import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
+import {siteverify} from './turnstile-fixture.ts';
 
 export const password = 'A synthetic setup owner password';
 export const redirectUri = 'https://box.example.test/cloud/pairing/callback';
 
 /** An account with only a password, and a box that can ask to be connected. */
-export async function setup(t: {after(fn: () => Promise<void>): void}, {requireEnrollment = false, locale = 'en' as Locale} = {}) {
+export async function setup(t: {after(fn: () => Promise<void>): void}, {requireEnrollment = false, locale = 'en' as Locale, browserCheck = false} = {}) {
   const c = translations[locale];
   const publicKey = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
   const f = await startPortalFixture(undefined, undefined,
     {keys: {activeKeyId: 'browser', keys: {browser: 'ac'.repeat(32)}}, policy: emailLoginPolicy},
-    undefined, requireEnrollment, undefined, undefined, undefined, undefined, {publicKey, redirectUri});
+    undefined, requireEnrollment, undefined, undefined, undefined, undefined, {publicKey, redirectUri}, browserCheck ? siteverify : undefined);
   t.after(() => f.close());
   const email = `hour-${randomUUID()}@example.test`, signup = new SignupStore(f.db.pool, f.db.outbox);
   await signup.request(email);

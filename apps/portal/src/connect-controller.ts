@@ -57,7 +57,7 @@ export class ConnectController {
   /** The pages that give the account its first passkey or app, and connect the box with it, or retry the return after a confirmed sign-in. */
   get active() {
     const app = this.#app;
-    return app.path === '/login' && !!app.setupPairing && (this.tied
+    return app.signInPage && !!app.setupPairing && (this.tied
       || app.enrollmentPage && !app.actionProof?.status?.methods.some(method => method !== 'email'));
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
@@ -172,7 +172,7 @@ export class ConnectController {
   async usePasskey() {
     const app = this.#app;
     await app.signInWithPasskey();
-    if (this.stage !== 'choose' || app.passkeys.notice !== 'passkeyCancelled') return;
+    if (this.stage !== 'choose' && app.path !== '/connect-box' || app.passkeys.notice !== 'passkeyCancelled') return;
     const button = app.root.querySelector<WtButton>('#connect-passkey');
     await button?.updateComplete;
     button?.focus();
