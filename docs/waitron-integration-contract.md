@@ -3825,6 +3825,7 @@ interface BillView {
   tips: { percents: number[] } | null;   // null: the venue takes no tips
   printed: boolean;                 // Proposed: staff have printed the bill for payment; see "Paying"
   payments: PaymentView[];          // this phone's own
+  link?: string;                    // not built in the box yet: the key of a "bill link"; see "The visitor's pass"
 }
 interface DishView {
   lineId: string; name: string; choices: string[];
@@ -4359,7 +4360,7 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 
 | | Table visit | Order's key |
 | --- | --- | --- |
-| Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
+| Opened by | `POST /_order/api/visits` with the code from the table's link, or (not built in the box yet) with a [bill link](#bill-link) | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
 | Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill, its table's name and the number of guests there, never the other bills there | That order |
 | Can do | Order, see and take back its own [waiting order](#an-order-that-waits-for-staff), change, call, split and pay there | Pay, stop paying, cancel |
 | Belongs to | The party at the table when the visit was opened, the same for either code of joined tables. If the table was free or counted as free (below), **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
@@ -4437,7 +4438,13 @@ first order or payment.
   finished.
 - A table code is at least 128 random bits, 22 to 43 characters of `A–Z a–z 0–9 _ -`. A pass is 16 to 512 characters of the
   same set and `.`.
-- Codes, keys and passes are never written to a log at either end. Pages send `Referrer-Policy: no-referrer`.
+- <a id="bill-link"></a>**The box does not make or open a bill link yet** (A2457; watcher, 26 December 2026). `/_order/o/<billLink>` will open the table page for one open bill
+  on another guest's phone, and `POST /_order/api/visits` will accept the link's key in place of a table code. The key is signed by the box: 88 characters, a dot
+  and 43 characters, of the same set as a pass. An order's key has 22 before the dot, so the two cannot be confused.
+  - The box will send it as `link` in a bill, in some replies only. Cloud passes it on and never logs or keeps it.
+  - It does not work while the bill is closed, once the table codes are replaced, or from 12 hours after the first guest's scan.
+    The box then answers `visits` with `401 pass.invalid`.
+- Codes, keys, bill links and passes are never written to a log at either end. Pages send `Referrer-Policy: no-referrer`.
 
 ### Another website cannot act for a guest
 
@@ -4572,7 +4579,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | --- | --- | --- | --- | --- |
 | `GET /_order/collect` | Anyone | – | Page | Passes on; may share for 60 s |
 | `GET /_order/t/<tableCode>` | Anyone | – | Page, the same for every code | Passes on |
-| `GET /_order/o/<orderKey>` | Anyone | – | Page, the same for every key | Passes on |
+| `GET /_order/o/<orderKey>` | Anyone | – | Page, the same for every order's key. Not built in the box yet: the table page for a [bill link](#bill-link) | Passes on |
 | `GET /_order/back/<paymentId>` | Anyone | – | Page | Passes on |
 | `GET /_order/api/live/<place>` | Anyone | – | `Live` | Passes on; shares for 5 s |
 | `GET /_order/api/menu/<menuVersionId>/<language>` | Anyone | – | `CustomerMenuSnapshot` | Passes on; shares for 60 s |
@@ -4580,7 +4587,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `GET /_order/api/table` | Visit | – | `TableView` | Passes on |
 | `GET /_order/api/table/<billId>` | Visit | – | `TableView` with `bill` | Passes on |
 | `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined}` | Passes on |
-| `POST /_order/api/visits` | Anyone with a code | `{tableCode}` | `{pass, endsAt, table}` | Passes on |
+| `POST /_order/api/visits` | Anyone with a code, or (not built in the box yet) a [bill link](#bill-link) | `{tableCode}` for a code | `{pass, endsAt, table}` | Passes on |
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
 | `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
