@@ -116,17 +116,17 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
 });
 
-for (const [locale, expected] of [
- ['es-ES', ''],
- ['es-ES', 'El servidor no pudo cerrar los pedidos 2, 4, 6, 8 y 3 más'],
- ['en-GB', 'The box could not close orders 2, 4, 6, 8 and 3 more'],
+for (const [locale, stuckOrders, expected] of [
+ ['es-ES', null, ''],
+ ['es-ES', {numbers: [2, 4, 6, 8], more: 3}, 'El servidor no pudo cerrar los pedidos 2, 4, 6, 8 y 3 más'],
+ ['en-GB', {numbers: [42], more: 0}, 'The box could not close order 42 at the end of the day.'],
 ] as const) test('signed report totals deliver once without a detached report ' + (expected || 'without missing bills'), async t => {
  const f = await relayFixture();
  t.after(() => f.close());
  const venue = await f.venue();
  await f.enablePaid(venue);
  const report = dailyReportTotals({...venue.body, locale});
- const body = expected ? {...report, facts: {...report.facts, stuckOrders: {numbers: [2, 4, 6, 8], more: 3}}} : report;
+ const body = stuckOrders ? {...report, facts: {...report.facts, stuckOrders}} : report;
  const envelope = venue.proof('email-submit', body);
  const first = await f.request('submit', envelope);
  assert.equal(first.status, 202, first.text);
@@ -179,7 +179,8 @@ test('invalid signed report totals do not queue', async t => {
   ['signed proof alone', venue.proof('email-submit', {...body, report: uploaded.report})],
   ['detached report alone', {...venue.proof('email-submit', body), ...detached}, 'invalid_input'],
   ...[null, {}, {numbers: [1]}, {numbers: [1], more: 0, note: 'extra'},
-   {numbers: [1], more: 1}, {numbers: [1], more: -1}, {numbers: [1], more: 0.1},
+   {numbers: [1], more: 1}, {numbers: '1', more: 0},
+   {numbers: [1, 2, 3, 4], more: -1}, {numbers: [1, 2, 3, 4], more: 0.1},
    ...[[], [0], [1.5], [1, 1], [2, 1], [1, 2, 3, 4, 5], [2 ** 53]].map(numbers => ({numbers, more: 0})),
   ].map(stuckOrders => [JSON.stringify(stuckOrders), signTotals({...body.facts, stuckOrders})] as const),
   ['missing total', signTotals({...body.facts, totals: missingGross})],

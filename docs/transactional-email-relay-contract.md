@@ -112,7 +112,8 @@ Send the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
 Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
 `id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
-`collectionMail: true` ([collection emails](#collection-order-emails)).
+`collectionMail: true` ([collection emails](#collection-order-emails)) and
+`dailyReportStuckOrders: true` ([daily reports](#daily-reports-and-invoices)).
 The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
@@ -394,11 +395,11 @@ upgrade the HTTP API before the box starts sending these classes. A new alert
 code such as `backup.overdue` or `backup.resumed` needs no migration of its own.
 Apply any that the release brings, then use the same order before a box sends the
 code. The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
-Before rolling workers back, stop sending classes or codes the old workers cannot
+Before rolling workers back, stop sending classes, codes or fields the old workers cannot
 read and let their queued messages finish or cancel them. An older worker can fail
 such a message as `payload_unavailable` after admission has charged for it. An
-older API returns `400 invalid_message` for classes or codes it cannot read before
-charging allowance. Check each new class or code against the synthetic test inbox
+older API returns `400 invalid_message` for classes, codes or fields it cannot read before
+charging allowance. Check each new class, code or field against the synthetic test inbox
 before widening use.
 
 ### Paid venue notices in Test Cloud
@@ -548,11 +549,18 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
 | `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
 
+Upgrade the workers before the API. An older API refuses `stuckOrders` with
+`400 invalid_message` before charging. Drain reports containing it before rolling
+workers back.
+
 When `emailRelay.grant.dailyReportStuckOrders` is true and the box could not close
 orders for that day, include `facts.stuckOrders`. Send the lowest four order numbers
 (or all if fewer) as `numbers` in strictly increasing order and the remaining count
 as `more`. Use positive safe integers for numbers and a nonnegative safe integer
-for the count. Otherwise omit the field. Keep the same facts when retrying a message.
+for the count. Otherwise omit the field. After an uncertain reply keep the same facts
+and message ID. If an older API explicitly refuses the first submission with
+`400 invalid_message`, retry without `stuckOrders` under the same ID. A refusal
+on a later attempt does not settle an earlier uncertain one.
 
 Keep invoices within 1,572,864 bytes, including the envelope. Daily reports,
 other submits, status and cancel keep the 16,384-byte limit. The request reader
