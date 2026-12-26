@@ -143,7 +143,7 @@ export function screen(app: PortalApp) {
     content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.create)}`;
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
-    ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
+    ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${app.path === '/signup' ? c.loginLink + ' ' : nothing}${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   const form = html`<form class=${app.path === '/reset-password' ? 'password-reset' : nothing} novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>

@@ -209,6 +209,29 @@ test('a forgotten password after the emailed code loads its page with the browse
   await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
 });
 
+for (const [locale, question, signIn] of [['en', 'Already have an account?', 'Sign in'], ['es', '¿Ya tienes una cuenta?', 'Inicia sesión']] as const)
+  test(`${locale}: the page for a forgotten password offers the sign-in link alone, with or without a box, and sign-up asks its question`, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({locale}), c = translations[locale];
+    page.setDefaultTimeout(3000);
+    await servePortal(page, () => false, true);
+    await page.route('**/api/account/email-code/check', route => route.fulfill({json: {email: 'ana@example.test', account: true, passkey: false}}));
+    const line = async (heading: string) => {
+      await page.getByRole('heading', {name: heading, exact: true}).waitFor();
+      return (await page.locator('main p').filter({has: page.getByRole('link', {name: signIn, exact: true})}).innerText()).trim();
+    };
+    await page.goto('https://portal.test/forgot-password');
+    assert.equal(await line(c.forgot), signIn);
+    await page.goto('https://portal.test/signup');
+    assert.equal(await line(c.signup), `${question} ${signIn}`);
+    await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
+      + '#email_token=' + 't'.repeat(43));
+    await page.getByRole('link', {name: c.forgot, exact: true}).click();
+    await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+    assert.equal(await line(c.forgot), signIn);
+  });
+
 test('an address whose page for a forgotten password never loaded is not filled in on a later visit', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
