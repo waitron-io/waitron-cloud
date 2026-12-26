@@ -58,7 +58,7 @@ export function screen(app: PortalApp) {
     ?? (app.path === '/connect' && !app.pairing.codeError && !app.pairing.businessError ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
   const passkeyRefusal = returnRow === 'passkey' ? c[app.connect.returnError === 'limited' ? 'limited' : 'pairUnavailable']
-    : signingIn && !returnRow && !refusal ? app.passkeys.error ? c[app.passkeys.error] as string : app.tieWaiting ? c.limited : '' : '';
+    : signingIn && !returnRow && !refusal ? app.passkeys.error ? c[app.passkeys.error] as string : app.tieWaiting ? c[app.connect.returnError] : '' : '';
   // These pages have no code from the box to check, so they say only what happened.
   const returnRefusal = c[app.authenticator.challenge || app.connect.stage ? app.connect.returnError : 'pairUnavailable'];
   const refusalText = refusal === 'pairUnavailable' ? returnRefusal : refusal ? c[refusal] as string : '';

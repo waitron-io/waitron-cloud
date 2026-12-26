@@ -277,21 +277,23 @@ test('on the ordinary sign-in, after a wrong password the passkey says its own d
   assert.deepEqual(calls, ['/login', '/pairing/authorize', '/pairing/authorize']);
 });
 
-test('on the ordinary sign-in, a limit on the first return, and on the one after a reload, is said by the passkey', async t => {
-  const {page, url, c} = await atKnownAccount(t, {passkey: true});
-  await page.goto(url.split('#')[0]!);
-  await page.locator('input[name=email]').waitFor();
-  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(3)), {times: 2});
-  await press(page, c.passkeySignIn);
-  await page.getByText(c.cooldown, {exact: false}).waitFor();
-  assert.deepEqual([await passkeyRow(page), await redLines(page)], [[c.limited], [c.limited]]);
-  await redLineFocused(page);
-  await page.reload();
-  await page.getByText(c.cooldown, {exact: false}).waitFor();
-  assert.deepEqual([await passkeyRow(page), await redLines(page), await page.evaluate(() => !!document.activeElement?.shadowRoot?.activeElement?.hasAttribute('data-error'))], [[c.limited], [c.limited], false]);
-  await press(page, c.passkeySignIn);
-  assert.ok((await returned(page)).get('code'));
-});
+for (const [name, status, first, next] of [['a limit', 429, 'limited', 'limited'], ['a busy service', 503, 'pairUnavailable', 'requestFailed']] as const)
+  test(`on the ordinary sign-in, ${name} on the first return, and on the one after a reload, is said by the passkey`, async t => {
+    const {page, url, c} = await atKnownAccount(t, {passkey: true});
+    await page.goto(url.split('#')[0]!);
+    await page.locator('input[name=email]').waitFor();
+    await page.route('**/pairing/authorize', route => route.fulfill({...tooMany(3), status}), {times: 2});
+    const pressed = c[first], reloaded = c[next];
+    await press(page, c.passkeySignIn);
+    await page.getByText(c.cooldown, {exact: false}).waitFor();
+    assert.deepEqual([await passkeyRow(page), await redLines(page)], [[pressed], [pressed]]);
+    await redLineFocused(page);
+    await page.reload();
+    await page.getByText(c.cooldown, {exact: false}).waitFor();
+    assert.deepEqual([await passkeyRow(page), await redLines(page), await page.evaluate(() => !!document.activeElement?.shadowRoot?.activeElement?.hasAttribute('data-error'))], [[reloaded], [reloaded], false]);
+    await press(page, c.passkeySignIn);
+    assert.ok((await returned(page)).get('code'));
+  });
 
 for (const [name, seconds] of [['a limit', 4], ['a dropout', 0], ['a service that is down', 0]] as const)
   test(`on the password page, ${name} on the repeated return says so and keeps the password, and the next press reaches the box`, async t => {
