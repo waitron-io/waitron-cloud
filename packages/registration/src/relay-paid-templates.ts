@@ -66,7 +66,7 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
   if (privacyEmail || privacyNoticeUrl) {
    notice.push(copy.privacy(body.displayName) + (privacy.taxRecord ? copy.taxRecord : '') + '.\n',
     copy.addressSearch, '\n' + copy.contact + ': ');
-   if (privacyEmail) notice.push({label: privacyEmail, url: 'mailto:' + privacyEmail});
+   if (privacyEmail) notice.push({label: privacyEmail, url: 'mailto:' + encodeURIComponent(privacyEmail).replace('%40', '@')});
    if (privacyEmail && privacyNoticeUrl) notice.push(', ');
    if (privacyNoticeUrl) notice.push({label: privacyNoticeUrl, url: privacyNoticeUrl});
   }

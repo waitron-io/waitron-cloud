@@ -167,7 +167,7 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 - Add Catalan (`ca-ES`), Valencian (`ca-ES-valencia`), Galician (`gl-ES`) and Basque (`eu-ES`)
   to invoice emails. For invoices, Cloud accepts English and Spanish codes (`relayBody` in
   `packages/registration/src/relay-payload.ts`).
-  Accept each new code and translate the subject, message, duplicate label, privacy notice
+  Accept each new code and translate the subject, heading, duplicate label, privacy notice
   and “View order” label (`invoiceCopy` in `packages/registration/src/relay-paid-templates.ts`),
   then have `relayInvoice` choose it. Once each template is ready,
   have the Waitron box request the invoice’s own language instead of Spanish. Check that the

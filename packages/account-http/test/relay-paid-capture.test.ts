@@ -529,7 +529,6 @@ async function collection(t: test.TestContext, bounds = {}) {
   const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
   const get = async (route: string) => (await fetch(inbox + route, {signal: AbortSignal.timeout(15000)})).json();
   const {messages} = await get('messages?limit=1000') as {messages: Summary[]};
-  // SMTP ends each line with CRLF, and ends a message without attachments with one more line break.
   return async ({messageId}: {messageId: string}) => {
    const found = messages.filter(mail => mail.MessageID === messageId + '@relay.example.test');
    assert.equal(found.length, 1, messageId);
@@ -550,15 +549,25 @@ test('a receipt links to its collection order in both versions of the email, onc
  assert.deepEqual(await c.submit(english), [200, 'accepted']);
  assert.equal(await c.charged(), 3);
 
- const sentence = 'Attached is simplified invoice A/1 for €12.34. Café Norte';
- const files = ['A-1.pdf'];
- assert.deepEqual(await mail(plain), {subject: 'Simplified invoice A/1', text: sentence, html: '', files});
- assert.deepEqual(await mail(english), {subject: 'Simplified invoice A/1', text: `${sentence}\n\nView order: ${orderUrl}`,
-  html: `<p style="white-space:pre-wrap">${sentence}</p><p><a href="${orderUrl}">View order</a></p>`, files});
- const frase = 'Adjuntamos la factura simplificada A/1, de 12,34\u00a0€. Café Norte';
- assert.deepEqual(await mail(spanish), {subject: 'Factura simplificada A/1', text: `${frase}\n\nVer pedido: ${orderUrl}`,
-  html: `<p style="white-space:pre-wrap">${frase}</p><p><a href="${orderUrl}">Ver pedido</a></p>`, files});
+ const unlinked = await mail(plain);
+ assertPlainReceipt(unlinked, 'no order');
+ for (const [message, subject, amount, action] of [
+  [english, 'Simplified invoice A/1', '€12.34', 'View order'],
+  [spanish, 'Factura simplificada A/1', '12,34 €', 'Ver pedido'],
+ ] as const) {
+  const {html, ...rest} = await mail(message);
+  assert.deepEqual(rest, {subject, text: 'Café Norte\n' + subject + '\nTotal\n' + amount + '\n\n' + action + ':\n' + orderUrl, files: ['A-1.pdf']});
+  assert.deepEqual(html.match(/href="[^"]*"/g), ['href="' + orderUrl + '"']);
+  assert.ok(html.includes('>' + action + '</a>'));
+  assert.ok(html.includes('>Café Norte</h2>') && html.includes('>' + subject + '</h3>') && html.includes('>' + amount + '</strong>'));
+ }
 });
+
+function assertPlainReceipt({html, ...rest}: {html: string; subject: string; text: string; files: string[]}, label: string) {
+ assert.deepEqual(rest, {subject: 'Simplified invoice A/1', text: 'Café Norte\nSimplified invoice A/1\nTotal\n€12.34', files: ['A-1.pdf']}, label);
+ assert.match(html, />Café Norte<\/h2>.*>Simplified invoice A\/1<\/h3>.*>€12\.34<\/strong>/s, label);
+ assert.doesNotMatch(html, /href|https?:|_order|View order/i, label);
+}
 
 test('a receipt with a link outside the venue’s own order address arrives without it', async t => {
  const c = await collection(t);
@@ -583,8 +592,7 @@ test('a receipt with a link outside the venue’s own order address arrives with
  assert.deepEqual(await c.submit(receipts[1]![1]), [200, 'queued']);
  const mail = await c.deliver();
  for (const [label, message] of receipts) {
-  assert.deepEqual(await mail(message), {subject: 'Simplified invoice A/1',
-   text: 'Attached is simplified invoice A/1 for €12.34. Café Norte', html: '', files: ['A-1.pdf']}, label);
+  assertPlainReceipt(await mail(message), label);
  }
 });
 
@@ -606,7 +614,10 @@ test('Ready names the order in the customer’s language and refuses anything el
  assert.equal(await c.charged(), 4);
  const mail = await c.deliver();
  for (const {subject, message} of sent) {
-  assert.deepEqual(await mail(message), {subject, text: subject + '\nCafé Norte\n', html: '', files: []});
+  const {html, ...rest} = await mail(message);
+  assert.deepEqual(rest, {subject, text: subject + '\nCafé Norte', files: []});
+  assert.match(html, />Café Norte<\/h2>.*>42<\/strong>/s);
+  assert.doesNotMatch(html, /href|https?:/i);
  }
 });
 

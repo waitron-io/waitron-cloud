@@ -608,7 +608,7 @@ test('paid notices reject misplaced links and malformed facts', () => {
   }
 });
 
-test('paid report renders only the five signed totals and the verified dated download', () => {
+test('paid report renders only the five signed totals and the verified dated link', () => {
  const body = dailyReportTotals({...common, locale: 'en-GB', token: ''});
  const managementOrigin = 'https://manage.example.test';
  const link = managementOrigin + '/sales/daily-report/2026-11-29';
@@ -654,6 +654,25 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
  assert.match(rendered.text, /privacy@example\.test/);
  assert.deepEqual(rendered.attachments, [{filename: 'A-1.pdf', contentType: 'application/pdf',
   content: Buffer.from('%PDF-1.7 synthetic attachment')}]);
+});
+
+test('privacy contact punctuation stays in the mailbox and outside the next link', () => {
+ const {body, detached} = invoice({...common, locale: 'en-GB', token: ''});
+ const privacy = {...body.facts.privacy, privacyEmail: 'desk?cc=x&y@example.test'};
+ const rendered = relayTemplate({...body, facts: {...body.facts, privacy}, detached, managementOrigin: 'https://manage.example.test'});
+ assert.ok(rendered.html!.includes('href="mailto:desk%3Fcc%3Dx%26y@example.test"'));
+ assert.ok(rendered.text.endsWith('desk?cc=x&y@example.test, https://privacy.example.test'));
+});
+
+test('a full correction shows a single privacy contact but a simplified correction omits it', () => {
+ const {body, detached} = invoice({...common, locale: 'en-GB', token: ''});
+ const privacy = {privacyEmail: 'desk@example.test', privacyNoticeUrl: null, taxRecord: false};
+ const render = (invoiceType: 'R1' | 'R5') => relayTemplate({...body, facts: {...body.facts, privacy, invoiceType},
+  detached, managementOrigin: 'https://manage.example.test'});
+ const full = render('R1'), simplified = render('R5');
+ assert.ok(full.text.endsWith('more information: desk@example.test'));
+ assert.doesNotMatch(full.text + full.html, /Tax Agency/);
+ assert.doesNotMatch(simplified.text + simplified.html, /Data protection|desk@example\.test/);
 });
 
 test('the summary keeps the venue label on one line and escapes it in HTML', () => {
@@ -704,9 +723,14 @@ test('the original simplified invoice omits the copy badge and personal details'
 });
 
 test('Ready highlights the pickup number in the guest language', () => {
- for (const [locale, label] of [['en','Your number'], ['es','Tu número'], ['ca','El teu número'], ['gl','O teu número']] as const) {
+ for (const [locale, label, title] of [
+  ['en', 'Your number', 'Your order is ready'], ['es', 'Tu número', 'Tu pedido está listo'],
+  ['ca', 'El teu número', 'La teva comanda està a punt'], ['gl', 'O teu número', 'O teu pedido está listo'],
+ ] as const) {
   const ready = relayTemplate({...common, version: 2, class: 'collection_ready', locale,
    facts: {orderNumber: 42}, managementOrigin: 'https://manage.example.test'});
+  assert.ok(ready.html!.includes('lang="' + locale + '"'));
+  assert.ok(ready.html!.includes('>' + title + '</h3>'));
   assert.match(ready.subject, /42/);
   assert.equal(ready.text, ready.subject + '\nCafe Norte');
   assert.ok(ready.html?.includes(label + '<br><strong'));

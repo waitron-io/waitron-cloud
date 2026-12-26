@@ -556,8 +556,8 @@ just for the request body. If the deadline expires, the reader returns
 hash on submit, replay and before handoff. The queue clears ciphertext when
 delivery reaches a terminal state.
 
-The daily email shows payments received, deferred payments, tips, bills closed
-(count and total) and gross sales. It always includes the verified dated link.
+The daily email shows gross sales first, then bills closed (count and total),
+payments received, tips and deferred payments. It always includes the verified dated link.
 The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time
 someone opens it.
@@ -589,10 +589,13 @@ encrypted queue, so a nearly full queue can answer `429 rate_limited` to an invo
 that would just fit without one. An exact retry still matches the first submit. The
 worker checks the address’s shape again before sending.
 
-With a link, the plain text ends in “View order” or “Ver pedido” and the address,
-and a formatted version shows those words as the link. Without one, the invoice
-has no formatted version. The `collection_ready` email is plain text: its subject,
-then `displayName`.
+Cloud sends both plain text and HTML for invoices and `collection_ready`.
+When Cloud keeps your order link, the invoice shows “View order” or “Ver pedido”
+below the total. The plain text gives the address and the HTML shows a button.
+Any privacy notice follows the link. Without a link, both versions omit the order action.
+
+For `collection_ready`, the plain text repeats the subject followed by `displayName`.
+The HTML highlights the pickup number under the venue name and the ready message.
 
 Once an installation’s grant has used half of its hourly limit, rounded down, on any
 mail, Cloud refuses new `collection_ready` messages with `429 rate_limited`, so

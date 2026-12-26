@@ -10,8 +10,8 @@ keeps publication there and dependency updates here.
 Cloud's [Dependabot configuration](../.github/dependabot.yml) checks
 `@waitron-io/ui-core` and `@waitron-io/contract` every day at 06:00 UTC, including
 weekends. For signing-package updates, follow [the signing-package steps](#prepare-private-signing-packages-for-disposable-tests). The root
-pnpm workspace contains `apps/portal`, `packages/ui-smoke` and their shared
-lockfile, so one update can keep both consumers on the same release.
+pnpm workspace contains `apps/portal`, `packages/ui-smoke`, `packages/registration` and their shared
+lockfile, so one update can keep all consumers on the same release.
 
 Dependabot uses Cloud's existing package access grant through Manage Actions
 access. [GitHub supplies registry authentication from that grant](https://docs.github.com/en/code-security/concepts/supply-chain-security/automatic-dependabot-access-to-github-registries).
@@ -28,8 +28,8 @@ Before merging:
    `pnpm view` delegates to npm and does not run pnpm’s token helper; use the
    authenticated installation below to inspect the package.
 2. Confirm that `apps/portal/package.json`, `packages/ui-smoke/package.json`
-   and both lockfile entries use the same release. The smoke test compares
-   both exact manifest versions with the installed package.
+   `packages/registration/package.json` and their lockfile entries use the same release. The smoke test compares
+   all three exact manifest versions with the installed package.
 3. Update the smoke test's reviewed source-commit expectation while retaining
    its assertions and browser checks. Version checks read the consumer manifests.
 4. Update the reviewed tarball URL and integrity in
@@ -205,7 +205,7 @@ It does not need your personal credential.
 ## Verify the consumer
 
 Cloud pins `@waitron-io/ui-core@0.2.177` and Lit `3.3.3` in `apps/portal`,
-`packages/ui-smoke` and the workspace lockfile. Install from that lockfile,
+`packages/ui-smoke` and the workspace lockfile. The registration package pins the same UI release for email. Install from that lockfile,
 then run:
 
 ```sh
@@ -214,7 +214,7 @@ pnpm test:ui
 pnpm typecheck
 ```
 
-The test checks both exact consumer versions against the installed version and the
+The test checks all three exact consumer versions against the installed version and the
 reviewed Waitron source commit, bundles
 from installed JavaScript, renders controls in Chromium and verifies input names,
 autocomplete, button interaction and light/dark tokens. Its declaration check keeps
@@ -234,7 +234,7 @@ package-read token.
 
 Use the [automatic update review steps](#review-automatic-dependency-updates)
 when Dependabot opens an upgrade PR. If you prepare an update manually, keep
-both consumers and the lockfile on the same verified release and follow those
+all three consumers and the lockfile on the same verified release and follow those
 same review steps.
 
 References: [GitHub's npm registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry),
