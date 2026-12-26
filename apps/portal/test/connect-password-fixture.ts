@@ -23,7 +23,7 @@ export const kept = (page: Page) => page.evaluate(() => [location.href, JSON.str
 export async function onlyInRecord(page: Page, token: string, email: string) {
   assert.deepEqual([(await kept(page)).includes(token), (await readRecord(page))?.email, (await outsideRecord(page)).includes(email)], [false, email, false]);
 }
-/** The address is in the record alone while the box waits, and nowhere once the box is forgotten. */
+/** Once the box is forgotten, the address is nowhere in the tab. */
 export async function forgotten(page: Page, origin: string, email: string) {
   await page.goto(origin + '/app.css');
   assert.equal((await kept(page)).includes(email), false);

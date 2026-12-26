@@ -92,7 +92,7 @@ export interface SetupRecord extends SetupPairingLink {
 }
 
 /** A bad optional field is dropped alone. */
-function validSetupRecord(value: {[Key in keyof SetupRecord]?: unknown} | null): SetupRecord | undefined {
+function validSetupRecord(value: Partial<Record<keyof SetupRecord, unknown>> | null): SetupRecord | undefined {
   const {requestId, state, codeChallenge, expiresAt, box, email, locale, token, step, resendAt} = value ?? {};
   const link = {requestId, state, codeChallenge} as Partial<SetupPairingLink>;
   if (!validSetupPairingLink(link) || typeof expiresAt !== 'number') return;
@@ -114,7 +114,7 @@ function saveSetupRecord(record: SetupRecord) {
   catch { /* The current page can still sign in. */ }
 }
 /** An undefined field is removed. Without a waiting box nothing is kept. */
-export function changeSetupRecord(changes: {[Key in Exclude<keyof SetupRecord, keyof SetupPairingLink>]?: SetupRecord[Key] | undefined}) {
+export function changeSetupRecord(changes: {[Key in keyof Omit<SetupRecord, keyof SetupPairingLink>]?: SetupRecord[Key] | undefined}) {
   const record = setupRecord(), changed = record && validSetupRecord({...record, ...changes});
   if (changed) saveSetupRecord(changed);
 }

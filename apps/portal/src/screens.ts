@@ -6,7 +6,7 @@ import {cloudActionsScreen} from './cloud-actions-screen.ts';
 import {operatorVenuesScreen} from './operator-venues-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {billingScreen} from './billing-screen.ts';
-import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen,connectingWithCode} from './authenticator-screen.ts';
+import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen} from './authenticator-screen.ts';
 import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
@@ -59,8 +59,9 @@ export function screen(app: PortalApp) {
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
   const passkeyRefusal = returnRow === 'passkey' ? c[app.connect.returnError === 'limited' ? 'limited' : 'pairUnavailable']
     : signingIn && !returnRow && !refusal ? app.passkeys.error ? c[app.passkeys.error] as string : app.tieWaiting ? c[app.connect.returnError] : '' : '';
-  // These pages have no code from the box to check, so they say only what happened.
-  const returnRefusal = c[app.authenticator.challenge || app.connect.stage || app.path === '/connect-box' ? app.connect.returnError : 'pairUnavailable'];
+  // These pages have no code from the box to check, so a refused return says only what happened. setupPairing is not asked: a request that somebody else took is already forgotten when its page says so.
+  const boxPage = !!app.authenticator.challenge || !!app.connect.stage || app.path === '/connect-box';
+  const returnRefusal = c[boxPage ? app.connect.returnError : 'pairUnavailable'];
   const refusalText = refusal === 'pairUnavailable' ? returnRefusal : refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
@@ -152,7 +153,7 @@ export function screen(app: PortalApp) {
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${content}
         ${refusalText && !refusalShown && !logoutError ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing && !app.connect.active ? html`${connectingWithCode(app) || app.connect.stage || app.path === '/connect-box' ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+        ${app.setupPairing && !app.connect.active ? html`${boxPage ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}

@@ -1,11 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir} from 'node:fs/promises';
-import axe from 'axe-core';
 import type {Page} from 'playwright';
 import {translations} from '../src/locale.ts';
-import {ana, asks, atBox, button, emailField, openBox} from './connect-box-fixture.ts';
-import {atKnownAccount, count, heading, holdPasskeys, press, redLines} from './connect-password-fixture.ts';
+import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connect-box-fixture.ts';
+import {atKnownAccount, count, heading, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup} from './setup-request-fixture.ts';
@@ -353,17 +351,8 @@ test('the ordinary sign-in that the browser brings back shows only the box that 
 });
 
 test('the page passes accessibility checks in both languages and themes, at both widths', async t => {
-  const kit = await setup(t), output = process.env.CONNECT_BOX_PICTURES;
-  if (output) await mkdir(output, {recursive: true});
-  for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
-    const {context, page} = await kit.open(await kit.f.browser.newContext({locale, colorScheme, viewport: {width, height: width === 390 ? 844 : 800}})), c = translations[locale];
-    await holdPasskeys(t, context, page);
-    const check = async (name: string) => {
-      if (output) await page.screenshot({path: `${output}/${name}-${locale}-${width}-${colorScheme}.png`});
-      await page.evaluate(axe.source);
-      assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map(({id}) => id)), [], `${name} ${locale} ${colorScheme} ${width}`);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    };
+  const kit = await setup(t);
+  await everyLook(t, kit, async (page, c, check) => {
     await openBox(page, (await kit.start()).authorizationUrl, {box: 'box-cfac', email: 'ana@elolivo.example'});
     await button(page, c.passkeySignIn).waitFor();
     await check('02');
@@ -375,6 +364,5 @@ test('the page passes accessibility checks in both languages and themes, at both
     await openBox(page, (await kit.start()).authorizationUrl, {});
     await button(page, c.passkeySignIn).waitFor({state: 'detached'});
     await check('02-no-name-no-passkeys');
-    await context.close();
-  }
+  });
 });

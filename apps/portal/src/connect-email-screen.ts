@@ -3,8 +3,7 @@ import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
 import type {PortalApp} from './app.ts';
-import {passkeyRefusal} from './connect-screen.ts';
-import {setupRecord} from './links.ts';
+import {boxPasskeyRefusal} from './connect-screen.ts';
 import {retryBrowserCheck} from './page-parts.ts';
 
 /** A sentence whose {placeholder} is bold. */
@@ -24,13 +23,12 @@ export function connectEmailScreen(app: PortalApp, redLine: () => string, email:
       flow.resendWaiting ? c.connectResendIn.replace('{seconds}', String(flow.resendWaiting)) : c.connectResend}</button>
       ${check()}${flow.sentAgain ? html`<p role="status">${c.connectCheckSpam}</p>` : nothing}
       <button type="button" class="text-button" ?disabled=${app.pending} @click=${() => flow.changeAddress()}>${c.changeEmail}</button></nav>`;
-  const {box} = setupRecord() ?? {};
-  return html`${box ? html`<p class="connect-box-name">${naming(c.connectBox, box)}</p>` : nothing}${email()}${check()}
+  return html`${flow.box ? html`<p class="connect-box-name">${naming(c.connectBox, flow.box)}</p>` : nothing}${email()}${check()}
     <wt-form-actions class="in-place" .error=${redLine()}>${app.error === 'browserCheckFailed' ? retryBrowserCheck(app, true) : nothing}<wt-button id="submit" variant="primary"
       .disabled=${busy || !!app.waiting || app.requiresTurnstile && !app.turnstileToken} .loading=${flow.asking} @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>
     <p class="separator"><span>${c.connectHaveAccount}</span></p>
     ${keys.notice === 'passkeyCancelled' ? html`<p role="status">${c.passkeyCancelled}</p>` : nothing}
-    <wt-form-actions class="in-place" stacked .error=${passkeyRefusal(app)}>
+    <wt-form-actions class="in-place" stacked .error=${boxPasskeyRefusal(app)}>
       ${keys.supported === false ? nothing : html`<wt-button id="connect-passkey" variant="secondary" .disabled=${busy || !!app.tieWaiting} .loading=${keys.pending} @click=${() => { void app.connect.usePasskey(); }}>${c.passkeySignIn}</wt-button>`}
       <wt-button variant="secondary" .disabled=${busy} @click=${() => app.cross('/login')}>${c.connectUsePassword}</wt-button>
     </wt-form-actions>`;

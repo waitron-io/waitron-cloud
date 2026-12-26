@@ -1,16 +1,17 @@
-import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import {normaliseCode, validCode} from './authenticator-controller.ts';
 import {changeSetupRecord, forgetEmailProof, setupRecord} from './links.ts';
-import {focusRedLine} from './page-parts.ts';
+import {focusControl, focusRedLine} from './page-parts.ts';
 
-export type SentCode = {token: string; expiresAt: string; resendInSeconds: number};
+type SentCode = {token: string; expiresAt: string; resendInSeconds: number};
 const secondsTo = (deadline: number) => Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
 
 /** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. */
 export class ConnectEmailController {
   asking = false;
+  /** The box's name, when its link gave one. */
+  box: string | undefined;
   /** The address that a code went to, while the page of that code shows. */
   sentTo = '';
   code = '';
@@ -39,12 +40,13 @@ export class ConnectEmailController {
     this.#opened++;
     this.asking = this.checking = false;
     this.#emptyCode();
+    this.box = record?.box;
     this.#token = record?.token;
     this.sentTo = record?.token && record.step && record.email || '';
     this.#resendFrom = performance.now() + (record?.resendAt ?? 0) - Date.now();
   }
   #emptyCode() { this.code = ''; this.codeError = undefined; this.resending = this.sentAgain = false; }
-  /** What stands in the field is there again after a reload, and on the box's other pages. */
+  /** A valid address in the field is there again after a reload, and on the box's other pages. */
   keepAddress() { if (this.#app.path === '/connect-box') changeSetupRecord({email: this.#app.fields.email}); }
   async ask() {
     const app = this.#app, again = !!this.sentTo, email = this.sentTo || app.fields.email, {locale, setupPairing} = app, opened = this.#opened;
@@ -135,11 +137,7 @@ export class ConnectEmailController {
     app.draw();
     void this.focus();
   }
-  async #focusField(name: string) {
-    const field = this.#app.root.querySelector<WtInput>(`wt-input[name=${name}]`);
-    await field?.updateComplete;
-    field?.focus();
-  }
+  #focusField(name: string) { return focusControl(this.#app.root, `wt-input[name=${name}]`); }
   /** The first empty field, otherwise the heading. */
   async focus() {
     const {fields, root} = this.#app, name = this.sentTo ? 'emailedCode' : 'email', value = this.sentTo ? this.code : fields.email;
