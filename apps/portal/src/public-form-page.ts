@@ -6,7 +6,7 @@ import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-textarea';
 import {validEmail} from './email.ts';
-import {captureLink} from './links.ts';
+import {captureLink, keepSetupLocale} from './links.ts';
 import {chooseLocale, translations, type Copy, type Locale} from './locale.ts';
 import {browserCheck, cooldown, focusRedLine, footLinks, pageHeader, retryBrowserCheck, type CheckedPage, type PublicForm} from './page-parts.ts';
 
@@ -65,6 +65,7 @@ export class PublicFormPage implements CheckedPage {
     this.turnstileUnavailable = false;
     if (this.#error === 'browserCheckFailed') this.#error = undefined;
     this.locale = locale;
+    keepSetupLocale();
     try { localStorage.setItem('cloud.locale', locale); } catch { /* The current tab still changes language. */ }
     this.draw();
   }

@@ -6,7 +6,7 @@ import {signupVerification} from '../../../packages/account-http/test/fixtures.t
 import {SignupStore} from '@waitron-cloud/registration';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations, type Copy} from '../src/locale.ts';
-import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
+import {completeBrowserEmail, contextSignIn, mailFor} from './fixtures.ts';
 import {password as fixturePassword, returned, setup} from './setup-request-fixture.ts';
 import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, heading, holdPasskeys, kept, loseAnswer, losses, passwordField, passwordFocused, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
 
@@ -599,6 +599,27 @@ test('the page for a forgotten password can still cancel and return to the box, 
   assert.deepEqual([back.get('error'), back.get('request_id')], ['access_denied', requestId]);
 });
 
+test('a password reset from its email in the same tab leads back to the sign-in of the waiting box', async t => {
+  const {f, page, email, c} = await atKnownAccount(t);
+  await forgot(page, c);
+  await press(page, c.sendReset);
+  await heading(page, c.checkEmail);
+  await f.drainMail();
+  const link = (await mailFor(email, 'Reset your Waitron Cloud password', f.mailEvidence)).match(/http:\/\/localhost:[^\s]+/)?.[0];
+  assert.ok(link);
+  await page.goto(link);
+  await heading(page, c.reset);
+  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
+  await page.locator('input[name=password]').fill(chosen);
+  await press(page, c.savePassword);
+  await page.getByText(c.resetReady, {exact: true}).waitFor();
+  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
+  await page.getByRole('link', {name: c.login, exact: true}).click();
+  await page.locator('input[name=password]').waitFor();
+  assert.equal(await page.locator('h1').textContent(), c.pairSetupSignIn);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+});
+
 test('without a waiting box the page for a forgotten password starts empty and offers no way back to one', async t => {
   const {f, page, c} = await codeEntered(t);
   await page.goto(f.origin + '/login');
@@ -633,6 +654,80 @@ for (const [browser, hash, shown] of [['ca-ES', '', 'es'], ['gl-ES', '', 'es'], 
     await press(page, c.sendReset);
     assert.equal((await asked).postDataJSON().locale, shown);
   });
+
+for (const [browser, sent, other] of [['ca-ES', 'en', 'es'], ['en-GB', 'es', 'en']] as const) {
+  const atBox = async (t: Parameters<typeof setup>[0], saved?: string) => {
+    const {f, open, start} = await setup(t), {page} = await open(await f.browser.newContext({locale: browser}));
+    const signIn = async (lang: 'en' | 'es') => {
+      await heading(page, translations[lang].pairSetupSignIn);
+      assert.equal(await page.locator('html').getAttribute('lang'), lang);
+    };
+    const pick = (lang: string) => page.getByRole('combobox', {name: /^(Language|Idioma)$/}).selectOption(lang);
+    if (saved) {
+      await page.goto(f.origin + '/login');
+      await page.evaluate(value => localStorage.setItem('cloud.locale', value), saved);
+    }
+    await page.goto((await start()).authorizationUrl + '#lang=' + sent);
+    await signIn(sent);
+    return {page, start, signIn, pick};
+  };
+  test(`the language ${sent} of a box stays after a reload in a ${browser} browser, and the next box does not inherit it`, async t => {
+    const {page, start, signIn} = await atBox(t);
+    await page.reload();
+    await signIn(sent);
+    await forgot(page, translations[sent]);
+    await page.getByRole('link', {name: translations[sent].login, exact: true}).click();
+    await signIn(sent);
+    await page.reload();
+    await signIn(sent);
+    await page.goto((await start()).authorizationUrl);
+    await signIn(other);
+    await page.reload();
+    await signIn(other);
+  });
+  test(`the language ${sent} of a box stays after a reload where ${other} was picked before in a ${browser} browser`, async t => {
+    const {page, signIn} = await atBox(t, other);
+    await page.reload();
+    await signIn(sent);
+  });
+  test(`a language picked by hand stays after a reload where the box sent ${sent}`, async t => {
+    const {page, signIn, pick} = await atBox(t);
+    await pick(other);
+    await signIn(other);
+    await page.reload();
+    await signIn(other);
+  });
+  test(`a language picked on the page for a forgotten password stays on the sign-in where the box sent ${sent}`, async t => {
+    const {page, signIn, pick} = await atBox(t);
+    await forgot(page, translations[sent]);
+    await heading(page, translations[sent].forgot);
+    await pick(other);
+    await page.goBack();
+    await signIn(other);
+    await page.reload();
+    await signIn(other);
+  });
+  if (sent !== 'es') continue;
+  test('the language of an emailed link does not replace the one picked by hand on the sign-in of a box', async t => {
+    const {page, signIn, pick} = await atBox(t);
+    await forgot(page, translations[sent]);
+    await heading(page, translations[sent].forgot);
+    await pick(other);
+    await heading(page, translations[other].forgot);
+    await page.goto(new URL(`/signup#token=${'A'.repeat(43)}&lang=es`, page.url()).href);
+    await page.locator('html[lang=es]').waitFor({state: 'attached'});
+    await page.goto(new URL('/login', page.url()).href);
+    await signIn(other);
+    await page.reload();
+    await signIn(other);
+  });
+  test('the page for a new password opens in the language of a waiting box', async t => {
+    const {page} = await atBox(t);
+    await page.goto(new URL('/reset-password', page.url()).href);
+    await heading(page, translations[sent].reset);
+    assert.equal(await page.locator('html').getAttribute('lang'), sent);
+  });
+}
 
 test('a browser that prefers passkeys is not asked for one until its button is pressed', async t => {
   const {page, calls, c} = await atKnownAccount(t, {passkey: true});

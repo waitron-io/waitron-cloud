@@ -209,6 +209,28 @@ test('a forgotten password after the emailed code loads its page with the browse
   await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
 });
 
+test('an address whose page for a forgotten password never loaded is not filled in on a later visit', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({locale: 'en'}), c = translations.en, email = 'ana@example.test';
+  page.setDefaultTimeout(3000);
+  await servePortal(page, () => true, true);
+  await interceptTurnstile(page);
+  await page.route('**/api/account/email-code/check', route => route.fulfill({json: {email, account: true, passkey: false}}));
+  await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
+    + '#email_token=' + 't'.repeat(43));
+  await page.getByRole('heading', {name: c.connectKnownTitle, exact: true}).waitFor();
+  await page.route('https://portal.test/forgot-password', route => route.fulfill({status: 204}), {times: 1});
+  const unanswered = page.waitForResponse(response => response.url().endsWith('/forgot-password') && response.status() === 204);
+  await page.getByRole('link', {name: c.forgot, exact: true}).click();
+  await unanswered;
+  await page.getByRole('button', {name: c.changeEmail, exact: true}).click();
+  await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
+  await page.getByRole('link', {name: c.forgot, exact: true}).click();
+  await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
+  assert.equal(await page.getByLabel(c.email).inputValue(), '');
+});
+
 test('an emailed completion link never loads the Turnstile script', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

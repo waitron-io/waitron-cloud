@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {AuthenticatorController} from '../src/authenticator-controller.ts';
-import {captureSetupPairingLink} from '../src/links.ts';
+import {captureEmailProof, captureSetupPairingLink} from '../src/links.ts';
 import {translations} from '../src/locale.ts';
 
 const hour = 3_600_000, day = 86_400_000;
@@ -41,13 +41,22 @@ test('a reload keeps a request stored as {requestId, state, codeChallenge, expir
   assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt: expiresAt});
 });
 
-test('the page for a forgotten password keeps the request, and any other page forgets it', t => {
+test('the page for a forgotten password keeps the request, and the account page forgets it', t => {
   tab(t);
   const {endsAt} = captureSetupPairingLink(opened)!;
   assert.deepEqual(captureSetupPairingLink(new URL('https://cloud.example/forgot-password')), {link, endsAt});
   assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt});
   assert.equal(captureSetupPairingLink(new URL('https://cloud.example/account')), undefined);
   assert.equal(captureSetupPairingLink(reloaded), undefined);
+});
+
+test('the page that saves a new password shows nothing of the request but keeps it for the sign-in, and forgets the emailed code', t => {
+  tab(t);
+  const {endsAt} = captureSetupPairingLink(opened)!, reset = new URL('https://cloud.example/reset-password');
+  sessionStorage.setItem('cloud.emailProof', 't'.repeat(43));
+  assert.equal(captureEmailProof(reset, !!captureSetupPairingLink(reset)), undefined);
+  assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt});
+  assert.equal(captureEmailProof(reloaded, true), undefined);
 });
 
 test('with tab storage blocked the open page keeps the request and a reload is a plain sign-in page', t => {

@@ -27,7 +27,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, carryEmail, takeEmail, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink, keepSetupLocale, setupLocale, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, carryEmail, takeEmail, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -123,7 +123,7 @@ export class PortalApp {
     this.link = this.#capture();
     let saved: string | null = null;
     try { saved = localStorage.getItem('cloud.locale'); } catch { /* Storage is optional. */ }
-    const preferred = returned?.forwarded ? returned.locale : saved ?? returned?.locale ?? null;
+    const preferred = returned?.forwarded ? returned.locale : setupLocale() ?? saved ?? returned?.locale ?? null;
     const entryLocale=this.path===operatorVenuesPath?history.state?.operatorVenueLocale:undefined;
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
@@ -249,6 +249,7 @@ export class PortalApp {
     this.staffEmail.open(captureStaffEmailProof(url));
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
+    if (setup && url.pathname === '/login' && link.locale) keepSetupLocale(link.locale);
     if(url.pathname===operatorVenuesPath&&url.hash)
       history.replaceState({...history.state,operatorVenueId:link.operatorVenueId,operatorVenueLocale:link.locale},'');
     // The address is wiped by now, so nothing below can send it on.
@@ -533,7 +534,7 @@ export class PortalApp {
     if (this.#turnstileEnabled && push && (path !== this.path && (emailRequestDocument(path) || !!this.turnstileSiteKey)
       || emailRequestDocument(path) && !this.turnstileSiteKey)) {
       this.#carryEmailRequest(path);
-      if (email) carryEmail(email);
+      carryEmail(email);
       location.assign(path);
       return;
     }
@@ -639,6 +640,7 @@ export class PortalApp {
     }
     this.locale = locale;
     if(this.path===operatorVenuesPath)history.replaceState({...history.state,operatorVenueLocale:locale},'');
+    keepSetupLocale();
     try { localStorage.setItem('cloud.locale', locale); } catch { /* The current tab still changes language. */ }
     this.draw();
   }

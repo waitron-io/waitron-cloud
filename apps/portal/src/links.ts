@@ -74,8 +74,22 @@ function validSetupPairingLink(value: Partial<SetupPairingLink>): value is Setup
     && typeof value.codeChallenge === 'string' && pairingToken.test(value.codeChallenge);
 }
 
+const setupLocaleKey = 'cloud.setupLocale';
+/** The language the box asked for, until the person picks one. */
+export function keepSetupLocale(locale?: Locale) {
+  try { if (locale) sessionStorage.setItem(setupLocaleKey, locale); else sessionStorage.removeItem(setupLocaleKey); }
+  catch { /* The current page still shows it. */ }
+}
+export function setupLocale(): Locale | undefined {
+  try {
+    const locale = sessionStorage.getItem(setupLocaleKey);
+    if (locale === 'en' || locale === 'es') return locale;
+  } catch { /* The browser's language applies. */ }
+}
+
 export function forgetSetupPairingLink() {
   forgetEmailProof();
+  keepSetupLocale();
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
 }
 
@@ -106,6 +120,7 @@ export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
 
 /** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
 export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number} | undefined {
+  if (url.pathname === '/reset-password') return;
   if (!['/login', '/signup', '/forgot-password'].includes(url.pathname)) { forgetSetupPairingLink(); return; }
   if (url.pathname === '/login' && url.search) {
     forgetSetupPairingLink();
