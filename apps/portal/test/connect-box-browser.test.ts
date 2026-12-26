@@ -333,6 +333,10 @@ test('the page passes accessibility checks in both languages and themes, at both
     await press(page, c.continue);
     await page.locator('.form-message').filter({hasText: c.connectCodesLimited}).waitFor();
     await check('11');
+    await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', {value: undefined}); });
+    await openBox(page, (await kit.start()).authorizationUrl, {});
+    await button(page, c.passkeySignIn).waitFor({state: 'detached'});
+    await check('02-no-name-no-passkeys');
     await context.close();
   }
 });

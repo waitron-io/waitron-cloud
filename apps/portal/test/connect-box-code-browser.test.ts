@@ -7,7 +7,7 @@ import {translations} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, openBox} from './connect-box-fixture.ts';
 import {count, heading, holdPasskeys, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
-import {outsideRecord, readRecord} from './setup-record-fixture.ts';
+import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
 import {interceptTurnstile} from './turnstile-fixture.ts';
 
@@ -169,8 +169,9 @@ test('the browser check starts only once another code is asked for, and the code
   await minutePassed(f);
   await resend.click();
   await verify.waitFor();
-  const [top, check, change] = await Promise.all([resend, verify, button(page, c.changeEmail)].map(part => part.boundingBox()));
+  const [top, check, checking, change] = await Promise.all([resend, verify, page.getByText(c.browserChecking), button(page, c.changeEmail)].map(part => part.boundingBox()));
   assert.ok(top!.y < check!.y && check!.y < change!.y);
+  assert.ok(checking!.y - check!.y - check!.height >= 8, 'the line under the check does not touch it');
   assert.deepEqual([sent.length, await resend.isDisabled(), await button(page, c.continue).isEnabled()], [1, true, true]);
 
   await verify.dispatchEvent('error-fixture');
@@ -305,6 +306,8 @@ test('the page of the code passes accessibility checks in both languages and the
     await page.route('**/email-code/check', route => route.fulfill({status: 400, json: {error: 'email_code_invalid'}}));
     const verify = page.getByRole('button', {name: /stand-in|simulación/});
     await openBox(page, (await kit.start()).authorizationUrl, {box: 'box-cfac', email: 'ana@elolivo.example'});
+    await verify.waitFor();
+    await check('02-check');
     await verify.click();
     await press(page, c.continue);
     await codeFocused(page);
@@ -321,10 +324,23 @@ test('the page of the code passes accessibility checks in both languages and the
     await press(page, c.connectResend);
     await verify.waitFor();
     await check('03-check');
+    await verify.dispatchEvent('error-fixture');
+    await page.locator('.form-message').filter({hasText: c.browserCheckFailed}).waitFor();
+    await check('03-check-failed');
+    await press(page, c.retry);
+    await page.route('**/email-code/request', route => route.fulfill({status: 429, json: {error: 'email_code_limited'}}), {times: 1});
+    await verify.click();
+    await page.locator('.form-message').filter({hasText: c.connectCodesLimited}).waitFor();
+    await check('03-refused');
     wait = 60;
+    await press(page, c.connectResend);
     await verify.click();
     await page.getByText(c.connectCheckSpam, {exact: true}).waitFor();
     await check('03-again');
+    await writeRecord(page, kit.f.origin, {taken: true} as never);
+    await page.goto(kit.f.origin + '/login');
+    await page.locator('.form-message').filter({hasText: c.connectTaken}).waitFor();
+    await check('login-taken');
     await context.close();
   }
 });
