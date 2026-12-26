@@ -78,7 +78,9 @@ To refresh portal’s table, take the basename and `durationMs` from each
 The portal table uses [the #1764 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51773538441)
 and [the #1759 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51774629638),
 because neither ran every file; it keeps the higher value per file.
-The two `connect-password` files are newer: their times are estimates from a local run, until a CI run gives them.
+The times of `connect-password` and `connect-dropout` come from
+[the #1773 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51865249956), added up from single tests
+because two of these files were still one there.
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).
