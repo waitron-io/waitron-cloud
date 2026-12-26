@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {recordMail} from '../src/billing-allowances.ts';
 import {migrate} from '../src/migrate.ts';
 import {readRelayConfiguration,relayConnected,reserveRelay,type RelayIntent,type RelayReservationInput} from '../src/relay-connection.ts';
@@ -194,4 +195,22 @@ test('release 130 keeps each box’s address, and its waiting email under the nu
  assert.deepEqual(await c.records(messageId),{admitted:1,monthly:0});
  await assert.rejects(c.reserve(c.input(box,{grantId:box.grant.id}),'free-submit'),unavailable);
  assert.equal((await c.reserve(c.input(box),'free-submit')).replay,false);
+});
+
+test('the upgrade waits for an account write that then asks for the restaurant',async t=>{
+ const release=await migrationRelease(130);t.after(()=>release.close());
+ const f=await fixture(release),box=await f.venue(),writer=await f.pool.connect();let upgrade:Promise<unknown>|undefined;
+ try{
+  await writer.query('BEGIN');await writer.query('UPDATE cloud_accounts SET recovery_enrollment_required=true WHERE id=$1',[box.account]);
+  const {rows:[{pid}]}=await writer.query('SELECT pg_backend_pid() AS pid');
+  upgrade=migrate(f.pool).then(()=>'migrated',error=>error);
+  let blocked=false;
+  for(const until=performance.now()+4000;!blocked&&performance.now()<until;await delay(10))
+   blocked=(await f.pool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.schema,pid])).rowCount!==0;
+  assert.ok(blocked,'the upgrade waits for the account write');
+  const asked=await writer.query('SELECT id FROM venues WHERE id=$1 FOR SHARE',[box.grant.venueId]).then(()=>'asked',error=>error.code);
+  await writer.query(asked==='asked'?'COMMIT':'ROLLBACK');
+  assert.deepEqual([asked,await upgrade],['asked','migrated']);
+  assert.deepEqual((await f.pool.query('SELECT recovery_enrollment_required FROM cloud_accounts WHERE id=$1',[box.account])).rows,[{recovery_enrollment_required:true}]);
+ }finally{await writer.query('ROLLBACK');await upgrade;writer.release();await f.close();}
 });

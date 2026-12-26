@@ -1,3 +1,5 @@
+-- Sends lock the account first, and dropping the tables below locks it too.
+LOCK TABLE cloud_accounts IN ACCESS EXCLUSIVE MODE;
 -- The Dashboard address a box last stated, for the links in its email.
 ALTER TABLE installations ADD COLUMN management_origin text;
 UPDATE installations i SET management_origin=g.management_origin FROM relay_grants g WHERE g.installation_id=i.id;
