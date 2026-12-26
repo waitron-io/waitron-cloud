@@ -294,7 +294,7 @@ for (const locale of ['en', 'es'] as const)
     assert.deepEqual((await page.locator('main').getByRole('link').allTextContents()), [c.ownerRecoveryLost]);
     await passwordFocused(page);
     assert.deepEqual(await page.locator('main input').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).autocomplete)), ['username', 'current-password']);
-    assert.deepEqual(await buttons(page), [[c.continue, 'primary']]);
+    assert.deepEqual(await buttons(page), [[c.continue, 'primary'], ['', 'ghost']]);
     await sendPassword(page, c, fixturePassword);
     await heading(page, c.connectTitle);
     const left = await kept(page);
@@ -332,13 +332,14 @@ for (const [name, methods, next] of [
     await silent();
     const first = await page.locator('main').innerText();
     if (passkey) await press(page, c.connectUsePassword);
+    assert.equal(await passwordField(page).getByRole('button', {name: c.show, exact: true}).count(), 1);
     await silent();
     await sendPassword(page, c, 'A wrong password entirely');
     await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
     await silent();
     // Without a passkey the page is the one of an account that has only a password.
     if (!passkey) assert.deepEqual(first.split('\n').map(line => line.trim()).filter(Boolean),
-      [c.connectKnownTitle, 'EMAIL', c.show, c.continue, c.ownerRecoveryLost, c.changeEmail, c.pairSetupBack].map(line => line === 'EMAIL' ? first.split('\n').map(l => l.trim()).filter(Boolean)[1] : line));
+      [c.connectKnownTitle, 'EMAIL', c.continue, c.ownerRecoveryLost, c.changeEmail, c.pairSetupBack].map(line => line === 'EMAIL' ? first.split('\n').map(l => l.trim()).filter(Boolean)[1] : line));
     await sendPassword(page, c, fixturePassword);
     if (next !== 'box') {
       await heading(page, next === 'app' ? c.factorTitle : c.factorRecovery);
@@ -378,7 +379,7 @@ test('a reload on a known account shows the same page, and Back returns from the
   await heading(page, c.connectKnownTitle);
   await page.getByText(email, {exact: true}).waitFor();
   await press(page, c.connectUsePassword);
-  assert.deepEqual(await buttons(page), [[c.connectAppBack, 'secondary'], [c.continue, 'primary']]);
+  assert.deepEqual(await buttons(page), [[c.connectAppBack, 'secondary'], [c.continue, 'primary'], ['', 'ghost']]);
   await press(page, c.connectAppBack);
   assert.deepEqual(await buttons(page), [[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']]);
 });
@@ -435,7 +436,7 @@ test('a device without passkeys asks at once for the password of an account that
   await page.goto(url);
   await page.getByText(c.connectNoPasskeys, {exact: true}).waitFor();
   await passwordFocused(page);
-  assert.deepEqual(await buttons(page), [[c.continue, 'primary']]);
+  assert.deepEqual(await buttons(page), [[c.continue, 'primary'], ['', 'ghost']]);
   const [email, line, field] = await page.locator('main :is(.connect-email, p[role=status], wt-input[name=password])').evaluateAll(all => all.map(part => part.getBoundingClientRect().top));
   assert.ok(email! < line! && line! < field!, [email, line, field].join());
   await sendPassword(page, c, fixturePassword);
@@ -467,7 +468,7 @@ for (const passkeys of [true, false])
     await answerSupport(page);
     await heading(page, c.connectKnownTitle);
     assert.deepEqual([await buttons(page), await page.getByText(c.connectNoPasskeys, {exact: true}).count()],
-      passkeys ? [[[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']], 0] : [[[c.continue, 'primary']], 1]);
+      passkeys ? [[[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']], 0] : [[[c.continue, 'primary'], ['', 'ghost']], 1]);
   });
 
 test('a browser that never says whether it has passkeys still offers the passkey and the password', async t => {
