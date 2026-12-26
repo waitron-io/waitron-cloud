@@ -25,7 +25,13 @@ export async function staffProblemReports(pool:Pick<Pool,'query'>,environment:St
  const wanted=[...new Map(rows.flatMap(r=>r.logs.map(l=>{
   const key={code:l.code,version_major:r.version_major,version_minor:r.version_minor,version_patch:r.version_patch};return [JSON.stringify(key),key] as const;
  }))).values()];
- if(!wanted.length)return {scope,result:{environment,reports,groups:[]}};
+ const automaticCodes=(await pool.query<{code:string;restaurants:number;last_seen:Date}>(`
+  SELECT r.code,count(DISTINCT i.venue_id)::integer AS restaurants,max(r.received_at) AS last_seen
+  FROM installation_error_reports r ${countryScope}
+  WHERE r.environment=$1 AND b.country_code=$2 AND r.kind='automatic'
+  GROUP BY r.code ORDER BY last_seen DESC,r.code LIMIT 100`,[environment,country])).rows
+  .map(row=>({code:row.code,restaurants:row.restaurants,lastSeen:row.last_seen.toISOString()}));
+ if(!wanted.length)return {scope,result:{environment,reports,automaticCodes,groups:[]}};
  const groups=(await pool.query<GroupRow>(`WITH wanted AS (
   SELECT * FROM jsonb_to_recordset($3::jsonb) AS w(code text,version_major integer,version_minor integer,version_patch integer)
  ), versions AS MATERIALIZED (
@@ -44,6 +50,6 @@ export async function staffProblemReports(pool:Pick<Pool,'query'>,environment:St
  FROM wanted w LEFT JOIN automatic a USING(code,version_major,version_minor,version_patch)
  LEFT JOIN staff_counts s USING(code,version_major,version_minor,version_patch)
  ORDER BY w.code,w.version_major,w.version_minor,w.version_patch`,[environment,country,JSON.stringify(wanted)])).rows;
- return {scope,result:{environment,reports,groups:groups.map(g=>({code:g.code,
+ return {scope,result:{environment,reports,automaticCodes,groups:groups.map(g=>({code:g.code,
   version:[g.version_major,g.version_minor,g.version_patch].join('.'),automaticOccurrences:g.automatic_occurrences,staffReports:g.staff_reports}))}};
 }

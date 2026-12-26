@@ -73,7 +73,9 @@ Within the caller's authenticated environment, Cloud chooses the greatest numeri
 lower version reported by at least two installations. Without that predecessor,
 or without reports for the requested version, the answer is false. With one,
 Cloud holds an error when at least two installations reported it and its total
-count is at least five. A code absent from the predecessor then qualifies; an
+count is at least five, except that codes starting with `fiscal.unreadable_reply.`
+cannot trigger a hold. Boxes reporting only those codes still count when Cloud
+chooses the predecessor and compares reporting rates. A code absent from the predecessor then qualifies; an
 existing code must also have at least twice the predecessor's count per reporting
 installation. The denominator is all installations reporting any error in that
 version. Both numerical boundaries are inclusive. One database statement reads the

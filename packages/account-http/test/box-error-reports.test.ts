@@ -262,3 +262,16 @@ test('error routes still share the account API IP ceiling',async()=>{
   }
  }finally{await f.db.close();}
 });
+
+test('unreadable replies count as reporting boxes but cannot trigger a release hold',async()=>{
+ const f=await fixture();try{
+  const b=await connectedVenue(f.db,f.issuer,origin);
+  const fiscal='fiscal.unreadable_reply.list.unexpected_consulta_record_state',similar='fiscal.unreadable_replyx.list';
+  for(const who of [f.box,b])assert.equal((await f.send(report('3.0.0',fiscal),who)).status,200);
+  for(const code of [fiscal,similar]){
+   assert.equal((await f.send(report('3.1.0',code,4))).status,200);
+   assert.equal((await f.send(report('3.1.0',code),b)).status,200);
+   assert.deepEqual(await f.held('3.1.0'),{version:'3.1.0',held:code===similar});
+  }
+ }finally{await f.db.close();}
+});

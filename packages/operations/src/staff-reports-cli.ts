@@ -3,7 +3,10 @@ import {id,match,object,readStaffJson,staffCountryTarget,terminal,withStaffSessi
 const version=/^\d+\.\d+\.\d+$/;
 const date=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 function fullReport(value:unknown){
- return object(value)&&Object.keys(value).length===3&&value.environment==='test'
+ return object(value)&&Object.keys(value).length===4&&value.environment==='test'
+  &&Array.isArray(value.automaticCodes)&&value.automaticCodes.length<=100&&value.automaticCodes.every(item=>object(item)
+   &&Object.keys(item).length===3&&typeof item.code==='string'&&date(item.lastSeen)
+   &&Number.isSafeInteger(item.restaurants)&&Number(item.restaurants)>0)
   &&Array.isArray(value.reports)&&value.reports.length<=100&&value.reports.every(report=>object(report)
    &&Object.keys(report).length===9&&match(report.installationId,id)&&match(report.venueId,id)&&match(report.reportId,id)
    &&match(report.version,version)&&date(report.reportedAt)&&date(report.receivedAt)&&object(report.details)
