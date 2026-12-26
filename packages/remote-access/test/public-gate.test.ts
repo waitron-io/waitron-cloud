@@ -1766,6 +1766,15 @@ for(const gatewayEnv of [menuEnabled,productionMenuEnabled])test(`a guest’s se
  assert.deepEqual(seen,[]);
 });
 
+test('the bill a waiter accepted an order into reaches the phone that asks about it or takes it back',async t=>{
+ const sent={state:'sent',submissionId:orderId,billId:'50000000-0000-4000-8000-000000000013'};
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);res.writeHead(200,json).end(JSON.stringify(sent));}});
+ t.after(()=>f.close());
+ const status=`${ordersPath}/${orderId}`,withdrawal=status+'/withdraw';
+ assert.deepEqual(await(await f.send(status,{authorization:'Bearer pass'})).json(),sent);
+ assert.deepEqual(await(await post(f,{authorization:'Bearer pass'},'{}',withdrawal)).json(),sent);
+});
+
 test('another website’s send, and one that is not JSON of a stated size, never reach the box',async t=>{
  const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
  t.after(()=>f.close());
