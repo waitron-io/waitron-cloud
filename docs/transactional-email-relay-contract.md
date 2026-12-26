@@ -560,7 +560,8 @@ as `more`. Use positive safe integers for numbers and a nonnegative safe integer
 for the count. Otherwise omit the field. After an uncertain reply keep the same facts
 and message ID. If an older API explicitly refuses the first submission with
 `400 invalid_message`, retry without `stuckOrders` under the same ID. A refusal
-on a later attempt does not settle an earlier uncertain one.
+on a later attempt does not settle an earlier uncertain one. Check the status
+or retry the unchanged body with the field still present.
 
 Keep invoices within 1,572,864 bytes, including the envelope. Daily reports,
 other submits, status and cancel keep the 16,384-byte limit. The request reader
