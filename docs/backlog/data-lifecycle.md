@@ -25,8 +25,9 @@ activation.
   [rights](../aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) are declared, checked only as mocked plans.
   Open, each with the owner's approval:
   [one try on real storage](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage), then the
-  live step: the worker's settings, a key with its rights for each venue's own pair of buckets, and the account
-  server's right to store copies, which the set-up declares for no role.
+  live step: the worker's settings, a key with its rights for each venue's own pair of buckets, and
+  [the account server's rights](../aws-infrastructure.md#what-the-account-server-still-needs-in-storage), without which
+  no copy is stored: the set-up declares them for no role.
 - **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
   In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
   Settle both before it opens to restaurants.

@@ -112,8 +112,8 @@ run "snapshot_worker_and_verifier_permissions" {
   assert {
     condition = try(alltrue([for role, expected in {
       "backup-worker" = [for st in [
-        { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:GetObjectVersion"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" },
-        { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" } } },
+        { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectVersion"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" },
+        { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" } } },
         { Sid = "ListStoredVersions", Effect = "Allow", Action = ["s3:ListBucketVersions"], Resource = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-west-3"], Condition = { StringLike = { "s3:prefix" = ["snapshots/*", "incoming/*"] } } },
         { Sid = "ReadCopyRule", Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2" },
         { Sid = "DestroyVersions", Effect = "Allow", Action = ["s3:DeleteObjectVersion"], Resource = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/incoming/*", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-west-3/snapshots/*"] },
@@ -123,7 +123,7 @@ run "snapshot_worker_and_verifier_permissions" {
         { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" } } },
       ] : jsonencode(st)]
     } : [for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : jsonencode(st) if !contains(["ReadApplicationSecrets", "DecryptApplicationSecrets"], st.Sid)] == expected]), false)
-    error_message = "SNAPSHOT_ROLES: only the worker destroys named versions, in both snapshot stores, and it has no ordinary delete; the verifier is read-only under snapshots/"
+    error_message = "SNAPSHOT_ROLES: only the worker destroys named versions, in both snapshot stores, and it can neither store nor use the ordinary delete; the verifier is read-only under snapshots/"
   }
 }
 run "rejects_cross_country_secret" {

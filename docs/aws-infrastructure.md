@@ -623,8 +623,8 @@ using `sts.amazonaws.com`, the agreed country/global namespace and the role's
 identically named service account. Role names include both scope and cell.
 Unknown roles, wildcard accounts, escaped namespaces and crossed country
 references refuse. Portal has no AWS grants. Other roles read only their named
-application secrets through the primary secrets key. The backup worker can read, write and
-[destroy snapshots](#what-the-backup-worker-may-do-in-storage); the verifier
+application secrets through the primary secrets key. The backup worker can read and
+[destroy snapshots](#what-the-backup-worker-may-do-in-storage), but not store them; the verifier
 can only read them. Neither receives the RDS administrator secret. Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
 an application user. The console's admin-only database reduction belongs to D112-S.
@@ -679,10 +679,10 @@ They are declared, checked only as mocked plans, and in force nowhere.
 | Read the copy rule, which names the Paris bucket | `s3:GetReplicationConfiguration` | the bucket in Spain |
 | Destroy one version, or one deletion marker, by its name | `s3:DeleteObjectVersion` | `snapshots/` in both places, `incoming/` in Spain |
 
-The role also keeps `s3:PutObject` and `kms:GenerateDataKey`, which today's worker does not use to store anything: the
-account server stores copies. It has no `s3:DeleteObject`, the ordinary delete that only hides a file. It has no
-`s3:ListBucket` either. By [Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) the
-answer about something missing is then "forbidden", not "not found". With that answer from imitation storage, the pass
+The role cannot store anything: it has no `s3:PutObject` and no `kms:GenerateDataKey`, because
+[the account server stores copies](#what-the-account-server-still-needs-in-storage). It has no `s3:DeleteObject`, the
+ordinary delete that only hides a file. It has no `s3:ListBucket` either. By
+[Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) the answer about something missing is then "forbidden", not "not found". With that answer from imitation storage, the pass
 stopped before deleting anything and the next one finished.
 
 **A destroyed copy cannot be brought back. Whoever takes over the worker, or the account server, which uses the same
@@ -690,7 +690,25 @@ database user, can destroy every copy that these rights reach.** The module cove
 [one bucket for each venue](authenticated-captures.md#assign-storage-to-a-real-venue), so the live step must
 give the same rights for each venue's own pair. The worker signs in with the key in its settings
 (`CLOUD_BACKUP_ACCESS_KEY`), so that key must belong to an identity with these rights. The role declared here has no
-lasting key, and no role here lets the account server store copies. The live step must settle both.
+lasting key. The live step must settle that.
+
+### What the account server still needs in storage
+
+**Production still needs this: nothing in this set-up gives the account server any right in storage.** Its role here,
+`api`, reads three application secrets and nothing else. The server signs in to storage with the key in its own
+settings (`CLOUD_BACKUP_ACCESS_KEY` and `CLOUD_BACKUP_SECRET_KEY`), and no set-up file here makes such a key for Amazon.
+Without these rights Cloud cannot take in a copy from a box. In the bucket in Spain the server's requests need:
+
+| Request | Right | Where |
+| --- | --- | --- |
+| Sign the link with which a box uploads | `s3:PutObject`, with the storage key's `kms:GenerateDataKey` | `incoming/` |
+| Read the upload, to compare it with what the box said | `s3:GetObject`, with `kms:Decrypt` | `incoming/` |
+| Store the finished copy | `s3:PutObject`, with `kms:GenerateDataKey` | `snapshots/` |
+| Remove the upload, in the ordinary way | `s3:DeleteObject` | `incoming/` |
+| Read a finished copy, for an owner's download or when a repeated store finds the file already there | `s3:GetObject`, with `kms:Decrypt` | `snapshots/` |
+
+It also hands out short-lived keys through the three roles named in `CLOUD_BACKUP_AUTHORITY`, for a restore among other
+things. This set-up does not declare those roles either. The table was read from the code, not tried on Amazon.
 
 ### Try the worker's deletion once on real storage
 
@@ -705,23 +723,37 @@ not try the regional KMS keys, and it does not start the worker or touch Cloud's
 [24 to 48 hours, without a promise](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html).
 The two buckets can wait meanwhile.
 
-You need the AWS command line, an administrator sign-in to the test account, and a Cloud checkout after
-`pnpm install`. The account must allow both regions. `eu-south-2` is off in a new account until
-[somebody enables it](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html), and
-an organisation's rule can refuse either one. Run every step from the checkout's top folder. **If a step shows
+Use the account named **Staging**, not Waitron Dev: that one belongs to an outside organisation whose rule refuses Paris.
+You need the AWS command line, an administrator sign-in to Staging, and a Cloud checkout after
+`pnpm install`. The account must allow both regions. Spain (`eu-south-2`) is off until somebody enables it. Paris
+(`eu-west-3`) is on by default and cannot be switched off
+([Amazon's list](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html)). Step 1 checks both.
+An organisation's rule can still refuse a region that is on; step 2 would show that. Run every step from the checkout's top folder. **If a step shows
 anything else than what is written here, stop, keep the output, and clean up.**
 
-1. Name everything, once. The number printed must be the test account's. **Write down the printed line.** In a new
+1. Name everything, once. The number printed must be Staging's. **Write down the printed line.** In a new
    terminal, set the same names again with the written `run` and `id` instead of new ones, and define the functions of
    steps 5, 6 and 8 again before you go on. Do not store the files twice.
 
    ```sh
-   export AWS_PROFILE='<test account profile>' AWS_PAGER=''
+   export AWS_PROFILE='<Staging profile>' AWS_PAGER=''
    account=$(aws sts get-caller-identity --query Account --output text)
    run=waitron-throwaway-$(date -u +%Y%m%d%H%M%S)
    spain=$run-spain paris=$run-paris id=throwaway-$(date -u +%H%M%S)
    echo "$account $run $id"
    ```
+
+   Then check that both regions are on. This only reads
+   ([Amazon's page](https://docs.aws.amazon.com/cli/latest/reference/account/get-region-opt-status.html)):
+
+   ```sh
+   for region in eu-south-2 eu-west-3; do
+     aws account get-region-opt-status --region-name "$region" --query '[RegionName,RegionOptStatus]' --output text
+   done
+   ```
+
+   Spain must say `ENABLED` and Paris `ENABLED_BY_DEFAULT`. `DISABLED` for Spain means that somebody must first enable
+   it for the account, with the owner's approval. `ENABLING` means wait: it takes minutes, sometimes several hours.
 
 2. Make the two buckets. Each `get-bucket-versioning` must answer `Enabled`. Then wait 15 minutes before step 5, as
    [Amazon advises](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutBucketVersioning.html) after versions are
@@ -749,7 +781,7 @@ anything else than what is written here, stop, keep the output, and clean up.**
    aws iam create-role --role-name "$run-worker" --assume-role-policy-document \
      '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::'"$account"':root"},"Action":"sts:AssumeRole"}]}'
    aws iam put-role-policy --role-name "$run-worker" --policy-name worker --policy-document '{"Version":"2012-10-17","Statement":[
-     {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::'"$spain"'/snapshots/*"},
+     {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::'"$spain"'/snapshots/*"},
      {"Effect":"Allow","Action":["s3:ListBucketVersions"],"Resource":["arn:aws:s3:::'"$spain"'","arn:aws:s3:::'"$paris"'"],
       "Condition":{"StringLike":{"s3:prefix":["snapshots/*","incoming/*"]}}},
      {"Effect":"Allow","Action":["s3:GetReplicationConfiguration"],"Resource":"arn:aws:s3:::'"$spain"'"},

@@ -33,8 +33,8 @@ resource "aws_iam_role_policy" "runtime" {
     { Sid = "ReadApplicationSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = each.value },
     { Sid = "DecryptApplicationSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${local.primary_region}.amazonaws.com", "kms:EncryptionContext:SecretARN" = each.value } } }
     ], flatten([for enabled in(contains(["backup-worker", "backup-verifier"], each.key) ? [true] : []) : [
-      { Sid = "SnapshotObjects", Effect = "Allow", Action = each.key == "backup-worker" ? ["s3:GetObject", "s3:PutObject", "s3:GetObjectVersion"] : ["s3:GetObject"], Resource = local.source_objects[1] },
-      { Sid = "SnapshotEncryption", Effect = "Allow", Action = each.key == "backup-worker" ? ["kms:Decrypt", "kms:GenerateDataKey"] : ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
+      { Sid = "SnapshotObjects", Effect = "Allow", Action = each.key == "backup-worker" ? ["s3:GetObject", "s3:GetObjectVersion"] : ["s3:GetObject"], Resource = local.source_objects[1] },
+      { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
       ]]), flatten([for enabled in(each.key == "backup-worker" ? [true] : []) : [
       { Sid = "ListStoredVersions", Effect = "Allow", Action = ["s3:ListBucketVersions"], Resource = [local.source_buckets[1], "arn:aws:s3:::${var.storage_refs.backup_buckets.snapshot}"], Condition = { StringLike = { "s3:prefix" = ["${var.prefixes.snapshot}*", "incoming/*"] } } },
       { Sid = "ReadCopyRule", Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = local.source_buckets[1] },

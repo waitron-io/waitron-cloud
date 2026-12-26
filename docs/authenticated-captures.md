@@ -53,7 +53,9 @@ nothing from that set-up. Before a real venue uses one, check that:
   (`SseKmsEncryptedObjects`), and its metrics are on;
 - an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the shared pair;
 - no rule in either bucket deletes a finished file because of its age;
-- the backup worker's key has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both.
+- the backup worker's key has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both;
+- the account server's key has [its rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage) in
+  Spain. The set-up does not make them.
 
 These `aws s3api` commands show a bucket's settings, each with `--bucket` and `--region`: `get-bucket-versioning`,
 `get-public-access-block`, `get-bucket-policy`, `get-bucket-encryption`, `get-bucket-lifecycle-configuration` and, in
