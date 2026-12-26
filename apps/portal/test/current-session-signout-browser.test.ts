@@ -201,7 +201,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         const expected = scenario === 'expired' || scenario === 'recheck-expired' ? c.sessionExpired
           : ['passive', 'passive-list', 'stale-revoke', 'navigate-away', 'single-navigation', 'rejected-revoke', 'recheck-unavailable', 'new-session', 'navigate-protected'].includes(scenario) ? undefined : c.signedOut;
         if (expected) await page.getByRole('status').filter({hasText: expected}).waitFor();
-        else assert.equal(await page.getByRole('status').count(), 0);
+        else assert.deepEqual(await page.getByRole('status').allTextContents(), ['']);
         assert.equal(await page.getByRole('alert').count(), 0);
         assert.equal(await page.getByText(c.sessionRevoked, {exact: true}).count(), 0);
         if (scenario === 'current' && process.env.SIGNOUT_RECEIPT_DIR) {
