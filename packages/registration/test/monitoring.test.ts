@@ -590,3 +590,45 @@ test('a queued opening is cancelled when the record is fixed before mail handoff
  assert.equal(sent.some(message=>(message as {issue:string}).issue==='staff_record_moved'),false);
  assert.equal((await db.pool.query('SELECT status FROM email_outbox WHERE id=$1',[queued.id])).rows[0].status,'cancelled');
 });
+
+const order=(id:string,gone=true)=>db.pool.query('UPDATE backup_points SET deleting=true,ordered_at=clock_timestamp(),deleted_at=CASE WHEN $2 THEN clock_timestamp() END WHERE id=$1',[id,gone]);
+const HOUR=3600;
+async function checked(hours:number,invalid=false){const id=await snapshot('pending',hours*HOUR);await checkSnapshot(id,invalid);return id;}
+async function watchCopies(){await db.pool.query("UPDATE installation_services SET state='ready' WHERE service='retained_snapshots'");await monitor.schedule();await contact(0);}
+/** Two looks with the five minutes between them that a failed check waits. */
+async function look(){await due();await monitor.runOnce();await db.pool.query("UPDATE venue_monitors SET failure_since=failure_since-interval '301 seconds'");await due();await monitor.runOnce();}
+
+for(const gone of [false,true])test(`an owner who deletes the newest good copy gets no backup alert, ${gone?'when it is gone':'while it is being deleted'}`,async()=>{
+ await watchCopies();await checked(5*24);const newest=await checked(1);await look();assert.deepEqual(await kinds(),[]);
+ await order(newest,gone);await look();assert.deepEqual(await kinds(),[],'the older copy is five days old');
+ await checked(30,true);await look();assert.deepEqual(await kinds(),[],'the older copy failed its check');
+ await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '49 hours' WHERE id=$1",[newest]);await look();
+ assert.deepEqual(await kinds(),['snapshot_stale','verification_failed'],'nothing good arrived for two days');
+ await deliver();assert.deepEqual(sent.map(mail=>(mail as {issue:string}).issue).sort(),['snapshot_stale','verification_failed']);
+});
+test('a deleted copy that never passed its check hides no old backup',async()=>{
+ await watchCopies();await checked(5*24);const unchecked=await snapshot('pending');await look();assert.deepEqual(await kinds(),['snapshot_stale']);
+ await order(unchecked);await look();assert.deepEqual(await kinds(),['snapshot_stale']);
+});
+test('deleting the newer of two failed copies neither closes the alert nor sends another',async()=>{
+ await watchCopies();await checked(30,true);const newest=await checked(1,true);await look();await deliver();
+ assert.equal(sent.filter(mail=>(mail as {issue:string}).issue==='verification_failed').length,1);
+ const incident=async()=>(await db.pool.query("SELECT status,revision FROM venue_incidents WHERE kind='verification_failed'")).rows[0],open=await incident();assert.equal(open.status,'open');
+ await order(newest);await due();await monitor.runOnce();assert.deepEqual(await incident(),open);
+ await look();await deliver();assert.deepEqual(await incident(),open);assert.equal(sent.filter(mail=>(mail as {issue:string}).issue==='verification_failed').length,1);
+});
+for(const good of [false,true])test(`the last look before sending ${good?'drops both alerts once a good copy arrived, though its owner deleted it':'keeps both alerts when the copy left failed too'}`,async()=>{
+ await watchCopies();await checked(30,true);const newest=await checked(1,true);
+ await db.pool.query("UPDATE venue_monitors SET snapshot_since=clock_timestamp()-interval '49 hours'");await look();assert.equal((await alerts()).length,2);
+ await order(good?await checked(0.5):newest);await deliver();
+ assert.deepEqual(sent.map(mail=>(mail as {issue:string}).issue).sort(),good?[]:['snapshot_stale','verification_failed']);
+});
+test('deleting the failed copy above a good one closes the alert, and an email still waiting is not sent',async()=>{
+ await watchCopies();await checked(30);const failed=await checked(1,true);await look();assert.deepEqual(await kinds(),['verification_failed']);
+ await order(failed);await deliver();assert.deepEqual(sent,[]);await due();await monitor.runOnce();assert.deepEqual(await kinds(),[]);
+});
+test('the all-clear still goes when the owner has deleted the good copy that brought it',async()=>{
+ await watchCopies();await checked(30,true);await look();await deliver();assert.equal(sent.length,1);
+ const good=await checked(1);await due();await monitor.runOnce();assert.deepEqual(await kinds(),[]);
+ await order(good);await deliver();assert.equal(sent.length,2);
+});

@@ -179,3 +179,24 @@ test('scheduled operator mail becomes backlogged only after its scheduled time a
   assert.equal(await backlog(),1);
  }finally{await server.close();}
 });
+
+test('a copy its owner deleted counts for storage only if it had passed its check',async()=>{
+ const target=await configuredVenue(),{admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'sealed')",[target.venue]);
+ const copy=async(minutes:number,outcome:'passed'|'invalid')=>{
+  const id=randomUUID();await db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[id,target.venue,target.installation]);
+  await db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules) VALUES($1,$2,$3,1,'snapshot',$1::uuid::text,$4,10,clock_timestamp()-$6*interval '1 minute','daily',$5,'{\"core\":1}')",[id,target.venue,target.installation,'a'.repeat(64),randomUUID(),minutes]);
+  await admitPointFixture(db.pool,id,outcome,outcome==='passed'?'none':'archive_invalid');return id;
+ };
+ const remove=(id:string,ordered:boolean)=>db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp(),ordered_at=CASE WHEN $2 THEN clock_timestamp() END WHERE id=$1',[id,ordered]);
+ const server=await healthy();try{
+  const code=async()=>(await operationsStatus(db.pool,{controlApiUrl:server.url})).components.storage.code;
+  const only=await copy(3,'passed');assert.equal(await code(),'current');
+  await remove(only,false);assert.equal(await code(),'snapshot_missing');await remove(only,true);assert.equal(await code(),'current');
+  await remove(await copy(2.5,'invalid'),true);assert.equal(await code(),'current','the owner deleted the failed one');
+  const older=await copy(2,'invalid'),bad=await copy(1,'invalid');assert.equal(await code(),'verification_failed');
+  await remove(bad,true);assert.equal(await code(),'verification_failed','the one left failed too');
+  await remove(await copy(0,'passed'),true);assert.equal(await code(),'current');await remove(older,true);assert.equal(await code(),'current');
+  await db.pool.query("UPDATE backup_points SET captured_at=captured_at-interval '10 days'");assert.equal(await code(),'snapshot_stale');
+ }finally{await server.close();}
+});

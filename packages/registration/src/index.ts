@@ -310,6 +310,7 @@ export {verifyEmergencyHandover,EMERGENCY_HANDOVER_REQUEST_MAX_BYTES,validateSpa
 export {InstallationError,createLeaseIssuer,createLeaseTrust,readMachineClaims,encodeMachine,verifyMachine,verifyLease,
   verifyPlannedHandoverConfirmation,type PlannedHandoverConfirmation,type MachineAction,type SignedEnvelope,type LeaseIssuer} from './installation-proof.ts';
 
+export {countsForChecksSql} from './deleted-copies.ts';
 export {MonitorWorker,suppressAlertEpisode,resetInstallationMonitor,monitorStatus} from './monitoring.ts';
 export type {ServiceAlert,ServiceAlertMailer,IncidentKind} from './service-alert.ts';
 export {HistoryCleanup, historyCleanupCategories, parseHistoryCleanupPolicy} from './history-cleanup.ts';
