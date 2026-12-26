@@ -75,7 +75,7 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
   const managementOrigin='https://manage.example.test';
   const grant=approval?await new approval.RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin,expiresAt:new Date(Date.now()+3600000).toISOString()}):
    {id:installation,revision:1,venueId:venue};
-  if(!approval)await pool.query('UPDATE installations SET management_origin=$2 WHERE id=$1',[installation,managementOrigin]);
+  if(!approval)await transaction(pool,client=>client.query('UPDATE installations SET management_origin=$2 WHERE id=$1',[installation,managementOrigin]));
   stage='lease-build';
   const issuedAt=Date.now();
   const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment,publicKey,issuedAt,expiresAt:issuedAt+3600000};
