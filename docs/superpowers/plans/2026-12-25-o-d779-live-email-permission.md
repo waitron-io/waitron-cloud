@@ -327,8 +327,7 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 
 | Use | English | Spanish |
 |---|---|---|
-| Description, first sentence (approved) | Waitron Cloud sends this restaurant's emails, unless it has its own mail server. | Waitron Cloud envía los correos de este restaurante, salvo que tenga su propio servidor de correo. |
-| Description, second sentence (the watcher's rule of 25 December) | Cloud's emails are in Spanish or English. | Los correos de Cloud están en español o en inglés. |
+| Description (approved) | Waitron Cloud sends this restaurant's emails, unless it has its own mail server. | Waitron Cloud envía los correos de este restaurante, salvo que tenga su propio servidor de correo. |
 | Tick box | I agree to Waitron Cloud sending this restaurant's emails, including invoices and messages to guests. | Acepto que Waitron Cloud envíe los correos de este restaurante, incluidas las facturas y los mensajes a los clientes. |
 
   These are the same for a practice restaurant (lane P's first read, and the watcher, 25 December 23:33):
@@ -345,7 +344,7 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 | Any other failure after the press | We could not confirm the approval. | No hemos podido confirmar la aprobación. |
 
   A refusal is the red error line: above the button while the form shows, otherwise on a row of its own. Nobody live has agreed yet, so `live-2026-12-25` stays.
-- [ ] **Step 4:** Run the test again. Then look at the page: English and Spanish, light and dark, 390 and 1280 wide. The words, except the first sentence, are proposed: show them with the pictures before landing.
+- [ ] **Step 4:** Run the test again. Then look at the page: English and Spanish, light and dark, 390 and 1280 wide. The words, except the description, are proposed: show them with the pictures before landing.
 - [ ] **Step 5:** Commit: `Show a live restaurant what it agrees to`.
 
 ### Task 10: contract, notes and checks

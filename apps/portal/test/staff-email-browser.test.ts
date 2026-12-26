@@ -8,7 +8,7 @@ const proof={payload:'fixture_payload',signature:'A'.repeat(86)};
 const date=new Date(), at=(ms:number)=>new Date(+date+ms).toISOString();
 const preview={venueName:'Café Sol',pilotEndsAt:at(600_000),proofExpiresAt:at(60_000),consentVersion:'local-v1',revision:4,revoked:true};
 const {pilotEndsAt,...undated}=preview,livePreview={...undated,consentVersion:'live-v1'};
-const liveWords=['Waitron Cloud sends this restaurant’s emails, unless it has its own mail server. Cloud’s emails are in Spanish or English.',
+const liveWords=['Waitron Cloud sends this restaurant’s emails, unless it has its own mail server.',
  'I agree to Waitron Cloud sending this restaurant’s emails, including invoices and messages to guests.'];
 const words={
  en:{title:'Email through Waitron Cloud',button:'Enable Cloud email',tick:liveWords[1]!,practiceTick:'I agree to use Cloud to send these emails from this box.',
