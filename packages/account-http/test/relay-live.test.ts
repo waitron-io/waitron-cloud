@@ -8,7 +8,7 @@ import {relayFixture} from './fixtures/relay.ts';
 async function live(t:test.TestContext){
  const f=await relayFixture();t.after(()=>f.close());
  const box=await f.venue(undefined,true),practice=await f.venue(box);
- assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM billing_businesses')).rows[0].n,0);
+ for(const table of ['billing_businesses','billing_allowance_versions'])assert.equal((await f.db.pool.query(`SELECT 1 FROM ${table}`)).rowCount,0,table);
  async function submit(body:{messageId:string},detached:object={},from=box){
   const reply=await f.request('submit',{...from.proof('email-submit',body),...detached});
   return [reply.status,reply.body.error??reply.body.state];

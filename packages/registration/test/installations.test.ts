@@ -8,7 +8,6 @@ import {login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
 import {AllowanceConfigStore,BillingStore,SignupStore,RegistrationStore,transaction} from '../src/index.ts';
 import {InstallationStore} from '../src/installations.ts';
-import {publishLiveMailAllowance} from '../src/billing-allowances.ts';
 import {liveConsentVersion,RelayGrantStore} from '../src/relay-grants.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
@@ -374,15 +373,13 @@ test('a live permission reads off when it no longer holds',async()=>{
     assert.deepEqual(await read(),on);
   }
 });
-test('a live permission offers customer mail only when it can be recorded',async()=>{
+test('a live permission offers customer mail with no version published',async()=>{
   await store.execute('renew',request());
   const {grant}=await relayGrant(),lease=await liveLease();
   await db.pool.query("UPDATE relay_grants SET environment='production',consent_version=$2 WHERE id=$1",[grant.id,liveConsentVersion]);
   const read=async()=>(await withRelay().execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay;
-  const staffOnly={version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true}};
-  assert.deepEqual(await read(),staffOnly);
-  await transaction(db.pool,publishLiveMailAllowance);
-  assert.deepEqual(await read(),{version:1,grant:{...staffOnly.grant,paid:true,collectionMail:true}});
+  assert.equal((await db.pool.query('SELECT 1 FROM billing_allowance_versions')).rowCount,0);
+  assert.deepEqual(await read(),{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true,paid:true,collectionMail:true}});
 });
 test('a newer practice agreement turns practice off',async()=>{
   const lease=(await store.execute('renew',request())).lease!,{grant}=await relayGrant();

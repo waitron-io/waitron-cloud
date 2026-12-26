@@ -9,7 +9,7 @@ import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 import {AllowanceError,allowanceMonth,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
-import {publishLiveMailAllowance,readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
+import {readAllowanceVersion,recordLiveMail,reserveAllowance,spendAllowance} from './billing-allowances.ts';
 import {RelayControl} from './relay-control.ts';
 import {localRelaySender,readLocalVenueMailSender,savedRelaySender,type LocalRelaySender} from './venue-mail-sender.ts';
 import type {RelayClass} from './relay-payload.ts';
@@ -74,7 +74,7 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
  // Without the sending service nothing live leaves, so its permission reads off.
  const agreed=consentVersion===undefined?!live:row.consent_version===currentConsentVersion(row.environment,consentVersion);
  const enabled=row.enabled&&agreed;
- const paid=enabled&&(live||(paidLevel&&row.consent===true))&&row.origin_verified&&await hasPaidAllowance(client);
+ const paid=enabled&&row.origin_verified&&(live||(paidLevel&&row.consent===true&&await hasPaidAllowance(client)));
  const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled,...(enabled?{remoteLinks:true}:{}),...(paid?{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}:{})};
  if(live||typeof row.consent!=='boolean')return {version:1,grant};
  const saved=paid?await readLocalVenueMailSender(client,installationId):undefined;
@@ -104,7 +104,7 @@ interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;
  management_origin:string;consent_version:string;revision:number;expires_at:Date;origin_verified_until:Date;enabled:boolean;revoked_at:Date|null;
 }
-interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null;paidMail?:boolean}
+interface InstallationRow {id:string;venue_id:string;organisation_id:string;legal_business_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null;paidMail?:boolean}
 function view(g:GrantRow):RelayGrant{return {id:g.id,installationId:g.installation_id,accountId:g.account_id,organisationId:g.organisation_id,venueId:g.venue_id,environment:g.environment,managementOrigin:g.management_origin,revision:g.revision,expiresAt:g.expires_at.toISOString(),enabled:g.enabled&&g.revoked_at===null};}
 async function now(client:PoolClient):Promise<number>{return (await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();}
 async function session(client:PoolClient,token:string,csrfToken:string){
@@ -119,7 +119,7 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
  if(!candidate)fail('grant_unavailable');
  if(!(await client.query(`SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 AND is_owner AND ${sessionAuthority?organisationScopeSql('account_id','organisation_id'):'true'} FOR SHARE`,[accountId,candidate.organisation_id])).rowCount)fail('grant_unavailable');
  const live=candidate.environment==='production';
- if(allowances||live){
+ if(allowances){
   // Billing writers take business parents before venue and installation locks.
   await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[candidate.organisation_id]);
   await client.query('SELECT id FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR SHARE',[candidate.legal_business_id,candidate.organisation_id]);
@@ -134,9 +134,8 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
   }else await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);
  }
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
- // A live email's record needs the stronger lock; upgrading from SHARE deadlocks emails that arrive together.
  const venue=(await client.query(`SELECT organisation_id,legal_business_id,environment${paidLevel?',waitron_mail_paid':''}
-  FROM venues WHERE id=$1 AND venue_kind IS DISTINCT FROM 'demo' FOR ${live?'NO KEY UPDATE':'SHARE'}`,[candidate.venue_id])).rows[0];
+  FROM venues WHERE id=$1 AND venue_kind IS DISTINCT FROM 'demo' FOR SHARE`,[candidate.venue_id])).rows[0];
  if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!==candidate.environment||!['test','production'].includes(venue.environment))fail('grant_unavailable');
  if((allowances||live)&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];
@@ -285,7 +284,6 @@ export class RelayGrantStore {
      return {id:prior.id,revision:prior.revision,expiresAt:prior.expires_at.toISOString(),enabled:true};
    }
    const grant=await writeGrant(client,installation,actor.accountId,{managementOrigin,consentVersion,expiresAt},expiresAt);
-   if(live)await publishLiveMailAllowance(client);
    return {id:grant.id,revision:grant.revision,expiresAt:grant.expires_at.toISOString(),enabled:true};
   });
  }
@@ -370,7 +368,7 @@ export class RelayGrantStore {
   if(grant.expires_at.getTime()<=time||grant.origin_verified_until.getTime()<=time)fail('grant_unavailable');
   const prior=(await client.query<ReservationRow>('SELECT * FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',[installation.id,input.messageId])).rows[0];
   const paid=intent==='paid-submit'||((handoff||intent==='status')&&prior?.paid===true);
-  if(paid&&intent!=='status'&&(!installation.paidMail||!await hasPaidAllowance(client)))fail('grant_unavailable');
+  if(paid&&intent!=='status'&&(!installation.paidMail||(!live&&!await hasPaidAllowance(client))))fail('grant_unavailable');
   if(!prior&&(intent==='status'||handoff))fail('grant_unavailable');
   if(prior){
    if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id
@@ -389,8 +387,9 @@ export class RelayGrantStore {
    try{
     // An orphaned debit cannot license replacement service work after its row disappears.
     if((await client.query("SELECT id FROM billing_allowance_reservations WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2",[installation.id,input.messageId])).rowCount)throw new AllowanceError('allowance_conflict');
-    const monthly=await reserveAllowance(client,{accountId:grant.account_id,venueId:installation.venue_id,installationId:installation.id,service:'transactional_email',operationId:input.messageId,binding:input.binding,units:1n},live?{liveMail:true}:undefined);
-    await spendAllowance(client,monthly.id);
+    const email={accountId:grant.account_id,venueId:installation.venue_id,installationId:installation.id,operationId:input.messageId,binding:input.binding};
+    if(live)await recordLiveMail(client,{...email,organisationId:installation.organisation_id,legalBusinessId:installation.legal_business_id});
+    else await spendAllowance(client,(await reserveAllowance(client,{...email,service:'transactional_email',units:1n})).id);
     const admittedAt=await now(client);liveInstallation(installation,admittedAt);time=admittedAt;
     if(grant.expires_at.getTime()<=admittedAt||grant.origin_verified_until.getTime()<=admittedAt)fail('grant_unavailable');
    }catch(error){if(error instanceof AllowanceError&&error.code==='allowance_exhausted')fail('allowance_exhausted');throw error;}
