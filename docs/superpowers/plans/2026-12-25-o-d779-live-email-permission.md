@@ -434,8 +434,12 @@ files:
 - docs/transactional-email-relay-contract.md
 - docs/waitron-integration-contract.md
 - docs/backlog.md
-- docs/backlog/{free-services,venue-email}.md
+- docs/backlog/{free-services,venue-email,decisions-in-progress}.md
+- docs/{test-cloud,usage-metering}.md
+- scripts/ci-{account-http,registration}-durations.json
 ```
+
+**As built (26 December):** 193 product lines added and about 800 test lines, against 320-560 planned.
 
 Both ranges are below the design's (220-420 and 340-620). Two trials of the server part added 119 and 97 lines, before the separate counts, live's own version and the new owner's agreement. The file list is longer than the design's: fixtures, one translation test, one Test Cloud test, the README and the backlog.
 
