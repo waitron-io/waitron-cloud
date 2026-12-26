@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test,type TestContext} from 'node:test';
-import {connect as connectTls} from 'node:tls';
+import {connect as connectTls,createServer as createTlsServer} from 'node:tls';
 import {guestConnections,renderHaproxy} from '../../src/config.ts';
 
 const hostname='sol.example.test',photo=Buffer.alloc(200*1024,1);
@@ -26,7 +26,7 @@ function throughFront(address:string){
 }
 
 /** The rendered proxy in front of a stand-in gate, which answers once it has the whole request. */
-async function start(t:TestContext,front=false){
+async function start(t:TestContext,front=false,staff=false){
  const root=await mkdtemp(join(tmpdir(),'one-address-')),sessions:ClientHttp2Session[]=[],streams:ClientHttp2Stream[]=[];
  let proxy:ChildProcess|undefined;
  const gate:Server=createServer((req,res)=>{req.resume();req.once('end',()=>setTimeout(()=>res.end(req.url==='/photo'?photo:'ok'),20));});
@@ -42,7 +42,12 @@ async function start(t:TestContext,front=false){
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:true,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replace(route.address+':443','127.0.0.1:9443'));
+ if(staff){
+  const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca});
+  await new Promise<void>(resolve=>venue.listen(9443,'127.0.0.1',resolve));
+  t.after(()=>{venue.close();});
+ }
  proxy=spawn('haproxy',['-db','-f',join(root,'haproxy.cfg')],{stdio:'ignore'});
  const open=(address:string,initialWindowSize=65535)=>{
   // Node passes localAddress on to the socket, though the HTTP/2 options do not declare it.
@@ -139,4 +144,22 @@ test('only the withdrawn printed name can still reach the gate with its certific
  assert.equal(await accepted(withdrawn),true);
  assert.equal(await accepted(route.staffHostname),false);
  assert.equal(await accepted(unknown),false);
+});
+
+for(const front of [false,true])test('staff connections are shared by '+(front?'IPv6 /64 behind the front':'IPv4 address'),async t=>{
+ const {ca}=await start(t,front,true);
+ const sockets:ReturnType<typeof connectTls>[]=[];
+ t.after(()=>{for(const socket of sockets)socket.destroy();});
+ const accepted=(source:number,index:number)=>new Promise<boolean>(resolve=>{
+  const socket=connectTls({ca,servername:route.staffHostname,...(front?
+   {socket:throughFront('20010db80000000'+source+index.toString(16).padStart(16,'0'))}:
+   {host:'127.0.0.1',port:8443,localAddress:'127.0.0.'+source})});
+  sockets.push(socket);
+  socket.once('secureConnect',()=>resolve(true));
+  socket.once('error',()=>resolve(false));
+ });
+ for(let i=0;i<8;i++)assert.equal(await accepted(2,i),true);
+ assert.equal(await accepted(2,8),false,'a ninth connection must not reach the venue');
+ assert.equal(await accepted(3,0),true);
+ assert.ok(sockets.slice(0,8).every(socket=>!socket.destroyed));
 });
