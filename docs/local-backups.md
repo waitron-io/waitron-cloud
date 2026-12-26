@@ -406,9 +406,9 @@ already-issued storage credentials remain usable until their 15-minute expiry.
 
 Daily points expire after 30 days, monthly points after 12 calendar months, counted from the
 later of the box's date and the day Cloud received them. Cleanup protects active recovery
-references. Except for practice copies after go-live, it deletes nothing until another snapshot has passed its
-latest check and stays;
-[the rules and the reasons it waits](authenticated-captures.md#delete-expired-copies-for-good)
+references. Except for practice copies after go-live, it deletes nothing until Cloud's record says that another
+snapshot passed its latest check and stays. After a database restore that record can be out of date;
+[the rules, what they miss and the reasons it waits](authenticated-captures.md#delete-expired-copies-for-good)
 are in the captures guide. It retries interrupted object deletion and removes
 the incoming copy after publication; a failed removal is retried by publication. On storage that keeps
 versions this only hides the incoming copy; the worker destroys it about a day after the upload began. Recovery
@@ -539,12 +539,13 @@ Only configured test venues are eligible. Verification runs immediately for new
 snapshots and weekly after success; retention and upload cleanup run every minute.
 Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
 attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search in
-storage is given up after 20 to 40 seconds, and a deletion after 20. Meanwhile the venue is locked: a new backup,
+storage is given up after 20 to 40 seconds and a deletion after 20, each about 25 more if the database does not answer.
+Until then, or longer if the network fails without closing the connection, the venue is locked: a new backup,
 a restore or a go-live waits up to 10 seconds, then is refused and must be tried again. Connect for a replacement
-box waits 2 seconds, then finishes without moving the backup place.
+box waits 2 seconds, then finishes without moving the backup place. Storage can still carry out a deletion already sent.
 A random claim and 120-second lease fence database mutations so a late verifier cannot
 replace a newer result. Crashes leave work reclaimable after lease expiry. Deletes
-can repeat after interrupted work; retained snapshot protection still applies.
+can repeat after interrupted work; retained snapshot protection still applies, except to a deletion already sent.
 
 Unpublished capture requests expire after 24 hours. Cleanup waits a further 16 minutes
 for issued upload authority to expire, records a tombstone, then deletes incoming

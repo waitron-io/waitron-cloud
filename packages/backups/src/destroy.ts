@@ -1,5 +1,6 @@
 import {Agent} from 'node:https';
 import {S3Client,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
+import type {StageOptions} from './object-transfer.ts';
 import {BackupObjects,type StorageCredentials,type StorageLocation} from './storage.ts';
 export interface StoredVersion {id:string;marker:boolean;latest:boolean;size:number}
 export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
@@ -7,7 +8,7 @@ export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
 export type SecondPlace={endpoint:string;region:string}|'none'|undefined;
 interface Place {client:S3Client;bucket:string}
 const maxClockGapMs=5*60*1000;
-/** One look or removal takes at most 20 seconds in all, and each of its requests 10. */
+/** One look or removal sends storage nothing after 20 seconds, and each of its requests ends within 10. Waiting for `held` has no limit of its own. */
 const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abortSignal:AbortSignal.any([limit,AbortSignal.timeout(10000)])});
 /** The clean-up worker's storage. Its remove destroys every version of one name in both places, for good. */
 export class CleanupObjects extends BackupObjects {
@@ -22,8 +23,9 @@ export class CleanupObjects extends BackupObjects {
   const second=await this.#secondPlace(limit);
   return {main,second:second&&await this.#list(second,key,limit)};
  }
- override async remove(key:string):Promise<void>{
-  const limit=overall(),main=await this.#list(this.#main,key,limit);this.#checkClock();
+ /** Asks `held` before every single deletion. If it fails or answers after the limit, or the signal in `options` aborts, nothing more goes. */
+ override async remove(key:string,options?:StageOptions,held?:()=>Promise<unknown>):Promise<void>{
+  const limit=AbortSignal.any([overall(),...options?.signal?[options.signal]:[]]),main=await this.#list(this.#main,key,limit);this.#checkClock();
   const second=key.startsWith('snapshots/')?await this.#secondPlace(limit):null;
   if(second){
    for(const v of main)if(!v.marker){
@@ -34,10 +36,10 @@ export class CleanupObjects extends BackupObjects {
     if(state!=='COMPLETED'&&state!=='FAILED')throw Error('backup.copy_state_unknown');
    }
    // The second place goes first: until it is empty, the main file still stands.
-   await this.#empty(second,key,await this.#list(second,key,limit),limit);
+   await this.#empty(second,key,await this.#list(second,key,limit),limit,held);
   }
   // Only what was asked about: a version stored since then is left for the next pass.
-  await this.#empty(this.#main,key,main,limit);
+  await this.#empty(this.#main,key,main,limit,held);
  }
  override close(){super.close();this.#main.client.destroy();this.#secondClient?.destroy();}
  // The SDK corrects a wrong clock from Amazon's own date, so a large correction means the two disagree.
@@ -55,8 +57,11 @@ export class CleanupObjects extends BackupObjects {
   }
   return this.#second;
  }
- async #empty(place:Place,key:string,versions:StoredVersion[],limit:AbortSignal){
-  for(const v of versions)await place.client.send(new DeleteObjectCommand({Bucket:place.bucket,Key:key,VersionId:v.id}),within(limit));
+ async #empty(place:Place,key:string,versions:StoredVersion[],limit:AbortSignal,held?:()=>Promise<unknown>){
+  for(const v of versions){
+   await held?.();
+   await place.client.send(new DeleteObjectCommand({Bucket:place.bucket,Key:key,VersionId:v.id}),within(limit));
+  }
   if((await this.#list(place,key,limit)).length)throw Error('backup.copy_still_stored');
  }
  async #list(place:Place,key:string,limit:AbortSignal):Promise<StoredVersion[]>{

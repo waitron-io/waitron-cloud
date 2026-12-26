@@ -51,7 +51,8 @@ interface BufferedObjectStore {
   put(key: string, bytes: Uint8Array): Promise<ObjectReceipt>;
 }
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
-  remove(key: string, options?: StageOptions): Promise<void>;
+  /** Only the clean-up's storage asks held, before each single deletion. */
+  remove(key: string, options?: StageOptions, held?: () => Promise<unknown>): Promise<void>;
   /** What stands under one name in each place. Every real storage has it; only in-memory test storage may not. */
   look?(key: string): Promise<StoredCopy>;
 };
@@ -889,8 +890,12 @@ export class BackupCatalogue {
         await this.#unmark(client, venueId, objects, [selected.id], selected.due);
         return 'no_checked_copy';
       }
-      try { await objects.remove(selected.key); }
+      // A lost connection has already released the locks: then nothing more may go.
+      const lost = new AbortController(), onError = () => lost.abort();
+      client.on('error', onError);
+      try { await objects.remove(selected.key, {signal: lost.signal}, () => client.query('SELECT 1')); }
       catch (error) { throw Object.assign(error as Error, {copyId: selected.id}); }
+      finally { client.removeListener('error', onError); }
       await fence?.(client);
       await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });

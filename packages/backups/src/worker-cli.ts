@@ -13,7 +13,7 @@ process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
 try{
  const args=process.argv.slice(2),mode=args[0],planMode=parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,process.env.CLOUD_VENUE_SERVICE_LEVELS);
  if(args.length>(mode==='--allow-cleanup'?3:1)||(mode&&!['--once','--status','--retry-failed','--allow-cleanup'].includes(mode))||!process.env.DATABASE_URL)throw Error();
- pool=new Pool({connectionString:process.env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000});
+ pool=new Pool({connectionString:process.env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000,query_timeout:11000});
  pool.on('error',()=>{console.error('Backup worker database connection failed');process.exitCode=1;stop.abort();});
  await pool.query('SELECT claim_id,lease_until FROM backup_jobs LIMIT 0');
  if(mode==='--status')console.log(JSON.stringify(await backupWorkerStatus(pool)));
