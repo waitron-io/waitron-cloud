@@ -23,7 +23,7 @@ test('signed admission commits one encrypted message and debit and replays after
  await f.restart();const again=await submit(a);assert.equal(again.status,200,again.text);assert.deepEqual(again.body,first.body);
  assert.deepEqual((await read(a)).body,first.body);assert.equal(await count('relay_reservations'),n+1);
  const row=(await f.db.pool.query('SELECT * FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0];
- for(const [field,secret] of Object.entries({recipient:a.body.recipient,token:a.body.token,displayName:a.body.displayName})){assert.equal(JSON.stringify(row).includes(secret),false);assert.equal(row.payload.toString('utf8').includes(JSON.stringify(field)+':'+JSON.stringify(secret)),false);}
+ for(const [field,secret] of Object.entries({recipient:a.body.recipient,code:a.body.code,displayName:a.body.displayName})){assert.equal(JSON.stringify(row).includes(secret),false);assert.equal(row.payload.toString('utf8').includes(JSON.stringify(field)+':'+JSON.stringify(secret)),false);}
  assert.ok(Buffer.isBuffer(row.payload));assert.ok(row.payload.length>28);
  assert.equal(await count('email_outbox'),0);
 });
@@ -41,7 +41,7 @@ test('signed security and role notices are admitted to the database',async()=>{
   {class:'role_membership_changed',facts:{change:'removed',editorName:'Ana',at,roleName:'Stock Lead'}},
  ]){
   const a=await f.venue();
-  const {token: _token,...common}=a.body;
+  const {code: _code,...common}=a.body;
   const response=await submit(a,{...common,version:2,...notice});
   assert.equal(response.status,202,notice.class+' '+response.text);
  }
@@ -49,7 +49,7 @@ test('signed security and role notices are admitted to the database',async()=>{
 
 test('a signed v2 notice can be replayed, read and cancelled with v1 replies',async()=>{
  const a=await f.venue(),n=await count('relay_reservations');
- const {token: _token,...common}=a.body;
+ const {code: _code,...common}=a.body;
  const body={...common,version:2,class:'email_changed',facts:{editorName:'Ana',at:new Date().toISOString()}};
  const first=await submit(a,body);assert.equal(first.status,202,first.text);
  assert.deepEqual(first.body,{version:1,messageId:body.messageId,state:'queued',statusRevision:1,expiresAt:body.expiresAt,reason:null});
@@ -65,7 +65,7 @@ test('a signed v2 notice can be replayed, read and cancelled with v1 replies',as
 
 test('a signed v2 notice with extra facts never queues or reserves allowance',async()=>{
  const a=await f.venue(),reservations=await count('relay_reservations'),messages=await count('relay_messages');
- const {token: _token,...common}=a.body;
+ const {code: _code,...common}=a.body;
  const body={...common,version:2,class:'email_changed',facts:{
   editorName:'Ana',at:new Date().toISOString(),newEmail:'private@example.test',
  }};
@@ -198,7 +198,7 @@ test('authority revoked while admission waits is rechecked under transaction loc
  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_reservations WHERE installation_id=$1',[a.installationId])).rows[0].count,'0');
 });
 test('a lease expiring behind a grant lock is refused without charging allowance',async()=>{
- const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT * FROM relay_grants WHERE id=$1 FOR UPDATE',[a.grant.id]);
+ const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const lease=f.issuer.issue({...a.leaseInput,expiresAt:Date.now()+150});
  const pending=f.request('submit',a.proof('email-submit',a.body,{lease:JSON.stringify(lease)}));
  try{await new Promise(r=>setTimeout(r,200));await block.query('COMMIT');assert.equal((await pending).status,401);}
@@ -272,10 +272,10 @@ test('a clock-ahead invitation is admitted but its queue deadline never exceeds 
  assert.equal((await f.request('submit',a.proof('email-submit',beyond,{issuedAt}))).status,400);
 });
 test('the signed request age is rechecked after a grant lock wait even when its lease stays live',async()=>{
- const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT * FROM relay_grants WHERE id=$1 FOR UPDATE',[a.grant.id]);
+ const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const issuedAt=Date.now()-55000,pending=f.request('submit',a.proof('email-submit',a.body,{issuedAt}));
  try{
-  let blocked=false;for(let i=0;i<200;i++){const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM relay_grants WHERE id=%'",[f.db.schema]);if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));}
+  let blocked=false;for(let i=0;i<200;i++){const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM installations WHERE id=%'",[f.db.schema]);if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));}
   assert.equal(blocked,true,'proof must authenticate before the grant wait');
   await new Promise(r=>setTimeout(r,Math.max(0,issuedAt+60050-Date.now())));await block.query('COMMIT');
   const r=await pending;assert.equal(r.status,401,r.text);

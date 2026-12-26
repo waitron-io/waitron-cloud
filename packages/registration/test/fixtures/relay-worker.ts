@@ -4,7 +4,7 @@ import {Pool} from 'pg';
 import {createSession} from '@waitron-cloud/identity';
 import {migrate} from './setup-waits.ts';
 import {transaction} from '../../src/transaction.ts';
-import {RelayGrantStore,type RelayConfig} from '../../src/relay-grants.ts';
+import type {RelayConfig} from '../../src/relay-grants.ts';
 import {RelayMessages,type RelayAdmissionConfig} from '../../src/relay-messages.ts';
 import {createLeaseIssuer,encodeMachine} from '../../src/installation-proof.ts';
 import type {Release} from './migration-release.ts';
@@ -36,13 +36,15 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
  const config={mode:'local-proof' as const,grants,payloadKeys:relay.payloadKeys,suppressionKeys:{activeKeyId:'s1',keys:{s1:randomBytes(32).toString('hex')}},smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)};
  const admission=typeof initialise==='function'?{RelayMessages}:
   await initialise.registrationModule<typeof import('../../src/relay-messages.ts')>('relay-messages.ts');
- const approval=typeof initialise==='function'?{RelayGrantStore}:
+ // An older release still asked the owner to approve each box, and put a secret in the link.
+ const approval=typeof initialise==='function'?undefined:
   await initialise.registrationModule<typeof import('../../src/relay-grants.ts')>('relay-grants.ts');
  const messages=new admission.RelayMessages(pool,issuer,'http://localhost',relay);
- async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}}){
+ async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}},live=false){
   let stage='venue-prepare';
   try{
   const account=previous?.account??randomUUID(),organisation=previous?.organisation??randomUUID(),business=randomUUID(),venue=previous?.grant.venueId??randomUUID(),installation=randomUUID();
+  const environment=live?'production' as const:'test' as const;
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
   if(!previous){
    stage='account-insert';
@@ -58,7 +60,7 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
    stage='venue-insert';
    const historical=(await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='venues' AND column_name='local_venue_id') AS present")).rows[0].present;
    if(historical)await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,local_venue_id,environment) VALUES($1,$2,$3,$1,'test')",[venue,organisation,business]);
-   else await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venue,organisation,business]);
+   else await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,$4)",[venue,organisation,business,environment]);
   }
   stage='installation-insert';
   const insert="INSERT INTO installations(id,venue_id,public_key,lease_expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '1 hour')";
@@ -70,18 +72,21 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
   stage='session-create';
   const session=await transaction(pool,c=>createSession(c,account));
   stage='grant-approve';
-  const grant=await new approval.RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+3600000).toISOString()});
+  const managementOrigin='https://manage.example.test';
+  const grant=approval?await new approval.RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin,expiresAt:new Date(Date.now()+3600000).toISOString()}):
+   {id:installation,revision:1,venueId:venue};
+  if(!approval)await pool.query('UPDATE installations SET management_origin=$2 WHERE id=$1',[installation,managementOrigin]);
   stage='lease-build';
   const issuedAt=Date.now();
-  const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment:'test' as const,publicKey,issuedAt,expiresAt:issuedAt+3600000};
+  const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment,publicKey,issuedAt,expiresAt:issuedAt+3600000};
   const lease=issuer.issue(leaseInput);
   function proof(action:'email-submit'|'email-status'|'email-cancel'|'configuration',body:any,overrides:{issuedAt?:number;leaseExpiresAt?:number}={}){
    const payload=encodeMachine({origin:'http://localhost',action,installationId:installation,operationId:action==='email-submit'?body.messageId:randomUUID(),issuedAt:overrides.issuedAt??Date.now(),lease:JSON.stringify(overrides.leaseExpiresAt?issuer.issue({...leaseInput,expiresAt:overrides.leaseExpiresAt}):lease),body:JSON.stringify(body)});
    return {payload:payload.toString('base64url'),signature:sign(null,payload,key.privateKey).toString('base64url')};
   }
   async function submit(change:Record<string,unknown>={}){
-   const body:any={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:1,class:'password_reset',recipient:`${randomUUID()}@example.test`,displayName:'Ana & Bea',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url'),...change};
-   if(body.version===2)delete body.token;
+   const body:any={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:1,class:'password_reset',recipient:`${randomUUID()}@example.test`,displayName:'Ana & Bea',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),...(approval?{token:randomBytes(32).toString('base64url')}:{code:'123456'}),...change};
+   if(body.version===2){delete body.token;delete body.code;}
    if(body.class==='email_change'){delete body.token;body.code='123456';body.codeExpiresAt=new Date(Date.now()+600000).toISOString();}
    await messages.execute('email-submit',proof('email-submit',body));return body;
   }

@@ -1,11 +1,16 @@
 import {createHash} from 'node:crypto';
 
+type Common<T>=Omit<T,'token'|'code'>;
+function withoutSecret<T extends object>(source:T):Common<T>{
+ const {token,code,...common}=source as T&{token?:unknown;code?:unknown};
+ return common as Common<T>;
+}
 function digest(content: string | Buffer) {
  return {length: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex')};
 }
 
-export function invoice<T extends {token: string}>(source: T, pdf = Buffer.from('%PDF-1.7 synthetic attachment')) {
- const {token, ...common} = source;
+export function invoice<T extends object>(source: T, pdf = Buffer.from('%PDF-1.7 synthetic attachment')) {
+ const common = withoutSecret(source);
  return {
   body: {...common, version: 2 as const, class: 'invoice' as const,
    facts: {invoiceNumber: 'A/1', invoiceType: 'F1' as const, total: '12.34', duplicate: true,
@@ -28,15 +33,15 @@ export const reportDetails = {
  topSellers: [{name: 'Tea', quantity: '3.00', total: '6.00', variants: [{name: 'Oat', quantity: '1.250', total: '3.00'}]}],
 };
 
-export function dailyReportTotals<T extends {token: string}>(source: T) {
- const {token, ...common} = source;
+export function dailyReportTotals<T extends object>(source: T) {
+ const common = withoutSecret(source);
  return {...common, version: 2 as const, class: 'daily_report' as const,
   facts: {businessDay: '2026-11-29', salesUrl: 'https://manage.example.test/sales/daily-report/2026-11-29',
    totals: {received: '10.00', deferredPayments: '1.00', billsClosed: {count: 3, total: '12.00'},
     tips: '0.25', gross: '12.10'}}};
 }
 
-export function dailyReport<T extends {token: string}>(source: T, details: unknown = reportDetails) {
+export function dailyReport<T extends object>(source: T, details: unknown = reportDetails) {
  const body = dailyReportTotals(source);
  body.facts.salesUrl = 'https://unverified.example.test/sales';
  const report = JSON.stringify(details);

@@ -58,9 +58,9 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  const {bytes: reservedBytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
  assert.ok(reservedBytes > 1000000 && reservedBytes < 2000000, String(reservedBytes));
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
-  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
  for (let i = 0; i < 2; i++) assert.equal(await worker.runOnce(), true);
  assert.equal(await worker.runOnce(), false);
@@ -68,7 +68,7 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  const signing = fakeVenueMailProviders('cloud.example.test', ['cafe.example.test']);
  assert.equal(await runVenueMailSigning(f.db.pool, venue.venueId, {...signing.options, outbox: f.db.outbox}), 'verified');
  const afterSigning = await discoverSender(from);
- const {token, ...details} = venue.body;
+ const {code, ...details} = venue.body;
  const reminder = {...details, messageId: randomUUID(), version: 2, class: 'attendance_question',
   facts: {businessDay: '2026-01-02', missing: 'both'}};
  const queued = await f.request('submit', venue.proof('email-submit', reminder));
@@ -142,7 +142,7 @@ for (const [locale, stuckOrders, expected] of [
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
 
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
@@ -251,7 +251,7 @@ test('signed typed retry exposes the refusal code and a cooldown in seconds', as
  await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
  const recipient = 'owner@example.test';
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
    smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
    scope: {venueId: venue.venueId, installationId: venue.installationId, recipient, from: smtpConfig.from},
@@ -302,9 +302,9 @@ test('a pruned paid relay message stays sent and charged only once', async t => 
  const {body, detached} = invoice(venue.body);
  const submit = () => f.request('submit', {...venue.proof('email-submit', body), ...detached});
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}},
-  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
  assert.equal((await submit()).status, 202);
  assert.equal(await worker.runOnce(), true);
@@ -343,7 +343,7 @@ test('two addressless paid complaints pause only that venue and leave signed res
  const legacyKeys = {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}};
  await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
  const workerFor = (address: string) => new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: legacyKeys,
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
    smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
@@ -537,9 +537,9 @@ async function collection(t: test.TestContext, bounds = {}) {
   await f.db.pool.query("INSERT INTO installation_services(installation_id,service,state,configuration) VALUES($1,'remote_access','ready',$2)",
    [target.installationId, {staffHostname: 'staff-' + name}]);
  }
- const {token, ...common} = {...venue.body, displayName: 'Café Norte'};
+ const {code, ...common} = {...venue.body, displayName: 'Café Norte'};
  function receipt(locale: string, link?: {orderUrl: unknown}) {
-  const {body, detached} = invoice({...common, token, locale, messageId: randomUUID()});
+  const {body, detached} = invoice({...common, locale, messageId: randomUUID()});
   const facts = {invoiceNumber: 'A/1', invoiceType: 'F2', total: '12.34', duplicate: false, ...link};
   return {messageId: body.messageId, envelope: {...venue.proof('email-submit', {...body, facts}), ...detached}};
  }
@@ -552,7 +552,7 @@ async function collection(t: test.TestContext, bounds = {}) {
  function linked(kind: LinkKind, origin?: string) {
   const messageId = randomUUID(), base = {...common, locale: 'en', messageId}, at = origin ?? ownAddress;
   const v1 = {...base, code: '123456', ...(origin !== undefined && {dashboardOrigin: origin})};
-  const report = dailyReportTotals({...base, token});
+  const report = dailyReportTotals(base);
   const body = {
    invitation: {...v1, class: 'invitation'},
    email_change: {...v1, class: 'email_change', codeExpiresAt: common.expiresAt},
@@ -572,7 +572,7 @@ async function collection(t: test.TestContext, bounds = {}) {
   "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
  async function deliver() {
   const worker = new RelayWorker(f.db.pool, {
-   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+   mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
    suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
    smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
   }, paidPlan.planMode, paidPlan.allowances);
@@ -738,7 +738,7 @@ test('a link to any other address is refused', async t => {
  await refuse(remoteAddress + '/', ['invitation']);
  // Only the invitation with a code and the change of address may name an address.
  const {code: _, ...rest} = JSON.parse(JSON.parse(Buffer.from(c.linked('invitation', remoteAddress).envelope.payload, 'base64url').toString()).at(-1));
- for (const body of [{...rest, token: c.venue.body.token}, {...rest, class: 'password_reset', code: '123456'}])
+ for (const body of [{...rest, token: randomBytes(32).toString('base64url')}, {...rest, class: 'password_reset', code: '123456'}])
   assert.deepEqual(await c.submit({envelope: c.venue.proof('email-submit', body)}), [400, 'invalid_message'], body.class);
  await c.f.db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1", [c.venue.installationId]);
  await refuse(remoteAddress);

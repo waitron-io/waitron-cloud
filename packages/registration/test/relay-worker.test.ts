@@ -32,7 +32,7 @@ test('two workers deliver two accounts exactly once and retain one debit and tom
  for(const body of [aa,bb]){const row=await f.row(body.messageId);assert.equal(row.state,'accepted');assert.equal(row.reason,null);assert.equal(row.payload,null);assert.equal(row.attempts,1);assert.equal(row.status_revision,3);assert.equal((await f.messages.execute('email-submit',(body===aa?a:b).proof('email-submit',body))).status.state,'accepted');}
  assert.equal((await f.pool.query('SELECT count(*) FROM relay_reservations')).rows[0].count,'2');
  const status=await one.status();assert.equal(status.counts.accepted,2);assert.equal(status.attempts,2);
- for(const secret of [aa.recipient,aa.token,aa.messageId,a.account,bb.recipient])assert.ok(!JSON.stringify(status).includes(secret));
+ for(const secret of [aa.recipient,aa.code,aa.messageId,a.account,bb.recipient])assert.ok(!JSON.stringify(status).includes(secret));
 });
 test('all three templates use the verified origin, fixed sender and bounded structured fields',async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
@@ -118,9 +118,9 @@ for(const [command,responseCode,enhanced,state,reason] of [
  ['onRcptTo',451,'4.1.1 ','queued',null],['onRcptTo',550,'5.1.1 ','failed','recipient_refused'],['onMailFrom',550,'','failed','refused'],
 ] as const)test(`SMTP ${command} ${responseCode} is a confirmed refusal with fixed diagnostics`,async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();
- const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(`${enhanced}private ${b.token} ${b.recipient}`),{responseCode}));
+ const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(`${enhanced}private ${b.code} ${b.recipient}`),{responseCode}));
  const s=await smtp(t,{[command]:refuse});
- await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,state);assert.equal(row.reason,reason);assert.equal(row.attempts,1);assert.ok(!JSON.stringify(row).includes(b.token));
+ await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,state);assert.equal(row.reason,reason);assert.equal(row.attempts,1);assert.ok(!JSON.stringify(row).includes(b.code));
  if(state==='queued'){assert.ok(row.available_at.getTime()-Date.now()>25000);assert.ok(row.payload);}
  else {
   assert.equal(row.payload,null);

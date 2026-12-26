@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {setTimeout} from 'node:timers/promises';
-import type {PoolClient} from 'pg';
 import {recordMail} from '../src/billing-allowances.ts';
 import {migrate} from '../src/migrate.ts';
-import {switchPreparationVenue} from '../src/pairing.ts';
 import {readRelayConfiguration,relayConnected,reserveRelay,type RelayIntent,type RelayReservationInput} from '../src/relay-connection.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {transaction} from '../src/transaction.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
+import {handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
 import {fixture} from './fixtures/relay-worker.ts';
 
 const address='https://caja.local';
-type Fixture=Awaited<ReturnType<typeof fixture>>;
-type Box=Awaited<ReturnType<Fixture['venue']>>;
 
 async function connection(t:test.TestContext){
  const f=await fixture();t.after(()=>f.close());
@@ -57,19 +53,6 @@ test('a connected practice box and a live box send with nothing agreed',async t=
  }
 });
 
-const losses:Record<string,(f:Fixture,box:Box)=>Promise<unknown>>={
- 'going live':(f,box)=>transaction(f.pool,client=>switchPreparationVenue(client,{accountId:box.account,venueId:box.grant.venueId,
-  sourceInstallationId:box.installation,publicKey:newKey()},async()=>{})),
- 'removal':(f,box)=>f.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[box.installation]),
- 'replacement':(f,box)=>f.venue(box),
- 'an ended pass':(f,box)=>f.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[box.installation]),
- 'becoming a Demo':(f,box)=>f.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 day' WHERE id=$1",[box.grant.venueId,box.account]),
- 'another kind of environment':(f,box)=>f.pool.query("UPDATE venues SET venue_kind=NULL,environment='development' WHERE id=$1",[box.grant.venueId]),
- 'a disabled owner account':(f,box)=>f.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1',[box.account]),
- 'an unverified email address':(f,box)=>f.pool.query('UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1',[box.account]),
- 'the loss of its owner':(f,box)=>f.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[box.account]),
-};
-function newKey(){return generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url');}
 for(const [name,lose] of Object.entries(losses))test(`a box sends nothing after ${name}`,async t=>{
  const c=await connection(t),box=await c.box(),waiting=c.input(box);
  await c.reserve(waiting,'free-submit');
@@ -86,7 +69,7 @@ for(const [name,lose] of Object.entries(losses))test(`a box sends nothing after 
 
 test('a new email needs the box’s own number, revision 1 and a known address',async t=>{
  const c=await connection(t),box=await c.box(),other=await c.box(null,'production');
- for(const change of [{grantId:other.installation},{grantId:box.grant.id},{grantRevision:2}]){
+ for(const change of [{grantId:other.installation},{grantId:randomUUID()},{grantRevision:2}]){
   const message=c.input(box,change);
   await assert.rejects(c.reserve(message,'free-submit'),unavailable);
   assert.deepEqual(await c.records(message.messageId),none);
@@ -126,27 +109,6 @@ test('a monthly record that is missing or does not match refuses the email',asyn
  assert.equal((await c.reserve(free,'handoff')).replay,true);
  await assert.rejects(c.reserve(paid,'handoff'),{code:'allowance_unavailable'});
 });
-
-/** Holds the owner's account as an accepted transfer does, until one reservation waits on it. */
-async function whileOwnerLocked(f:Fixture,box:Box,start:()=>Promise<unknown>,change:(client:PoolClient)=>Promise<unknown>){
- const holder=await f.pool.connect();
- try{
-  await holder.query('BEGIN');
-  await holder.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[box.account]);
-  const pending=start();pending.catch(()=>{});
-  const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
-  for(const end=Date.now()+5000;;await setTimeout(10)){
-   if((await f.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',[pid])).rowCount)break;
-   assert.ok(Date.now()<end,'the reservation waits on the account');
-  }
-  await change(holder);await holder.query('COMMIT');
-  return pending;
- }finally{await holder.query('ROLLBACK');holder.release();}
-}
-async function handOver(client:PoolClient,box:Box,next:string){
- await client.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[box.organisation]);
- await client.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,owner_since) VALUES($1,$2,true,clock_timestamp())',[next,box.organisation]);
-}
 
 test('a new owner agreed while a send waits on the account keeps the restaurant sending',async t=>{
  const c=await connection(t);

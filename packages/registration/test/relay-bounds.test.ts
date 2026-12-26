@@ -16,8 +16,8 @@ async function configured(change:Record<string,unknown>={}){
  return {...f,workerConfig:f.config,config,messages};
 }
 async function submit(f:any,v:any,recipient:string,id=randomUUID(),kind='password_reset'){
- const body:any={version:1,messageId:id,grantId:v.grant.id,grantRevision:v.grant.revision,class:kind,recipient,displayName:'Ána',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url')};
- if(kind==='email_change'){delete body.token;body.code='123456';body.codeExpiresAt=new Date(Date.now()+600000).toISOString();}
+ const body:any={version:1,messageId:id,grantId:v.grant.id,grantRevision:v.grant.revision,class:kind,recipient,displayName:'Ána',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'123456'};
+ if(kind==='email_change'){body.codeExpiresAt=new Date(Date.now()+600000).toISOString();}
  return {body,result:await f.messages.execute('email-submit',v.proof('email-submit',body))};
 }
 // Setup needs a committed admission; a one-second window may end before its INSERT finishes.
@@ -99,7 +99,7 @@ for(const wait of ['bounds','tally'])for(const deadline of ['grant','installatio
   // Bind the byte policy before taking its row; this request remains a baseline receipt.
   if(wait==='tally')await submit(f,v,'baseline@example.test');
   let time=Date.now();
-  const body={version:1,messageId:randomUUID(),grantId:v.grant.id,grantRevision:1,class:'password_reset',recipient:'wait@example.test',displayName:'Ana',locale:'es',timeZone:'UTC',expiresAt:new Date(time+1800000).toISOString(),token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId:randomUUID(),grantId:v.grant.id,grantRevision:1,class:'password_reset',recipient:'wait@example.test',displayName:'Ana',locale:'es',timeZone:'UTC',expiresAt:new Date(time+1800000).toISOString(),code:'123456'};
   if(deadline==='grant')await f.pool.query("UPDATE relay_grants SET expires_at=clock_timestamp()+interval '700 milliseconds' WHERE id=$1",[v.grant.id]);
   if(deadline==='installation')await f.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '700 milliseconds' WHERE id=$1",[v.installation]);
   if(deadline==='message')body.expiresAt=new Date(time+700).toISOString();
@@ -155,7 +155,7 @@ test('idle cleanup removes only expired budget rows, one bounded chunk at a time
 test('bounds client methods refuse autocommit and status exposes only aggregate data',async()=>{
  const f=await configured(),c=await f.pool.connect();try{
   const {RelayBounds}=await import('../src/relay-bounds.ts'),store=new RelayBounds(f.pool,f.config.bounds);
-  for(const action of [()=>store.check(c),()=>store.reserve(c,{grantId:randomUUID(),recipient:'ana@example.test'}),()=>store.prune(c,10)])await assert.rejects(action(),{code:'relay_unavailable'});
+  for(const action of [()=>store.check(c),()=>store.reserve(c,{venueId:randomUUID(),recipient:'ana@example.test'}),()=>store.prune(c,10)])await assert.rejects(action(),{code:'relay_unavailable'});
   const v=await f.venue();await submit(f,v,'ana@example.test');
   const status=await store.status();assert.deepEqual(Object.keys(status).sort(),['counterRows','retainedPayloadBytes']);assert.equal(status.counterRows,3);assert.ok(Number(status.retainedPayloadBytes)>0);
   assert.ok(!JSON.stringify(status).includes('ana@example.test'));
@@ -165,7 +165,7 @@ test('counter rollover during byte wait rolls back the old window and fresh retr
  const f=await configured({windowSeconds:1,recipientLimit:100}),lock=await f.pool.connect();let pending:Promise<unknown>|undefined;
  try{
   const v=await f.venue();await shortWindowAdmission(()=>submit(f,v,'baseline@example.test'));
-  const body={version:1,messageId:randomUUID(),grantId:v.grant.id,grantRevision:1,class:'password_reset',recipient:'rollover@example.test',displayName:'Ana',locale:'es',timeZone:'UTC',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId:randomUUID(),grantId:v.grant.id,grantRevision:1,class:'password_reset',recipient:'rollover@example.test',displayName:'Ana',locale:'es',timeZone:'UTC',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'123456'};
   const before=(await f.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes;
   await lock.query('BEGIN');await lock.query('SELECT 1 FROM relay_queue_bytes FOR UPDATE');
   pending=f.messages.execute('email-submit',v.proof('email-submit',body));void pending.catch(()=>{});await waitForLock(f,'INSERT INTO relay_messages');
@@ -227,11 +227,11 @@ test('counter-row capacity serializes distinct subjects before either counter in
  const f=await fixture();try{
   const {RelayBounds}=await import('../src/relay-bounds.ts');const {transaction}=await import('../src/transaction.ts');
   const store=new RelayBounds(f.pool,bounds({maxCounterRows:3}));
-  await transaction(f.pool,c=>store.reserve(c,{grantId:randomUUID(),recipient:'seed@example.test'}));
+  await transaction(f.pool,c=>store.reserve(c,{venueId:randomUUID(),recipient:'seed@example.test'}));
   await f.pool.query('DELETE FROM relay_bounds_counters');
   // Delay the first write after the capacity read; without serialization all readers see room.
   await f.pool.query("CREATE FUNCTION delay_counter_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.1); RETURN NEW; END; $$; CREATE TRIGGER delay_counter BEFORE INSERT ON relay_bounds_counters FOR EACH ROW EXECUTE FUNCTION delay_counter_fixture()");
-  const results=await Promise.allSettled(Array.from({length:6},(_,i)=>transaction(f.pool,c=>store.reserve(c,{grantId:randomUUID(),recipient:`person${i}@example.test`}))));
+  const results=await Promise.allSettled(Array.from({length:6},(_,i)=>transaction(f.pool,c=>store.reserve(c,{venueId:randomUUID(),recipient:`person${i}@example.test`}))));
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(results.filter(r=>r.status==='rejected'&&r.reason.code==='rate_limited').length,5);
   assert.equal((await store.status()).counterRows,3);

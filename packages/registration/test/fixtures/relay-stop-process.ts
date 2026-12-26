@@ -11,7 +11,6 @@ process.on('message', async (message: any) => {
   try {
     if (message.action === 'init') {
       const config = message.config;
-      config.grants.verifyOrigin = async () => {throw new Error('unused');};
       pool = new Pool({connectionString: process.env.TEST_DATABASE_URL, max: 1,
         application_name: message.name, options: `-c search_path=${process.env.RELAY_TEST_SCHEMA} -c statement_timeout=5000`});
       const wrapped = new Proxy(pool, {get(target, property) {

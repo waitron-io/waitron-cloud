@@ -102,7 +102,7 @@ test('starting the paid test worker keeps free messages already queued with allo
  const f=await setup(t,{allowances:null}),v=await f.venue(),body=v.body(),local=await smtp(t);
  await v.submit(body);
  assert.deepEqual(await f.rows(),[]);
- const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port,freeAllowanceRequired:false},mode,options);
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port},mode,options);
  assert.equal(await worker.runOnce(),true);
  assert.equal((await f.row(body.messageId)).state,'accepted');
  assert.equal(local.captured.length,1);
@@ -116,7 +116,7 @@ test('the paid test worker still checks a free message’s existing allowance de
   installation_id,service,operation_id,binding,units,month,revision,state)
   SELECT $1,$2,organisation_id,legal_business_id,id,$3,'transactional_email',$4,'foreign-binding',1,'2020-01-01',1,'spent'
   FROM venues WHERE id=$5`,[randomUUID(),v.account,v.installation,body.messageId,v.venueId]);
- const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port,freeAllowanceRequired:false},mode,options);
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port},mode,options);
  await assert.rejects(worker.runOnce(),{code:'allowance_conflict'});
  assert.equal(local.captured.length,0);
 });

@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {test} from 'node:test';
+import {setTimeout} from 'node:timers/promises';
+import {migrate} from '../src/migrate.ts';
+import {RelayMessages} from '../src/relay-messages.ts';
+import {legacySuppressionLock} from '../src/recipient-suppression.ts';
+import {RelayWorker} from '../src/relay-worker.ts';
+import {transaction} from '../src/transaction.ts';
+import {captured} from './fixtures/captured-mail.ts';
+import {config as sesConfig,keys} from './fixtures/mail-attempt.ts';
+import {migrationRelease} from './fixtures/migration-release.ts';
+import {invoice} from './fixtures/paid-relay.ts';
+import {handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
+import {fixture} from './fixtures/relay-worker.ts';
+import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
+
+const subject='Restablece tu contraseña de Waitron';
+const refused={name:'RelayError',code:'grant_unavailable'};
+const tomorrow=()=>new Date(Date.now()+7200000).toISOString();
+
+async function setup(t:test.TestContext,release?:Parameters<typeof fixture>[0]){
+ const f=await fixture(release);t.after(()=>f.close());
+ return f;
+}
+/** Asks with the current code, whichever release made the restaurant. */
+function asks(f:Fixture,messages=new RelayMessages(f.pool,f.issuer,'http://localhost',f.relay)){
+ const mail=(box:Box,change:Record<string,unknown>={}):any=>({version:1,messageId:randomUUID(),grantId:box.installation,grantRevision:1,
+  class:'password_reset',code:'123456',recipient:`${randomUUID()}@example.test`,displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:tomorrow(),...change});
+ const submit=(box:Box,body:any,detached?:{attachment:string})=>messages.execute('email-submit',box.proof('email-submit',body),detached);
+ const status=(box:Box,{messageId}:{messageId:string})=>messages.execute('email-status',box.proof('email-status',{version:1,messageId}));
+ const count=async(messageId:string)=>(await f.pool.query(`SELECT (SELECT count(*)::int FROM relay_reservations WHERE message_id=$1)
+  +(SELECT count(*)::int FROM billing_allowance_reservations WHERE operation_id=$1)+(SELECT count(*)::int FROM relay_messages WHERE message_id=$1) AS n`,[messageId])).rows[0].n;
+ return {mail,submit,status,count,work:()=>new RelayWorker(f.pool,f.config).runOnce()};
+}
+const inbox=(body:{recipient:string},title=subject)=>captured(process.env.MAILPIT_TEST_URL!,title,body.recipient);
+
+for(const live of [false,true])test(`a connected ${live?'live':'practice'} box sends with nothing agreed, once it has stated its address`,async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(undefined,live);
+ assert.equal((await f.pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
+ await f.pool.query('UPDATE installations SET management_origin=NULL WHERE id=$1',[box.installation]);
+ const early=a.mail(box);
+ await assert.rejects(a.submit(box,early),refused);
+ assert.equal(await a.count(early.messageId),0);
+ assert.equal(await a.work(),false);
+ await f.pool.query("UPDATE installations SET management_origin='https://caja.local' WHERE id=$1",[box.installation]);
+ const body=a.mail(box,{class:'email_change',codeExpiresAt:new Date(Date.now()+600000).toISOString()});
+ assert.equal((await a.submit(box,body)).created,true);
+ assert.equal(await a.work(),true);
+ assert.equal((await a.status(box,body)).status.state,'accepted');
+ assert.match((await inbox(body,'Confirma tu correo en Waitron')).Text,/https:\/\/caja\.local\//);
+});
+
+for(const name of ['going live','removal','replacement','becoming a Demo','a disabled owner account','an ended pass'])
+ test(`after ${name} a waiting email is cancelled and a new one refused`,async t=>{
+  const f=await setup(t),a=asks(f),box=await f.venue(),waiting=a.mail(box);
+  if(name==='going live')await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[box.grant.venueId]);
+  await a.submit(box,waiting);
+  await losses[name]!(f,box);
+  const late=a.mail(box);
+  await assert.rejects(a.submit(box,late),refused);
+  assert.equal(await a.count(late.messageId),0);
+  await assert.rejects(a.submit(box,waiting),refused);
+  await assert.rejects(a.status(box,waiting),refused);
+  assert.equal(await a.work(),true);
+  const row=await f.row(waiting.messageId);
+  assert.deepEqual([row.state,row.payload,row.attempts],['cancelled',null,0]);
+  assert.equal(await a.work(),false);
+ });
+
+test('an email under another box’s number, an unknown one or revision 2 never reaches the worker',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),other=await f.venue(undefined,true);
+ for(const change of [{grantId:other.installation},{grantId:randomUUID()},{grantRevision:2}]){
+  const body=a.mail(box,change);
+  await assert.rejects(a.submit(box,body),refused);
+  assert.equal(await a.work(),false);
+  assert.equal(await a.count(body.messageId),0);
+ }
+});
+
+test('an email waiting across a change of owner is sent, and its repeat and status answer',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),next=(await f.venue()).account,body=a.mail(box);
+ await a.submit(box,body);
+ await transaction(f.pool,client=>handOver(client,box,next));
+ assert.equal((await a.submit(box,body)).created,false);
+ assert.equal((await a.status(box,body)).status.state,'queued');
+ assert.equal(await a.work(),true);
+ assert.equal((await a.status(box,body)).status.state,'accepted');
+ await inbox(body);
+});
+
+test('a change of owner committed while the handoff waits on the account still sends',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),next=(await f.venue()).account,body=a.mail(box);
+ await a.submit(box,body);
+ assert.equal(await whileOwnerLocked(f,box,a.work,holder=>handOver(holder,box,next)),true);
+ assert.equal((await f.row(body.messageId)).state,'accepted');
+ await inbox(body);
+});
+
+test('an address changed while an email waits leaves that email its own link',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),change=()=>a.mail(box,{class:'email_change',codeExpiresAt:new Date(Date.now()+600000).toISOString()});
+ const before=change(),after=change();
+ await a.submit(box,before);
+ await f.pool.query("UPDATE installations SET management_origin='https://nueva.local' WHERE id=$1",[box.installation]);
+ await a.submit(box,after);
+ assert.equal(await a.work(),true);assert.equal(await a.work(),true);
+ assert.match((await inbox(before,'Confirma tu correo en Waitron')).Text,/https:\/\/manage\.example\.test\//);
+ assert.match((await inbox(after,'Confirma tu correo en Waitron')).Text,/https:\/\/nueva\.local\//);
+});
+
+test('a pass that ends while the handoff waits for a lock cancels the email',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),body=a.mail(box);
+ await a.submit(box,body);
+ const holder=await f.pool.connect();
+ try{
+  await holder.query('BEGIN');await holder.query(legacySuppressionLock);
+  await f.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '500 milliseconds' WHERE id=$1",[box.installation]);
+  const run=a.work();run.catch(()=>{});
+  for(const end=Date.now()+5000;;await setTimeout(10)){
+   if((await f.pool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE '%relay-suppression%'",[f.schema])).rowCount)break;
+   assert.ok(Date.now()<end,'the handoff waits after its connection was read');
+  }
+  await setTimeout(600);await holder.query('COMMIT');
+  assert.equal(await run,true);
+ }finally{await holder.query('ROLLBACK');holder.release();}
+ assert.deepEqual([(await f.row(body.messageId)).state,(await f.row(body.messageId)).attempts],['cancelled',0]);
+});
+
+test('a replaced box gets no new hourly allowance, and another restaurant keeps its own',async t=>{
+ const f=await setup(t),bounds={...f.relay.bounds,grantLimit:1};
+ const a=asks(f,new RelayMessages(f.pool,f.issuer,'http://localhost',{...f.relay,bounds})),box=await f.venue(),other=await f.venue();
+ await a.submit(box,a.mail(box));
+ const replacement=await f.venue(box),body=a.mail(replacement);
+ await assert.rejects(a.submit(replacement,body),{code:'rate_limited'});
+ assert.equal(await a.count(body.messageId),0);
+ assert.equal((await a.submit(other,a.mail(other))).created,true);
+});
+
+test('an email waiting in release 130 answers and is sent under its old number, with no monthly record',async t=>{
+ const release=await migrationRelease(130);t.after(()=>release.close());
+ const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
+ await migrate(f.pool);
+ const a=asks(f);
+ assert.notEqual(waiting.grantId,box.installation);
+ assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations')).rowCount,0);
+ assert.equal((await a.submit(box,waiting)).created,false);
+ assert.equal((await a.status(box,waiting)).status.state,'queued');
+ await assert.rejects(a.submit(box,a.mail(box,{grantId:waiting.grantId})),refused);
+ assert.equal((await a.submit(box,a.mail(box))).created,true);
+ assert.equal(await a.work(),true);
+ assert.equal((await f.row(waiting.messageId)).state,'accepted');
+ assert.ok((await inbox(waiting)).Text.includes(waiting.token));
+});
+
+for(const live of [false,true])test(`a secret in a link is refused for a ${live?'live':'practice'} restaurant`,async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(undefined,live);
+ for(const kind of ['invitation','password_reset']){
+  const {code:_code,...body}=a.mail(box,{class:kind,token:randomBytes(32).toString('base64url')});
+  await assert.rejects(a.submit(box,body),{code:'invalid_message'});
+  assert.equal(await a.count(body.messageId),0);
+ }
+});
+
+test('a saved reply address is used without a price plan, and without a stronger lock on the restaurant',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),body=a.mail(box);
+ await f.pool.query("UPDATE venues SET display_name='Café Norte',waitron_mail_reply_to='reply@cafe.example.test' WHERE id=$1",[box.grant.venueId]);
+ await a.submit(box,body);
+ const holder=await f.pool.connect();
+ try{
+  await holder.query('BEGIN');await holder.query('SELECT id FROM venues WHERE id=$1 FOR SHARE',[box.grant.venueId]);
+  assert.equal(await new RelayWorker(f.pool,f.config,'test-venue-levels').runOnce(),true);
+ }finally{await holder.query('ROLLBACK');holder.release();}
+ assert.equal((await f.row(body.messageId)).state,'accepted');
+ const sent=await inbox(body) as unknown as {From:{Name:string};ReplyTo:{Address:string}[]};
+ assert.deepEqual([sent.From.Name,sent.ReplyTo.map(to=>to.Address)],['Café Norte',['reply@cafe.example.test']]);
+});
+
+test('an invoice needs no price plan: Test Cloud keeps it in the test inbox and a live Cloud sends it',async t=>{
+ const f=await setup(t),a=asks(f),box=await f.venue(),smtp=await tlsSmtp();t.after(()=>smtp.close());
+ const settings={...f.config,ses:{config:sesConfig(),recipientKeys:keys},sesSmtp:{smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert}}};
+ for(const [mode,providerMail] of [['test-venue-levels',0],['existing',1]] as const){
+  const {body,detached}=invoice(a.mail(box));
+  assert.equal((await a.submit(box,body,detached)).created,true);
+  assert.equal(await new RelayWorker(f.pool,settings,mode).runOnce(),true);
+  assert.equal((await f.row(body.messageId)).state,'accepted',mode);
+  assert.equal(smtp.captured.length,providerMail,mode);
+ }
+});

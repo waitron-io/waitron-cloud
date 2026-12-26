@@ -114,9 +114,9 @@ test('stopped status cancel and exact replay retain queued sending and terminal 
 for(const [name,sql,status] of [
  ['revoked grant','UPDATE relay_grants SET enabled=false WHERE installation_id=$1',403],
  ['stale revision','UPDATE relay_grants SET revision=revision+1 WHERE installation_id=$1',403],
- ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=(SELECT account_id FROM relay_grants WHERE installation_id=$1)',403],
- ['removed owner','DELETE FROM organisation_memberships WHERE organisation_id=(SELECT organisation_id FROM relay_grants WHERE installation_id=$1)',403],
- ['removed owner privilege','UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=(SELECT organisation_id FROM relay_grants WHERE installation_id=$1)',403],
+ ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=(SELECT account_id FROM organisation_memberships WHERE is_owner AND organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1))',403],
+ ['removed owner','DELETE FROM organisation_memberships WHERE organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1)',403],
+ ['removed owner privilege','UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1)',403],
  ['revoked installation','UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',403],
  ['expired installation lease',"UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",403],
  ['replaced key','UPDATE installations SET public_key=$2 WHERE id=$1',401],

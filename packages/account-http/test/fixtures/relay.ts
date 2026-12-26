@@ -4,7 +4,7 @@ import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {request as httpRequest} from 'node:http';
 import {createSession} from '@waitron-cloud/identity';
 import {AllowanceConfigStore,BillingStore,createLeaseIssuer,encodeMachine,transaction,type MachineAction} from '@waitron-cloud/registration';
-import {RelayGrantStore,type RelayConfig} from '../../../registration/src/relay-grants.ts';
+import type {RelayConfig} from '../../../registration/src/relay-grants.ts';
 import {database} from '../fixtures.ts';
 import {startAccountServer} from '../../src/server.ts';
 export const paidPlan = {planMode:'test-venue-levels',allowances:{mode:'test',calendar:'UTC'}} as const;
@@ -29,11 +29,13 @@ export async function relayFixture(){
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
   await db.pool.query("INSERT INTO installations(id,venue_id,public_key,lease_expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '1 hour')",[installationId,venueId,publicKey]);
   const session=await transaction(db.pool,c=>createSession(c,accountId));
-  const approval={installationId,expectedRevision:0,consent:true as const,consentVersion:'local-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+3600000).toISOString()};
-  const grant=await new RelayGrantStore(db.pool,grants).approve(session.token,session.csrfToken,approval);
+  const managementOrigin='https://manage.example.test';
+  await db.pool.query('UPDATE installations SET management_origin=$2 WHERE id=$1',[installationId,managementOrigin]);
+  const approval={installationId,expectedRevision:0,consent:true as const,consentVersion:'local-v1',managementOrigin,expiresAt:new Date(Date.now()+3600000).toISOString()};
+  const grant={id:installationId,revision:1};
   const leaseTime=Date.now();
   const leaseInput={origin,leaseId:randomUUID(),installationId,venueId,environment:'test' as const,publicKey,issuedAt:leaseTime,expiresAt:leaseTime+3600000},lease=issuer.issue(leaseInput);
-  const body={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:grant.revision,class:'password_reset',recipient:'ana@example.test',displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:grant.revision,class:'password_reset',recipient:'ana@example.test',displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'482915'};
   function proof(action:string,b:unknown=body,overrides:Record<string,unknown>={}){
    const payload=encodeMachine({origin,action:action as MachineAction,installationId,operationId:action==='email-submit'?(b as typeof body).messageId:randomUUID(),issuedAt:Date.now(),lease:JSON.stringify(lease),body:JSON.stringify(b),...overrides});
    return {payload:payload.toString('base64url'),signature:sign(null,payload,key.privateKey).toString('base64url')};
