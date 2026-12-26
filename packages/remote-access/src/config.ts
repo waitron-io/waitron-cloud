@@ -57,15 +57,24 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
   ...(o.guestOnly?[]:[`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }`]),
   `  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`,
  ]).join('\n');
- const retries=o.guestOnly?(o.retryNames??[]).map(name=>{
+ const retries=(o.retryNames??[]).map(name=>{
   if(!isHostname(name))throw new Error('invalid_gateway_options');
   return '  use_backend public_tls if { req.ssl_sni -m str '+name+' }\n';
- }).join(''):'';
+ }).join('');
  const backends=o.traffic?routes.map(r=>(['user','ops'] as const).map(kind=>`backend ${name(r,kind,'staff')}
   server venue ${r.address}:${r.port} maxconn 32
 backend ${name(r,kind,'public')}
   server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn 128`).join('\n')).join('\n'):o.guestOnly?'':routes.map(r=>`backend venue_${r.installationId.replaceAll('-','')}
   server venue ${r.address}:${r.port} maxconn 32`).join('\n');
+ // Count the original source separately for each staff name, before it takes a venue slot.
+ const staffRoutes=o.guestOnly?[]:routes;
+ const staffTable=(r:GatewayRoute)=>'staff_sources_'+r.installationId.replaceAll('-','');
+ const staffLimits=staffRoutes.map(r=>`  tcp-request content track-sc2 src,ipmask(32,64) table ${staffTable(r)} if { req.ssl_sni -m str ${r.staffHostname} }
+  tcp-request content reject if { sc2_conn_cur gt 12 } { req.ssl_sni -m str ${r.staffHostname} }
+`).join('');
+ const staffTables=staffRoutes.map(r=>`backend ${staffTable(r)}
+  stick-table type ipv6 size 2048 expire 1m store conn_cur
+`).join('');
  // Split counters share the original destination ceilings across user and operational backends.
  const limits=o.traffic?routes.map(r=>`  tcp-request content track-sc1 str(staff_${r.installationId.replaceAll('-','')}) table traffic_connection_limits if { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content reject if { sc1_conn_cur gt 32 } { req.ssl_sni -m str ${r.staffHostname} }
@@ -89,7 +98,7 @@ ${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxy
   tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 200 }
   tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 400 }
   tcp-request inspect-delay 5s
-${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
+${staffLimits}${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
 ${o.traffic?`  acl traffic_operational src ${o.traffic.operationalSources.join(' ')}\n`:''}  use_backend acme_alpn if { req.ssl_alpn -m str acme-tls/1 }
 ${selectors}
 ${retries}${hosted?`  use_backend hosted_staff if { req.ssl_sni -m str ${hosted.hostname} }\n`:``}  default_backend denied
@@ -118,7 +127,7 @@ backend public_gate
   mode http
   server gate 127.0.0.1:${o.gatePort} maxconn ${guestConnections}
 ${backends}
-${hosted?`backend hosted_staff\n  server till ${hosted.address}:${hosted.port} maxconn 32\n`:``}${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;
+${staffTables}${hosted?`backend hosted_staff\n  server till ${hosted.address}:${hosted.port} maxconn 32\n`:``}${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;
 }
 export function renderWireGuard(routes:GatewayRoute[]):string{
  validate(routes);return routes.map(r=>`[Peer]\nPublicKey = ${r.peerPublicKey}\nAllowedIPs = ${r.address}/32\n`).join('\n');

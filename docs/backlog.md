@@ -168,6 +168,17 @@ permissions, live qualification and independent alerts are open. The
 Snapshots remain unavailable in the delivered deployment and plan enforcement stays off
 until release qualification. Recheck active migration reservations before new database work.
 
+## Outside Dashboard access (A2407)
+
+Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
+forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
+Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
+downloads through the paired gateway. Each outside address shares 12 staff connections per venue
+(an IPv6 network shares them across its /64). A thirteenth connection from that address is refused
+immediately. Three addresses can fill all 32 places. In the local unmetered proxy test,
+a caller still within its own allowance got a place when one opened after 1.5 seconds.
+When none opened, the proxy closed the connection after about three seconds.
+
 ## Public customer menus (D643)
 
 In the 14 December Test Cloud rehearsals, both original links reached the spare

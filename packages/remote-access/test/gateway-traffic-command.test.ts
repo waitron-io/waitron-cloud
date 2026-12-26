@@ -49,6 +49,26 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  return {root,state,reports,checkDirectory,statusDirectory,status,manifest,reporter,publish,children,launch,holdCountry,prepared,lifetimes,output:()=>output};
 }
 
+for(const enabled of [false,true])test('production menu gateway '+(enabled?'forwards assigned staff connections when enabled':'keeps the pilot guest-only by default'),async t=>{
+ const f=await fixture(t);
+ f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1',...(enabled?{GATEWAY_PRODUCTION_STAFF:'1'}:{})},false);
+ await waitFor(async()=>assert.equal((await f.status()).ready,true,f.output()));
+ const config=await readFile(join(f.root,'gateway','haproxy.cfg'),'utf8');
+ assert.match(config,/use_backend public_tls if [^\n]+str sol\.example\.test/);
+ if(enabled){
+  assert.match(config,/use_backend venue_\w+ if [^\n]+str staff\.sol\.example\.test/);
+  assert.match(config,/server venue 10\.77\.0\.2:443 maxconn 32/);
+ }else assert.doesNotMatch(config,/staff\.sol\.example\.test|server venue 10\.77\.0\.2/);
+});
+
+test('a mistyped staff switch stops the gateway before starting a proxy',async t=>{
+ const f=await fixture(t);
+ const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_STAFF:'true'},false);
+ await waitFor(async()=>assert.equal(gateway.exitCode,1));
+ assert.match(f.output(),/invalid_staff_switch/);
+ assert.deepEqual(await f.children(),[]);
+});
+
 test('production gateway restores a saved route without staff passthrough',async t=>{
  const f=await fixture(t);
  const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'},false);
