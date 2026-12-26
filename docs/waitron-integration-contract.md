@@ -935,7 +935,8 @@ To check one named preproduction box with the pilot settings instead, set `CLOUD
 lowercase UUIDs of the paired test venue, its installation and its Spanish test cell.
 Keep the box’s Cloud connection in `test` and retain the existing plan mode and
 installation issuer. Run that cell’s gateway with `NODE_ENV=production` and
-`GATEWAY_PRODUCTION_GUEST_MENU=1` to serve the menu and refuse staff access. Unset
+`GATEWAY_PRODUCTION_GUEST_MENU=1` to serve the menu. To keep staff access closed, unset
+`GATEWAY_PRODUCTION_STAFF` as well as
 `GATEWAY_LIVE_GUEST_MENU`, `CLOUD_VENUE_SERVICE_LEVELS` and `CLOUD_TEST_SERVICE_PLANS`
 on the gateway during the check.
 The private guest reader requires the exact unblocked placement and rejects revoked
@@ -1629,7 +1630,7 @@ The [named preproduction box](#box-tunnel-key-submission) uses this exchange for
 the certificate on its private menu listener. The exchange uses the existing
 test-installation rules, so confirm that the account has only the one test
 placement and that it uses its assigned hostname before enabling the check.
-Its gateway refuses public staff connections in production mode.
+Keep `GATEWAY_PRODUCTION_STAFF` unset on this pilot’s gateway to refuse public staff connections.
 
 To withdraw the pilot, revoke its installation before removing the pilot settings.
 Revocation ends the installation's Cloud access, including its guest menu.
@@ -3614,13 +3615,13 @@ the [box tunnel settings](#box-tunnel-key-submission) on the account service and
 set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Run both services with
 `NODE_ENV=production` and the existing plan mode. The account exposes the same
 owner controls for the selected production venue. The production gateway
-refuses staff TLS passthrough, the old availability and browser challenge
-routes, and test traffic metering with either switch setting. With the switch
-on, it forwards guest menu traffic and the [ordering](#online-ordering-version-1) pages, reads
+refuses the old availability and browser challenge routes and test traffic
+metering with either menu setting. With the menu switch on, it forwards guest menu traffic and the [ordering](#online-ordering-version-1) pages, reads
 and sends over HTTPS on port 8443. Stopping sharing stops them all. The gateway needs
 to trust the box’s menu certificate for that connection. Before connecting a
-production box, verify `NODE_ENV=production` on the deployed gateway, including
-with the menu switch off. The switch alone does not remove staff passthrough.
+production box, verify `NODE_ENV=production` and leave `GATEWAY_PRODUCTION_STAFF` unset
+on the deployed pilot gateway. Setting it to `1` forwards encrypted staff
+connections to the assigned boxes even when the guest menu is off.
 
 Keep the [gateway’s reserved request and redirect prefixes](../packages/remote-access/src/public-gate.ts)
 in step with `packages/shared/src/app-surfaces.ts` and
@@ -4491,7 +4492,7 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
 | Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address; an IPv6 /64 network counts as one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
 | Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
-| Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
+| Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the guest-only pilot leaves `GATEWAY_PRODUCTION_STAFF` unset |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
 | Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
 | Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286, both without `table.warnings`, which adds up to about 8,600 (calculated) |
