@@ -211,7 +211,7 @@ local inboxes (D779). It stays off until pull request 2 lands and the owner swit
 [What is built and what is left](backlog/venue-email.md#one-permission-for-every-email-of-a-live-restaurant-d779).
 
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
-PDFs and collection orders. Decide production limits for the allowance shared by order notifications and receipts.
+PDFs and collection orders. Decide the production limits shared by order notifications and receipts.
 Cloud accepts the invoice issuer and logo in paid mail. The Waitron box still needs to send
 them when the grant includes `invoiceBranding`. See the [relay contract](transactional-email-relay-contract.md).
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.

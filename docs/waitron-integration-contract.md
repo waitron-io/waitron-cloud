@@ -1819,7 +1819,7 @@ Services are matched by name; their order in the list is not significant. A `con
 of `{}` keeps receiving exactly three. A practice or live box may additionally state its private
 management origin with canonical body `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
 on that same signed exchange, as the relay contract specifies; this alone grants no
-email authority. A live box may state a public HTTPS origin instead; Cloud reads it as none stated. Every other `configuration` body is an invalid proof (401).
+email authority. A live box may state a public HTTPS origin instead; Cloud reads it as none stated. Every other `configuration` body, except those in the relay contract, is an invalid proof (401).
 `renew` and `report` replies are unchanged and always carry three, so the box keeps the
 `content_translation` entry from its last version-2 `configuration` reply.
 

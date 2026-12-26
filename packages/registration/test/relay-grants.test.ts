@@ -563,7 +563,7 @@ test('an approval stops when the restaurant changes environment or business whil
  }
 });
 
-/** A published policy of two emails a month for every restaurant. */
+/** A published policy of two emails a month at every price level. */
 function publishTwoEmails(effectiveFrom='2020-01-01'){
  const level={transactional_email:'2',address_lookup:'0',sms:'0',content_translation:'0',rota_solver:'0'};
  return new AllowanceConfigStore(pool).publish({revision:1,effectiveFrom,limits:{registered:level,connected:level,hosted:level},unpaidTrial:{content_translation:'0',rota_solver:'0'}});

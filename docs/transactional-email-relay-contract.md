@@ -696,8 +696,8 @@ The HTML highlights the pickup number under the venue name and the ready message
 
 Once an installation’s grant has used half of its hourly limit, rounded down, on any
 mail, Cloud refuses new `collection_ready` messages with `429 rate_limited`, so
-invoices can use the rest. Both classes share the hourly limit per recipient, the
-queue’s size limit, the monthly allowance and the paid-mail pause, so
+invoices can use the rest. Both classes share the hourly limit per recipient and the
+queue’s size limit and, for a practice restaurant, the monthly allowance and the paid-mail pause, so
 `collection_ready` can still use up an invoice’s place there.
 
 ### Upgrade and check paid mail
