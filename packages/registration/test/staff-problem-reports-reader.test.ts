@@ -50,6 +50,12 @@ test('the country reader breaks ties by report ID and counts retained reports in
   const {result}=await staffProblemReports(db.pool,'production','ES');
   assert.deepEqual(result.automaticCodes,[{code:'printer.offline',restaurants:2,lastSeen:'2026-12-04T00:00:00.000Z'}]);
   assert.equal(JSON.stringify(bounded).includes('Synthetic organisation'),false);assert.equal(JSON.stringify(bounded).includes('synthetic-key'),false);
+  await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,
+   version_major,version_minor,version_patch,reported_at,received_at,occurrences,logs)
+   SELECT $1,gen_random_uuid(),'test',repeat('c',64),'printer.code_'||n,'test',1,2,3,
+   '2026-01-01'::date,'2026-01-01'::date+n,1,'[]' FROM generate_series(1,101) n`,[installation]);
+  const latest=await staffProblemReports(db.pool,'test','ES');
+  assert.deepEqual(latest.result.automaticCodes.map(row=>row.code),Array.from({length:100},(_,i)=>'printer.code_'+(101-i)));
   queries=0;await assert.rejects(staffProblemReports(counted,'unknown' as 'test','ES'));assert.equal(queries,0);
  }finally{await db.close();}
 });

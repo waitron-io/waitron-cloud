@@ -55,7 +55,7 @@ export async function operationsStatus(pool:Pool,options:OperationsStatusOptions
   pool.query(`SELECT status,count(*)::integer AS count,
    count(*) FILTER(WHERE status='pending' AND greatest(created_at,operator_alert_at)<=clock_timestamp()-$1*interval '1 second'
     OR status='processing' AND lease_until<=clock_timestamp())::integer AS backlogged,
-   min(created_at) FILTER(WHERE status IN('pending','processing')) AS oldest FROM email_outbox GROUP BY status`,[queueWarning]),
+   min(least(clock_timestamp(),greatest(created_at,operator_alert_at))) FILTER(WHERE status IN('pending','processing')) AS oldest FROM email_outbox GROUP BY status`,[queueWarning]),
   pool.query(`SELECT status,count(*)::integer AS count,
    count(*) FILTER(WHERE status='pending' AND available_at<=clock_timestamp() OR status='running' AND lease_until<=clock_timestamp())::integer AS due,
    min(CASE WHEN status='running' THEN lease_until ELSE available_at END) FILTER(WHERE status='pending' AND available_at<=clock_timestamp() OR status='running' AND lease_until<=clock_timestamp()) AS oldest

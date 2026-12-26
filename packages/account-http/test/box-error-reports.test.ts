@@ -326,3 +326,18 @@ test('a known code can be reported while another box holds the first notice lock
   }finally{await holder.query('ROLLBACK');await pending;}
  }finally{holder.release();await f.db.close();}
 });
+
+test('concurrent new codes share one batch and the same code in another country is new',async()=>{
+ const f=await fixture(true);try{
+  const other=await connectedVenue(f.db,f.issuer,origin);
+  await f.db.pool.query("UPDATE legal_businesses SET country_code='FR' WHERE id=(SELECT legal_business_id FROM venues WHERE id=$1)",[other.venueId]);
+  assert.equal((await f.send(report())).status,200);
+  for(const response of await Promise.all([f.send(report(),other),f.send(report('2.0.0','network.failed'))]))assert.equal(response.status,200);
+  const {rows}=await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY available_at");
+  assert.equal(rows.length,2);
+  assert.deepEqual(new Set(Reflect.get(f.db.outbox.open(rows[1]),'codes')),new Set([
+   {country:'FR',environment:'test',code:'storage.disk_full'},
+   {country:'ES',environment:'test',code:'network.failed'},
+  ]));
+ }finally{await f.db.close();}
+});

@@ -169,7 +169,10 @@ test('scheduled operator mail becomes backlogged only after its scheduled time a
    VALUES($1,'operator_notice','test',$2,now()-interval '1 hour',now()+interval '1 day',now()+interval '10 minutes',now()+interval '10 minutes')`,
    [id,Buffer.from('synthetic')]);
   const backlog=async()=>(await operationsStatus(db.pool,{controlApiUrl:server.url})).components.email.backlogged;
-  assert.equal(await backlog(),0);
+  const waiting=await operationsStatus(db.pool,{controlApiUrl:server.url});
+  assert.equal(waiting.components.email.backlogged,0);
+  const age=Date.parse(waiting.checkedAt)-Date.parse(waiting.components.email.oldestPendingAt!);
+  assert.ok(age>=0&&age<300000,`waiting mail age ${age}`);
   await db.pool.query("UPDATE email_outbox SET available_at=now()-interval '6 minutes',operator_alert_at=now()-interval '6 minutes' WHERE id=$1",[id]);
   assert.equal(await backlog(),1);
  }finally{await server.close();}

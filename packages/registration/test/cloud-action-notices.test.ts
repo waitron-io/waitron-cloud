@@ -230,7 +230,7 @@ for(const locale of ['en','es'] as const)test('automatic notices deliver only co
  await enqueueSignupWarning();
  await transaction(pool,client=>outbox.enqueueAutomaticCode(client,{email,locale,accountId:operator},
   {country:'ES',environment:'production',code:'network.failed'}));
- const worker=new EmailWorker(pool,outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT),portalOrigin:'http://localhost:3000'}));
+ const worker=pilotWorker(email);
  assert.equal(await worker.runOnce(),true);assert.equal(await worker.runOnce(),true);
  const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Waitron Cloud: new error codes':'Waitron Cloud: nuevos códigos de error',email);
  assert.equal(mail.Text.trim(),locale==='en'?'ES · production · network.failed':'ES · producción · network.failed');

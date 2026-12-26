@@ -70,7 +70,7 @@ the first new code queues an email immediately. Later new codes share a message
 scheduled an hour after the last scheduled message. Other operator mail does
 not count. The message lists only countries, environments and codes. A dash marks an unknown
 country. Those codes are absent from the country command. Cloud does not send
-a notice for a code already on file when you set up the operator.
+a notice for a code already on file when you set up or re-enable the operator.
 
 Production reports also queue notices. The pilot captures them locally. Nobody
 receives them until live operator mail is approved. If queuing fails, Cloud logs
