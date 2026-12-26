@@ -1,5 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
-import {privateManagementOrigin,testRelayInstallationProof,testRelayOriginProof,type TestRelayOrigin} from './test-relay-origin.ts';
+import {canonicalOrigin,privateManagementOrigin,testRelayInstallationProof,testRelayOriginProof,type TestRelayOrigin} from './test-relay-origin.ts';
 import {readMachineClaims,type MachineClaims,type SignedEnvelope} from './installation-proof.ts';
 import {PairingError} from './pairing-proof.ts';
 import {readVenuePermissions,requireVenueService} from './venue-service-permissions.ts';
@@ -25,10 +25,6 @@ function fail(code:RelayError['code']):never{throw new RelayError(code);}
 function exact(value:unknown,keys:string[]):boolean{return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys.sort().join(',');}
 function date(value:unknown):value is string{return typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;}
 function id(value:unknown):value is string{return typeof value==='string'&&uuid.test(value);}
-function canonicalOrigin(value:unknown):value is string{
- if(typeof value!=='string'||value.length>253)return false;
- try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value&&!u.username&&!u.password;}catch{return false;}
-}
 export interface RelayPolicy {version:string;units:number;periodSeconds:number;epoch:string;excess:'refuse';debit:'retain'}
 export interface OriginChallenge {installationId:string;managementOrigin:string;challenge:string}
 export interface OriginEvidence extends OriginChallenge {domainControl:true;httpsEndpoint:true;expiresAt:string}
