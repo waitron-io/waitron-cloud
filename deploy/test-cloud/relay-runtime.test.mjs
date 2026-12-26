@@ -11,7 +11,6 @@ import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createSession} from '../../packages/identity/src/index.ts';
 import {BillingStore,createLeaseIssuer,EmailOutbox,InstallationStore,RelayMessages,transaction} from '../../packages/registration/src/index.ts';
-import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
 import {tlsSmtp,smtpConfig} from '../../packages/registration/test/fixtures/ses-smtp.ts';
 import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
 import {seedRelayProviderHistory} from '../../packages/registration/test/fixtures/paid-history.ts';
@@ -187,12 +186,10 @@ test('ordinary startup modes expose no relay capability or create private state'
 
 test('composed signed account submission survives worker restart and reaches Mailpit once',async t=>{
  const {openTestRelayRuntime}=await api(),{db,context}=await setup(t),runtime=await openTestRelayRuntime(context);
- const box=await connectedVenue(db,context.issuer,origin),session=await transaction(db.pool,c=>createSession(c,box.accountId));
+ const box=await connectedVenue(db,context.issuer,origin);
  const statement=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://waitron.local:3000'},randomUUID(),box.lease);
  await new InstallationStore(db.pool,context.issuer,origin).execute('configuration',statement);
- const grant=await new RelayGrantStore(db.pool,runtime.admission.grants,mode).approve(session.token,session.csrfToken,
-  {installationId:box.installationId,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://waitron.local:3000',expiresAt:new Date(Date.now()+1800000).toISOString()},statement);
- const body={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:grant.revision,class:'invitation',recipient:`${randomUUID()}@example.test`,displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url')};
+ const body={version:1,messageId:randomUUID(),grantId:box.installationId,grantRevision:1,class:'invitation',recipient:`${randomUUID()}@example.test`,displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'123456'};
  await prepareAccount(t,context);
  const running=await startAccount(db,context);
  try{
@@ -210,7 +207,7 @@ test('composed signed account submission survives worker restart and reaches Mai
     const response=await accountRequest(running,'/v1/installations/email/submit',box.proof('email-submit',trial,trial.messageId,box.lease));
     assert.equal(response.status,202,JSON.stringify(response.body));
     const sesSmtp={smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert.toString()},
-     scope:{venueId:grant.venueId,installationId:box.installationId,recipient:trial.recipient,from:'staff@venue.example.test'}};
+     scope:{venueId:box.venueId,installationId:box.installationId,recipient:trial.recipient,from:'staff@venue.example.test'}};
     assert.equal(await runEmailEntrypoint(t,db,context,sesSmtp),'completed');
     assert.deepEqual(smtp.captured.map(mail=>mail.to),[[trial.recipient]]);
    }finally{await smtp.close();}
@@ -469,20 +466,18 @@ for(const stage of ['claim','cancelled claim','released claim','held admission',
   const {db,context}=await setup(t);
   const config=await prepareAccount(t,context),issuer=createLeaseIssuer(config.installation.issuerKey);
   const runtime=await (await api()).openTestRelayRuntime({...context,issuer});
-  const box=await connectedVenue(db,issuer,origin),session=await transaction(db.pool,c=>createSession(c,box.accountId));
+  const box=await connectedVenue(db,issuer,origin);
   const managementOrigin='https://waitron.local:3000',expiresAt=new Date(Date.now()+1800000).toISOString();
   const proof=box.proof('configuration',{servicesVersion:2,managementOrigin},randomUUID(),box.lease);
   await new InstallationStore(db.pool,issuer,origin).execute('configuration',proof);
-  const grant=await new RelayGrantStore(db.pool,runtime.admission.grants,mode).approve(session.token,session.csrfToken,
-   {installationId:box.installationId,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin,expiresAt},proof);
-  const body={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:grant.revision,class:'invitation',
-   recipient:'relay-stop@example.test',displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId:randomUUID(),grantId:box.installationId,grantRevision:1,class:'invitation',
+   recipient:'relay-stop@example.test',displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,code:'123456'};
   await new RelayMessages(db.pool,issuer,origin,runtime.admission,undefined,mode)
    .execute('email-submit',box.proof('email-submit',body,body.messageId,box.lease));
   let received=0;
   const smtp=await tlsSmtp({onData(stream){stream.resume();stream.once('end',()=>received++);}});
   const sesSmtp={smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert.toString()},
-   scope:{venueId:grant.venueId,installationId:box.installationId,recipient:body.recipient,from:'staff@venue.example.test'}};
+   scope:{venueId:box.venueId,installationId:box.installationId,recipient:body.recipient,from:'staff@venue.example.test'}};
   const lock=await db.pool.connect();
   const claim='SELECT state,attempts,payload,claim_id,lease_until FROM relay_messages WHERE installation_id=$1 AND message_id=$2';
   const claimKey=[box.installationId,body.messageId];
@@ -572,8 +567,6 @@ test('box-signed staff mail uses verified venue From and falls back after confir
  const statement=box.proof('configuration',{servicesVersion:2,managementOrigin},randomUUID(),box.lease);
  await new InstallationStore(db.pool,context.issuer,origin).execute('configuration',statement);
  const expiresAt=new Date(Date.now()+1800000).toISOString();
- const grant=await new RelayGrantStore(db.pool,runtime.admission.grants,mode).approve(session.token,session.csrfToken,
-  {installationId:box.installationId,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin,expiresAt},statement);
  const messages=new RelayMessages(db.pool,context.issuer,origin,runtime.admission,undefined,mode);
  const inbox=async()=>(await (await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/messages?limit=1000`)).json()).messages;
  const account=await startAccount(db,context,{CLOUD_VENUE_MAIL_DNS_SUFFIX:'cloud.example.test'});
@@ -584,7 +577,7 @@ test('box-signed staff mail uses verified venue From and falls back after confir
   assert.equal(response.status,200);
   const {venueEmail}=response.body;
   const messageId=randomUUID(),recipient=`${randomUUID()}@example.test`;
-  const body={version:1,messageId,grantId:grant.id,grantRevision:grant.revision,class:'invitation',recipient,displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId,grantId:box.installationId,grantRevision:1,class:'invitation',recipient,displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,code:'123456'};
   await messages.execute('email-submit',box.proof('email-submit',body,messageId,box.lease));
   assert.equal(await runEmailEntrypoint(t,db,context),'completed');
   const [mail]= (await inbox()).filter(item=>item.To.some(to=>to.Address===recipient));
@@ -641,14 +634,14 @@ async function sharedVenueRelay(t){
  const fake=fakeVenueMailProviders('cloud.example.test',senders.map(sender=>sender.domain));
  const signing={...fake.options,outbox:db.outbox,config:{...fake.options.config,
   region:config.scope.region,providerAccountId:config.scope.providerAccountId}};
- const billing=new BillingStore(db.pool),grants=new RelayGrantStore(db.pool,runtime.admission.grants,mode);
+ const billing=new BillingStore(db.pool);
  const messages=new RelayMessages(db.pool,context.issuer,origin,runtime.admission,undefined,mode);
  const installations=new InstallationStore(db.pool,context.issuer,origin);
  const managementOrigin='https://waitron.local:3000',expiresAt=new Date(Date.now()+1800000).toISOString();
  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}});
  const venues=[];
  for(const {domain,identity} of senders){
-  const box=await connectedVenue(db,context.issuer,origin),session=await transaction(db.pool,c=>createSession(c,box.accountId));
+  const box=await connectedVenue(db,context.issuer,origin);
   const scope={organisationId:box.organisationId,legalBusinessId:box.legalBusinessId};
   await billing.execute(scope,event(),{type:'ensure_business'});
   await billing.transition(scope,event(),{type:'set_venue',venueId:box.venueId,expectedRevision:(await billing.venue(scope,box.venueId)).revision,
@@ -659,14 +652,12 @@ async function sharedVenueRelay(t){
   assert.equal(await runVenueMailSigning(db.pool,box.venueId,signing),'verified');
   const statement=box.proof('configuration',{servicesVersion:2,managementOrigin},randomUUID(),box.lease);
   await installations.execute('configuration',statement);
-  const grant=await grants.approve(session.token,session.csrfToken,{installationId:box.installationId,expectedRevision:0,
-   consent:true,consentVersion:'local-v1',managementOrigin,expiresAt},statement);
-  venues.push({box,grant,from,reply,identity});
+  venues.push({box,from,reply,identity});
  }
- async function submit({box,grant}){
+ async function submit({box}){
   const messageId=randomUUID(),recipient=`${randomUUID()}@example.test`;
-  const body={version:1,messageId,grantId:grant.id,grantRevision:grant.revision,class:'invitation',recipient,
-   displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,token:randomBytes(32).toString('base64url')};
+  const body={version:1,messageId,grantId:box.installationId,grantRevision:1,class:'invitation',recipient,
+   displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,code:'123456'};
   await messages.execute('email-submit',box.proof('email-submit',body,messageId,box.lease));
   return {messageId,recipient};
  }
@@ -738,22 +729,4 @@ test('regenerated keys cannot silently accept restored suppression history',asyn
  await db.pool.query('INSERT INTO relay_suppressions(key_id,digest) VALUES($1,$2)',[blocked.key_id,blocked.digest]);
  await assert.rejects(regenerated.worker.suppress('another@example.test'),/relay_unavailable/);
  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_suppressions')).rows[0].n,1);
-});
-
-test('test relay setup accepts only a canonical UTC pilot end date',async()=>{
- const {testRelayGrantConfig}=await import('./relay-runtime.mjs');
- const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
- const input={origin,issuer},setupExpiresAt='2030-01-01T00:00:00.000Z';
- assert.equal(testRelayGrantConfig(input).setupExpiresAt,undefined);
- assert.equal(testRelayGrantConfig({...input,setupExpiresAt}).setupExpiresAt,setupExpiresAt);
- assert.throws(()=>testRelayGrantConfig({...input,setupExpiresAt:'2030-01-01'}),/test_cloud.relay_setup_expiry/);
-});
-
-test('the account worker identifies a malformed setup relay date by its setting name',async t=>{
- const {db,context}=await setup(t);
- await prepareAccount(t,context);
- const running=await startAccount(db,context,{CLOUD_TEST_RELAY_SETUP_EXPIRES_AT:'2030-01-01'});
- assert.equal(await running.close(),0);
- assert.match(running.stderr,/CLOUD_TEST_RELAY_SETUP_EXPIRES_AT/);
- await assert.rejects(stat(join(context.directory,'relay-keys.json')),{code:'ENOENT'});
 });

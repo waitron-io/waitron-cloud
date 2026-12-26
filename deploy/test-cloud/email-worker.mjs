@@ -4,7 +4,6 @@ import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
 import {cleanPaidMailHistory,runPaidMailCleanup} from '../../packages/registration/src/paid-mail-cleanup.ts';
 import {queueBillingTrialReminders} from '../../packages/registration/src/billing-trial-reminders.ts';
-import {createLeaseIssuer} from '../../packages/registration/src/installation-proof.ts';
 import {runMailWorkerLoop} from '../../packages/registration/src/mail-worker-loop.ts';
 import {runWorkerLoop} from '../../packages/registration/src/worker-loop.ts';
 import {createTestCaptureMailer} from './capture-mailer.mjs';
@@ -68,7 +67,7 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
   const relay=mode==='test-venue-levels'?{async runOnce(shutdown){
    if(!relayRuntime){
     const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
-    relayRuntime=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes,allowances});
+    relayRuntime=await openTestRelayRuntime({pool,directory,mode,venueSes,allowances});
     // Let a signal received during key loading stop the worker before its first claim.
     await nextTurn();await nextTurn();
    }

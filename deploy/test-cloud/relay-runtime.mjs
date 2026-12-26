@@ -1,12 +1,9 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {lstat,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createLeaseTrust} from '../../packages/registration/src/installation-proof.ts';
 import {RelayKeys} from '../../packages/registration/src/relay-payload.ts';
 import {RelayWorker} from '../../packages/registration/src/relay-worker.ts';
 import {claimLease} from '../local-stack/lease.mjs';
-import {canonicalHttpsOrigin} from '../local-stack/runtime.mjs';
-import {testRelaySettings} from './relay-settings.mjs';
 
 const purposes=['payload','replay','suppression','bounds'];
 async function readKeys(path){
@@ -35,20 +32,11 @@ async function loadKeys(pool,directory){
   await writeFile(temporary,JSON.stringify(keys),{mode:0o600});await lease.assertOwned();await rename(temporary,path);return keys;
  }finally{await rm(temporary,{force:true});await lease.release();}
 }
-export function testRelayGrantConfig({issuer,origin,setupExpiresAt}){
- canonicalHttpsOrigin(origin);
- if(setupExpiresAt!==undefined&&(!Number.isFinite(Date.parse(setupExpiresAt))
-  ||new Date(setupExpiresAt).toISOString()!==setupExpiresAt))throw Error('test_cloud.relay_setup_expiry');
- return {setupExpiresAt,mode:'local-proof',...testRelaySettings,testOrigin:{environment:'test',origin,trusted:createLeaseTrust(issuer)},
-  verifyOrigin:async()=>{throw Error('origin_unverified');}};
-}
-export async function openTestRelayRuntime({pool,directory,issuer,origin,mode,setupExpiresAt,smtpPort=1025,venueSes,allowances}){
+export async function openTestRelayRuntime({pool,directory,mode,smtpPort=1025,venueSes,allowances}){
  if(mode!=='test-venue-levels')return;
- const grants=testRelayGrantConfig({issuer,origin,setupExpiresAt}),keys=await loadKeys(pool,directory);
- const admission={mode:'local-proof',testInbox:true,grants,payloadKeys:keys.payload,replayKeys:keys.replay,
-  bounds:{version:'local-v1',epoch:testRelaySettings.policy.epoch,windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:2000000,maxCounterRows:1000,recipientKeys:keys.bounds}};
- // Free test mail may already be queued without a monthly debit.
- const worker=new RelayWorker(pool,{mode:'local-proof',grants,payloadKeys:keys.payload,suppressionKeys:keys.suppression,smtpPort,
-  freeAllowanceRequired:false,...venueSes},mode,allowances);
+ const keys=await loadKeys(pool,directory);
+ const admission={mode:'local-proof',testInbox:true,payloadKeys:keys.payload,replayKeys:keys.replay,
+  bounds:{version:'local-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:2000000,maxCounterRows:1000,recipientKeys:keys.bounds}};
+ const worker=new RelayWorker(pool,{mode:'local-proof',payloadKeys:keys.payload,suppressionKeys:keys.suppression,smtpPort,...venueSes},mode,allowances);
  return {admission,worker};
 }

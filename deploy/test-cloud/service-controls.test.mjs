@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {generateKeyPairSync} from 'node:crypto';
 import {test} from 'node:test';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -7,8 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bootstrap} from '../local-stack/bootstrap.mjs';
-import {createSession} from '../../packages/identity/src/index.ts';
-import {createLeaseIssuer,InstallationStore,transaction} from '../../packages/registration/src/index.ts';
+import {createLeaseIssuer} from '../../packages/registration/src/index.ts';
 import {RelayControl} from '../../packages/registration/src/relay-control.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
 
@@ -35,7 +34,7 @@ test('owner menu switch blocks and enables a test venue',async()=>{
  const run=await controls(),db=await database();
  try{
   const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
-  const box=await connectedVenue(db,issuer,origin),context={pool:db.pool,issuer,origin,environment};
+  const box=await connectedVenue(db,issuer,origin),context={pool:db.pool,origin,environment};
   await db.pool.query("INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'off')",[box.venueId]);
   const disabled=await run(context,{command:'guest-menu',venueId:box.venueId,enabled:false});
   assert.equal(disabled.state,'blocked');
@@ -58,36 +57,10 @@ test('relay stop and resume use the sending control and refuse outside explicit 
    await assert.rejects(run({...context,environment:invalid},{command:'relay-resume'}),/test_cloud.service_mode/);
    assert.deepEqual(await control.status(),{stopped:true});
   }
-  await assert.rejects(run(context,{command:'translation',enabled:true}),/test_cloud.service_command/);
+  for(const command of ['translation','relay-approve','relay-revoke'])await assert.rejects(run(context,{command,enabled:true}),/test_cloud.service_command/);
   assert.deepEqual(await run(context,{command:'relay-resume'}),{stopped:false});
   assert.deepEqual(await run(context,{command:'relay-status'}),{stopped:false});
  }finally{await db.close();}
-});
-
-test('owner relay command approves the completed signed origin statement and revokes its grant',async()=>{
- const run=await controls(),db=await database(),directory=await mkdtemp(join(tmpdir(),'test-service-approval-'));
- try{
-  const config=await bootstrap(directory),cli=commandCli(db,directory);
-  const issuer=createLeaseIssuer(config.installation.issuerKey);
-  const box=await connectedVenue(db,issuer,origin),context={pool:db.pool,issuer,origin,environment};
-  const session=await transaction(db.pool,client=>createSession(client,box.accountId));
-  const statement=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://waitron.local:3000'},randomUUID(),box.lease);
-  await new InstallationStore(db.pool,issuer,origin).execute('configuration',statement);
-  const approval={installationId:box.installationId,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://waitron.local:3000',expiresAt:new Date(Date.now()+1800000).toISOString()};
-
-  const command={command:'relay-approve',session,approval,statement};
-  await assert.rejects(run(context,{...command,approval:{...approval,consentVersion:'invented-v9'}}),error=>error.code==='invalid_input');
-  await assert.rejects(run(context,{...command,statement:undefined}),/test_cloud.service_command/);
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
-  const approved=await cli(command);assert.equal(approved.code,0,approved.stderr);
-  const grant=JSON.parse(approved.stdout);
-  assert.equal(grant.installationId,box.installationId);assert.equal(grant.enabled,true);assert.equal(grant.revision,1);
-  assert.equal(grant.accountId,undefined,'stdout must omit the account and management-origin details');
-  await assert.rejects(run(context,{...command,approval:{...approval,expectedRevision:1,consent:false}}),error=>error.code==='invalid_input');
-  const revoked=await cli({command:'relay-revoke',session,grantId:grant.id});assert.equal(revoked.code,0,revoked.stderr);
-  assert.deepEqual(JSON.parse(revoked.stdout),{revoked:true});
-  assert.equal((await db.pool.query('SELECT enabled FROM relay_grants WHERE id=$1',[grant.id])).rows[0].enabled,false);
- }finally{await rm(directory,{recursive:true,force:true});await db.close();}
 });
 
 // The child must use the selected database, finish schema checks and keep private stdin out of logs.

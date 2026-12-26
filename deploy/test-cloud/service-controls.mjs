@@ -1,9 +1,7 @@
 import {createRequire} from 'node:module';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {createLeaseIssuer,parsePlanMode,transaction} from '../../packages/registration/src/index.ts';
-import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
+import {parsePlanMode,transaction} from '../../packages/registration/src/index.ts';
 import {RelayControl} from '../../packages/registration/src/relay-control.ts';
-import {testRelayGrantConfig} from './relay-runtime.mjs';
 import {readVenuePermissions} from '../../packages/registration/src/venue-service-permissions.ts';
 import {openPlanStorage,testStorageOptions} from './service-runtime.mjs';
 import {RemoteAccessStore} from '../../packages/remote-access/src/placement.ts';
@@ -15,7 +13,7 @@ function testMode(environment){
  try{if(parsePlanMode(environment.CLOUD_TEST_SERVICE_PLANS,environment.CLOUD_VENUE_SERVICE_LEVELS)!=='test-venue-levels')throw Error();}
  catch{throw Error('test_cloud.service_mode');}
 }
-export async function executeTestServiceCommand({pool,issuer,origin,environment,directory,storageOptions},input){
+export async function executeTestServiceCommand({pool,origin,environment,directory,storageOptions},input){
  testMode(environment);canonicalHttpsOrigin(origin);
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('test_cloud.service_command');
  const control=new RelayControl(pool);
@@ -62,16 +60,6 @@ export async function executeTestServiceCommand({pool,issuer,origin,environment,
     return {state:menu.state,revision:menu.revision};
    });
   }
-  case 'relay-approve':{
-   if(!input.statement||!input.session||!input.approval||!issuer)throw Error('test_cloud.service_command');
-   const config=testRelayGrantConfig({issuer,origin});
-   const grant=await new RelayGrantStore(pool,config,'test-venue-levels').approve(input.session.token,input.session.csrfToken,input.approval,input.statement);
-   return {id:grant.id,installationId:grant.installationId,revision:grant.revision,expiresAt:grant.expiresAt,enabled:grant.enabled};
-  }
-  case 'relay-revoke':
-   if(!input.session)throw Error('test_cloud.service_command');
-   await new RelayGrantStore(pool).revoke(input.session.token,input.session.csrfToken,input.grantId);
-   return {revoked:true};
   default:throw Error('test_cloud.service_command');
  }
 }
@@ -91,9 +79,9 @@ async function main(){
   const parts=[];let size=0;
   for await(const chunk of process.stdin){size+=chunk.length;if(size>32768)throw Error();parts.push(chunk);}
   const input=JSON.parse(Buffer.concat(parts).toString('utf8'));
-  const result=await executeTestServiceCommand({pool,issuer:createLeaseIssuer(config.installation.issuerKey),origin,environment:process.env,directory},input);
+  const result=await executeTestServiceCommand({pool,origin,environment:process.env,directory},input);
   console.log(JSON.stringify(result));
- }catch{console.error('Test service command failed; check test mode, private input, owner session and schema');process.exitCode=1;}
+ }catch{console.error('Test service command failed; check test mode, private input and schema');process.exitCode=1;}
  finally{try{await pool?.end();}catch{process.exitCode=1;}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
