@@ -229,6 +229,9 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
  const mode='test-venue-levels',venue=db.venues[0];
  await set(db,'connected',venue);
  const {id:installation}=(await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venue])).rows[0];
+ let acme,container;
+ // Hooks run in registration order: the container writes into this folder, so it goes first.
+ t.after(async()=>{try{if(container)docker('rm','-f',container);}finally{await acme?.close();}});
  const directory=await mkdtemp(join(tmpdir(),'cloud-custom-acme-'));t.after(()=>rm(directory,{recursive:true,force:true}));
  await bootstrapTestCloud(directory);
  const challenges=join(directory,'challenges'),status=join(directory,'status'),source=join(directory,'responder'),http=join(directory,'http');
@@ -237,9 +240,7 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
   await copyFile(new URL('../../packages/remote-access/src/'+file,import.meta.url),join(source,file));
  }
  await writeFile(join(source,'package.json'),'{"type":"module"}');
- const acme=await startAcme({tlsAlpn:true});
- let container;
- t.after(async()=>{try{if(container)docker('rm','-f',container);}finally{await acme.close();}});
+ acme=await startAcme({tlsAlpn:true});
  const defaultCAs=getCACertificates('default');
  setDefaultCACertificates([...defaultCAs,await readFile(join(acme.root,'acme-root.pem'),'utf8')]);
  t.after(()=>setDefaultCACertificates(defaultCAs));
