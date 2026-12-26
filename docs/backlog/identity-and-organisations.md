@@ -71,4 +71,21 @@ Capture the failing verification response and browser request stage on recurrenc
 then reproduce the cause before changing any check or deadline. A passing hosted
 retry does not repair this failure.
 
+## Signup checks and operator warnings
+
+Qualify and enable Turnstile for public sign-up, password-reset and code email, reports and contact messages. The account
+service and both test launchers support opt-in configuration. Deployments continue
+to use the existing email confirmation and connection, mailbox and domain limits
+until keys are set. Qualify the live widget with the portal's content security and
+referrer policies, record supplier and cookie evidence, and wire the keys and outbound
+HTTPS in Kubernetes before enabling it. Complete the evidence placeholders and have a
+lawyer review the [draft browser-check privacy notice](../cloud-processing-annexes.md#4-onward-processing-and-supplier-changes)
+before publishing it. High sign-up volume writes
+one operator warning to the account log each UTC day. Local tests delivered the
+warning to a configured operator over SMTP, including the Amazon SES delivery path
+with a local relay. The hosted pilot keeps these notices in its local inbox and
+sets the operator account only in action-demo mode. No deployment emails this
+warning today. Spain still needs an approved mail route, live SES qualification
+and `CLOUD_OPERATOR_ACCOUNT_ID` wiring in Kubernetes.
+
 Return to the [backlog index](../backlog.md#platform-work-to-scope).

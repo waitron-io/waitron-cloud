@@ -57,3 +57,11 @@ still exhaust all 4,096 source buckets and refuse new callers until expiry. Choo
 and test admission under that pressure. Per-venue fairness, coordinated
 limits across gateways and HAProxy connection- and request-table pressure remain open. Check HAProxy's
 IPv6 counting with real IPv6 traffic; it is tested only with addresses sent through a trusted proxy.
+
+## Pairing refusals
+
+Local Chromium checks cover changing the
+business on the same request after the owner sees a mismatch (D764). Going live has its
+own business check and still gives the general refusal for a wrong business. An owner who
+chose the right business is told when the venue is already live, for a test box or a second
+go-live request (D773).
