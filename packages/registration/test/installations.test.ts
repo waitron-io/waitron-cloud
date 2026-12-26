@@ -357,7 +357,7 @@ test('a live permission reads off when it no longer holds',async()=>{
   const {id}=await privateRelayStore().approveAfterSetup(session.token,session.csrfToken,proof,
     {consent:true,consentVersion:liveConsentVersion,expectedRevision:0,expectedRevoked:false});
   const hint={id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z'};
-  const on={version:1,grant:{...hint,enabled:true,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true}},off={version:1,grant:{...hint,enabled:false}};
+  const on={version:1,grant:{...hint,enabled:true,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}},off={version:1,grant:{...hint,enabled:false}};
   const read=async(target=reader)=>(await target.execute('configuration',proof)).emailRelay;
   assert.deepEqual(await read(),on);
   assert.deepEqual(await read(withRelay('fixture-v2')),on);
@@ -379,7 +379,7 @@ test('a live permission offers customer mail with no version published',async()=
   await db.pool.query("UPDATE relay_grants SET environment='production',consent_version=$2 WHERE id=$1",[grant.id,liveConsentVersion]);
   const read=async()=>(await withRelay().execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay;
   assert.equal((await db.pool.query('SELECT 1 FROM billing_allowance_versions')).rowCount,0);
-  assert.deepEqual(await read(),{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true}});
+  assert.deepEqual(await read(),{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}});
 });
 test('a newer practice agreement turns practice off',async()=>{
   const lease=(await store.execute('renew',request())).lease!,{grant}=await relayGrant();

@@ -114,7 +114,7 @@ test('a live owner approves on the page and the box learns it, but never in prod
  assert.equal(approved.status,200,await approved.clone().text());
  const grant=await approved.json();
  const next=box.proof('configuration',{servicesVersion:2},randomUUID(),lease);
- assert.deepEqual((await configuration(next,live)).emailRelay,{version:1,grant:{...grant,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true}});
+ assert.deepEqual((await configuration(next,live)).emailRelay,{version:1,grant:{...grant,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}});
  // Production still passes on the agreement it has settings for; it only takes no new one.
  assert.equal((await configuration(next,production)).emailRelay.grant.enabled,true);
 });

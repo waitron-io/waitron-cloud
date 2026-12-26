@@ -12,7 +12,7 @@ export const paidPlan = {planMode:'test-venue-levels',allowances:{mode:'test',ca
 const paidLimits = {transactional_email:'10',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'} as const;
 
 type Summary = {ID:string;MessageID:string};
-type Detail = {Subject:string;Text:string;HTML:string;Attachments:{FileName:string}[]};
+type Detail = {Subject:string;Text:string;HTML:string;Inline:{FileName:string}[];Attachments:{FileName:string}[]};
 
 export async function relayFixture(){
  const db=await database(),origin='http://localhost';
@@ -71,7 +71,7 @@ export async function relayFixture(){
    const found=messages.filter(mail=>mail.MessageID===messageId+'@relay.example.test');
    assert.equal(found.length,1,messageId);
    const mail=await get('message/'+found[0]!.ID) as Detail;
-   return {subject:mail.Subject,text:mail.Text.replaceAll('\r\n','\n'),html:mail.HTML,files:mail.Attachments.map(file=>file.FileName)};
+   return {subject:mail.Subject,text:mail.Text.replaceAll('\r\n','\n'),html:mail.HTML,files:[...mail.Attachments,...mail.Inline].map(file=>file.FileName)};
   };
  }
  async function discardReply(envelope:unknown){
