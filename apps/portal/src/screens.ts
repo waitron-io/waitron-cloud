@@ -46,11 +46,10 @@ export function screen(app: PortalApp) {
   const field = (key: keyof Fields, label: keyof Copy, type = 'text', autocomplete = '') => html`
     <wt-input name=${key} .label=${c[label]} .value=${app.fields[key]} .type=${type} .autocomplete=${autocomplete}
       .disabled=${app.pending||app.authenticator.pending} .required=${true} .error=${app.errors[key] ? c[app.errors[key]!] : ''}
+      .passwordVisibility=${key === 'password' ? c : undefined}
       @wt-change=${(event: CustomEvent<{value: string}>) => {app.fields[key] = event.detail.value; delete app.errors[key]; app.draw();}}>
-      ${key === 'password' ? html`<button type="button" slot="end" class="reveal" aria-label=${app.reveal ? c.hide : c.show}
-        @click=${() => {app.readFields(); app.reveal = !app.reveal; app.draw();}}>${app.reveal ? c.hide : c.show}</button>` : nothing}
     </wt-input>`;
-  const password = (label: keyof Copy = app.completion ? 'newPassword' : 'password') => field('password', label, app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
+  const password = (label: keyof Copy = app.completion ? 'newPassword' : 'password') => field('password', label, 'password', app.completion ? 'new-password' : 'current-password');
   const signingIn = app.path === '/login' && !app.enrollmentPage;
   const returnRow = app.error === 'pairUnavailable' ? app.returnRow : undefined;
   const refusal = returnRow ? undefined : app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)

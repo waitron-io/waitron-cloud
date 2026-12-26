@@ -55,7 +55,6 @@ export class PortalApp {
   returnRow: 'passkey' | 'back' | undefined;
   notice: keyof Copy | undefined;
   requested = false;
-  reveal = false;
   pending = false;
   /** The box's request is being cancelled, so Continue on the password page only dims. */
   cancelling = false;
@@ -573,7 +572,7 @@ export class PortalApp {
     if(path===operatorVenuesPath)history.replaceState({...history.state,operatorVenueLocale:this.locale},'');
     this.fields = {email: '', password: ''};
     this.errors = {}; this.error = undefined; this.notice = undefined; this.requested = false;
-    this.pending = false; this.reveal = false;
+    this.pending = false;
     // Keep the cooldown across in-page navigation. Full reloads rely on the server limit.
     this.installations.showRecovery(path==='/recover');
     this.#resolveVenue();

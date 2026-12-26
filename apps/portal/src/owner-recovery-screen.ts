@@ -26,9 +26,9 @@ export function ownerRecoveryScreen(app:PortalApp,redLine:()=>string){
   ${r.stage==='pending'?html`<p role="status">${c.ownerRecoveryPending}</p>${button(c.ownerRecoveryCheck)}`:nothing}
   ${r.stage==='refused'?html`<p role="status">${c.ownerRecoveryRefused}</p>`:nothing}
   ${r.stage==='approved'||r.stage==='email-ready'?html`<p>${r.stage==='email-ready'?c.emailRecoveryReady:c.ownerRecoveryApproved}</p><p id="owner-recovery-password-help">${c.passwordHelp}</p>
-   <wt-input name="ownerRecoveryPassword" .label=${c.newPassword} .type=${app.reveal?'text':'password'} .autocomplete=${'new-password'} .value=${r.password} .disabled=${busy} .required=${true} .error=${r.passwordError?c[r.passwordError]:''}
+   <wt-input name="ownerRecoveryPassword" .label=${c.newPassword} type="password" .passwordVisibility=${c} .autocomplete=${'new-password'} .value=${r.password} .disabled=${busy} .required=${true} .error=${r.passwordError?c[r.passwordError]:''}
     aria-describedby="owner-recovery-password-help" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.password=e.detail.value;if(r.passwordError)r.error=undefined;app.draw();}}>
-    <button type="button" slot="end" class="reveal" aria-label=${app.reveal?c.hide:c.show} aria-pressed=${String(app.reveal)} @click=${()=>{app.readFields();app.reveal=!app.reveal;app.draw();}}>${app.reveal?c.hide:c.show}</button></wt-input>${button(c.ownerRecoveryComplete)}`:nothing}
+   </wt-input>${button(c.ownerRecoveryComplete)}`:nothing}
   ${(r.error&&r.stage!=='cancel')||r.stage==='refused'||cancelUnavailable?html`<p>${requestLink}</p>`:nothing}
  </section>`;
 }

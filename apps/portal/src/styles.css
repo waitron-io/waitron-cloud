@@ -79,7 +79,6 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
 }
 a, .text-button { color: var(--wt-color-primary); text-underline-offset: .15em; }
 button { font: inherit; cursor: pointer; }
-.reveal { border: 0; background: transparent; color: var(--wt-color-text); padding: .4rem; font-size: .8rem; }
 .text-button { border: 0; background: none; text-decoration: underline; padding: .8rem 0; }
 wt-form-actions > .text-button { min-block-size: 2.75rem; padding-block: 0; }
 button:disabled { cursor: default; opacity: .6; }

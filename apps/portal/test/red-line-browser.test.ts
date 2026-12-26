@@ -470,3 +470,29 @@ for (const locale of ['en', 'es'] as const) {
       } finally { await page.close(); }
     });
 }
+
+for (const locale of ['en', 'es'] as const) for (const recovery of [false, true]) {
+  test(`${locale}: password eye on ${recovery ? 'owner recovery' : 'password reset'} at double text size`, async () => {
+    const c = translations[locale];
+    const page = await open('/reset-password#token=' + token, locale, {
+      '/owner-recovery/begin': ok({requestId: id, state: 'choose', venues: [], emailRecovery: {state: 'ready', readyAt: later}}),
+    });
+    try {
+      if (recovery) await press(page, c.ownerRecoveryLost);
+      await page.addStyleTag({content: 'html { font-size: 200% }'});
+      const field = page.locator(recovery ? 'wt-input[name=ownerRecoveryPassword]' : 'wt-input[name=password]');
+      const input = field.locator('input');
+      assert.ok(await field.getByText(c.newPassword, {exact: true}).evaluate(label => label.scrollWidth <= label.clientWidth));
+      await input.fill('a long test password');
+      const show = field.getByRole('button', {name: c.show, exact: true});
+      assert.equal((await show.textContent())?.trim(), '');
+      await show.click();
+      assert.equal(await input.getAttribute('type'), 'text');
+      assert.equal(await field.getByRole('status').innerText(), c.shown);
+      await press(page, c.hide);
+      assert.equal(await input.getAttribute('type'), 'password');
+      assert.equal(await field.getByRole('status').innerText(), c.hidden);
+      assert.equal(await input.inputValue(), 'a long test password');
+    } finally { await page.close(); }
+  });
+}
