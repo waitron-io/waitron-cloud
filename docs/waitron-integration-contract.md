@@ -363,22 +363,22 @@ The box's own link to `/login` holds the request in its query. The box may add t
 | `lang` | `en` or `es` | The language of the pages and of the emails they ask for, until the person picks another |
 
 A value that is malformed or comes twice is ignored, and the others still count. Anybody can make such a link, so
-the pages show its name and address as plain text, never send the name, and send the address only when the
-person presses a button. Without `lang`, the language chosen earlier in this browser counts, then the
+the pages show its name and email address as plain text, never send the name, and send the email address
+only when the person presses a button. Without `lang`, the language chosen earlier in this browser counts, then the
 browser's own: Catalan, Galician and Basque count as Spanish, and a browser that asks for none of these
 gets English.
 
-The page wipes the address before it calls Cloud, and keeps the request and these values in the tab. The
-same link opened again changes nothing there, the end of the hour included. Another request's link
-replaces everything. The tab forgets it all when the page returns to the box, when it learns that somebody
-else's sign-in used the request, or when any page opens other than `/login`, `/connect-box`, `/report`,
+The page removes the link's values from the address bar before it calls Cloud, and keeps the request and
+these values in the tab. The same link opened again changes nothing there, the end of the hour included. Another request's link
+replaces everything. The tab forgets it all when the page returns to the box, when a malformed link opens
+`/login`, when Cloud says after the hour that somebody else's sign-in used the request, or when any page opens other than `/login`, `/connect-box`, `/report`,
 `/contact` and those for signing up, a forgotten password and a new one. Without a waiting request, `/connect-box` opens the ordinary sign-in.
 
 #### While sign-up is closed
 
 On the one-host deployment the proxy answers all three `email-code` calls with `403` and no Cloud error
 code while sign-up is closed. It does so for every address, so it does not say who has an account.
-`/connect-box` then says that codes cannot be sent right now. Its passkey button and its way to `/login` still work.
+When it asks for a code, `/connect-box` then says that codes cannot be sent right now. Its passkey button and its way to `/login` still work.
 
 - **With an account**, a person can still sign in at `/login`, with the password first and
   [its own steps after it](#connecting-a-box-without-the-passkey), and connect the box.
