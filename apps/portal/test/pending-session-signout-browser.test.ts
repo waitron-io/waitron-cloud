@@ -118,7 +118,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
    await page.getByRole('heading',{name:scenario==='navigate'?c.signup:c.login,exact:true}).waitFor();
    const expected=scenario==='expired'?c.sessionExpired:['navigate','new-session','unavailable','rate'].includes(scenario)?undefined:c.signedOut;
    if(expected)await page.getByRole('status').getByText(expected,{exact:true}).waitFor();
-   else assert.equal(await page.getByRole('status').count(),0,'stale intent cannot label another navigation, session or passive check');
+   else assert.deepEqual(await page.getByRole('status').allTextContents(),scenario==='navigate'?[]:[''],'stale intent cannot label another navigation, session or passive check');
    const oldResponse=['older-first','rate'].includes(scenario)?undefined:page.waitForResponse('**/api/account/session');releaseOld();if(oldResponse)await oldResponse;
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert.equal(new URL(page.url()).pathname,scenario==='navigate'?'/signup':'/login','the late authenticated snapshot cannot restore the account');

@@ -79,13 +79,21 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
 }
 a, .text-button { color: var(--wt-color-primary); text-underline-offset: .15em; }
 button { font: inherit; cursor: pointer; }
-.reveal { border: 0; background: transparent; color: var(--wt-color-text); padding: .4rem; font-size: .8rem; }
 .text-button { border: 0; background: none; text-decoration: underline; padding: .8rem 0; }
 wt-form-actions > .text-button { min-block-size: 2.75rem; padding-block: 0; }
 button:disabled { cursor: default; opacity: .6; }
 .disclosure { display: flex; align-items: start; gap: .4rem; margin: 1.25rem 0; }
 :focus-visible { outline: 2px solid var(--wt-color-primary); outline-offset: 3px; }
-@media (max-width: 480px) { #portal { margin: .75rem auto; padding: .75rem; } h1 { font-size: 1.5rem; } }
+@media (max-width: 480px) {
+  #portal { margin: .75rem auto; padding: .75rem; }
+  #portal:has(.password-reset wt-input:is([name=password], [name=ownerRecoveryPassword])) {
+    padding-inline: clamp(8px, 16px - .25rem, .75rem);
+  }
+  wt-card:has(.password-reset wt-input:is([name=password], [name=ownerRecoveryPassword])) > :is(h1, form) {
+    margin-inline: min(0px, 8px - .5rem);
+  }
+  h1 { font-size: 1.5rem; }
+}
 
 .venue-id { overflow-wrap: anywhere; margin-inline-start: 0; }
 .pairing-details dt { font-weight: 600; }

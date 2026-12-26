@@ -470,3 +470,47 @@ for (const locale of ['en', 'es'] as const) {
       } finally { await page.close(); }
     });
 }
+
+for (const locale of ['en', 'es'] as const) for (const recovery of [false, true]) {
+  test(`${locale}: password eye on ${recovery ? 'owner recovery' : 'password reset'} at double text size`, async () => {
+    const c = translations[locale];
+    const page = await open('/reset-password#token=' + token, locale, {
+      '/owner-recovery/begin': ok({requestId: id, state: 'choose', venues: [], emailRecovery: {state: 'ready', readyAt: later}}),
+    });
+    try {
+      if (recovery) await press(page, c.ownerRecoveryLost);
+      await page.addStyleTag({content: 'html { font-size: 200% }'});
+      const field = page.locator(recovery ? 'wt-input[name=ownerRecoveryPassword]' : 'wt-input[name=password]');
+      const input = field.locator('input');
+      const show = field.getByRole('button', {name: c.show, exact: true});
+      await show.waitFor();
+      const labelFits = () => field.getByText(c.newPassword, {exact: true}).evaluate(async label => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return label.clientWidth > 0 && label.scrollWidth <= label.clientWidth;
+      });
+      assert.ok(await labelFits());
+      await input.fill('a long test password');
+      assert.ok(await labelFits());
+      assert.equal((await show.textContent())?.trim(), '');
+      await show.click();
+      assert.equal(await input.getAttribute('type'), 'text');
+      assert.equal(await field.getByRole('status').innerText(), c.shown);
+      await press(page, c.hide);
+      assert.equal(await input.getAttribute('type'), 'password');
+      assert.equal(await field.getByRole('status').innerText(), c.hidden);
+      assert.equal(await input.inputValue(), 'a long test password');
+    } finally { await page.close(); }
+  });
+}
+
+test('the password eye resets on a new visit even if the field was empty', async () => {
+  const page = await open('/login', 'en');
+  try {
+    const input = page.locator('input[name=password]');
+    await press(page, translations.en.show);
+    assert.equal(await input.getAttribute('type'), 'text');
+    await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
+    assert.equal(await input.getAttribute('type'), 'password');
+  } finally { await page.close(); }
+});
