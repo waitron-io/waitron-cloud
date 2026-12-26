@@ -5,19 +5,24 @@ import {actionTestTotp} from '../../../packages/registration/test/fixtures/actio
 import {translations, type Copy, type Locale} from '../src/locale.ts';
 import {addVirtualAuthenticator, contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
 import {password as fixturePassword, setup, type SetupFixture} from './setup-request-fixture.ts';
-import {readRecord, writeRecord} from './setup-record-fixture.ts';
+import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import type {SetupRecord} from '../src/links.ts';
 
 export const chosen = 'A password chosen after the code';
 export const heading = (page: Page, name: string) => page.getByRole('heading', {name, exact: true}).waitFor();
 
 export const press = (page: Page, name: string) => page.getByRole('button', {name, exact: true}).click();
+export const forgot = (page: Page, c: Copy) => page.getByRole('link', {name: c.forgot, exact: true}).click();
 export const redLines = async (page: Page) =>
   (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
 export const spend = 'UPDATE cloud_email_codes SET consumed_at=clock_timestamp()';
 /** Every place in the tab that could still hold the token or the email. */
 export const kept = (page: Page) => page.evaluate(() => [location.href, JSON.stringify(history.state), ...Object.values(sessionStorage), ...Object.values(localStorage)].join(' '));
 
+/** The token is gone, and the address is in the record alone. */
+export async function onlyInRecord(page: Page, token: string, email: string) {
+  assert.deepEqual([(await kept(page)).includes(token), (await readRecord(page))?.email, (await outsideRecord(page)).includes(email)], [false, email, false]);
+}
 /** The address is in the record alone while the box waits, and nowhere once the box is forgotten. */
 export async function forgotten(page: Page, origin: string, email: string) {
   await page.goto(origin + '/app.css');
