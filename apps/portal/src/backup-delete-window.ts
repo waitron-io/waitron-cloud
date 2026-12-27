@@ -86,7 +86,7 @@ export function deleteWindow(app:PortalApp){
    @wt-close=${()=>{p.fence();b.closeDeletion();}} @wt-delete-confirm=${()=>void deleteBackups(app)}>
    ${asked.blocked?html`<p slot="blocked-detail" role="alert">${c.snapshotRecoveryHold}</p>`:nothing}
    ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
-   ${takesCode(app,asked)?html`<wt-input name="actionProofCode" required .label=${c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
+   ${takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
     .autocomplete=${'one-time-code'} .disabled=${!!asked.sending}
     @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;app.draw();}}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,confirmButton(app))}></wt-input>`:nothing}

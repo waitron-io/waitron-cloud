@@ -363,6 +363,18 @@ test('the identity check on other pages also says what became of the passkey', a
   await page.close();
 });
 
+for (const locale of ['en', 'es'] as const) test(`${locale}: the name of the code box is whole at 320 px and at twice the text size`, async () => {
+  const {page, ask, box, dialog} = await open({locale, fresh: null});
+  await page.setViewportSize({width: 320, height: 700});
+  await ask(1); await box.waitFor();
+  const label = dialog.locator('wt-input[name=actionProofCode] .field-label-text');
+  for (const size of ['100%', '200%']) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+    assert.equal(await label.evaluate(e => e.scrollWidth <= e.clientWidth), true, size);
+  }
+  await page.close();
+});
+
 for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const) test(`${locale} ${colorScheme}: the window passes the accessibility check and fits a phone`, async () => {
   const {page, c, ask, del, box, dialog, cancelNext} = await open({locale, fresh: null, methods: ['passkey', 'app']});
   await page.emulateMedia({colorScheme}); await page.setViewportSize({width: 320, height: 700});

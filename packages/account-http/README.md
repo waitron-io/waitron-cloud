@@ -792,7 +792,11 @@ emptied both storage places. You cannot download or restore it, and it is never 
 Its `verification` returns to `pending`, unless a kept preparation backup failed its check. Deleting the last listed backup also
 orders any backup the list was hiding because its cleanup had not finished, if one of the backups just ordered had passed
 its check; those then appear with `deleting:true`.
-See the [deletion checks](test/backup-deletion.test.ts).
+The list says `deletionAvailable:true` only when the account server itself has a usable second storage place:
+`CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`, both set, the region not the first place's own.
+Stand-in storage (region `local`, neither one set) counts too. No deployment file gives the account server the two settings.
+The field is for the portal: the delete request does not look at it, and the page shows no way to delete either way.
+See the [deletion checks](test/backup-deletion.test.ts) and the [settings check](../backups/test/capture-config.test.ts).
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
 encrypted backup up to 16 MiB. POST to `/api/account/backups/download-key` to save its
