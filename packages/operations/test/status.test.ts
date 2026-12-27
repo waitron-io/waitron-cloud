@@ -221,3 +221,14 @@ test('an ordered copy marked verified never makes storage current once its check
   await db.pool.query('UPDATE backup_verification_policy SET revision=revision-1,release_ready=false');assert.deepEqual(await storage(),['degraded','snapshot_missing',0]);
  }finally{await server.close();}
 });
+
+test('one silent production restaurant leaves Cloud monitoring ready',async()=>{
+ const target=await configuredVenue();
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[target.venue]);
+ await db.pool.query("INSERT INTO venue_incidents(venue_id,kind,status,revision) VALUES($1,'disconnected','open',1)",[target.venue]);
+ const server=await healthy();try{
+  const {components}=await operationsStatus(db.pool,{controlApiUrl:server.url});
+  assert.equal(components.monitoring.incidents,0);
+  assert.equal(components.monitoring.state,'ready');
+ }finally{await server.close();}
+});

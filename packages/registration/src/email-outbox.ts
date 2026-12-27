@@ -76,6 +76,7 @@ export class EmailOutbox {
     const rows=messages.map(message=>{
       if(normaliseEmail(message?.email)!==message?.email||(message.locale!==undefined&&!validLocale(message.locale))||!validServiceAlert(message))throw new Error('Invalid queued email');
       const id=randomUUID(),nonce=randomBytes(12),content:ServiceAlert={email:message.email,locale:message.locale,incidentId:message.incidentId,revision:message.revision,venueId:message.venueId,issue:message.issue,state:message.state,...(message.checkedAt?{checkedAt:message.checkedAt}:{}),
+       ...(message.lastContactAt?{lastContactAt:message.lastContactAt,venueName:message.venueName}:{}),
        ...(message.hostname?{hostname:message.hostname,target:message.target}:{}),
        ...(message.notification?{notification:message.notification}:{})};
       if(content.locale===undefined)delete content.locale;
@@ -318,6 +319,7 @@ type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer 
 };
 
 export class EmailWorker {
+  readonly #silentBoxAlerts:boolean;
   readonly #pool: Pool;
   readonly #outbox: EmailOutbox;
   readonly #mailer: AccountMailer;
@@ -327,8 +329,9 @@ export class EmailWorker {
   readonly #paidMailPauseOperatorId:string|undefined;
   readonly #checkClaimConnection: ((client:PoolClient)=>Promise<void>)|undefined;
   readonly #transactionOptions: TransactionOptions;
-  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {sendTimeoutMs?: number;paidMailPauseOperatorId?:string;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
+  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {silentBoxAlerts?:boolean;sendTimeoutMs?: number;paidMailPauseOperatorId?:string;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
     this.#pool = pool; this.#outbox = outbox; this.#mailer = mailer;
+    this.#silentBoxAlerts=options.silentBoxAlerts===true;
     this.#timeout = options.sendTimeoutMs ?? 20_000;
     this.#checkClaimConnection = options.checkClaimConnection;
     this.#paidMailPauseOperatorId=options.paidMailPauseOperatorId;
@@ -600,7 +603,10 @@ export class EmailWorker {
           AND (($9<>'reminder' AND i.status<>'recovered') OR EXISTS(SELECT 1 FROM service_alert_deliveries opening JOIN email_outbox sent ON sent.id=opening.outbox_id
            WHERE ((d.episode_id IS NOT NULL AND opening.episode_id=d.episode_id) OR (d.episode_id IS NULL AND opening.incident_id=d.incident_id AND opening.revision=d.revision-1)) AND opening.account_id=d.account_id AND opening.state='open' AND opening.notification='transition' AND sent.status='sent'))
           AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND c.email=$7 AND p.enabled
-          AND v.environment='test' AND n.revoked_at IS NULL AND n.superseded_by IS NULL
+          AND n.revoked_at IS NULL AND n.superseded_by IS NULL
+          AND ((v.environment='production' AND $11 AND i.kind='disconnected' AND d.episode_id IS NOT NULL
+            AND date_trunc('milliseconds',n.last_contact_at)=$12::timestamptz)
+           OR (v.environment='test' AND $12::timestamptz IS NULL
           AND (i.kind<>'verification_failed' OR COALESCE((
             SELECT ${monitoredResultSql('point')}=CASE WHEN i.status='open' THEN 'failed' ELSE 'verified' END
               AND (i.status<>'open' OR EXISTS(SELECT 1 FROM venue_monitors monitor WHERE monitor.venue_id=v.id
@@ -617,8 +623,8 @@ export class EmailWorker {
               AND EXISTS(SELECT 1 FROM remote_placements rp JOIN remote_hostnames h ON h.venue_id=rp.venue_id WHERE rp.installation_id=n.id AND rp.venue_id=v.id
                AND h.kind=CASE WHEN i.kind LIKE 'public_%' THEN 'public' ELSE 'staff' END
                AND (i.kind NOT IN ('public_record_moved','staff_record_moved') OR i.status<>'open'
-                OR (h.hostname=$10 AND h.record_moved_at IS NOT NULL))))))`,
-        [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null])).rows[0];
+                OR (h.hostname=$10 AND h.record_moved_at IS NOT NULL))))))))`,
+        [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null,this.#silentBoxAlerts,message.lastContactAt??null])).rows[0];
       if(!live)return false;
       message.locale=live.locale;return true;
     }

@@ -1,3 +1,7 @@
+import {monitorConfigFromEnv} from '../src/monitor-config.ts';
+import {createLocalAccountMailer} from '../src/local-mailer.ts';
+import {captured} from './fixtures/captured-mail.ts';
+
 import {resetSchema} from './fixtures/reset-schema.ts';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -6,7 +10,7 @@ import assert from 'node:assert/strict';
 import {test,before,after,beforeEach} from 'node:test';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import {database} from '../../account-http/test/fixtures.ts';
-import {SignupStore,RegistrationStore,EmailWorker} from '../src/index.ts';
+import {SignupStore,RegistrationStore,EmailWorker,transaction} from '../src/index.ts';
 import {MonitorWorker} from '../src/monitoring.ts';
 let db:Awaited<ReturnType<typeof database>>,monitor:MonitorWorker;
 let owner:{accountId:string;organisationId:string;legalBusinessId:string},venue:{installationId:string;venueId:string};
@@ -302,13 +306,7 @@ for(const change of ['owner','preference','hostname','placement','superseded','r
  if(change==='hostname')await db.pool.query("DELETE FROM remote_hostnames WHERE venue_id=$1 AND kind='public'",[venue.venueId]);
  if(change==='placement'){await db.pool.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[venue.venueId]);await db.pool.query('DELETE FROM remote_placements WHERE installation_id=$1',[venue.installationId]);}
  if(change==='revoked')await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[venue.installationId]);
- if(change==='superseded'){
-  const next=randomUUID();await db.pool.query('BEGIN');try{
-   await db.pool.query('INSERT INTO installations(id,venue_id,public_key,revoked_at,superseded_by) VALUES($1,$2,$3,clock_timestamp(),$4)',[next,venue.venueId,`replacement-${next}`,venue.installationId]);
-   await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$1 WHERE id=$2',[next,venue.installationId]);
-   await db.pool.query('UPDATE installations SET revoked_at=NULL,superseded_by=NULL WHERE id=$1',[next]);await db.pool.query('COMMIT');
-  }catch(error){await db.pool.query('ROLLBACK');throw error;}
- }
+ if(change==='superseded')await replaceBox();
  await deliver();assert.equal(sent.length,0);const rows=await alerts();assert.equal(rows.length,1);assert.equal(rows[0].status,'cancelled');
 });
 
@@ -643,4 +641,118 @@ test('an ordered copy whose pass no longer counts hides no failed copy under it'
  await watchCopies();await checked(30,true);const newest=await checked(1);await look();assert.deepEqual(await kinds(),[]);
  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');await order(newest);await look();assert.deepEqual(await kinds(),['verification_failed']);
  await deliver();assert.deepEqual(sent.map(mail=>(mail as {issue:string}).issue),['verification_failed']);
+});
+
+const liveOptions=monitorConfigFromEnv({CLOUD_SILENT_BOX_ALERTS:'1',CLOUD_MONITOR_QUIET_SECONDS:'600',CLOUD_MONITOR_REMINDER_SECONDS:'1'});
+async function liveBox(seconds:number){
+ await db.pool.query("UPDATE venues SET environment='production',display_name='Blue'");
+ await db.pool.query("UPDATE installation_services SET state='unconfigured'");
+ await contact(seconds);
+ monitor=new MonitorWorker(db.pool,db.outbox,liveOptions);
+ await monitor.schedule();
+}
+async function scan(){
+ await due();
+ assert.equal(await monitor.runOnce(),true);
+}
+async function sendBoxMail(enabled=true){
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{silentBoxAlerts:enabled});
+ for(let n=0;n<10&&await worker.runOnce();n++);
+}
+test('live box settings reads for a day keep it connected without renewal',async()=>{
+ await liveBox(30);
+ await db.pool.query(`INSERT INTO installation_operations(installation_id,operation_id,digest,result,created_at)
+  SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 minute' FROM installations CROSS JOIN generate_series(0,1440) n`);
+ await scan();
+ assert.equal((await alerts()).length,0);
+ await db.pool.query('DELETE FROM installation_operations');
+ await scan();
+ assert.equal((await alerts()).length,0);
+ await contact(3600);await scan();
+ assert.equal((await alerts()).length,0);
+ await contact(7201);await scan();
+ assert.equal((await alerts()).length,1);
+});
+for(const [gap,wait] of [[8,10],[34,36],[240,74],[336,74]] as const)test('live box waits through a closure of '+gap+' hours',async()=>{
+ await liveBox(wait*3600-30);
+ await db.pool.query(`INSERT INTO installation_operations(installation_id,operation_id,digest,result,created_at)
+  SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 hour' FROM installations
+  CROSS JOIN (SELECT unnest(ARRAY[0,1,500]) UNION ALL SELECT generate_series($1::int,337)) AS calls(n)`,[gap+1]);
+ await scan();assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE installations SET last_contact_at=last_contact_at-interval '60 seconds'");
+ await scan();assert.equal((await alerts()).length,1);
+});
+for(const locale of ['en','es'])test('live box sends one '+locale+' email despite concurrent scans, restart and recovery',async()=>{
+ const email=randomUUID()+'@example.test';
+ await db.pool.query("UPDATE cloud_credentials SET email=$1",[email]);
+ await db.pool.query('UPDATE account_alert_preferences SET locale=$1',[locale]);
+ await liveBox(7201);
+ const other=new MonitorWorker(db.secondPool,db.outbox,liveOptions);
+ await Promise.all([monitor.runOnce(),other.runOnce()]);
+ assert.equal((await alerts()).length,1);
+ const queued=db.outbox.open((await alerts())[0]);
+ assert("lastContactAt" in queued&&queued.lastContactAt);
+ assert.equal(queued.venueName,"Blue");
+ await sendBoxMail();
+ assert.equal((await alerts())[0].status,'sent');
+ const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Waitron Cloud has lost contact with your box':'Waitron Cloud ha perdido el contacto con tu servidor',email);
+ assert.match(mail.Text,locale==='en'?/Blue\r?\nWe last heard from your box on .* CE(S)?T\./:/Blue\r?\nTu servidor se conectó por última vez el .* CE(S)?T\./);
+ assert(!mail.Text.includes(venue.venueId));
+ monitor=other;await scan();await contact(0);await scan();
+ assert.equal((await alerts()).length,1);
+});
+test('live box needs consent at opening even when the owner opts in later',async()=>{
+ await liveBox(7201);
+ await db.pool.query('UPDATE account_alert_preferences SET enabled=false');
+ await scan();
+ await db.pool.query('UPDATE account_alert_preferences SET enabled=true');
+ await scan();assert.equal((await alerts()).length,0);
+});
+test('live box switch defaults off and cancels outstanding mail',async()=>{
+ const off=monitor;
+ await db.pool.query("UPDATE venues SET environment='production'");
+ await contact(7201);assert.equal(await off.schedule(),0);
+ await liveBox(7201);await scan();
+ await due();await off.runOnce();
+ assert.equal((await alerts())[0].status,'cancelled');
+ await scan();assert.equal((await alerts()).length,1);
+});
+test('live box new contact between scans ends the first silence and permits another',async()=>{
+ await liveBox(18000);await scan();
+ await db.pool.query("UPDATE venue_incidents SET opened_at=now()-interval '3 hours'");
+ await contact(7201);await scan();
+ assert.deepEqual((await alerts()).map(a=>a.status),['cancelled','pending']);
+});
+for(const change of ['contact','delivery disabled','opt out','transfer','address','revoked','replacement'])test('live box cancels queued warning after '+change,async()=>{
+ await liveBox(7201);await scan();
+ if(change==='contact')await contact(0);
+ if(change==='opt out')await db.pool.query('UPDATE account_alert_preferences SET enabled=false');
+ if(change==='transfer')await db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ if(change==='address')await db.pool.query("UPDATE cloud_credentials SET email='new@example.test'");
+ if(change==='revoked')await db.pool.query('UPDATE installations SET revoked_at=now()');
+ if(change==='replacement')await replaceBox();
+ await sendBoxMail(change!=='delivery disabled');
+ assert.equal((await alerts())[0].status,'cancelled');
+});
+
+async function replaceBox(){
+ const next=randomUUID();
+ await transaction(db.pool,async client=>{
+   await client.query('INSERT INTO installations(id,venue_id,public_key,revoked_at,superseded_by) VALUES($1,$2,$3,clock_timestamp(),$4)',[next,venue.venueId,`replacement-${next}`,venue.installationId]);
+   await client.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$1 WHERE id=$2',[next,venue.installationId]);
+   await client.query('UPDATE installations SET revoked_at=NULL,superseded_by=NULL WHERE id=$1',[next]);
+ });
+}
+test('live box still closes the preparation snapshot warning on going live',async()=>{
+ await db.pool.query("UPDATE installation_services SET state='ready' WHERE service='retained_snapshots'");
+ await monitor.schedule();await scan();
+ await db.pool.query("UPDATE venue_monitors SET snapshot_since=now()-interval '49 hours'");
+ await scan();assert.deepEqual(await kinds(),['snapshot_stale']);
+ await liveBox(30);await scan();assert.deepEqual(await kinds(),[]);
+});
+test('live box revoked before the scan opens no incident',async()=>{
+ await liveBox(7201);
+ await db.pool.query('UPDATE installations SET revoked_at=now()');
+ await scan();
+ assert.deepEqual(await kinds(),[]);
 });

@@ -30,7 +30,7 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
     'public',(SELECT jsonb_build_object('status',r.status,'checkedAt',r.checked_at,'certificateNotAfter',r.certificate_not_after) FROM remote_probe_observations r JOIN remote_hostnames h ON h.venue_id=r.venue_id AND h.kind=r.service AND h.hostname=r.hostname WHERE r.installation_id=n.id AND r.venue_id=v.id AND r.configuration_revision=n.configuration_revision AND r.service='public'),
     'staff',(SELECT jsonb_build_object('status',r.status,'checkedAt',r.checked_at,'certificateNotAfter',r.certificate_not_after) FROM remote_probe_observations r JOIN remote_hostnames h ON h.venue_id=r.venue_id AND h.kind=r.service AND h.hostname=r.hostname WHERE r.installation_id=n.id AND r.venue_id=v.id AND r.configuration_revision=n.configuration_revision AND r.service='staff'))
    END AS remote_checks
-   FROM venues v JOIN organisations o ON o.id=v.organisation_id JOIN legal_businesses b ON b.id=v.legal_business_id JOIN installations n ON n.venue_id=v.id AND n.superseded_by IS NULL LEFT JOIN venue_monitors mon ON mon.venue_id=v.id
+   FROM venues v JOIN organisations o ON o.id=v.organisation_id JOIN legal_businesses b ON b.id=v.legal_business_id JOIN installations n ON n.venue_id=v.id AND n.superseded_by IS NULL LEFT JOIN venue_monitors mon ON mon.venue_id=v.id AND v.environment='test'
    WHERE v.id=ANY($1::uuid[]) AND v.organisation_id=ANY($2::uuid[])`,[installations.map(i=>i.venueId),memberships.rows.map(m=>m.organisation_id)]);
   const result=installations.flatMap(i=>{const row=rows.rows.find(r=>r.id===i.venueId&&r.organisation_id===i.organisationId);if(!row)return [];
    const canRevoke=memberships.rows.find(m=>m.organisation_id===i.organisationId).is_owner;

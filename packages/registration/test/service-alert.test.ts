@@ -83,3 +83,19 @@ test('record-moved opening mail gives the owner the DNS target in their language
     assert(mail.text.split('\n').includes(text), mail.text);
   }
 });
+
+test('only disconnected openings carry the last contact and optional restaurant name',()=>{
+ const box={...message,lastContactAt:checkedAt,venueName:'Blue'};
+ assert.equal(validServiceAlert(box),true);
+ assert.equal(validServiceAlert({...message,lastContactAt:checkedAt}),true);
+ for(const patch of [{issue:'snapshot_stale'},{state:'recovered'},{notification:'reminder'},{lastContactAt:'today'},
+  {lastContactAt:undefined},{venueName:42},{venueName:'Blue\nRed'},{checkedAt}]){
+  assert.equal(validServiceAlert({...box,...patch}),false);
+ }
+});
+test('a restaurant without a name receives the time without an internal ID',()=>{
+ const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...message,issue:'disconnected',state:'open',lastContactAt:checkedAt});
+ assert.match(mail.text,/We last heard from your box on 25 Sep 2026 at 14:00 CEST\./);
+ assert(!mail.text.includes(message.venueId));
+ assert.match(mail.text,/https:\/\/cloud.example.test\/account/);
+});

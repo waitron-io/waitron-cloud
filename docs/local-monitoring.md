@@ -12,6 +12,38 @@ server. You can opt in to service emails and choose English or Spanish. Your pre
 covers the venues you currently own, across your organisations. It starts disabled and
 applies to future incident changes; enabling it does not resend older alerts.
 
+## When a box stops calling Cloud
+
+A box without power cannot tell you it has stopped. In the automated local tests, Cloud uses
+the last signed contact it received from the restaurant's current box. It waits two hours
+longer than the longest gap that ended in the 14 days up to and including that contact, capped at
+74 hours in total. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
+makes the wait 36 hours every day of the week, even after a failed overnight upgrade.
+A warning can arrive during a long holiday. When the box calls again after more than
+three days away, that gap can delay warnings to 74 hours for the next fortnight.
+
+Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than
+two contacts the wait is two hours. If you remove a previous closure, a normal night can trigger an email.
+Keep at least 14 days of `registrationOperations` plus the longest break you want
+to recognise. A replacement box starts without the old box's history. The last
+contact itself stays on the installation. A box that has never called gets no warning.
+
+Use only synthetic production restaurants in local tests. The local stack does
+not pass this setting to the workers. The tests use the workers directly. Leave
+`CLOUD_SILENT_BOX_ALERTS` unset elsewhere, including in `.env`. Both the monitor and email worker require
+`1`. The verified owner must have **Service alerts** on when the warning becomes due
+and still qualify at delivery. This works without a paid service. Cloud queues one
+warning per silence, with the last contact in Madrid time. If contact returns before
+delivery, the warning is cancelled. There is no reminder, recovery email or portal
+incident. A lost mail server reply can still cause duplicate delivery.
+
+Before enabling this, consider what happens when Cloud itself stops recording
+contacts. Each restaurant can get a warning even when its box is working. The first
+scan can also warn about a box that stopped calling months ago. These emails count
+as service alerts in [usage reports](usage-metering.md).
+
+The checks and reminder settings below apply to test installations.
+
 ## What the monitor checks
 
 The local monitor checks configured services for preparation venues and engineer test installations once a minute. Demo venues receive account mail only.
@@ -126,7 +158,8 @@ Probe freshness accepts 1 to 86,400 seconds. Invalid values stop the worker inst
 of silently changing incident behavior.
 
 Status needs only database access. It reports venue and due counts, unknown checks,
-open incidents and the oldest completed check. Use `pnpm mail:status` separately to
+open incidents and the oldest completed check. This includes silent boxes. Cloud
+readiness excludes those incidents for production restaurants. Use `pnpm mail:status` separately to
 inspect email delivery failures. An observed incident does not prove an email was sent.
 
 ## Probe remote access from outside the gateway

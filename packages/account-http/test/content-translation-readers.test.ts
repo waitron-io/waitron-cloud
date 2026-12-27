@@ -61,3 +61,17 @@ test('overview hides old disconnected incidents when only translation is ready',
  const body=await response.json() as {installations:{monitoring:{incidents:unknown[]}}[]};
  assert.deepEqual(body.installations[0]!.monitoring.incidents,[]);
 });
+
+test('production silence stays out of the installation overview and diagnostics',async()=>{
+ await db.pool.query("UPDATE venues SET environment='production'");
+ await db.pool.query("INSERT INTO venue_monitors(venue_id,checked_at) SELECT id,now() FROM venues");
+ await db.pool.query("INSERT INTO venue_incidents(venue_id,kind,status,revision) SELECT id,'disconnected','open',1 FROM venues");
+ const overview=await app.request(origin+'/api/account/installations',{headers:headers()},bindings);
+ const diagnostic=await app.request(origin+'/api/account/diagnostics/read',{method:'POST',headers:headers(),body:JSON.stringify({installationId:installation})},bindings);
+ type View={monitoring:{incidents:unknown[];checkedAt:string|null;fresh:boolean}};
+ for(const {monitoring} of [(await overview.json() as {installations:View[]}).installations[0]!, (await diagnostic.json() as {installation:View}).installation]){
+  assert.deepEqual(monitoring.incidents,[]);
+  assert.equal(monitoring.checkedAt,null);
+  assert.equal(monitoring.fresh,false);
+ }
+});
