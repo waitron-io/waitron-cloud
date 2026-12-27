@@ -1,6 +1,6 @@
 export interface ReplacementView {
  requestId:string;pointId:string|null;source:RecoverySource;venueId:string;oldInstallationId:string;nodeId:string;
- environment:'test';publicKey:string;peerPublicKey:string;state:'awaiting_owner'|'complete';expiresAt:string;
+ environment:'test'|'production';publicKey:string;peerPublicKey:string;state:'awaiting_owner'|'complete';expiresAt:string;
  organisationName:string;legalBusinessName:string;
  registration:null|{venueId:string;installationId:string;organisationId:string;legalBusinessId:string};
 }
@@ -35,7 +35,8 @@ function validReplacement(value:unknown,requestId:string,op:NonNullable<Recovery
  if(!value||typeof value!=='object')return false;
  const v=value as Record<string,unknown>;
  if(!exact(v,keys))return false;
- if(v.requestId!==requestId||v.pointId!==op.pointId||!validSource(v.source)||!sameSource(v.source,op.source)||v.venueId!==op.venueId||!uuid(v.oldInstallationId)||!uuid(v.nodeId)||v.environment!=='test'||!validRecoveryDate(v.expiresAt)||typeof v.organisationName!=='string'||!v.organisationName.trim()||typeof v.legalBusinessName!=='string'||!v.legalBusinessName.trim())return false;
+ if(v.environment!=='test'&&!(v.environment==='production'&&op.source.kind==='snapshot'))return false;
+ if(v.requestId!==requestId||v.pointId!==op.pointId||!validSource(v.source)||!sameSource(v.source,op.source)||v.venueId!==op.venueId||!uuid(v.oldInstallationId)||!uuid(v.nodeId)||!validRecoveryDate(v.expiresAt)||typeof v.organisationName!=='string'||!v.organisationName.trim()||typeof v.legalBusinessName!=='string'||!v.legalBusinessName.trim())return false;
  if(!canonicalBase64(v.publicKey,44,true)||!canonicalBase64(v.peerPublicKey,32,false))return false;
  const der=atob((v.publicKey as string).replace(/-/g,'+').replace(/_/g,'/'));
  if(der.slice(0,12)!=='0*\x30\x05\x06\x03+ep\x03!\x00')return false;

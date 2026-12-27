@@ -13,7 +13,7 @@ const bundle=await build({stdin:{contents:`
  window.app=new PortalApp(document.querySelector('#portal'));
 `,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
-for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: test-only refusal gives a setup path without implying reload enables recovery`,async()=>{
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: trial refusal names only the restriction`,async()=>{
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
@@ -34,10 +34,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('button',{name:c.recoveryCancel,exact:true}).click();
   const alert=page.getByRole('alert');await alert.waitFor();
   const text=await alert.innerText();
-  assert.match(text,locale==='en'?/test venues only/i:/solo.*locales de prueba/i);
-  assert.match(text,locale==='en'?/replacement server.*setup/i:/configuración.*servidor de sustitución/i);
-  assert.match(text,locale==='en'?/choose a test venue on this page/i:/elige un local de prueba en esta página/i);
-  assert.match(text,locale==='en'?/production recovery is not available/i:/recuperación.*producción no está disponible/i);
+  assert.equal(text,locale==='en'?'This trial can only restore test restaurants.':'Esta prueba solo permite restaurar restaurantes de prueba.');
   assert.doesNotMatch(text,/reload|recarga|support|soporte/i);
   assert.equal(await page.getByRole('button',{name:c.recoveryCancel,exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).count(),0);

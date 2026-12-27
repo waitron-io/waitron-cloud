@@ -111,7 +111,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await billingChoice.count(),0);
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
-   assert.equal(await page.getByText('Removed test venues are still available in Recovery.',{exact:true}).count(),1);
+   assert.equal(await page.getByText('Removed restaurants are still available in Recovery.',{exact:true}).count(),1);
   }
  }finally{await browser.close();}
 });

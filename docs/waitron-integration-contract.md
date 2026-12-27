@@ -682,7 +682,9 @@ A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
 `{version:2,streamId,bucket,pointerSignerPublicKey}`.
 
 Replacement signs compact UTF-8 JSON
-`["waitron-cloud-replacement-v2",origin,id,action,nodeId,"test",publicKey,peerPublicKey,issuedAt]`.
+`["waitron-cloud-replacement-v2",origin,id,action,nodeId,environment,publicKey,peerPublicKey,issuedAt]`.
+Sign `"production"` for a Live restaurant and `"test"` for a test or Preparation restaurant.
+Customer mode accepts only snapshot replacements. Trial mode requires a test restaurant.
 Its two signatures, owner approval, source node, installation and activation checks
 remain required. No separate local venue identifier appears in its proposal or reply.
 
@@ -1484,10 +1486,12 @@ and credentials separately and needs the restaurant’s master key
 
 ### Choosing a checked snapshot on the box
 
-For a test venue, Cloud can approve a version-2 recovery request with
+In customer mode, a restaurant owner can approve a version-2 request for a
+Live or Preparation restaurant. Trial mode limits recovery to test restaurants.
+For the box to choose a checked copy, the portal sends
 `source: "snapshot"` and `venueId`. A named `pointId` approval still starts with
 that snapshot selected, so the existing portal and rehearsal can keep using `info`.
-Release the box's chooser before changing the portal to approve the venue alone.
+Use a box with the snapshot chooser and support for the backup’s environment.
 
 Send `POST /api/recovery/points` and `POST /api/recovery/select` with the same
 version-2 envelope and rate limits as `info`. Sign the tuple

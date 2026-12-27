@@ -8,20 +8,24 @@ import {createSession} from '@waitron-cloud/identity';
 import {BackupKeyVault} from '../../../packages/backups/src/keys.ts';
 import {BackupCatalogue} from '../../../packages/backups/src/catalogue.ts';
 import {ManagedStreams} from '../../../packages/backups/src/managed-streams.ts';
+import {BackupRecovery} from '../../../packages/backups/src/recovery.ts';
+import {ReplacementStore, replacementPayload} from '../../../packages/backups/src/replacement.ts';
 import {RecoveryRequests} from '../../../packages/backups/src/recovery-request.ts';
 import {receipt} from '../../../packages/backups/src/storage.ts';
 import {machineTarget} from '../../../packages/backups/test/fixtures/recovery-v2.ts';
-import {admitPointFixture} from '../../../packages/backups/test/fixtures/verification.ts';
+import {BackupWorker} from '../../../packages/backups/src/worker.ts';
+import {admitPointFixture,configureRecoveryVerification,verificationOutput} from '../../../packages/backups/test/fixtures/verification.ts';
 import {startPortalFixture} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 
 // Approval requests and persisted sources must agree with the offered recovery venue.
-for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'continuous'] as const) for (const journey of ['return-from-account', 'account-api', 'test-venue'] as const) test(`${locale} recovery scope ${source}: ${journey}`, async () => {
+for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'continuous'] as const) for (const journey of ['return-from-account', 'account-api', 'test-venue', ...(source==='snapshot'?['trial','customer']:[])]) test(`${locale} recovery scope ${source}: ${journey}`, async () => {
+  const customer = journey === 'customer';
   const vault = new BackupKeyVault(randomBytes(32)), data = new Map<string, Buffer>();
   const objects = () => ({async read(k: string) {return data.get(k)!;}, async put(k: string, b: Uint8Array) {data.set(k, Buffer.from(b)); return receipt(b);}, async remove(k: string) {data.delete(k);}});
   const streamObjects = new Map<string, Buffer>();
   const managedStreams = {async provision(input: {venueId: string}) {return {writerReference: input.venueId, readerReference: input.venueId, writerCredentials: {accessKeyId: 'synthetic-writer', secretAccessKey: 'synthetic-secret'}};}, async read(_reference: string, _location: unknown, key: string) {return streamObjects.get(key)!;}, async reader() {throw Error('No stream credentials in this approval test');}};
-  const f = await startPortalFixture({vault, objects, managedStreams, async grant() {throw Error('No storage grant in this approval test');}});
+  const f = await startPortalFixture({customerSnapshotsOnly:customer, vault, objects, managedStreams, async grant() {throw Error('No storage grant in this approval test');}});
   try {
     const signup = new SignupStore(f.db.pool, f.db.outbox);
     await signup.request('recovery-scope@example.test');
@@ -29,11 +33,20 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     const owner = await signup.complete(mail.token, {password: 'A long synthetic owner password', organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
     const reg = new RegistrationStore(f.db.pool), binding = {operationId: randomUUID(), installationKey: machineTarget().publicKey, venueId:'', environment: 'test', organisationId: owner.organisationId, legalBusinessId: owner.legalBusinessId};
     await reg.start(binding); await reg.approveCloud(binding, owner.accountId); await reg.approveLocal(binding, randomUUID()); const venue = await reg.complete(binding);
-    const catalogue = new BackupCatalogue(f.db.pool, vault, objects);
+    if (customer) {
+      await f.db.pool.query("UPDATE venues SET display_name='Café Sol' WHERE id=$1",[venue.venueId]);
+      await configureRecoveryVerification(f.db.pool);
+      await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [venue.venueId]);
+    }
+    const catalogue = new BackupCatalogue(f.db.pool, vault, objects,'existing',undefined,customer);
     await catalogue.provision(venue.installationId, {endpoint: 'https://storage.test', region: 'local', bucket: 'recovery-' + randomUUID()});
     const capture = await catalogue.reserveCapture(venue.installationId, randomUUID()), bytes = Buffer.from('synthetic encrypted archive'); data.set(capture.incomingKey, bytes);
     const point = await catalogue.publish(venue.installationId, capture.id, {...receipt(bytes), capturedAt: new Date().toISOString(), retention: 'daily', sourceNodeId: randomUUID(), modules: {core: 1}});
-    await admitPointFixture(f.db.pool, point.id);
+    if (customer) {
+      const worker=new BackupWorker(f.db.pool,catalogue,async(_archive,_key,request)=>verificationOutput(request),'portal-recovery',{customerSnapshotsOnly:true});
+      await f.db.pool.query("INSERT INTO backup_jobs(kind,venue_id,target_id,available_at) VALUES('verify',$1,$2,'-infinity')",[venue.venueId,point.id]);
+      assert.equal(await worker.runOnce(),true);
+    } else await admitPointFixture(f.db.pool, point.id);
     if (source === 'continuous') {
       const revision = Number((await f.db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1', [venue.installationId])).rows[0].configuration_revision), key = generateKeyPairSync('ed25519'), nodeId = randomUUID(), streams = new ManagedStreams(f.db.pool, vault, managedStreams);
       const configured = await streams.configure(venue.installationId, revision, {sourceNodeId: nodeId, pointerSignerPublicKey: key.publicKey.export({type: 'spki', format: 'der'}).toString('base64')});
@@ -44,7 +57,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     }
     // Seed retained metadata before marking the venue as production: normal capture
     // provisioning refuses production, but the metadata reader can still show it.
-    if (journey !== 'test-venue') await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [venue.venueId]);
+    if (!customer && journey !== 'test-venue') await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [venue.venueId]);
     const target = machineTarget(); await new RecoveryRequests(f.db.pool, vault, f.origin).machine('start', target.envelope('start', '', Date.now(), f.origin, source === 'snapshot' ? 2 : 1));
     const session = await transaction(f.db.pool, c => createSession(c, owner.accountId));
     await prepareConnectionProof(f.db.pool,owner.accountId,session.token);
@@ -55,7 +68,64 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     await page.goto(f.origin + '/recover#request=' + target.id);
     await page.getByLabel(c.pairCode).fill(target.code); await page.getByRole('button', {name: c.pairInspect, exact: true}).click(); await page.getByLabel(c.recoveryVenue, {exact: true}).waitFor();
     const offered = await page.getByLabel(c.recoveryVenue, {exact: true}).locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
-    assert.equal(offered.includes(venue.venueId), journey === 'test-venue');
+    assert.equal(offered.includes(venue.venueId), source==='snapshot'||journey==='test-venue');
+    if (customer || journey==='trial') {
+      const fallback=locale==='en'?'Restaurant':'Restaurante';
+      assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).locator(`option[value="${venue.venueId}"]`).textContent(),customer?'Café Sol':fallback+' · '+venue.venueId.slice(0,8));
+      if (!customer) assert.doesNotMatch(await page.locator('main').innerText(),/continuous recovery|recuperación continua/i);
+      const check=page.waitForResponse(r=>r.url().endsWith('/api/account/recovery/inspect'));
+      await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue.venueId);
+      const response=await check;
+      const capturePage=async(state=journey)=>{
+        const dir=process.env.RECOVERY_SCOPE_RECEIPT_DIR;
+        if(!dir)return;
+        for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
+          await page.emulateMedia({colorScheme});
+          await page.setViewportSize({width,height:900});
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          await page.screenshot({path:`${dir}/${locale}-${colorScheme}-${width}-${state}.png`,fullPage:true});
+        }
+      };
+      if (!customer) {
+        assert.equal(response.status(),403);
+        assert.deepEqual(await response.json(),{error:'local_integration_only'});
+        await page.getByRole('alert').filter({hasText:c.recoveryTestOnly}).waitFor();
+        await capturePage();
+        await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
+        assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).inputValue(),'');
+        assert.deepEqual(approvals,[]);
+        assert.equal((await f.db.pool.query('SELECT id FROM backup_recoveries WHERE id=$1',[target.id])).rowCount,0);
+        return;
+      }
+      assert.equal(response.status(),200);
+      assert.equal((await response.json()).snapshotCheck.status,'checked');
+      await page.getByText(c.recoverySnapshotChecked,{exact:true}).waitFor();
+      await page.getByLabel(c.recoveryStopped,{exact:true}).check();
+      await page.getByLabel(c.recoveryAcceptSnapshotLoss,{exact:true}).check();
+      await capturePage();
+      await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
+      await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
+      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Restaurant identifier':'Identificador del restaurante');
+      await capturePage('approved');
+      const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
+      await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
+      await recovery.target(target.id,'restored',target.envelope('restored',point.digest,Date.now(),f.origin));
+      const next=machineTarget(),proposal={id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
+      const signed=replacementPayload(f.origin,'prepare',proposal,Date.now());
+      await new ReplacementStore(f.db.pool,vault,f.origin,'existing',true).machine('prepare',{id:target.id,payload:signed.toString('base64url'),signature:target.sign(signed),keySignature:next.sign(signed)});
+      await page.getByRole('button',{name:c.retry,exact:true}).click();
+      const replace=page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true});
+      assert.equal(await replace.isDisabled(),true);
+      await page.getByLabel(c.recoveryReplacementConfirm,{exact:true}).check();
+      const lost=f.loseRecoveryReply('replace');
+      await replace.click();
+      assert.equal((await lost).status,200);
+      await page.getByText(c.recoveryReplacementComplete,{exact:true}).first().waitFor();
+      const active=await f.db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venue.venueId]);
+      assert.equal(active.rowCount,1);
+      assert.notEqual(active.rows[0].id,venue.installationId);
+      return;
+    }
     if (journey === 'test-venue') {
       await page.getByLabel(c.recoveryVenue, {exact: true}).selectOption(venue.venueId);
       await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).waitFor();

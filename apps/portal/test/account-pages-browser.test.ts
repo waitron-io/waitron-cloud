@@ -62,16 +62,16 @@ test('the account navigation opens distinct pages and restores the selection on 
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'), calls.join(', '));
 
-  await nav.getByRole('link', {name: 'Venues', exact: true}).click();
+  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
-  const heading = page.getByRole('heading', {level: 1, name: 'Venues', exact: true});
+  const heading = page.getByRole('heading', {level: 1, name: 'Restaurants', exact: true});
   assert.equal(await heading.evaluate(element => document.activeElement === element), true);
   await page.getByRole('region', {name: 'Your venues', exact: true}).waitFor();
-  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Venues']);
+  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Restaurants']);
   assert.equal(await page.getByRole('heading', {name: 'Account security', exact: true}).count(), 0);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
   const historyLength = await page.evaluate(() => history.length);
-  await nav.getByRole('link', {name: 'Venues', exact: true}).click();
+  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
   assert.equal(await page.evaluate(() => history.length), historyLength);
   assert.ok(await heading.evaluate(el => document.activeElement === el));
 
@@ -82,10 +82,10 @@ test('the account navigation opens distinct pages and restores the selection on 
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account/venues');
-  assert.equal(await current.textContent(), 'Venues');
+  assert.equal(await current.textContent(), 'Restaurants');
   await page.reload();
   await heading.waitFor();
-  assert.equal(await current.textContent(), 'Venues');
+  assert.equal(await current.textContent(), 'Restaurants');
 
   await nav.getByRole('link', {name: 'Billing', exact: true}).click();
   await page.waitForURL(origin + '/account/billing');
@@ -188,7 +188,7 @@ test('a preparation restaurant links back to the business picker even when alone
   await main.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
   assert.ok(await main.locator('wt-lozenge').filter({hasText:/^Preparation$/}).isVisible());
   assert.equal(await main.locator('a[href="/account/venues"] wt-icon[name="chevron-left"]').count(),1);
-  await main.getByRole('link', {name: 'Venues', exact: true}).click();
+  await main.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
   await page.locator('#venue-organisation').selectOption(first);
   const inset=await main.locator('.business-choice').evaluate(e=>e.getBoundingClientRect().top-e.closest('wt-card')!.getBoundingClientRect().top);
@@ -212,12 +212,12 @@ test('one venue replaces the list address so Back returns to Account', async t =
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
   await page.goto(origin + '/account');
-  await page.getByRole('link', {name: 'Venues', exact: true}).click();
+  await page.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
-  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
   assert.equal(await page.evaluate(()=>history.length),length);
-  assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
+  assert.equal(await page.locator('main').getByRole('link', {name: 'Restaurants', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account');
 });
@@ -703,12 +703,12 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await nav.waitFor({state: 'hidden'});
   assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'));
   await menu.click();
-  await nav.getByRole('link', {name: 'Venues'}).click();
+  await nav.getByRole('link', {name: 'Restaurants'}).click();
   await nav.waitFor({state: 'hidden'});
-  assert.equal(await page.locator('h1:focus').textContent(), 'Venues');
+  assert.equal(await page.locator('h1:focus').textContent(), 'Restaurants');
   await page.setViewportSize({width: 1280, height: 844});
   await nav.waitFor();
-  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Venues');
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Restaurants');
 });
 
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
@@ -743,7 +743,7 @@ for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' befo
   await page.setViewportSize({width: 390, height: 812});
   await page.goto(origin + '/account');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
-  await page.getByRole('link', {name: 'Venues'}).click();
+  await page.getByRole('link', {name: 'Restaurants'}).click();
   await page.getByRole('button', {name, exact: true}).click();
   await page.locator(':popover-open').waitFor();
   await page.goBack();
@@ -932,7 +932,7 @@ test('the sole restaurant takes focus from the loading heading',async t=>{
     await route.fallback();
   });
   await page.goto(origin+'/account');
-  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
@@ -1001,7 +1001,7 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('alert').waitFor();
-  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
   assert.equal(page.url(),origin+'/account/venues');
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);

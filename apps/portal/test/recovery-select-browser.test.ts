@@ -138,33 +138,39 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await organisation.isEnabled(), true); assert.equal(await organisation.inputValue(), second);
     });
     if (handler === 'missing') return;
-    await t.test('a stale production source is cleared before returning to recovery', async () => {
+    await t.test('a Live snapshot stays selected on return without submitting', async () => {
       await openVenues();
       await page.evaluate(async production => {const app = (window as any).app; await app.recoveryBackups.open(production); app.recovery.stopped = true; app.recovery.acceptLoss = true;}, production);
       await returnToRecovery();
-      assert.equal(await page.getByRole('region', {name: c.recoverySource, exact: true}).count(), 0);
-      assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
-      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.source ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, null, false, false]);
+      assert.equal(await venue.inputValue(), production);
+      assert.equal(await page.getByRole('radio', {name:c.recoverySnapshotFallback,exact:true}).isChecked(), true);
+      assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).isEnabled(), true);
+      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId, app.recovery.venueId, app.recovery.source, app.recovery.stopped, app.recovery.acceptLoss];}), [production, production, 'snapshot', true, true]);
       assert.deepEqual(approvals, []);
     });
-    for (const source of ['snapshot', 'continuous'] as const) await t.test(`the recovery template independently hides an unoffered stale ${source} source`, async () => {
+    for (const source of ['snapshot', 'continuous'] as const) await t.test(`Live ${source} approval is available only for snapshots`, async () => {
       await page.evaluate(async ({production, source}) => {
         const app = (window as any).app; app.path = '/account/venues'; await app.recoveryBackups.open(production);
         if (source === 'continuous') {app.recoveryBackups.page.continuousRecovery = {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: production}; app.recoveryBackups.selectContinuous();}
         app.path = '/recover'; (window as any).renderRecovery();
       }, {production, source});
-      assert.equal(await page.getByRole('region', {name: c.recoverySource, exact: true}).count(), 0);
-      assert.equal(await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).count(), 0);
-      assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
+      assert.equal(await page.getByRole('radio', {name:c.recoveryContinuous,exact:true}).count(), 0);
+      assert.equal(await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).count(), source==='snapshot'?1:0);
+      assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), source==='snapshot'?1:0);
       await page.evaluate(() => (window as any).app.draw());
     });
-    for (const unavailable of ['permission', 'organisation', 'environment', 'removed'] as const) {await t.test(`${unavailable}: recovery clears a test source when its choice disappears`, async () => {
+    for (const unavailable of ['permission', 'organisation', 'environment', 'removed'] as const) {await t.test(unavailable==='environment'?'switching to Live retains a checked snapshot':`${unavailable}: recovery clears a test source when its choice disappears`, async () => {
       await page.evaluate(async ({installations, second, first, unavailable}) => {
         const app = (window as any).app; app.installations.installations = installations; app.installations.selectOrganisation(second); await app.recoveryBackups.open(second);
         app.recovery.stopped = true; app.recovery.acceptLoss = true;
         if (unavailable === 'organisation') app.installations.selectOrganisation(first);
         else {app.installations.installations = installations.flatMap(i => i.venueId !== second ? [i] : unavailable === 'removed' ? [] : [{...i, ...(unavailable === 'permission' ? {canRevoke: false} : {environment: 'production'})}]); app.draw();}
       }, {installations, second, first, unavailable});
+      if (unavailable==='environment') {
+        assert.equal(await venue.inputValue(), second);
+        assert.equal(await page.getByRole('radio', {name:c.recoverySnapshotFallback,exact:true}).isChecked(), true);
+        return;
+      }
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
       assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, false, false]);
     });
