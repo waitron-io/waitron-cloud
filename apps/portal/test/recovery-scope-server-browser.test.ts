@@ -34,6 +34,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     const reg = new RegistrationStore(f.db.pool), binding = {operationId: randomUUID(), installationKey: machineTarget().publicKey, venueId:'', environment: 'test', organisationId: owner.organisationId, legalBusinessId: owner.legalBusinessId};
     await reg.start(binding); await reg.approveCloud(binding, owner.accountId); await reg.approveLocal(binding, randomUUID()); const venue = await reg.complete(binding);
     if (customer) {
+      await f.db.pool.query("UPDATE venues SET display_name='Café Sol' WHERE id=$1",[venue.venueId]);
       await configureRecoveryVerification(f.db.pool);
       await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [venue.venueId]);
     }
@@ -70,18 +71,19 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     assert.equal(offered.includes(venue.venueId), source==='snapshot'||journey==='test-venue');
     if (customer || journey==='trial') {
       const fallback=locale==='en'?'Restaurant':'Restaurante';
-      assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).locator(`option[value="${venue.venueId}"]`).textContent(),fallback+' · '+venue.venueId.slice(0,8));
+      assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).locator(`option[value="${venue.venueId}"]`).textContent(),customer?'Café Sol':fallback+' · '+venue.venueId.slice(0,8));
+      if (!customer) assert.doesNotMatch(await page.locator('main').innerText(),/continuous recovery|recuperación continua/i);
       const check=page.waitForResponse(r=>r.url().endsWith('/api/account/recovery/inspect'));
       await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue.venueId);
       const response=await check;
-      const capturePage=async()=>{
+      const capturePage=async(state=journey)=>{
         const dir=process.env.RECOVERY_SCOPE_RECEIPT_DIR;
         if(!dir)return;
         for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
           await page.emulateMedia({colorScheme});
           await page.setViewportSize({width,height:900});
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-          await page.screenshot({path:`${dir}/${locale}-${colorScheme}-${width}-${journey}.png`,fullPage:true});
+          await page.screenshot({path:`${dir}/${locale}-${colorScheme}-${width}-${state}.png`,fullPage:true});
         }
       };
       if (!customer) {
@@ -101,6 +103,8 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await capturePage();
       await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
       await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
+      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Restaurant identifier':'Identificador del restaurante');
+      await capturePage('approved');
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
       await recovery.target(target.id,'restored',target.envelope('restored',point.digest,Date.now(),f.origin));

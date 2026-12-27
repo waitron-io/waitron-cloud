@@ -506,7 +506,6 @@ export class PortalApp {
   }
   draw() {
     this.remote.expireForward();
-    // Account can inspect production backups; recovery accepts only its offered test venues.
     if(this.path==='/recover'&&this.recoveryBackups.venueId&&!this.installations.visible.some(i=>i.venueId===this.recoveryBackups.venueId&&i.canRevoke&&(i.environment==='test'||this.recovery.view?.acceptedSource!=='continuous'))){this.recoveryBackups.close();this.recovery.choose(undefined);}
     document.documentElement.lang = this.locale;
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
