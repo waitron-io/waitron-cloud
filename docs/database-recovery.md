@@ -31,13 +31,17 @@ the dump and its checksum together and stop if either backup command fails.
 On the recovery host, set `dump` to the absolute path of the backup and put its
 checksum beside it.
 Keep the retained email, rate, factor, pairing, issuer and mail recipient keys in `TARGET_ENV`.
-PostgreSQL does not recreate those keys from the dump. If both projects use the
+PostgreSQL does not recreate those keys from the dump. If the feedback reader is
+running, stop it on the source with `source_cloud --profile feedback stop feedback`
+even when the replacement uses another host.
+
+If both projects use the
 same host and one-host network, take the source project down before starting the
 replacement. Run `source_cloud down` to release the port and network and keep
-the source volume for investigation. If the source runs the email worker or the
-guest menu, use `source_cloud --profile email --profile menu down`, because a plain
-`down` can leave them and the network running. Delete `COMPOSE_PROFILES` from
-`TARGET_ENV` and leave both profiles off the replacement until it takes live
+the source volume for investigation. If the source runs the email worker, feedback
+reader or guest menu, use `source_cloud --profile email --profile menu --profile feedback down`
+so no reader keeps consuming notices against the old database. Delete `COMPOSE_PROFILES` from
+`TARGET_ENV` and leave all optional profiles off the replacement until it takes live
 traffic. The email worker would send any unexpired email still waiting in the
 restored queue, including email the source sent after the backup. The menu worker
 would write live DNS records.

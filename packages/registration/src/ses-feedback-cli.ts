@@ -1,7 +1,9 @@
 import {Pool} from 'pg';
 import {openSync,readSync,closeSync,fstatSync,realpathSync,constants} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {spainCountryPolicy} from './country-policy.ts';
+import {spainAccountMailPolicy} from './ses-feedback-pinned-policy.ts';
+import {EmailOutbox} from './email-outbox.ts';
+import {isPairingUuid} from './pairing-proof.ts';
 import {validateSesFeedbackConfig,type SesFeedbackPolicy} from './ses-feedback-config.ts';
 import {RelayKeys,type RelayKeyConfig} from './relay-payload.ts';
 import {testVenueSesFeedbackPolicy} from './ses-feedback-test-venue-policy.ts';
@@ -20,8 +22,18 @@ function readBoundedJson(path:string):unknown {
 }
 
 /** The deployment supplies data; only the compiled policy can qualify it. */
-export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:SesFeedbackPolicy=spainCountryPolicy) {
- return readFeedbackSettings(env,()=>policy);
+export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy?:SesFeedbackPolicy):ReturnType<typeof readFeedbackSettings>&{paidPause?:PaidMailPausePolicy} {
+ const settings=readFeedbackSettings(env,policy===undefined?spainAccountMailPolicy:()=>policy);
+ try{
+  if(!settings.config.purposes.includes('cloud-account-email'))throw Error();
+  if(!settings.config.purposes.includes('venue-email'))return settings;
+  const operatorAccountId=env.CLOUD_OPERATOR_ACCOUNT_ID;
+  const paidMailComplaintMinimum=Number(env.CLOUD_PAID_MAIL_COMPLAINT_MINIMUM);
+  if(!Number.isSafeInteger(paidMailComplaintMinimum)||paidMailComplaintMinimum<1||!isPairingUuid(operatorAccountId)
+   ||!env.CLOUD_EMAIL_ACTIVE_KEY_ID||!env.CLOUD_EMAIL_KEYS)throw Error();
+  const outbox=new EmailOutbox({activeKeyId:env.CLOUD_EMAIL_ACTIVE_KEY_ID,keys:JSON.parse(env.CLOUD_EMAIL_KEYS)});
+  return {...settings,paidPause:{paidMailComplaintMinimum,paidMailNotices:{outbox,operatorAccountId}}};
+ }catch{throw Error('ses_feedback_configuration_failed');}
 }
 
 function readFeedbackSettings(env:NodeJS.ProcessEnv,readPolicy:(input:unknown)=>SesFeedbackPolicy) {

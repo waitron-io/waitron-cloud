@@ -109,6 +109,7 @@ services:
       NODE_ENV: production
       DATABASE_URL: *database-url
       CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+      CLOUD_OPERATOR_ACCOUNT_ID: ${CLOUD_OPERATOR_ACCOUNT_ID:-}
       CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
       CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}
       # Compose checks required settings even with this profile off, so the worker checks these itself.
@@ -140,6 +141,42 @@ services:
     networks: [private]
     restart: unless-stopped
     stop_grace_period: 12s
+    logging: *logging
+
+  feedback:
+    <<: *cloud
+    profiles: [feedback]
+    command: [node, deploy/local-stack/schema-consumer.mjs, packages/registration/src/ses-feedback-cli.ts]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      CLOUD_SES_FEEDBACK_CONSUMER: enabled
+      CLOUD_SES_FEEDBACK_CONFIG_FILE: /run/one-host/ses-settings.json
+      CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: ${CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID:-}
+      CLOUD_MAIL_RECIPIENT_KEYS: ${CLOUD_MAIL_RECIPIENT_KEYS:-}
+      CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
+      CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}
+      CLOUD_OPERATOR_ACCOUNT_ID: ${CLOUD_OPERATOR_ACCOUNT_ID:-}
+      CLOUD_PAID_MAIL_COMPLAINT_MINIMUM: ${CLOUD_PAID_MAIL_COMPLAINT_MINIMUM:-}
+      AWS_CONFIG_FILE: /run/one-host/reader
+      AWS_PROFILE: feedback
+    volumes:
+      - type: bind
+        source: ${CLOUD_SES_SETTINGS_FILE:-/dev/null}
+        target: /run/one-host/ses-settings.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_SES_READER_PROFILE_FILE:-/dev/null}
+        target: /run/one-host/reader
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [private]
+    restart: unless-stopped
+    stop_grace_period: 25s
     logging: *logging
 
   proxy:

@@ -136,7 +136,7 @@ Each item needs the owner's approval first. The commands shown only read, except
 
 5. **Amazon resources.** A notification topic with the owner's mailbox subscribed, and a
    configuration set that sends its delivery, delay, bounce, complaint and reject notices to
-   that topic. The pilot has no queues; their names in the settings file are reserved. Cloud
+   that topic. The [optional feedback reader](../deploy/one-host/README.md#read-returned-mail-in-paris) stays off. The pilot has no queues; their names in the settings file are reserved. Cloud
    gets its own sending user with only this permission. It adds the configuration set to the
    permission written for outage alerts on 7 December 2026, and has not been tried on Amazon
    in this form. Keep the two recipient conditions: they limit this user to one address.
@@ -313,7 +313,7 @@ Task 6's standalone consumer uses qualified configuration, commits before queue
 deletion and retains exact replays of stored binding conflicts for redrive.
 Its opt-in command and bounded shutdown are described in the
 [registration guide](../packages/registration/README.md#apply-parsed-feedback-without-changing-sending-state).
-Normal services do not start it, and its default policy, `spainCountryPolicy`, refuses these flows.
+The optional reader checks the Paris fingerprint through `spainAccountMailPolicy`.
 
 Late feedback keeps its original recipient across later policy and configuration
 revisions when country, provider account, region, purpose and configuration set

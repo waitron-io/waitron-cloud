@@ -263,3 +263,27 @@ test('the test venue command polls with its supplied role session',async()=>{
   assert.deepEqual(await exited,[0,null],stderr);
  }finally{await messages.return?.();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;f.close();}
 });
+
+test('restaurant feedback requires both purposes and a configured pause and notice destination',async()=>{
+ const {configuredSesFeedbackConsumer}=await cli(),f=fixture();
+ const {EmailOutbox}=await import('../src/email-outbox.ts');
+ const operatorAccountId='12345678-1234-4123-8123-123456789abc';
+ const settings={CLOUD_OPERATOR_ACCOUNT_ID:operatorAccountId,CLOUD_PAID_MAIL_COMPLAINT_MINIMUM:'3',
+  CLOUD_EMAIL_ACTIVE_KEY_ID:keys.activeKeyId,CLOUD_EMAIL_KEYS:JSON.stringify(keys.keys)};
+ const env={...f.env,...settings};
+ try{
+  const {input,policy}=feedbackFixture('eu-west-3',['cloud-account-email','venue-email']);
+  writeFileSync(f.file,JSON.stringify(input));
+  const {paidPause}=configuredSesFeedbackConsumer(env,policy);
+  assert.equal(paidPause?.paidMailComplaintMinimum,3);
+  assert.equal(paidPause?.paidMailNotices?.operatorAccountId,operatorAccountId);
+  assert.ok(paidPause?.paidMailNotices?.outbox instanceof EmailOutbox);
+  for(const override of [...Object.keys(settings).map(key=>({[key]:''})),{CLOUD_OPERATOR_ACCOUNT_ID:'invalid'},
+   {CLOUD_PAID_MAIL_COMPLAINT_MINIMUM:'1.5'},{CLOUD_EMAIL_KEYS:'invalid'}]){
+   assert.throws(()=>configuredSesFeedbackConsumer({...env,...override},policy),/^Error: ses_feedback_configuration_failed$/);
+  }
+  const venueOnly=feedbackFixture('eu-west-3',['venue-email']);
+  writeFileSync(f.file,JSON.stringify(venueOnly.input));
+  assert.throws(()=>configuredSesFeedbackConsumer(env,venueOnly.policy),/^Error: ses_feedback_configuration_failed$/);
+ }finally{f.close();}
+});

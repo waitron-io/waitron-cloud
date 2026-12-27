@@ -53,7 +53,7 @@ CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID=pilot
 CLOUD_MAIL_RECIPIENT_KEYS={"pilot":"<generated-hex-key>"}
 ```
 
-The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. Only the email worker receives these settings. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
+The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. The optional feedback reader shares the Paris file and recipient keys. Only the email worker gets the sending password. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
 
 The address opens the signup pages. `--profile email` on the same `up` command starts the email worker, and without it nobody receives the link. Keep the profile on every later command: `down` without it leaves the worker and its network running. If the [guest menu](#add-the-guest-menu) is on, set `COMPOSE_PROFILES=menu,email` in the settings file instead and leave the flag off: the flag replaces that setting, so the command would leave out the gateway and menu worker.
 
@@ -75,6 +75,209 @@ Cloud sends a signup link, or an emailed code for connecting a box, to that addr
 While the address is set, a person invited to take over a business cannot create an account. You can name one address only.
 
 Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in policy](../../docs/superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy). Without it, a correct password in a new browser gets a 503 because Cloud cannot send the sign-in code. An account service older than the sample gives the same 503, so [update it before you change this line](../../docs/authenticator-app.md#configure-a-local-account-worker).
+
+## Read returned mail in Paris
+
+**Owner only, after separate approval.** Leave the pilot mailbox subscribed and the
+reader off. Starting it can block addresses. The current Paris file covers account
+mail only. Restaurant mail needs a separately released fingerprint for both purposes,
+the venue sender and [live qualification](../../docs/ses-feedback-qualification.md).
+D779 changed who can send. It did not qualify that file.
+
+Budget about **US$1 extra per month** for [one queue encryption key](https://aws.amazon.com/kms/pricing/).
+Assume an existing machine and [topic](https://aws.amazon.com/sns/pricing/), no retries,
+1,000 small notices, unused monthly allowances of 20,000 key operations and
+[one million queue requests](https://aws.amazon.com/sqs/pricing/). Two idle readers
+waiting ten seconds each make at most 518,400 such waits in 30 days
+(`ses-feedback-service.ts:34`, `ses-feedback-queue.ts:42`). Check account-wide use first.
+
+### Prepare private files
+
+Work outside the checkout with `umask 077`. Use the Paris file's exact topic and
+reserved queue names. Use [the document template](../../packages/registration/test/fixtures/ses-feedback-policy.ts)
+for `documents.json`, the normalized bundle in the [offline check](../../docs/ses-feedback-qualification.md).
+With Node 26 in the checkout, set `PRIVATE` to an absolute private folder outside it, then run
+
+```sh
+umask 077
+node --input-type=module -e '
+  import {feedbackPolicyFixture} from "./packages/registration/test/fixtures/ses-feedback-policy.ts";
+  const {documents} = feedbackPolicyFixture("eu-west-3");
+  documents.queue.RedrivePolicy.maxReceiveCount = 120;
+  console.log(JSON.stringify(documents, null, 2));
+' > "$PRIVATE/documents.json"
+cd "$PRIVATE"
+```
+
+Replace all sample values with your private bindings, including revision, identities,
+resource names and account numbers throughout. For a future venue release include
+the venue identity in the sender resources too. Keep the pilot sending restrictions.
+The template describes future permissions. Do not apply its sending policy to the pilot.
+
+Choose a new reader role without a path. Set `HOST_ROLE` to the machine role's full
+Amazon resource name and `READER` to the new role's short name. Use that role's full
+name in `identities.consumer`. The machine role needs permission to assume only that
+reader role for this job. Check which workloads can use the machine role before proceeding.
+Use an existing, separate key administrator for `identities.keyAdministrator` and
+create the key as that administrator. The key policy gives the topic service access
+for this topic and account only, and the reader only decryption.
+
+```sh
+export AWS_REGION=eu-west-3
+jq -n --arg host "$HOST_ROLE" '{Version:"2012-10-17",Statement:[{Effect:"Allow",
+  Principal:{AWS:$host},Action:"sts:AssumeRole"}]}' > trust.json
+jq '.key.Policy' documents.json > key.json
+aws iam create-role --role-name "$READER" --assume-role-policy-document file://trust.json
+```
+
+Switch to the key administrator in the same account and region for this command.
+
+```sh
+aws kms create-key --policy file://key.json --query KeyMetadata.Arn --output text
+```
+
+Switch back to the provisioning role. Put the returned key name in `key.Arn`, both `KmsMasterKeyId` fields and the reader's
+decrypt statement. Our proposal is 120 receives before moving a message aside
+(`queue.RedrivePolicy.maxReceiveCount`). From the repository root check your private
+files offline with Node 26. Set `SETTINGS` and `BUNDLE` to their absolute paths.
+
+```sh
+node --input-type=module - "$SETTINGS" "$BUNDLE" <<'JS'
+import {readFileSync} from 'node:fs';
+import {spainAccountMailPolicy} from './packages/registration/src/ses-feedback-pinned-policy.ts';
+import {validateSesFeedbackConfig} from './packages/registration/src/ses-feedback-config.ts';
+import {validateSesFeedbackPolicies} from './packages/registration/src/ses-feedback-policy.ts';
+const [input, documents] = process.argv.slice(2).map(file => JSON.parse(readFileSync(file, 'utf8')));
+validateSesFeedbackPolicies(validateSesFeedbackConfig(spainAccountMailPolicy(input), input), documents);
+JS
+```
+
+Stop on any error. This checks the proposed documents only. Back in the private folder,
+create the queue for failed messages first. Leave its direct publisher policy unset.
+
+```sh
+jq '.consumerPolicy' documents.json > reader.json
+jq '.dlq | {MessageRetentionPeriod:"1209600",KmsMasterKeyId,RedriveAllowPolicy:(.RedriveAllowPolicy|tojson)}' documents.json > dead.json
+jq '.queue | {MessageRetentionPeriod:"604800",KmsMasterKeyId,Policy:(.Policy|tojson),RedrivePolicy:(.RedrivePolicy|tojson),
+  RedriveAllowPolicy:(.RedriveAllowPolicy|tojson)}' documents.json > main.json
+DLQ_URL=$(aws sqs create-queue --queue-name "$(jq -r '.dlq.QueueArn|split(":")[-1]' documents.json)" \
+  --attributes file://dead.json --query QueueUrl --output text)
+MAIN_URL=$(aws sqs create-queue --queue-name "$(jq -r '.queue.QueueArn|split(":")[-1]' documents.json)" \
+  --attributes file://main.json --query QueueUrl --output text)
+aws iam put-role-policy --role-name "$READER" --policy-name ReadFeedback --policy-document file://reader.json
+aws sns subscribe --topic-arn "$(jq -r .subscription.TopicArn documents.json)" --protocol sqs \
+  --notification-endpoint "$(jq -r .subscription.Endpoint documents.json)" --attributes RawMessageDelivery=false
+```
+
+With [60 seconds between normal attempts](../../packages/registration/src/ses-feedback-queue.ts),
+120 failed receives allow roughly two hours of retries for a new notice. That covers
+an hour of database trouble under normal polling. A notice already near the limit
+can move sooner. A malformed notice can take about two hours to reach the failure
+queue, including after a retry. Monitor both queues even when the database is down.
+
+Amazon [gives the default](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html)
+as “345,600 (4 days)”. The commands set seven days on the main queue and fourteen
+on the failure queue. For standard queues [both clocks start at the original enqueue time](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html).
+The offline policy check excludes retention. Check for 604800 seconds and 120 receives
+on the main queue and 1209600 seconds on the failure queue.
+
+```sh
+aws sqs get-queue-attributes --queue-url "$MAIN_URL" --attribute-names MessageRetentionPeriod RedrivePolicy
+aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names MessageRetentionPeriod
+```
+
+### Recover notices before they expire
+
+Fix the failure first. Check that the reader is polling again. A move returns the
+whole batch, including any malformed notices. Keep the mailbox and investigate
+repeat failures. Never purge the queue or resend the original email.
+
+The reader cannot move messages. Only after separate approval and qualification,
+use a temporary recovery role with [Amazon’s move and list permissions](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-configure-dead-letter-queue-redrive.html)
+on these queues and the required key access. The setup above does not grant them.
+
+The key administrator must temporarily add the following statement to the queue
+key policy, replacing the placeholder with the recovery role’s full Amazon resource
+name. An identity policy alone cannot grant access under this key policy. Save the
+current policy first and stop if it differs from the checked policy. This temporary
+change falls outside the offline profile.
+
+```json
+{"Effect":"Allow","Principal":{"AWS":"<recovery role ARN>"},"Resource":"*",
+ "Action":["kms:Decrypt","kms:GenerateDataKey"]}
+```
+
+As the recovery role, from the private folder in Paris, move back to the original queue at one message
+per second. Check the task until it completes, then check both queues and the
+recorded results. Remove temporary access afterwards.
+
+```sh
+FAILURES=$(jq -r .dlq.QueueArn documents.json)
+MAIN=$(jq -r .queue.QueueArn documents.json)
+aws sqs start-message-move-task --source-arn "$FAILURES" --destination-arn "$MAIN" --max-number-of-messages-per-second 1
+aws sqs list-message-move-tasks --source-arn "$FAILURES" --max-results 1
+```
+
+Have the key administrator remove just the temporary statement even if the move
+fails. Read the policy back, compare it with the saved copy, put the returned policy
+in `documents.json` under `key.Policy` and repeat the offline check before closing recovery.
+
+### Start and check the reader
+
+Mount this private [role profile](https://docs.aws.amazon.com/sdkref/latest/guide/feature-assume-role-credentials.html)
+read-only. An empty file can leave the reader using the machine role directly.
+Keep direct queue and decryption permissions off the machine role. A metadata
+[hop limit of one](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html)
+can prevent a container reaching credentials. Before changing it, assess which other
+containers could then use the machine role and assume the reader role. Keep the sending password out of the file.
+
+```ini
+[profile feedback]
+role_arn = <full reader role name>
+credential_source = Ec2InstanceMetadata
+region = eu-west-3
+```
+
+Set `CLOUD_SES_READER_PROFILE_FILE` to its absolute host path. Keep the sender's
+`CLOUD_SES_SETTINGS_FILE` and recipient keys. When the file includes restaurant mail, the reader requires these settings for practice pauses. Set
+`CLOUD_OPERATOR_ACCOUNT_ID` to the verified operator account and
+`CLOUD_PAID_MAIL_COMPLAINT_MINIMUM=2` (we propose the minimum of two complaints).
+The [pause and both notices](../../docs/transactional-email-relay-contract.md#handle-a-paid-venue-pause)
+apply only to practice restaurants, with a floor of two complaints even if you set one.
+Live addresses can be blocked and failed sends listed without pausing the restaurant.
+Keep **all** active profiles in `COMPOSE_PROFILES=email,feedback` (add `,menu` if used).
+Omit explicit profile flags on later commands, including updates and shutdown.
+Stop the reader alongside the worker before a database upgrade. The role check
+uses the identity client installed for backups with the queue client’s credentials.
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+compose config --quiet
+compose run --rm --no-deps -T -w /app/packages/registration feedback node --input-type=module -e '
+  import {createRequire} from "node:module";
+  import {SQSClient} from "@aws-sdk/client-sqs";
+  const {STSClient, GetCallerIdentityCommand} = createRequire("/app/packages/backups/package.json")("@aws-sdk/client-sts");
+  const queue = new SQSClient({region:"eu-west-3"});
+  const client = new STSClient({region:"eu-west-3", credentials:queue.config.credentials});
+  console.log((await client.send(new GetCallerIdentityCommand({}))).Arn);'
+```
+
+Check the assumed role privately. Stop if it differs from the reader role. Then run
+
+```sh
+compose up -d email-worker feedback
+compose logs --tail 5 feedback
+aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names All
+```
+
+Check continued polling beyond the first role session. Check repeated polls (`lastPollAgeMs` below 35000 and no failure), a new commit
+after an authorised account delivery and an empty failure queue. Without a trusted
+health sample the reader reports `stale` even while polling. Keep the mailbox until
+you have independently qualified delivery, blocking, replay and alerts and the owner
+releases the pilot restriction. Then remove only the pilot email subscription with
+`aws sns unsubscribe --subscription-arn "$PILOT_MAILBOX_SUBSCRIPTION"`.
+To stop reading, run `compose stop feedback` before removing its profile. Keep the
+queues and key. Stopping does not undo a block.
 
 ## Rehearse demo and preparation venues
 
@@ -266,9 +469,20 @@ update the account service. `docker ps --filter label=com.docker.compose.service
 ones on this machine, including those of another Compose project.
 A worker left from the previous version can give up on a report or an email to the operator after about 45 minutes, with no alert.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker`, then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+Keep all enabled profiles in the settings file. When changing the operator account
+with feedback enabled, recreate all three services with
+`compose up -d account email-worker feedback`.
 
-Set `CLOUD_IMAGE` to the new image, then run:
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+
+Set `CLOUD_IMAGE` to the new image. With the reader on, run
+
+```sh
+compose up -d --wait --wait-timeout 90 email-worker feedback
+```
+
+This waits for the reader to start. [Check its polls](#start-and-check-the-reader) afterwards.
+With only the email worker, run
 
 ```sh
 compose --profile email up -d --wait --wait-timeout 90 email-worker

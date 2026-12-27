@@ -111,7 +111,7 @@ test('one-host runs the email worker only when its profile is on', () => {
     CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS,
     NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem', CLOUD_MAIL_PROVIDER: 'generic',
     CLOUD_SES_FEEDBACK_CONFIG_FILE: '/run/one-host/ses-settings.json', CLOUD_MAIL_RECIPIENT_KEYS: '',
-    CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: ''});
+    CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: '', CLOUD_OPERATOR_ACCOUNT_ID: ''});
   for (const [overrides, source] of [[{}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: ''}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: '/sample/relay-ca.pem'}, '/sample/relay-ca.pem']]) {
     const {volumes} = deployment(overrides, {profiles: ['email']}).services['email-worker'];
     assert.deepEqual(volumes.map(({type, source, target, read_only}) => ({type, source, target, read_only})),
@@ -159,7 +159,7 @@ test('one-host gives the invited address to the account and only a flag to the p
   }
 });
 
-test('one-host gives the contact address, company details and operator account to the account only, and starts without them', () => {
+test('one-host gives only the account service the contact and company details, sharing the operator id with the email worker, and starts without them', () => {
   const company = {CLOUD_COMPANY_NAME: 'Synthetic SL', CLOUD_COMPANY_ADDRESS: '1 Synthetic Street', CLOUD_COMPANY_TAX_NUMBER: 'B00000000', CLOUD_COMPANY_REGISTER_ENTRY: 'Synthetic register'};
   const settings = {...company, CLOUD_CONTACT_EMAIL: 'contact@example.test', CLOUD_OPERATOR_ACCOUNT_ID: '11111111-1111-4111-8111-111111111111'};
   for (const [overrides, options] of [[{}], [{}, {envFile: 'deploy/one-host/.env.example'}], [settings]]) {
@@ -172,7 +172,11 @@ test('one-host gives the contact address, company details and operator account t
     assert.equal(config.company?.name, overrides.CLOUD_COMPANY_NAME);
     assert.doesNotThrow(() => new CloudActions(undefined, environment.CLOUD_OPERATOR_ACCOUNT_ID));
     for (const [name, service] of Object.entries(services)) {
-      if (name !== 'account') assert.doesNotMatch(JSON.stringify(service), /CLOUD_CONTACT_|CLOUD_COMPANY_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/, name);
+      if (name === 'email-worker') {
+        const {CLOUD_OPERATOR_ACCOUNT_ID, ...rest} = service.environment;
+        assert.equal(CLOUD_OPERATOR_ACCOUNT_ID, overrides.CLOUD_OPERATOR_ACCOUNT_ID ?? '');
+        assert.doesNotMatch(JSON.stringify({...service, environment: rest}), /CLOUD_CONTACT_|CLOUD_COMPANY_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/);
+      } else if (name !== 'account') assert.doesNotMatch(JSON.stringify(service), /CLOUD_CONTACT_|CLOUD_COMPANY_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/, name);
     }
   }
 });
@@ -261,4 +265,29 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   for (const path of [accountKeyFile, ...sample.routes.map(route => route.signingKeyFile)]) assert.match(path, /^\/worker\//);
   assert.deepEqual(sample.routes.map(({output, publicCertificates}) => [output, publicCertificates]),
     ['production', 'preparation'].map(cell => [`/out/${cell}/manifest.json`, `/out/${cell}/public-certs`]));
+});
+
+test('feedback opts in separately and shares recipient settings without the sending password', () => {
+  const options = {CLOUD_SMTP_PASSWORD: 'send-only', CLOUD_SES_SETTINGS_FILE: '/sample/paris.json',
+    CLOUD_MAIL_RECIPIENT_KEYS: 'recipient-keys', CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: 'sample',
+    CLOUD_SES_READER_PROFILE_FILE: '/sample/reader', CLOUD_OPERATOR_ACCOUNT_ID: 'operator',
+    CLOUD_PAID_MAIL_COMPLAINT_MINIMUM: '3'};
+  const {services} = deployment(options, {profiles: ['email', 'feedback']});
+  const reader = services.feedback;
+  assert.ok(reader);
+  assert.deepEqual(reader.command, ['node', 'deploy/local-stack/schema-consumer.mjs', 'packages/registration/src/ses-feedback-cli.ts']);
+  const env = reader.environment;
+  assert.equal(env.AWS_PROFILE, 'feedback');
+  assert.equal(reader.stop_grace_period, '25s');
+  assert.equal(env.CLOUD_SES_FEEDBACK_CONSUMER, 'enabled');
+  assert.equal(env.CLOUD_OPERATOR_ACCOUNT_ID, 'operator');
+  assert.equal(env.CLOUD_PAID_MAIL_COMPLAINT_MINIMUM, '3');
+  for (const key of ['DATABASE_URL', 'CLOUD_EMAIL_ACTIVE_KEY_ID', 'CLOUD_EMAIL_KEYS',
+    'CLOUD_MAIL_RECIPIENT_KEYS', 'CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID', 'CLOUD_SES_FEEDBACK_CONFIG_FILE'])
+    assert.equal(env[key], services['email-worker'].environment[key], key);
+  assert.doesNotMatch(JSON.stringify(reader), /CLOUD_SMTP|send-only/);
+  assert.deepEqual(reader.volumes.map(v => [v.source, v.target, v.read_only]), [
+    ['/sample/paris.json', env.CLOUD_SES_FEEDBACK_CONFIG_FILE, true], ['/sample/reader', env.AWS_CONFIG_FILE, true]]);
+  for (const [name, service] of Object.entries(services))
+    if (name !== 'feedback') assert.doesNotMatch(JSON.stringify(service), /sample\/reader/);
 });

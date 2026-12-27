@@ -14,6 +14,10 @@ holds for the sending domain, the blocked addresses and the pause.
 - **The box's side, in Waitron.** Remove the buttons that ask for approval in
   **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
   Cloud's `email-grant` setup route.
+- Before enabling restaurant mail, make live restaurants pause after complaints. The
+  [pause rule](../transactional-email-relay-contract.md#handle-a-paid-venue-pause)
+  and its notices cover practice restaurants only (`paid-mail-pause.ts:48`,
+  `email-outbox.ts:557`). Blocking a recipient and listing a failed send are separate.
 - **Real sending stays off.** Switching it on is the owner's step, after the adviser confirms
   that the Cloud terms cover email to guests. Before that, a worker in mode `existing` must
   use the venue's saved name and reply address; today it does not read them.

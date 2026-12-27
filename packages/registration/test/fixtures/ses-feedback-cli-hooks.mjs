@@ -6,8 +6,8 @@ const service=new URL('../../src/ses-feedback-service.ts',import.meta.url).href;
 const worker=new URL('../../src/ses-feedback-worker.ts',import.meta.url).href;
 // Only this child command receives synthetic qualification and an in-memory wire.
 registerHooks({resolve(specifier,context,next){
- if(context.parentURL===cli&&specifier==='./country-policy.ts')return {
-  url:'data:text/javascript,'+encodeURIComponent(`export const spainCountryPolicy=${JSON.stringify(policy)};`),shortCircuit:true};
+ if(context.parentURL===cli&&specifier==='./ses-feedback-pinned-policy.ts')return {
+  url:'data:text/javascript,'+encodeURIComponent(`export const spainAccountMailPolicy=()=>(${JSON.stringify(policy)});`),shortCircuit:true};
  if(context.parentURL===cli&&specifier==='./ses-feedback-test-venue-policy.ts'&&process.env.LOCAL_FEEDBACK_MODE==='idle-test-venue')return {
   url:'data:text/javascript,'+encodeURIComponent(`export const testVenueSesFeedbackPolicy=${JSON.stringify(policy)};`),shortCircuit:true};
  if(context.parentURL===service&&specifier==='./ses-feedback-worker.ts'&&process.env.LOCAL_FEEDBACK_MODE==='idle-test-venue')return {
