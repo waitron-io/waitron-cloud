@@ -181,8 +181,8 @@ to enable the account service for the box you are testing.
 
 Use pairing version 5 when signing in before entering venue details. Use a local
 or disposable Cloud configured for your box's exact public key and HTTPS callback.
-If you need an account, finish signup and return to the
-[original tab](local-pairing.md#connect-an-installed-test-box-with-cloud-sign-in).
+You do not need an account first: [the box's link](#what-the-boxs-link-carries) opens pages that make one
+or sign you in, in the same tab.
 Use the same endpoints, argument arrays and field limits as version 4. Sign with
 `waitron-cloud-pair-v5` as the first array value and keep `test` as the environment.
 
