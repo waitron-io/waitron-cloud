@@ -10,7 +10,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  if(app.session.state.kind!=='authenticated')return html`<p role="status">${app.session.state.kind==='unavailable'?c.sessionUnavailable:c.checking}</p>${app.session.state.kind==='unavailable'?html`<wt-button .disabled=${!!app.waiting} @click=${()=>{void app.session.check();}}>${c.retry}</wt-button>`:nothing}`;
  const disabled=r.pending||!!app.waiting,op=r.view?.operation,replacement=r.view?.replacement,complete=replacement?.state==='complete',expired=!!r.view&&!complete&&Date.parse(op?.expiresAt??r.view.expiresAt)<=Date.now();
  const accepted=r.view?.acceptedSource;
- const venues=[...new Map(installations.visible.filter(i=>i.canRevoke&&(i.environment==='test'||accepted!=='continuous')).map(i=>[i.venueId,i])).values()];
+ const venues=[...new Map(app.recoveryRestaurants.map(i=>[i.venueId,i])).values()];
  const choiceLabels=venueChoiceLabels(venues.map(i=>({venueId:i.venueId,venueName:i.overview?.venueName})),c.recoveryRestaurant);
  const selectionDisabled=disabled||installations.pending;
  const available=venues.find(i=>i.venueId===b.venueId);

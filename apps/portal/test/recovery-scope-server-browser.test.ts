@@ -91,6 +91,8 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         assert.deepEqual(await response.json(),{error:'local_integration_only'});
         await page.getByRole('alert').filter({hasText:c.recoveryTestOnly}).waitFor();
         await capturePage();
+        await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
+        assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).inputValue(),'');
         assert.deepEqual(approvals,[]);
         assert.equal((await f.db.pool.query('SELECT id FROM backup_recoveries WHERE id=$1',[target.id])).rowCount,0);
         return;

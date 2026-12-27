@@ -427,15 +427,15 @@ has local synthetic transfer/concurrency evidence through that ceiling; deployme
 uplinks, actual archive assembly/restoration and live-provider validation remain open.
 Callers own and close their object clients.
 
-## Recover a test venue from Cloud
+## Recover a restaurant from Cloud
 
 Start with **Restore from Waitron Cloud** on the replacement server's setup screen.
 Open its Cloud link, sign in as an owner and enter the eight-digit code shown on the
 replacement. The link identifies the request; it deliberately excludes the code.
-Choose your organisation and venue. Cloud selects the latest continuous recovery
-point when one is available. Check the recoverable time before accepting the loss
-of later changes. When a checked snapshot is available, you can authorise snapshot
-recovery for the venue.
+Choose your organisation and restaurant. In customer mode, use a checked daily
+or monthly backup for a Live or Preparation restaurant. In trial mode, you can
+recover only a test restaurant. If the test request uses continuous recovery,
+check the recoverable time before accepting the loss of later changes.
 Confirm that the old server and any surviving server with newer data are stopped
 or permanently unavailable.
 

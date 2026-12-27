@@ -683,7 +683,7 @@ A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
 
 Replacement signs compact UTF-8 JSON
 `["waitron-cloud-replacement-v2",origin,id,action,nodeId,environment,publicKey,peerPublicKey,issuedAt]`.
-Sign `"production"` for a Live restaurant and `"test"` for a test restaurant.
+Sign `"production"` for a Live restaurant and `"test"` for a test or Preparation restaurant.
 Customer mode accepts only snapshot replacements. Trial mode requires a test restaurant.
 Its two signatures, owner approval, source node, installation and activation checks
 remain required. No separate local venue identifier appears in its proposal or reply.

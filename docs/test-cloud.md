@@ -311,7 +311,7 @@ portal shows no assigned address. The box gets the same reply while the cell
 starts. To check capacity, read the configured cell's `remote_cells.next_address`
 value. A value of 66 means it is full.
 
-In **Billing**, choose the venue by the name shown under **Venues**. If names
+In **Billing**, choose the venue by the name shown under **Restaurants**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from
 Billing. Its Connected trial keeps its original end date.
 

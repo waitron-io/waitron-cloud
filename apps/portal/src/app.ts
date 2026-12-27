@@ -504,9 +504,16 @@ export class PortalApp {
       if (sole) this.#openRestaurantBackups(sole);
     }
   }
+  get recoveryRestaurants() {
+    return this.installations.visible.filter(i=>i.canRevoke && (i.environment==='test'||this.recovery.view?.acceptedSource!=='continuous'));
+  }
   draw() {
     this.remote.expireForward();
-    if(this.path==='/recover'&&this.recoveryBackups.venueId&&!this.installations.visible.some(i=>i.venueId===this.recoveryBackups.venueId&&i.canRevoke&&(i.environment==='test'||this.recovery.view?.acceptedSource!=='continuous'))){this.recoveryBackups.close();this.recovery.choose(undefined);}
+    if(this.path==='/recover' && this.recoveryBackups.venueId &&
+       (this.recovery.error==='recoveryTestOnly'||!this.recoveryRestaurants.some(i=>i.venueId===this.recoveryBackups.venueId))) {
+      this.recoveryBackups.close();
+      this.recovery.choose(undefined);
+    }
     document.documentElement.lang = this.locale;
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
     const focusedTitle=document.activeElement?.matches('main h1')?document.activeElement:null;

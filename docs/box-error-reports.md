@@ -251,7 +251,7 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 
 ## See what your venue sent
 
-Sign in to Cloud, open **Venues**, and choose **Sent reports** under **More** on your venue page.
+Sign in to Cloud, open **Restaurants**, and choose **Sent reports** under **More** on your venue page.
 Open a report to see what the box sent. A staff description sent separately
 appears below its report. Choose **Older reports** to continue through the list.
 

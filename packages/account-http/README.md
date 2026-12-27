@@ -66,7 +66,7 @@ loads `index.html`, `app.js`, `app.css`, `backup-download-worker.js` and `venue-
 Use the complete build directory. You can omit the setting to run the API on its own.
 
 The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password`
-and `/account` for sign-in settings. From Account, choose Venues (`/account/venues`),
+and `/account` for sign-in settings. From Account, choose Restaurants (`/account/venues`),
 Remote access (`/account/remote-access`) or Billing (`/account/billing`, when available).
 Handover invitations open the public `/receive-business` page. Use `/connect` for
 pairing and `/recover` for snapshot recovery. `/connect-box` asks for the owner's email while a new
@@ -709,10 +709,10 @@ From the account portal, you can inspect your organisation's installations. The
 account API provides GET `/api/account/installations`. POST
 `/api/account/installations/revoke` stops the Cloud connection. POST
 `/api/account/installations/remove` stops the connection if active and records the
-time it was hidden from Venues and Remote access. Both writes take
+time it was hidden from Restaurants and Remote access. Both writes take
 `{"installationId":"<uuid>"}`. The list and removal reply include
 `portalRemovedAt`, which is null on a listed connection you can still see.
-The venue stays in Billing, and test venues also stay in Recovery.
+Removed restaurants remain available in Recovery.
 
 All three routes require a live customer membership. The writes also require
 ownership, the exact Origin and an anti-forgery token (CSRF). Account routes
@@ -940,7 +940,7 @@ fresh recovery request after that refusal; do not raise the guess allowance with
 deployment threat assessment.
 
 See the [wire contract](../../docs/superpowers/specs/2026-09-24-customer-recovery-design.md)
-and [local walkthrough](../../docs/local-backups.md#recover-a-test-venue-from-cloud).
+and [local walkthrough](../../docs/local-backups.md#recover-a-restaurant-from-cloud).
 These endpoints refuse a production venue unless customer snapshot settings are on. Those
 settings accept snapshots only, and so does every version-2 request. Recovery reports do
 not enrol a replacement, change routing or establish permission to trade.
@@ -1007,7 +1007,7 @@ The browser sends same-origin, CSRF-protected POST requests to
 `{"venueId":"11111111-1111-4111-8111-111111111111"}`. Each returns
 `{"venues":[{"venueId":"11111111-1111-4111-8111-111111111111","level":"registered","trial":null,"canStartTrial":true,"taxProfile":{"legalName":null,"address":null,"taxNumber":null}}]}`
 when reading an eligible synthetic venue before starting. A named venue also carries
-`venueName`, the display name shown under **Venues**. These views omit venues
+`venueName`, the display name shown under **Restaurants**. These views omit venues
 whose current installation was removed from the portal. Removing a venue keeps
 any existing trial and its end date. If a price is effective
 on the database's UTC day, the test venue also carries
