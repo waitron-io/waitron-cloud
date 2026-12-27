@@ -7,7 +7,7 @@ import {focusControl, focusRedLine} from './page-parts.ts';
 type SentCode = {token: string; expiresAt: string; resendInSeconds: number};
 const secondsTo = (deadline: number) => Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
 
-/** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. */
+/** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. The password page keeps its address, and starts in its first empty field, through this too. */
 export class ConnectEmailController {
   asking = false;
   /** The box's name, when its link gave one. */
@@ -17,7 +17,7 @@ export class ConnectEmailController {
   code = '';
   codeError: 'factorCodeRequired' | 'connectCodeWrong' | undefined;
   checking = false;
-  /** Another code was asked for on the code's page, where the browser check may go first. */
+  /** The code was asked for again on its own page, where the browser check may go first. */
   resending = false;
   sentAgain = false;
   #token: string | undefined;
@@ -115,7 +115,7 @@ export class ConnectEmailController {
       else this.#refuse(reply, false);
     }
     app.draw();
-    if (this.codeError) await this.#focusField('emailedCode'); else if (app.error) focusRedLine(app.root);
+    if (this.codeError) await focusControl(app.root, 'wt-input[name=emailedCode]'); else if (app.error) focusRedLine(app.root);
   }
   #refuse({status, code, retryAfterMs}: Extract<ApiResult<unknown>, {ok: false}>, asking: boolean) {
     // An ended request already takes the page back to the box.
@@ -142,11 +142,10 @@ export class ConnectEmailController {
     app.draw();
     void this.focus();
   }
-  #focusField(name: string) { return focusControl(this.#app.root, `wt-input[name=${name}]`); }
   /** The first empty field, otherwise the heading. */
   async focus() {
-    const {fields, root, connect} = this.#app, name = this.sentTo ? 'emailedCode' : connect.passwordPage && fields.email ? 'password' : 'email';
-    const value = this.sentTo ? this.code : fields[name as keyof typeof fields];
-    if (!value && root.querySelector(`wt-input[name=${name}]`)) await this.#focusField(name); else this.#app.focusHeading();
+    const empty = [...this.#app.root.querySelectorAll('wt-input')].find(field => !field.value);
+    await empty?.updateComplete;
+    if (empty) empty.focus(); else this.#app.focusHeading();
   }
 }

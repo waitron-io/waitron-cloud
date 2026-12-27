@@ -2,7 +2,7 @@ import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
-import {changeSetupRecord, forgetEmailProof, setupRecord} from './links.ts';
+import {changeSetupRecord, forgetEmailProof, provedToken, setupRecord} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusControl, focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
@@ -78,6 +78,8 @@ export class ConnectController {
     const app = this.#app;
     return app.path === '/login' && !!app.setupPairing && !this.active && !this.stage && !app.enrollmentPage && !app.authenticator?.challenge && !app.factorCodes.length;
   }
+  /** Another page of this tab dropped the emailed code since, or entered one. A first method, and what follows it, no longer depends on the code. */
+  get proofChanged() { return !this.enrolling && !this.tied && this.#proof !== provedToken(); }
   open(proof: string | undefined) {
     this.#proof = proof;
     if (proof) void this.checkProof();

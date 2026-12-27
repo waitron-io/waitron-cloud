@@ -6,16 +6,12 @@ import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connec
 import {count, heading, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
-import {password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
+import {emailedCode, password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
 import {interceptTurnstile} from './turnstile-fixture.ts';
 
 const minute = 60_000;
 const codeField = (page: Page) => page.locator('input[name=emailedCode]');
 const codeFocused = (page: Page) => page.waitForFunction(() => document.querySelector('wt-input[name=emailedCode]')?.shadowRoot?.activeElement?.matches('input'));
-const mailed = async (f: SetupFixture) => {
-  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
-  return (f.db.outbox.open(rows[0]) as {code: string}).code;
-};
 const mails = (f: SetupFixture) => count(f, 'email_outbox', "kind='email_code'");
 const another = (code: string) => code === '418205' ? '418206' : '418205';
 /** The end of Cloud's own minute. */
@@ -43,7 +39,7 @@ test('the right code opens the page for a new password on a full load, and Back 
   assert.deepEqual([await codeField(page).getAttribute('inputmode'), await codeField(page).getAttribute('autocomplete')], ['numeric', 'one-time-code']);
   assert.equal(await page.getByLabel('Código del correo').count(), 1);
   await page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
-  const code = await mailed(f);
+  const code = await emailedCode(f);
   await codeField(page).fill(` ${code.slice(0, 3)} ${code.slice(3)} `);
   // Two presses at once.
   await button(page, 'Continuar').evaluate((element: HTMLElement) => { element.click(); element.click(); });
@@ -69,7 +65,7 @@ test('the right code of an address with an account opens the page that says so',
   await emailField(page).fill(email);
   await press(page, c.continue);
   await page.getByText(`We sent a code to ${email}.`, {exact: true}).waitFor();
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await heading(page, c.connectKnownTitle);
   await page.locator('.connect-email').filter({hasText: email}).waitFor();
@@ -87,7 +83,7 @@ test('a code that is empty, malformed, wrong or ended is marked under its field'
   await press(page, 'Continuar');
   await fieldSays(page, refused);
   assert.equal(checks.length, 0);
-  const code = await mailed(f);
+  const code = await emailedCode(f);
   await codeField(page).fill(another(code));
   assert.equal(await page.getByText(refused, {exact: true}).count(), 0);
   await press(page, 'Continuar');
@@ -119,7 +115,7 @@ test('another code waits for the seconds left, also after a reload, and is sent 
   await button(page, 'Reenviar código').and(page.locator(':enabled')).waitFor();
   assert.equal(sent.length, 1);
 
-  const {token} = (await readRecord(page))!, code = await mailed(f);
+  const {token} = (await readRecord(page))!, code = await emailedCode(f);
   await minutePassed(f);
   await codeField(page).fill('418');
   await resend.evaluate((element: HTMLElement) => { element.click(); element.click(); });
@@ -127,7 +123,7 @@ test('another code waits for the seconds left, also after a reload, and is sent 
   assert.deepEqual([sent.length, sent[1]!.token, sent[1]!.email, sent[1]!.locale, await mails(f)], [2, token, ana, 'es', 2]);
   assert.ok(await seconds() > 50);
   assert.equal(await resend.isDisabled(), true);
-  assert.deepEqual([await codeField(page).inputValue(), await mailed(f)], ['418', code], 'the same code, so what was typed stays');
+  assert.deepEqual([await codeField(page).inputValue(), await emailedCode(f)], ['418', code], 'the same code, so what was typed stays');
   await codeField(page).fill(code);
   await press(page, c.continue);
   await heading(page, c.connectCreateTitle);
@@ -136,7 +132,7 @@ test('another code waits for the seconds left, also after a reload, and is sent 
 test('a new code replaces an ended one and empties the field', async t => {
   const {page, f, c} = await atCode(t);
   await f.db.pool.query('UPDATE cloud_email_codes SET attempts=10');
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await fieldSays(page, c.connectCodeWrong);
   await changeRecord(page, {resendAt: Date.now()});
@@ -148,7 +144,7 @@ test('a new code replaces an ended one and empties the field', async t => {
   await codeFocused(page);
   assert.equal(await codeField(page).inputValue(), '');
   assert.notEqual((await readRecord(page))!.token, before);
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await heading(page, c.connectCreateTitle);
 });
@@ -227,7 +223,7 @@ test('while checking a code is limited, another one can still be asked for, with
 });
 
 test('a refusal of another code stands on the red line, and the code already sent still works', async t => {
-  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Reenviar código/}), code = await mailed(f);
+  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Reenviar código/}), code = await emailedCode(f);
   await page.clock.install();
   await page.reload();
   await heading(page, c.checkEmail);
@@ -254,7 +250,7 @@ test('a refusal of another code stands on the red line, and the code already sen
 });
 
 test('a code that cannot be checked stays in its field with the reason on the red line', async t => {
-  const {page, f, c} = await atCode(t), code = await mailed(f);
+  const {page, f, c} = await atCode(t), code = await emailedCode(f);
   await codeField(page).fill(code);
   for (const [status, body, sentence] of [[400, {error: 'pairing_unavailable'}, c.connectTaken], [403, {}, c.requestFailed], [502, {}, c.requestFailed], [0, {}, c.requestFailed],
     [429, {}, c.limited], [429, {error: 'rate_limited'}, c.limited]] as const) {

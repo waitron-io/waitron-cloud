@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
-import {failedReturn, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
-import {atKnownAccount, heading, press, redLines} from './connect-password-fixture.ts';
+import {dropReturn, failedReturn, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
+import {heading, knownAccount, press, redLines} from './connect-password-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {password as fixturePassword, returned, setup, toPassword, type SetupFixture} from './setup-request-fixture.ts';
 
@@ -13,7 +13,7 @@ const path = (page: Page) => new URL(page.url()).pathname;
 
 /** The box's first page, on a device that holds the account's passkey. */
 async function atFirstPage(t: Test) {
-  const kit = await atKnownAccount(t, {passkey: true}), {page, openLink, calls} = kit;
+  const kit = await knownAccount(t, {passkey: true}), {page, openLink, calls} = kit;
   await openLink(page);
   await page.waitForURL('**/connect-box');
   await page.locator('input[name=email]').waitFor();
@@ -23,7 +23,7 @@ async function atFirstPage(t: Test) {
 /** The page that only tries the return again: Cloud accepted the passkey, and the return was lost. */
 async function atRetry(t: Test) {
   const kit = await atFirstPage(t), {page, calls, c} = kit;
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   await press(page, c.passkeySignIn);
   await enabled(page, c.retry);
   calls.length = 0;
@@ -32,7 +32,7 @@ async function atRetry(t: Test) {
 /** The first page still, because the passkey's answer was lost as well as the return. */
 async function atLostPasskey(t: Test) {
   const kit = await atFirstPage(t), {page, calls, c} = kit;
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   await losePasskeyAnswer(page);
   await press(page, c.passkeySignIn);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
@@ -101,7 +101,7 @@ test('on the password page, the right password of the same account after a faile
   await logIn(page, c, email);
   await heading(page, c.emailCheckTitle);
   assert.deepEqual([calls, await redLines(page)], [['/login'], []]);
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   const failed = failedReturn(page);
   await press(page, c.factorRestart);
   await failed;
@@ -137,7 +137,7 @@ for (const [name, reload] of [['', false], [' and a reload whose return fails to
   test(`on the password page, after a failed return${name}, another account's code step survives reading the email in another tab`, async t => {
     const {f, page, requestId, calls, c} = await atPassword(t), other = await otherAccount(f), first = await holder(f, requestId);
     if (reload) {
-      await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+      await dropReturn(page);
       const failed = failedReturn(page);
       await page.reload();
       await failed;
@@ -208,14 +208,14 @@ test('after a wrong password and Back, the passkey says its own dropout or limit
   const {page, calls, email, c} = await atPassword(t);
   await logIn(page, c, email, 'A wrong synthetic password');
   await page.getByText(c.credentials, {exact: true}).waitFor();
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   const failed = failedReturn(page);
   await press(page, c.connectAppBack);
   await failed;
   await enabled(page, c.passkeySignIn);
   assert.deepEqual([path(page), await redLines(page), await page.locator('input[name=email]').inputValue()], ['/connect-box', [], email]);
   await page.route('**/pairing/authorize', route => route.fulfill(tooMany(2)), {times: 1});
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   for (const said of [c.requestFailed, c.limited]) {
     await press(page, c.passkeySignIn);
     await page.getByText(said, {exact: true}).waitFor();

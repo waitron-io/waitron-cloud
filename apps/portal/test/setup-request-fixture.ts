@@ -55,12 +55,17 @@ export async function toPassword(page: Page, c: Copy) {
   await page.locator('input[name=password]').waitFor();
 }
 export async function sendLogin(page: Page, c: Copy, email: string, value = password) {
-  await page.locator('input[name=email]').waitFor();
+  await page.getByLabel(c.email).waitFor();
   if (new URL(page.url()).pathname === '/connect-box') await toPassword(page, c);
-  await page.locator('input[name=email]').fill(email);
+  await page.getByLabel(c.email).fill(email);
   await page.locator('input[name=password]').fill(value);
-  // "Continue" for a waiting box, "Sign in" without one.
-  await page.locator('#submit').click();
+  const boxWaits = await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count();
+  await page.getByRole('button', {name: boxWaits ? c.continue : c.login, exact: true}).click();
+}
+/** The code in the last email of a waiting box. */
+export async function emailedCode(f: SetupFixture) {
+  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
+  return (f.db.outbox.open(rows[0]) as {code: string}).code;
 }
 export async function returned(page: Page) {
   await page.waitForURL(redirectUri + '?**');

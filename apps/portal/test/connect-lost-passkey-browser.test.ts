@@ -12,7 +12,7 @@ const redLines = async (page: Page) =>
   (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
 const recovery = '**/api/account/login/recovery';
 
-/** The sign-in page of a waiting box, for an owner whose passkey is not on this device. */
+/** The first page of a waiting box, for an owner whose passkey is not on this device. */
 async function lostPasskey(t: Parameters<typeof setup>[0], {codes = true, locale = 'en' as Locale, clockAhead = 0} = {}) {
   const kit = await setup(t, {locale}), {f} = kit, opened = await kit.open(), {page} = opened, c = translations[locale];
   await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials ON CONFLICT DO NOTHING', [Buffer.alloc(32, 7)]);
@@ -248,9 +248,8 @@ test('a code refused five minutes after the recovery step opened says that the s
 });
 
 test('the first page of a waiting box says nothing about sign-in methods', async t => {
-  const {page, c} = await lostPasskey(t);
-  // A browser without passkeys, such as CI's, says so beside its passkey button.
-  assert.deepEqual((await page.locator('form .help').allTextContents()).filter(text => text !== c.passkeyUnsupported), []);
+  const {page} = await lostPasskey(t);
+  assert.equal(await page.locator('form .help').count(), 0);
 });
 
 /** Cloud has tied the sign-in to the request, but the call for the return code got no answer. */

@@ -47,8 +47,8 @@ export class PortalApp {
   path = location.pathname;
   link: Omit<CapturedLink, 'pairingCode'>;
   setupPairing: SetupPairingLink | undefined;
-  /** The tab's record held this page's box when the page took it, so a record without it means that the box is gone. */
-  #setupRecorded = false;
+  /** This page forgot the record itself when it left for the box, so a record without the box says nothing about this page. */
+  #sentToBox = false;
   locale: Locale;
   fields: Fields = {email: '', password: ''};
   errors: Partial<Record<keyof Fields, keyof Copy>> = {};
@@ -230,9 +230,11 @@ export class PortalApp {
     // Fires when the browser gives up leaving, for instance on its Stop button. Without it, a reload frees the page.
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
     window.addEventListener('pageshow', event => {
-      // The record may have changed on the box's other pages.
-      if (event.persisted && (this.path === '/connect-box' || this.path === '/login' && this.setupPairing && this.#setupRecorded && !recordHolds(this.setupPairing))) { location.reload(); return; }
-      if (event.persisted) this.#leaving(false);
+      if (event.persisted) {
+        if (this.#recordMoved) { location.reload(); return; }
+        this.#leaving(false);
+        this.#takeAddress();
+      }
       void this.#returnEndedSetup();
       if (event.persisted) {
         this.session = this.#session();
@@ -250,7 +252,7 @@ export class PortalApp {
     const url = new URL(location.href);
     const setup = captureSetupPairingLink(url);
     this.setupPairing = setup?.link;
-    this.#setupRecorded = !!setup;
+    this.#sentToBox = false;
     this.#setupEndsAt = setup?.endsAt ?? 0;
     this.#watchSetup();
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
@@ -273,6 +275,19 @@ export class PortalApp {
   }
   /** The address to fill in while a box waits. */
   get #setupEmail() { return this.setupPairing && ['/login', '/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
+  /** The box's other pages have changed the record since this page was drawn, which therefore has to load again. */
+  get #recordMoved() {
+    return this.path === '/connect-box' || this.path === '/login' && !!this.setupPairing && !this.#sentToBox
+      && (!recordHolds(this.setupPairing) || this.connect.proofChanged);
+  }
+  /** The address may have been changed on the first page of the box since. */
+  #takeAddress() {
+    const email = this.connect.passwordPage && !this.#sentToBox && setupRecord()?.email;
+    if (!email || email === this.fields.email) return;
+    this.fields.email = email;
+    delete this.errors.email;
+    this.draw();
+  }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     const typed = this.#typing;
@@ -937,7 +952,7 @@ export class PortalApp {
       || !(cancel ? ['access_denied', 'expired'].includes(url.searchParams.get('error') ?? '')
         : /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code') ?? ''))) return false;
     forgetSetupPairingLink();
-    this.#setupRecorded = false;
+    this.#sentToBox = true;
     this.#leaving(true);
     location.replace(url.href);
     return true;
@@ -1081,7 +1096,7 @@ export class PortalApp {
     void this.session.check();
   }
   async signInWithPasskey(autofill = false) {
-    if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
+    if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     if (!autofill) {
       this.#clearRefusal();
       if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
@@ -1093,7 +1108,7 @@ export class PortalApp {
     if (!result) { if (!autofill && this.passkeys.error) this.#focusUnlessTyping(); return; }
     if (this.setupPairing) {
       // This session holds the request now, so only the return can be tried again, not another sign-in.
-      if (result === 'authenticated' && (this.connect.stage || this.path === '/connect-box')) this.connect.tie(true);
+      if (result === 'authenticated') this.connect.tie(true);
       await this.returnToSetup(false, false, !this.connect.tied);
       return;
     }
@@ -1242,7 +1257,7 @@ export class PortalApp {
     if (retry) { this.passkeys.notice = 'passkeyAddAgain'; this.draw(); }
     await this.actionProof.load();
     if (!current()) return;
-    if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/login'); return; }
+    if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/connect-box'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
     if (!continued || !current()) return;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();

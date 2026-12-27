@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {failedReturn, logIn, losePasskeyAnswer, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
+import {dropReturn, failedReturn, logIn, losePasskeyAnswer, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
 import {completeBrowserEmail} from './fixtures.ts';
 import {password as fixturePassword, returned, setup, toPassword} from './setup-request-fixture.ts';
-import {atKnownAccount, heading, press, redLines, sendPassword, usePassword} from './connect-password-fixture.ts';
+import {atKnownAccount, heading, knownAccount, press, redLines, sendPassword, usePassword} from './connect-password-fixture.ts';
 
 for (const [name, arrives] of [['is lost', true], ['never reached Cloud', false]] as const)
   for (const next of ['passkey', 'password'] as const)
     test(`a dropout after which the passkey ${name} and the return fails: the ${next} then reaches the box`, async t => {
       const {page, c} = await atKnownAccount(t, {passkey: true});
-      await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+      await dropReturn(page);
       await page.route('**/passkeys/authentication/verify', async route => { if (arrives) await route.fetch(); await route.abort(); }, {times: 1});
       await press(page, c.passkeySignIn);
       await page.getByText(c.requestFailed, {exact: true}).waitFor();
@@ -19,10 +19,10 @@ for (const [name, arrives] of [['is lost', true], ['never reached Cloud', false]
 
 test('an accepted passkey, two failed returns with a reload between them: Back from the password page still reaches the box', async t => {
   const {page, calls, c} = await atKnownAccount(t, {passkey: true});
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 2});
+  await dropReturn(page, 2);
   await press(page, c.passkeySignIn);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
-  const second = page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
+  const second = failedReturn(page);
   await page.reload();
   await second;
   await page.getByRole('button', {name: c.continue, exact: true, disabled: false}).waitFor();
@@ -35,7 +35,7 @@ test('an accepted passkey, two failed returns with a reload between them: Back f
 /** The password page after a passkey that Cloud accepted, whose answer and return were both lost. */
 async function atPasswordAfterLostPasskey(t: Parameters<typeof setup>[0]) {
   const kit = await atKnownAccount(t, {passkey: true}), {page, calls, c} = kit;
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   await losePasskeyAnswer(page);
   await press(page, c.passkeySignIn);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
@@ -47,7 +47,7 @@ async function atPasswordAfterLostPasskey(t: Parameters<typeof setup>[0]) {
 
 test('a lost passkey answer, two failed returns with a reload between them: trying the check again reaches the box', async t => {
   const {page, calls, c} = await atKnownAccount(t, {passkey: true});
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 2});
+  await dropReturn(page, 2);
   await losePasskeyAnswer(page);
   await press(page, c.passkeySignIn);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
@@ -62,7 +62,7 @@ test('a lost passkey answer, two failed returns with a reload between them: tryi
 });
 
 test('on the password page of a waiting box, a new visitor whose session was not read and whose accepted code lost its answer goes on to the first method', async t => {
-  const {f, page, openLink, calls, email, c} = await atKnownAccount(t);
+  const {f, page, openLink, calls, email, c} = await knownAccount(t);
   await openLink(page);
   await toPassword(page, c);
   await reloadWithoutSession(page, 1);
@@ -95,7 +95,7 @@ test('on the recovery step whose answer was lost, a limit and then a dropout on 
   await usePassword(page, c);
   await heading(page, c.factorRecovery);
   f.loseAccountReply('/login/recovery', 'body');
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   await page.route('**/pairing/authorize', route => route.fulfill(tooMany(4)), {times: 1});
   calls.length = 0;
   await page.locator('input[name=factorProof]').fill(codes[0]!);
@@ -114,7 +114,7 @@ test('on the recovery step whose answer was lost, a limit and then a dropout on 
 
 test('trying the check again says a limit on the repeated return, waits, and then reaches the box', async t => {
   const {page, calls, c} = await atPasswordAfterLostPasskey(t);
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   const failed = failedReturn(page);
   await page.reload();
   await failed;
@@ -153,7 +153,7 @@ for (const way of ['passkey', 'password'] as const)
 
 for (const where of ['password page of a waiting box', 'password page after an emailed code'] as const)
   test(`on the ${where}, a new visitor whose session cannot be read signs in once, with what was typed`, async t => {
-    const unproved = where === 'password page of a waiting box', {page, openLink, calls, email, c} = await atKnownAccount(t);
+    const unproved = where === 'password page of a waiting box', {page, openLink, calls, email, c} = await (unproved ? knownAccount : atKnownAccount)(t);
     if (unproved) { await openLink(page); await toPassword(page, c); }
     await page.locator(unproved ? 'input[name=email]' : '.connect-email').waitFor();
     await reloadWithoutSession(page);
@@ -181,7 +181,7 @@ for (const where of ['password page of a waiting box', 'password page after an e
 
 test('a limit on the return after a lost passkey answer shows its wait and stops the passkey until it is over', async t => {
   const {page, calls, c} = await atKnownAccount(t, {passkey: true});
-  await page.route('**/pairing/authorize', route => route.fulfill({status: 429, headers: {'retry-after': '6'}, json: {error: 'rate_limited'}}), {times: 1});
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(6)), {times: 1});
   await losePasskeyAnswer(page);
   await press(page, c.passkeySignIn);
   await page.getByText(c.limited, {exact: true}).waitFor();
@@ -195,7 +195,7 @@ test('a limit on the return after a lost passkey answer shows its wait and stops
 
 test('a limit on the cancellation leaves the passkey usable', async t => {
   const {page, calls, c} = await atKnownAccount(t, {passkey: true});
-  await page.route('**/pairing/cancel', route => route.fulfill({status: 429, headers: {'retry-after': '40'}, json: {error: 'rate_limited'}}), {times: 1});
+  await page.route('**/pairing/cancel', route => route.fulfill(tooMany(40)), {times: 1});
   calls.length = 0;
   await press(page, c.pairSetupBack);
   await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
@@ -206,7 +206,7 @@ test('a limit on the cancellation leaves the passkey usable', async t => {
 
 test('a limit stops only the button it refused, and its wait shows only there', async t => {
   const {page, c} = await atKnownAccount(t, {passkey: true});
-  const limited = {status: 429, headers: {'retry-after': '40'}, json: {error: 'rate_limited'}};
+  const limited = tooMany(40);
   const off = () => page.locator('main').getByRole('button').evaluateAll(all => all.filter(button => (button as HTMLButtonElement).disabled).map(button => (button.getRootNode() as ShadowRoot).host?.textContent!.trim() ?? button.textContent!.trim()));
   const waits = () => page.getByText(c.cooldown, {exact: false}).count();
   await page.route('**/email-code/password', route => route.fulfill(limited), {times: 1});
@@ -227,7 +227,7 @@ test('a limit stops only the button it refused, and its wait shows only there', 
 
 test('a limit on the passkey leaves the password usable', async t => {
   const {page, c} = await atKnownAccount(t, {passkey: true});
-  await page.route('**/passkeys/authentication/options', route => route.fulfill({status: 429, headers: {'retry-after': '40'}, json: {error: 'rate_limited'}}), {times: 1});
+  await page.route('**/passkeys/authentication/options', route => route.fulfill(tooMany(40)), {times: 1});
   await press(page, c.passkeySignIn);
   await page.getByText(c.limited, {exact: true}).waitFor();
   await usePassword(page, c);

@@ -1,9 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
+import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connect-box-fixture.ts';
-import {atKnownAccount, count, heading, press, redLines} from './connect-password-fixture.ts';
+import {atKnownAccount, atNewPassword, count, heading, knownAccount, press, redLines, sendPassword} from './connect-password-fixture.ts';
+import {dropReturn, failedReturn, tooMany} from './connect-dropout-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup, toPassword} from './setup-request-fixture.ts';
@@ -197,7 +199,7 @@ test('the browser check stands above Continue, and its proof goes with the addre
 });
 
 test('a passkey connects the box without an email; its refusals stand in its own row', async t => {
-  const {page, url, c, f, calls, mails} = await atKnownAccount(t, {passkey: true}), passkey = button(page, c.passkeySignIn);
+  const {page, url, c, f, calls, mails} = await knownAccount(t, {passkey: true}), passkey = button(page, c.passkeySignIn);
   await openBox(page, url);
   calls.length = 0;
   const row = page.locator('wt-form-actions').filter({has: passkey});
@@ -219,12 +221,12 @@ test('a passkey connects the box without an email; its refusals stand in its own
   await page.waitForFunction(() => document.activeElement?.id === 'connect-passkey');
 
   // Accepted, but the return is lost: only the return is left, and a reload repeats it.
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 2});
+  await dropReturn(page, 2);
   await passkey.click();
   await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
   await heading(page, c.pairSetupSignIn);
   assert.deepEqual([await emailField(page).count(), await passkey.count(), await button(page, c.pairSetupBack).count()], [0, 0, 1]);
-  const lost = page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
+  const lost = failedReturn(page);
   await press(page, c.retry);
   await lost;
   await button(page, c.retry).and(page.locator(':enabled')).waitFor();
@@ -245,7 +247,7 @@ test('a browser without passkeys gets no button for one', async t => {
 test('the return that a sign-in still open in the browser starts by itself says when it is limited, and for how long', async t => {
   const {page, context, f, email, c} = await atBox(t);
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
-  await page.route('**/pairing/authorize', route => route.fulfill({status: 429, json: {error: 'rate_limited'}, headers: {'retry-after': '30'}}), {times: 1});
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(30)), {times: 1});
   await page.reload();
   await page.getByText(/^You can try again in \d+ seconds\.$/).waitFor();
   assert.deepEqual([await redLines(page), await button(page, c.passkeySignIn).isDisabled(), await button(page, c.continue).isEnabled()], [[c.limited], true, true]);
@@ -299,6 +301,9 @@ test('a press after the hour goes back to the box, and a request that was taken 
 });
 
 const broughtBack = () => { dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); };
+const restore = (page: Page) => Promise.all([page.waitForResponse('**/api/account/session'), page.evaluate(broughtBack)]);
+const mark = (page: Page) => page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
+const marked = (page: Page) => page.evaluate(() => 'same' in window);
 
 test('leaving by the logo is a full load, and a page the browser brings back reads the record again', async t => {
   const {page, f, c} = await atBox(t);
@@ -320,17 +325,16 @@ test('leaving by the logo is a full load, and a page the browser brings back rea
 
 test('the ordinary sign-in that the browser brings back shows only the box that the tab still holds', async t => {
   const {page, f, start, c} = await atBox(t), next = await start();
-  const mark = (on: Page) => on.evaluate(() => { (window as unknown as {same: boolean}).same = true; }), marked = (on: Page) => on.evaluate(() => 'same' in window);
-  const restore = async (on: Page) => { await Promise.all([on.waitForResponse('**/api/account/session'), on.evaluate(broughtBack)]); await on.locator('input[name=password]').waitFor(); };
+  const back = async () => { await restore(page); await page.locator('input[name=password]').waitFor(); };
   const usePassword = () => toPassword(page, c);
   await usePassword();
   await mark(page);
-  await restore(page);
+  await back();
   assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.pairSetupSignIn]);
 
   const query = new URL(next.authorizationUrl).searchParams;
   await changeRecord(page, {requestId: next.requestId, state: query.get('state')!, codeChallenge: query.get('code_challenge')!});
-  await restore(page);
+  await back();
   assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [false, c.pairSetupSignIn]);
   const cancel = page.waitForRequest('**/pairing/cancel');
   await press(page, c.pairSetupBack);
@@ -340,7 +344,7 @@ test('the ordinary sign-in that the browser brings back shows only the box that 
   await openBox(page, (await start()).authorizationUrl);
   await usePassword();
   await page.evaluate(() => sessionStorage.clear());
-  await restore(page);
+  await back();
   await heading(page, c.login);
   assert.equal(await button(page, c.pairSetupBack).count(), 0);
 
@@ -350,8 +354,82 @@ test('the ordinary sign-in that the browser brings back shows only the box that 
   await heading(page, c.completeSignup);
   await page.evaluate(() => sessionStorage.clear());
   await mark(page);
-  await restore(page);
+  await back();
   assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.completeSignup]);
+});
+
+test('a password page that the browser brings back takes the address that the other pages of the box wrote, and nothing else', async t => {
+  const {page, c} = await atBox(t);
+  await toPassword(page, c);
+  await mark(page);
+  await changeRecord(page, {email: 'eva@example.test'});
+  await restore(page);
+  await page.waitForFunction(() => document.querySelector('wt-input[name=email]')?.shadowRoot?.querySelector('input')?.value === 'eva@example.test');
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.pairSetupSignIn]);
+  // An unfinished address is not in the record, and stays in the field.
+  await emailField(page).fill('ana@');
+  assert.equal((await readRecord(page))!.email, undefined);
+  await restore(page);
+  assert.deepEqual([await marked(page), await emailField(page).inputValue()], [true, 'ana@']);
+});
+
+test('a page of the box that the browser brings back loads again when the emailed code was dropped or entered since', async t => {
+  const {page, token, email, c} = await atKnownAccount(t);
+  await mark(page);
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.connectKnownTitle]);
+
+  await changeRecord(page, {token: undefined, step: undefined});
+  await restore(page);
+  await heading(page, c.pairSetupSignIn);
+  await emailField(page).waitFor();
+  assert.deepEqual([await marked(page), await emailField(page).inputValue()], [false, email]);
+
+  await mark(page);
+  await changeRecord(page, {token, step: 'code'});
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.pairSetupSignIn], 'a code that was only asked for');
+  await changeRecord(page, {step: 'proved'});
+  await restore(page);
+  await heading(page, c.connectKnownTitle);
+  assert.equal(await marked(page), false);
+});
+
+test('a page with a first method or recovery codes on it stays as it is when the browser brings it back', async t => {
+  const {page, token, c} = await atNewPassword(t);
+  await sendPassword(page, c);
+  await heading(page, c.connectTitle);
+  await mark(page);
+  await changeRecord(page, {token, step: 'proved'});
+  await restore(page);
+  await button(page, c.passkeyAdd).and(page.locator(':enabled')).waitFor();
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.connectTitle]);
+  await press(page, c.connectUseApp);
+  await page.locator('input[name=factorConfirmation]').fill(actionTestTotp((await page.locator('.factor-secret').textContent())!));
+  await press(page, c.continue);
+  await heading(page, c.factorCodesTitle);
+  await changeRecord(page, {token, step: 'proved'});
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('.factor-codes code').count()], [true, 10]);
+});
+
+test('a page brought back on its way to a slow box does not load again', async t => {
+  const {context, page, c} = await atKnownAccount(t), opened: string[] = [];
+  await page.route('https://box.example.test/**', () => { /* The box never answers. */ });
+  page.on('request', request => { if (request.isNavigationRequest()) opened.push(new URL(request.url()).origin); });
+  // Playwright cannot run code in a page that is leaving, so the page looks for itself.
+  const done = page.waitForEvent('console', message => message.text() === 'brought back');
+  await button(page, c.pairSetupBack).evaluate(element => {
+    (window as unknown as {navigation: EventTarget}).navigation.addEventListener('navigate', () => {
+      setTimeout(() => { dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); }, 300);
+      setTimeout(() => { console.log('brought back'); }, 1000);
+    }, {once: true});
+    (element as HTMLElement).click();
+  });
+  await done;
+  assert.deepEqual(opened, ['https://box.example.test']);
+  await (await context.newCDPSession(page)).send('Page.stopLoading');
+  assert.deepEqual([await readRecord(page), await page.locator('h1').textContent()], [null, c.connectKnownTitle]);
 });
 
 test('the page passes accessibility checks in both languages and themes, at both widths', async t => {

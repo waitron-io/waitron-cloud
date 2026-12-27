@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {translations, type Locale} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connect-box-fixture.ts';
-import {atKnownAccount, atNewPassword, chosen, count, forgot, heading, holdPasskeys, kept, passwordFocused, press, redLines, sendPassword} from './connect-password-fixture.ts';
-import {otherAccount} from './connect-dropout-fixture.ts';
-import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
+import {atKnownAccount, atNewPassword, chosen, count, forgot, heading, holdPasskeys, kept, knownAccount, passwordFocused, press, redLines, sendPassword} from './connect-password-fixture.ts';
+import {dropReturn, otherAccount, tooMany} from './connect-dropout-fixture.ts';
+import {completeBrowserEmail, contextSignIn, prepareBrowserActionWindow, shownTexts} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord} from './setup-record-fixture.ts';
-import {password, returned, sendLogin, setup, toPassword} from './setup-request-fixture.ts';
+import {emailedCode, password, returned, sendLogin, setup, toPassword} from './setup-request-fixture.ts';
 
 const buttonNames = async (page: Page) => (await page.locator('main wt-form-actions > wt-button').allTextContents()).map(text => text.trim());
+/** Nobody is told how long the box's request lasts. */
+async function namesNoTime(page: Page) {
+  const text = (await shownTexts(page)).join('\n');
+  assert.ok(text.includes('box-cfac'));
+  assert.doesNotMatch(text.replaceAll('box-cfac', '').replaceAll('ana@elolivo.example', ''), /\d|minut|hour|hora/i);
+}
 async function atPassword(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
   const kit = await atBox(t, {locale});
   await toPassword(kit.page, kit.c);
@@ -35,8 +41,7 @@ test('a new owner goes from the link to the box with one email and one password 
   page.on('request', request => { if (request.postData()?.includes(chosen)) typed.push(new URL(request.url()).pathname); });
   await press(page, c.continue);
   await heading(page, c.checkEmail);
-  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code'");
-  await page.locator('input[name=emailedCode]').fill((f.db.outbox.open(rows[0]) as {code: string}).code);
+  await page.locator('input[name=emailedCode]').fill(await emailedCode(f));
   await press(page, c.continue);
   await heading(page, c.connectCreateTitle);
   await sendPassword(page, c);
@@ -48,7 +53,7 @@ test('a new owner goes from the link to the box with one email and one password 
 });
 
 test("a box's link for one account, opened with another account's passkey, tells the box the account that signed in", async t => {
-  const {f, page, url, redeem, email, c} = await atKnownAccount(t, {passkey: true}), invited = await otherAccount(f);
+  const {f, page, url, redeem, email, c} = await knownAccount(t, {passkey: true}), invited = await otherAccount(f);
   await openBox(page, url, {box: 'box-cfac', email: invited.email});
   assert.equal(await emailField(page).inputValue(), invited.email);
   await press(page, c.passkeySignIn);
@@ -120,11 +125,15 @@ test('an empty address or password is marked under its field, and nothing is sen
 
 test('too many tries, no connection and a request that was taken are said on the red line', async t => {
   const {page, calls, c} = await atPassword(t), row = page.locator('wt-form-actions').filter({has: button(page, c.continue)});
-  await page.route('**/api/account/login', route => route.abort(), {times: 1});
-  await sendPassword(page, c, password);
-  await row.locator('.form-message').filter({hasText: /\S/}).waitFor();
-  assert.deepEqual(await redLines(page), [c.unavailable]);
-  await page.route('**/api/account/login', route => route.fulfill({status: 429, json: {error: 'rate_limited'}, headers: {'retry-after': '30'}}), {times: 1});
+  for (const reply of [undefined, {status: 400, json: {error: 'something_new'}}]) {
+    await page.route('**/api/account/login', route => reply ? route.fulfill(reply) : route.abort(), {times: 1});
+    const answered = reply ? page.waitForResponse('**/api/account/login') : page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/login'));
+    await sendPassword(page, c, password);
+    await answered;
+    await row.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    assert.deepEqual(await redLines(page), [c.requestFailed]);
+  }
+  await page.route('**/api/account/login', route => route.fulfill(tooMany(30)), {times: 1});
   await sendPassword(page, c, password);
   await row.locator('.form-message').filter({hasText: c.limited}).waitFor();
   assert.deepEqual([await redLines(page), await button(page, c.continue).isDisabled(), await button(page, c.connectAppBack).isEnabled()], [[c.limited], true, true]);
@@ -181,7 +190,7 @@ test('a session that runs out on the page of the app asks for the password on th
   await press(page, c.continue);
   await page.locator('input[name=password]').waitFor();
   assert.deepEqual([new URL(page.url()).pathname, await emailField(page).inputValue(), await buttonNames(page)], ['/login', ana, ['Volver', 'Continuar']]);
-  await page.getByText('Tu sesión ha caducado. Inicia sesión de nuevo para continuar.', {exact: true}).waitFor();
+  await page.getByText('Tu sesión ha caducado.', {exact: true}).waitFor();
 });
 
 test('a session that ran out is said above the address', async t => {
@@ -190,7 +199,7 @@ test('a session that ran out is said above the address', async t => {
   await heading(page, c.connectTitle);
   await f.db.pool.query("UPDATE cloud_sessions SET last_seen_at=last_seen_at-interval '31 minutes'");
   await press(page, c.passkeyAdd);
-  const notice = page.getByText('Tu sesión ha caducado. Inicia sesión de nuevo para continuar.', {exact: true});
+  const notice = page.getByText('Tu sesión ha caducado.', {exact: true});
   await notice.waitFor();
   assert.ok((await notice.boundingBox())!.y < (await emailField(page).boundingBox())!.y);
   assert.equal(await emailField(page).inputValue(), ana);
@@ -228,9 +237,9 @@ test('another address after the emailed code opens the first page, and Back from
 });
 
 test('a sign-in whose return to the box failed goes there by itself from the password page', async t => {
-  const {page, url, f, c} = await atKnownAccount(t, {passkey: true});
+  const {page, url, f, c} = await knownAccount(t, {passkey: true});
   await openBox(page, url);
-  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  await dropReturn(page);
   await press(page, c.passkeySignIn);
   await button(page, c.retry).and(page.locator(':enabled')).waitFor();
   await page.goto(f.origin + '/login');
@@ -240,10 +249,26 @@ test('a sign-in whose return to the box failed goes there by itself from the pas
 test('a limit on the return that this page starts by itself stops nothing here', async t => {
   const {page, context, f, email, c} = await atPassword(t);
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
-  await page.route('**/pairing/authorize', route => route.fulfill({status: 429, json: {error: 'rate_limited'}, headers: {'retry-after': '30'}}), {times: 1});
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(30)), {times: 1});
   await Promise.all([page.waitForResponse('**/pairing/authorize'), page.reload()]);
   await button(page, c.continue).and(page.locator(':enabled')).waitFor();
   assert.deepEqual([await redLines(page), await page.getByText(c.cooldown, {exact: false}).count()], [[], 0]);
+});
+
+test('a passkey added after another session gave the account one leads to the first page of the box, which signs in with it', async t => {
+  const {page, f, c} = await atNewPassword(t);
+  await sendPassword(page, c);
+  await heading(page, c.connectTitle);
+  await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials WHERE email=$2', [Buffer.alloc(32, 7), ana]);
+  await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
+    SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [ana]);
+  await press(page, c.passkeyAdd);
+  await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
+  await prepareBrowserActionWindow(f, page);
+  await press(page, c.passkeyAdd);
+  await page.waitForURL(f.origin + '/connect-box');
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
 });
 
 test('without a waiting box the ordinary sign-in is as before', async t => {
@@ -252,14 +277,23 @@ test('without a waiting box the ordinary sign-in is as before', async t => {
   await page.goto(f.origin + '/login');
   await heading(page, c.login);
   assert.deepEqual([await emailField(page).inputValue(), await buttonNames(page), await page.locator('main a').allTextContents()], ['', [c.login, c.passkeySignIn], [c.forgot, c.signup]]);
+  for (const [reply, sentence] of [[undefined, c.unavailable], [{status: 400, json: {error: 'something_new'}}, c.invalid]] as const) {
+    await page.route('**/api/account/login', route => reply ? route.fulfill(reply) : route.abort(), {times: 1});
+    await sendLogin(page, c, ana);
+    await page.getByText(sentence, {exact: true}).waitFor();
+    assert.deepEqual(await redLines(page), [sentence]);
+  }
 });
 
 test('the password page passes accessibility checks in both languages and themes, at both widths', async t => {
   const kit = await setup(t);
   await everyLook(t, kit, async (page, c, check) => {
     await openBox(page, (await kit.start()).authorizationUrl, {box: 'box-cfac', email: 'ana@elolivo.example'});
+    await button(page, c.passkeySignIn).waitFor();
+    await namesNoTime(page);
     await toPassword(page, c);
     await passwordFocused(page);
+    await namesNoTime(page);
     await check('password');
     await page.route('**/api/account/login', route => route.fulfill({status: 401, json: {error: 'credentials_invalid'}}), {times: 1});
     await sendPassword(page, c, 'A wrong synthetic password');

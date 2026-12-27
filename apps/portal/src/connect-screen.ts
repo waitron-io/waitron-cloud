@@ -14,6 +14,8 @@ export const naming = (sentence: string, value: string) => {
 };
 export const boxName = ({copy: c, connectEmail: {box}}: PortalApp) => box ? html`<p class="connect-box-name">${naming(c.connectBox, box)}</p>` : nothing;
 
+const forgotLink = (app: PortalApp) => html`<a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${app.copy.forgot}</a>`;
+
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
@@ -29,7 +31,7 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
   if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
   const known = flow.stage !== 'create';
   const email = html`<p class="connect-email"><strong>${flow.email}</strong></p>`;
-  const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.forgot}</a>
+  const ways = known ? html`<nav class="connect-ways">${forgotLink(app)}
     <button type="button" class="text-button" ?disabled=${busy} @click=${() => flow.signInAfresh()}>${c.changeEmail}</button></nav>` : nothing;
   if (flow.stage === 'choose') {
     const refusal = redLine() || boxPasskeyRefusal(app);
@@ -47,11 +49,12 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
 }
 /** Nothing says here whether the address has an account. */
 export function boxPasswordScreen(app: PortalApp, redLine: () => string, email: () => TemplateResult, password: () => TemplateResult) {
-  const c = app.copy, busy = app.pending || app.authenticator.pending;
+  const c = app.copy, {error, pending} = app.authenticator, busy = app.pending || pending;
+  const said = redLine(), refusal = !said || app.error || error === 'credentials' ? said : sentence(app, error);
   return html`${boxName(app)}${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${email()}${password()}
-    <wt-form-actions class="in-place" .error=${redLine()}><wt-button variant="secondary" .disabled=${busy} @click=${() => app.cross('/connect-box')}>${c.connectAppBack}</wt-button>
+    <wt-form-actions class="in-place" .error=${refusal}><wt-button variant="secondary" .disabled=${busy} @click=${() => app.cross('/connect-box')}>${c.connectAppBack}</wt-button>
       <wt-button id="submit" variant="primary" .disabled=${busy || !!app.waiting} .loading=${busy && !app.cancelling} @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>
-    <nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.forgot}</a></nav>`;
+    <nav class="connect-ways">${forgotLink(app)}</nav>`;
 }
 /** What the row of a waiting box's passkey button says, also about the return to the box that follows it. */
 export function boxPasskeyRefusal(app: PortalApp): string {

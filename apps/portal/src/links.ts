@@ -79,7 +79,7 @@ export interface SetupRecord extends SetupPairingLink {
   token?: string;
   /** A code was asked for, or the right one was entered. */
   step?: 'code' | 'proved';
-  /** The end of the wait before another code can be asked for. */
+  /** The end of the wait before the code can be asked for again. */
   resendAt?: number;
 }
 
@@ -172,7 +172,7 @@ function liveSetupRecord() {
 
 /** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
 export function captureSetupPairingLink({pathname}: URL): {link: SetupPairingLink; endsAt: number} | undefined {
-  const passing = ['/forgot-password', '/reset-password'].includes(pathname);
+  const passing = ['/forgot-password', '/reset-password', '/contact', '/report'].includes(pathname);
   const kept = passing || pathname === '/login' || pathname === '/connect-box' ? liveSetupRecord() : undefined;
   if (!kept) { forgetSetupPairingLink(); return; }
   if (passing) forgetEmailProof();

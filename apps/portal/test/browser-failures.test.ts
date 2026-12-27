@@ -103,8 +103,8 @@ test('an expired session explains the sign-in redirect in both languages', async
       await page.getByText(locale === 'en' ? 'You are signed in to Waitron Cloud.' : 'Has iniciado sesión en Waitron Cloud.').waitFor();
       await Promise.all([page.waitForResponse('**/api/account/session'), page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
       await page.getByText(locale === 'en'
-        ? 'Your session has expired. Sign in again to continue.'
-        : 'Tu sesión ha caducado. Inicia sesión de nuevo para continuar.').waitFor();
+        ? 'Your session has expired.'
+        : 'Tu sesión ha caducado.', {exact: true}).waitFor();
       assert.ok(await page.getByLabel(locale === 'en' ? 'Email' : 'Correo electrónico').isVisible());
       assert.equal(new URL(page.url()).pathname, '/login');
       await page.close();
@@ -120,7 +120,7 @@ test('a generic unauthenticated response does not claim the session expired', as
     await page.goto(`${f.origin}/account`);
     await page.getByRole('heading', {name: 'Sign in', exact: true}).waitFor();
     assert.ok(await page.getByLabel('Email').isVisible());
-    assert.equal(await page.getByText('Your session has expired. Sign in again to continue.').count(), 0);
+    assert.equal(await page.getByText('Your session has expired.').count(), 0);
   } finally { await f.close(); }
 });
 

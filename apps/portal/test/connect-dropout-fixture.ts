@@ -6,6 +6,8 @@ import {press} from './connect-password-fixture.ts';
 import {password as fixturePassword, type SetupFixture} from './setup-request-fixture.ts';
 
 export const failedReturn = (page: Page) => page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
+/** The next return to the box gets no answer. */
+export const dropReturn = (page: Page, times = 1) => page.route('**/pairing/authorize', route => route.abort(), {times});
 /** Cloud answers the passkey, but the page never sees the answer. */
 export const losePasskeyAnswer = (page: Page) =>
   page.route('**/passkeys/authentication/verify', async route => { await route.fetch(); await route.abort(); }, {times: 1});

@@ -248,7 +248,7 @@ test('an authenticator sign-in for a request someone else took says the request 
   assert.equal(controller.error, 'connectTaken');
 });
 
-test('no sentence of the first page or the password page says how long a request lasts', () => {
+test("the sentences that name the box's request never say how long it lasts", () => {
   for (const c of Object.values(translations))
     for (const sentence of [c.pairSetupSignIn, c.connectBox, c.connectHaveAccount, c.passkeySignIn, c.connectUsePassword, c.forgot, c.pairSetupBack, c.connectTaken])
       assert.doesNotMatch(sentence, /\d|minut|hour|hora/i);

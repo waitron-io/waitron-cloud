@@ -6,13 +6,13 @@ import axe from 'axe-core';
 import {PairingStore,SetupPairingStore,SignupStore} from '@waitron-cloud/registration';
 import {addVirtualAuthenticator,startPortalFixture,completeBrowserEmail,prepareBrowserActionWindow} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
-import {sendLogin} from './setup-request-fixture.ts';
+import {emailedCode, sendLogin} from './setup-request-fixture.ts';
 
 /** The code of the one email that was sent. */
 async function onlyEmailedCode(f: Awaited<ReturnType<typeof startPortalFixture>>) {
-  const {rows} = await f.db.pool.query('SELECT * FROM email_outbox');
+  const {rows} = await f.db.pool.query('SELECT kind FROM email_outbox');
   assert.deepEqual(rows.map(row => row.kind), ['email_code']);
-  return (f.db.outbox.open(rows[0]) as {code: string}).code;
+  return emailedCode(f);
 }
 
 test('a demo box returns to setup after an emailed code, a new password and its first passkey', async () => {

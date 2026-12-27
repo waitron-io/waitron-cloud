@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, type Browser, type Page, type Route} from 'playwright';
 import {contactPortalAssets, loadPortalAssets, portalResponse, turnstilePortalAssets} from '../../../packages/account-http/src/portal.ts';
+import {shownTexts} from './fixtures.ts';
 import {readRecord} from './setup-record-fixture.ts';
 import {interceptTurnstile, startTurnstilePortalFixture} from './turnstile-fixture.ts';
 
@@ -97,6 +98,10 @@ for (const path of ['/contact', '/report'])
       await page.reload();
       await page.locator('h1').waitFor();
       assert.deepEqual(await readRecord(page), box);
+      await page.evaluate(record => sessionStorage.setItem('cloud.setupPairing', record), JSON.stringify({...box, expiresAt: Date.now() - 86_400_000}));
+      await page.reload();
+      await page.locator('h1').waitFor();
+      assert.equal(await readRecord(page), null, 'a day after the end nothing is kept');
       await page.evaluate(() => sessionStorage.clear());
       await page.reload();
       await page.locator('h1').waitFor();
@@ -127,17 +132,7 @@ test('both pages say the approved words and nothing more', async () => {
   for (const [locale, pages] of Object.entries(words)) for (const [path, expected] of Object.entries(pages)) {
     const {page} = await open(path, {locale});
     try {
-      const shown = await page.evaluate(() => {
-        const texts: string[] = [];
-        const read = (node: Node) => {
-          if (node instanceof HTMLElement && node.matches('header, style, svg, [aria-hidden=true]')) return;
-          if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim()) texts.push(node.textContent!.trim());
-          for (const child of node instanceof Element && node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes) read(child);
-          if (node instanceof Element && node.shadowRoot) for (const child of node.childNodes) read(child);
-        };
-        read(document.body);
-        return texts;
-      });
+      const shown = await shownTexts(page);
       assert.deepEqual(shown, expected, `${locale} ${path}`);
     } finally { await page.close(); }
   }

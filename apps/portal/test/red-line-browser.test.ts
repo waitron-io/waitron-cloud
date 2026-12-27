@@ -385,7 +385,7 @@ for (const locale of ['en', 'es'] as const) {
       await page.locator('input[name=email]').fill('owner@example.test');
       await page.locator('input[name=password]').fill('a long password');
       await press(page, c.continue);
-      await assertRedLine(page, c.unavailable, c.continue);
+      await assertRedLine(page, c.requestFailed, c.continue);
     } finally { await context.close(); }
   });
 
