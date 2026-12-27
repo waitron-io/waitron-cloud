@@ -311,6 +311,20 @@ test('SMTP sends a download notice without a token and rejects a missing venue b
  }finally{await smtp.close();}
 });
 
+test('SMTP sends a deletion notice without a token and rejects a missing count before connecting',async()=>{
+ const smtp=await server();
+ try{
+  const mailer=createSmtpAccountMailer({...base,port:smtp.port},{ca:cert}),email=message().email;
+  const notice={email,deletedAt:'2026-12-26T11:00:00Z',venueId:randomUUID(),venueName:'Olive House',count:2,noneLeft:true};
+  const {count:_,...uncounted}=notice;
+  await assert.rejects(mailer.sendBackupsDeleted(uncounted,context()),{code:"delivery_rejected"});
+  assert.equal(smtp.connections,0);
+  await mailer.sendBackupsDeleted(notice,context());
+  assert.deepEqual(smtp.data[0]!.to,[email]);
+  assert.match(readable(smtp.data[0]!.raw),/2 backups of Olive House are being deleted/);
+ }finally{await smtp.close();}
+});
+
 test('SMTP sends an emailed code as plain text alone',async()=>{
  const smtp=await server();
  try{

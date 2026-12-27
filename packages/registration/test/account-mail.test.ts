@@ -207,10 +207,14 @@ test('the backup email gives each reason the clean-up waits, with the command an
   snapshots/${file}`);
  for (const reason of ['no_checked_copy', 'clock_wrong', 'second_place_unknown', 'copy_on_its_way', 'copy_state_unknown', 'copy_still_stored', 'storage_refused', 'operation_failed', 'cleanup_not_run'])
   for (const locale of ['en', 'es'] as const) assert.match(mail(locale, {reasons: [reason]}).text, /\n- .{40,}\.$/, reason);
+ for (const reason of ['clock_wrong', 'second_place_unknown', 'copy_on_its_way', 'copy_state_unknown', 'copy_still_stored', 'storage_refused', 'operation_failed', 'cleanup_not_run']) {
+  assert.match(mail('en', {reasons: [reason]}).text, /backups?( (or|and) uploads)? due for deletion/i, reason);assert.doesNotMatch(mail('en', {reasons: [reason]}).text, /expired/i, reason);
+  assert.match(mail('es', {reasons: [reason]}).text, /copias?( (o|y) cargas)? pendientes? de borrar/i, reason);assert.doesNotMatch(mail('es', {reasons: [reason]}).text, /caducad/i, reason);
+ }
  for (const [reason, en, es] of [
-  ['storage_refused', 'Expired backups or uploads are not being deleted: the storage refused the worker access.', 'No se borran copias o cargas caducadas: el almacenamiento denegó el acceso al proceso.'],
-  ['cleanup_not_run', 'The deletion of expired backups and uploads has not run for over 24 hours.', 'El borrado de copias y cargas caducadas no se ejecuta desde hace más de 24 horas.'],
-  ['clock_wrong', 'Expired backups are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.', 'Se conservan copias caducadas: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.'],
+  ['storage_refused', 'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.', 'No se borran copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.'],
+  ['cleanup_not_run', 'The clean-up of backups and uploads due for deletion has not run for over 24 hours.', 'La limpieza de copias y cargas pendientes de borrar no se ejecuta desde hace más de 24 horas.'],
+  ['clock_wrong', 'Backups due for deletion are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.', 'Se conservan copias pendientes de borrar: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.'],
  ] as const) {
   assert(mail('en', {reasons: [reason]}).text.endsWith(`\n- ${en}`), reason);
   assert(mail('es', {reasons: [reason]}).text.endsWith(`\n- ${es}`), reason);
@@ -240,4 +244,20 @@ test('backup download notice names the venue in the owner’s language without a
   assert.deepEqual(accountMail(origin,'backup_downloaded',{...message,locale:'es'}),
     {subject:'Se ha descargado una copia de seguridad de Café Olivo',text:'Descargada por owner@example.test el 24 dic 2026 a las 12:00 (hora de Europa central)'});
   assert.throws(()=>accountMail(origin,'backup_downloaded',{email:message.email}),/Invalid account email/);
+});
+
+test('backup deletion notice counts the backups and says when none is left, in the owner’s language',()=>{
+  const origin=new URL('https://cloud.example.test');
+  const message={email:'owner@example.test',venueName:'Café Sol',deletedAt:'2026-12-26T11:00:00Z',venueId:'33333333-4444-4555-8666-777777777777',count:2,noneLeft:false};
+  assert.deepEqual(accountMail(origin,'backups_deleted',message),
+    {subject:'2 backups of Café Sol are being deleted',text:'Deleted by owner@example.test on 26 Dec 2026 at 12:00 (Central European Time)'});
+  assert.deepEqual(accountMail(origin,'backups_deleted',{...message,count:1,noneLeft:true}),
+    {subject:'A backup of Café Sol is being deleted',text:'Deleted by owner@example.test on 26 Dec 2026 at 12:00 (Central European Time)\nNo verified backup will be left in Waitron Cloud.'});
+  assert.deepEqual(accountMail(origin,'backups_deleted',{...message,locale:'es',noneLeft:true}),
+    {subject:'Se están eliminando 2 copias de seguridad de Café Sol',text:'Eliminadas por owner@example.test el 26 dic 2026 a las 12:00 (hora de Europa central)\nNo quedará ninguna copia verificada en Waitron Cloud.'});
+  assert.deepEqual(accountMail(origin,'backups_deleted',{...message,locale:'es',count:1}),
+    {subject:'Se está eliminando una copia de seguridad de Café Sol',text:'Eliminada por owner@example.test el 26 dic 2026 a las 12:00 (hora de Europa central)'});
+  assert.equal(accountMail(origin,'backups_deleted',{...message,venueName:null}).subject,'2 backups of Venue ID: 33333333-4444-4555-8666-777777777777 are being deleted');
+  for(const wrong of [{count:0},{count:1.5},{noneLeft:undefined},{deletedAt:'yesterday'},{venueId:'x'},{venueName:undefined}])
+    assert.throws(()=>accountMail(origin,'backups_deleted',{...message,...wrong} as typeof message),/Invalid account email/);
 });

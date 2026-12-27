@@ -740,7 +740,7 @@ Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
 `"cursor":"<nextCursor>"` from the preceding response. Send the session cookie, exact
-Origin and CSRF token. This read does not renew your session. The list and download requests except range reads share
+Origin and CSRF token. This read does not renew your session. The list, deletion and download requests except range reads share
 30 requests per account per minute across API workers. A cursor belongs to one venue,
 even if the backup at the end of the previous page has since been deleted.
 
@@ -752,8 +752,9 @@ in UTC and an `expired` boolean. The deadline is fixed at 90 days after service 
 Ordinary cleanup stops starting daily and monthly backup deletions at recorded service end in
 both test plan modes. An available verified backup can outlast its `expiresAt`.
 The dates remain visible after expiry. While a venue is being purged or has been purged,
-the response omits the dates and download flags. Each point includes only `id`, `capturedAt`,
-`verification`, `retention`, `expiresAt` and `protection`. Protection is `fallback`,
+the response omits the dates and download flags. Each point includes `id`, `capturedAt`,
+`verification`, `retention`, `expiresAt` and `protection`, plus `practiceUntil` for a kept preparation backup
+and `deleting:true` for one being deleted. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention. `fallback` follows the backup's latest check; `verification` can also return to `pending` when the checker changes.
 The catalogue omits archive locations and keys.
 Only undeleted daily and monthly backups appear. An unprovisioned venue has an empty list.
@@ -774,6 +775,22 @@ Cloud keeps preparation backups for 30 days after go-live. Each backup’s
 you can list these backups and confirm your sign-in to download one.
 The list shows `failed` for a failed check and `pending` otherwise.
 You cannot use a preparation backup for Cloud restore.
+
+To delete backups for good, POST `venueId` and `pointIds`, a list of 1 to 400 different
+backup ids, to `/api/account/backups/delete` with the same browser credentials as the list.
+Only the venue's owner can, with a sign-in check made in this session in the last ten minutes.
+Cloud orders every backup in the list or none, and answers 204. It adds one history
+line for each backup and queues one email to that owner. Repeating a request adds neither.
+A refusal deletes nothing: `backup_in_use` (409) means a restore is using one of them,
+`unavailable` (410) that an id is not a daily or monthly backup of this venue, and
+`proof_required` (403) that the check is missing or too old. A request held up for
+12 seconds returns 503.
+An ordered backup stays in the list with `deleting:true` until the backup worker has
+emptied both storage places. You cannot download or restore it, and it is never the `defaultPointId`.
+Its `verification` returns to `pending`, unless a kept preparation backup failed its check. Deleting the last listed backup also
+orders any backup the list was hiding because its cleanup had not finished, if one of the backups just ordered had passed
+its check; those then appear with `deleting:true`.
+See the [deletion checks](test/backup-deletion.test.ts).
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
 encrypted backup up to 16 MiB. POST to `/api/account/backups/download-key` to save its

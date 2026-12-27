@@ -406,7 +406,7 @@ already-issued storage credentials remain usable until their 15-minute expiry.
 
 Daily points expire after 30 days, monthly points after 12 calendar months, counted from the
 later of the box's date and the day Cloud received them. Cleanup protects active recovery
-references. Except for practice copies after go-live, it deletes nothing until Cloud's record says that another
+references. Except for practice copies after go-live and [copies that their owner ordered deleted](authenticated-captures.md#delete-the-copies-an-owner-orders), it deletes nothing until Cloud's record says that another
 snapshot passed its latest check and stays. After a database restore that record can be out of date;
 [the rules, what they miss and the reasons it waits](authenticated-captures.md#delete-expired-copies-for-good)
 are in the captures guide. It retries interrupted object deletion and removes
@@ -415,7 +415,7 @@ versions this only hides the incoming copy; the worker destroys it about a day a
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
 recording the result. After a master-key error, a copy that had passed goes back to pending. Subscription
-cancellation and explicit deletion policy are not implemented. Cloud's retained-snapshot
+cancellation is not implemented. An owner's deletion of chosen backups works on the server, but no page offers it yet. Cloud's retained-snapshot
 publication, conditional-conflict comparison, verification and local recovery proof stream
 through bounded private stages. The end-to-end archive ceiling remains 512 MiB because
 Waitron archive assembly and restore clients have not yet been proved beyond it. Production
@@ -483,7 +483,7 @@ The installation-authenticated capture/renewal adapter and Waitron client are im
 Scheduled capture with durable local archive spooling is implemented for test installations.
 Customer recovery now has a matching-code account flow for verified test snapshots.
 The local worker schedules verification, retention
-and abandoned-upload cleanup; the customer catalogue is paginated. Define cancellation/deletion,
+and abandoned-upload cleanup; the customer catalogue is paginated. Define cancellation,
 production master-key custody and rewrapping, and deployment container/VM resource quotas for the
 isolated verifier. The local managed-key drill now proves backup of the Cloud master key can
 reopen every retained backup-key version after restart. The real recovery receipt separately

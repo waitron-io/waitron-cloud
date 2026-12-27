@@ -12,7 +12,7 @@ import { PasswordRecoveryStore } from '../src/password-recovery.ts';
 import { login, resolveSession } from '@waitron-cloud/identity';
 import { migrate } from '../src/migrate.ts';
 import { transaction } from '../src/transaction.ts';
-import type { AccountEmail } from '../src/account-input.ts';
+import type { AccountEmail, BackupsDeletedNotice } from '../src/account-input.ts';
 import {savedTrial} from './fixtures/billing-trial-reminder.ts';
 import {config as sesConfig, keys as recipientKeys} from './fixtures/mail-attempt.ts';
 
@@ -532,6 +532,31 @@ test('a backup download delivers the venue and owner language once without a tok
   assert.equal((await row()).token_hash, null);
   const notices: unknown[] = [];
   const sender = new EmailWorker(pool, outbox, {...mailer, async sendBackupDownloaded(message) { notices.push(message); }});
+  assert.equal(await sender.runOnce(), true);
+  assert.equal(await sender.runOnce(), false);
+  assert.deepEqual(notices, [notice]);
+});
+
+test('the deletion email goes to the owner who ordered it, in their language, and to nobody who is not an owner', async () => {
+  const {email, accountId, organisationId, venueId} = await savedTrial(pool), notice = {venueId, venueName:'Garden', count:2, noneLeft:false};
+  await pool.query("INSERT INTO account_alert_preferences(account_id,locale) VALUES($1,'es') ON CONFLICT(account_id) DO UPDATE SET locale='es'", [accountId]);
+  await assert.rejects(transaction(pool, client => outbox.enqueueBackupsDeleted(client, organisationId, randomUUID(), notice)), /backup.unavailable/);
+  const id = await transaction(pool, client => outbox.enqueueBackupsDeleted(client, organisationId, accountId, notice));
+  const {deletedAt, ...sent} = outbox.open(await row()) as BackupsDeletedNotice;
+  assert.equal((await row()).id, id);assert.deepEqual(sent, {...notice, email, locale:'es'});assert(Math.abs(Date.now() - Date.parse(deletedAt)) < 60_000);
+});
+
+test('a backup deletion delivers its count and last line once without a token', async () => {
+  const notice = {email:'owner@example.test', locale:'es' as const, deletedAt:'2026-12-26T11:00:00Z', venueId:randomUUID(), venueName:null, count:3, noneLeft:true};
+  await assert.rejects(transaction(pool, client => outbox.enqueue(client, 'backups_deleted', {...notice, count:0})), /Invalid queued email/);
+  await transaction(pool, client => outbox.enqueue(client, 'backups_deleted', notice));
+  assert.equal((await row()).token_hash, null);
+  const notices: unknown[] = [];
+  await new EmailWorker(pool, outbox, mailer).runOnce();
+  assert.equal((await row()).last_error, 'delivery_configuration', 'a mailer without the action sends nothing');
+  await clean();
+  await transaction(pool, client => outbox.enqueue(client, 'backups_deleted', notice));
+  const sender = new EmailWorker(pool, outbox, {...mailer, async sendBackupsDeleted(message) { notices.push(message); }});
   assert.equal(await sender.runOnce(), true);
   assert.equal(await sender.runOnce(), false);
   assert.deepEqual(notices, [notice]);

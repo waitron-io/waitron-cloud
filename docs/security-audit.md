@@ -13,6 +13,7 @@ requirements separately.
 - installation credential renewals
 - owner and installation revocations
 - [owner backup downloads](../packages/account-http/test/backups.test.ts) (`backup.downloaded`), recorded before the file transfer starts
+- [owner backup deletions](../packages/account-http/test/backup-deletion.test.ts) (`backup.deleted`), one event for each backup, with subject kind `backup`. They are recorded with the order, before any file is destroyed. A deletion that Waitron repeats by hand after a [database restore](database-recovery.md#check-the-venues-stored-backups) leaves no event
 - customer recovery approvals
 - customer replacement approvals
 - temporary support grant approvals and early revocations

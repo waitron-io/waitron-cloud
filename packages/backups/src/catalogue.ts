@@ -224,7 +224,7 @@ async function active(client: PoolClient, id: string, mode: PlanMode, customerOn
 }
 const metadataColumns = `p.id,p.venue_id AS "venueId",p.installation_id AS "installationId",p.key_version AS "keyVersion",p.kind,p.object_key AS "objectKey",p.digest,p.size,p.captured_at AS "capturedAt",p.retention,p.source_node_id AS "sourceNodeId",p.modules,p.deleting,p.deleted_at AS "deletedAt"`;
 const pointColumns = `${metadataColumns},CASE WHEN p.kind='snapshot' THEN COALESCE(q.current_verification,'pending') ELSE p.verification END AS verification`;
-export const keptPracticeSql = `p.deleting AND p.keep_until > clock_timestamp()
+export const keptPracticeSql = `p.deleting AND p.ordered_at IS NULL AND p.keep_until > clock_timestamp()
   AND EXISTS (SELECT 1 FROM venues v WHERE v.id=p.venue_id AND v.environment='production')`;
 const qualifiedPoints = `backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id`;
 type StoredPoint = Omit<BackupPoint, "size" | "capturedAt" | "deletedAt"> & {
@@ -339,6 +339,11 @@ const dueDays = (copies: DueCopy[]) => new Set(copies.map(p => p.day)).size;
 const stands = (versions: StoredVersion[], size: string) => versions.some(v => v.latest && !v.marker && v.size === Number(size));
 // The venue stays locked while storage is searched.
 const searchLimitMs = 20000;
+// The proxy and the page give up at 15 seconds: an order must not go through after they have.
+const orderLimitMs = 12000;
+/** A pass already running keeps its own time. */
+export const startRetention = (client: PoolClient, venueId: string) =>
+  client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'", [venueId]);
 /** Trusted local control-plane API. There is no unauthenticated customer provisioning endpoint. */
 export class BackupCatalogue {
   readonly #planMode: PlanMode;
@@ -835,6 +840,58 @@ export class BackupCatalogue {
     if(!reason&&signal.aborted)reason='cancelled';
     return transaction(this.#pool,client=>reason?recordVerificationUnavailable(client,attempt,reason):admitVerification(client,attempt,output!));
   }
+  /** Orders the owner's chosen copies destroyed, all or none. `ordered` hears once of the copies this call added, in the same transaction. */
+  async order(venueId: string, ids: string[], fence: MutationFence, ordered: (client: PoolClient, order: {ids: string[]; noneLeft: boolean}) => Promise<void>): Promise<void> {
+    if (!uuid(venueId) || !ids.length || !ids.every(uuid)) backupFail('unavailable');
+    const deadline = new PublicationDeadline(Date.now() + orderLimitMs);
+    await transaction(this.#pool, async client => {
+      await client.query("SELECT set_config('transaction_timeout',$1,true)", [`${deadline.remaining()}ms`]);
+      await fence(client);
+      await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
+      await expireRecoveries(client, venueId);
+      const {rows} = await client.query<{id: string; done: boolean; used: boolean; passed: boolean}>(`SELECT p.id,p.ordered_at IS NOT NULL OR p.deleted_at IS NOT NULL AS done,${passedCheckSql('p')} AS passed,
+        EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed') AS used
+        FROM backup_points p WHERE p.venue_id=$1 AND p.kind='snapshot' AND p.id=ANY($2::uuid[]) ORDER BY p.id`, [venueId, ids]);
+      if (rows.length !== new Set(ids).size) backupFail('unavailable');
+      if (rows.some(p => p.used)) backupFail('in_use');
+      const fresh = rows.filter(p => !p.done), added = fresh.map(p => p.id);
+      if (!added.length) return;
+      await client.query('UPDATE backup_points SET deleting=true,ordered_at=statement_timestamp() WHERE id=ANY($1::uuid[])', [added]);
+      const {rows: listed} = await client.query<{verified: boolean}>(`SELECT q.current_verification='verified' AS verified FROM ${qualifiedPoints}
+        WHERE p.venue_id=$1 AND p.kind='snapshot' AND p.deleted_at IS NULL AND (NOT p.deleting OR (${keptPracticeSql}))`, [venueId]);
+      // A half-destroyed copy the page hides would come back to it. While another is listed, or when none ordered now had passed its check, it may be the last good one.
+      if (!listed.length && fresh.some(p => p.passed)) await client.query(`UPDATE backup_points SET ordered_at=statement_timestamp()
+        WHERE venue_id=$1 AND kind='snapshot' AND deleting AND deleted_at IS NULL AND ordered_at IS NULL`, [venueId]);
+      await ordered(client, {ids: added, noneLeft: !listed.some(p => p.verified)});
+      await startRetention(client, venueId);
+    });
+  }
+  /** Destroys one copy its owner ordered, with the box's original upload. It asks for no plan, date, ceiling or good copy left. */
+  async destroyOrdered(venueId: string, fence?: MutationFence, skip: string[] = []): Promise<string | null> {
+    return transaction(this.#pool, async client => {
+      const l = await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
+      await fence?.(client);
+      await expireRecoveries(client, venueId);
+      const {rows: [row]} = await client.query<{id: string; key: string}>(`SELECT p.id,p.object_key AS key FROM backup_points p
+        WHERE p.venue_id=$1 AND p.ordered_at IS NOT NULL AND p.deleted_at IS NULL AND p.id<>ALL($2::uuid[])
+          AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
+        ORDER BY p.ordered_at,p.captured_at,p.id LIMIT 1`, [venueId, skip]);
+      if (!row) return null;
+      await this.#destroy(client, this.#objects(location(l)), row.id, [row.key, 'incoming/' + row.id]);
+      await fence?.(client);
+      // Not #recordDeleted: an order spends none of the operator's allowance.
+      await client.query('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1', [row.id]);
+      return row.id;
+    });
+  }
+  async #destroy(client: PoolClient, objects: ObjectStore, id: string, keys: string[]) {
+    // A lost connection has already released the locks: then nothing more may go.
+    const lost = new AbortController(), onError = () => lost.abort();
+    client.on('error', onError);
+    try { for (const key of keys) await objects.remove(key, {signal: lost.signal}, () => client.query('SELECT 1')); }
+    catch (error) { throw Object.assign(error as Error, {copyId: id}); }
+    finally { client.removeListener('error', onError); }
+  }
   /** Destroys one copy that is due, for good. Copies in skip have already refused in this pass. */
   async cleanupOne(venueId: string, now = new Date(), fence?: MutationFence, skip: string[] = []): Promise<string | null> {
     if (!uuid(venueId) || !Number.isFinite(now.getTime())) backupFail("unavailable");
@@ -856,7 +913,7 @@ export class BackupCatalogue {
       // A mark or a past date alone passes nothing.
       const {rows: due} = await client.query<{id: string; key: string; practice: boolean; day: string}>(
         `SELECT p.id,p.object_key AS key,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
-          FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL
+          FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL AND p.ordered_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
           AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
             ELSE (${retentionExpirySql})<=$2 AND p.id IS DISTINCT FROM (SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot'
@@ -884,18 +941,13 @@ export class BackupCatalogue {
     // One transaction holds the policy and venue locks through the second look, the removal and the record.
     const refused = await transaction(this.#pool, async client => {
       if (!await admitted(client)) return 'stopped';
-      if (!(await client.query(`SELECT 1 FROM backup_points p WHERE p.id=$1 AND p.deleting AND p.deleted_at IS NULL
+      if (!(await client.query(`SELECT 1 FROM backup_points p WHERE p.id=$1 AND p.deleting AND p.deleted_at IS NULL AND p.ordered_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')`, [selected.id])).rowCount) return 'stopped';
       if (selected.kept && !await this.#keptCopy(client, venueId, objects, selected.kept)) {
         await this.#unmark(client, venueId, objects, [selected.id], selected.due);
         return 'no_checked_copy';
       }
-      // A lost connection has already released the locks: then nothing more may go.
-      const lost = new AbortController(), onError = () => lost.abort();
-      client.on('error', onError);
-      try { await objects.remove(selected.key, {signal: lost.signal}, () => client.query('SELECT 1')); }
-      catch (error) { throw Object.assign(error as Error, {copyId: selected.id}); }
-      finally { client.removeListener('error', onError); }
+      await this.#destroy(client, objects, selected.id, [selected.key]);
       await fence?.(client);
       await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });

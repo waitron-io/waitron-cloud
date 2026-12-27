@@ -148,7 +148,7 @@ Billing rows hold invoice fields and payment references. Never card numbers, ful
 
 **Best guess, as rules.**
 - Day 90: withdraw all access, stop readers, destroy plaintext and cached keys, delete every copy we can delete, and disable the venue's own key (with a shared key, drop only the venue's wrapped data key; never touch a shared key). Once confirmed, schedule key deletion with the 7-day minimum, after all copies are observed gone.
-- Shared backups of Cloud's own database expire within 30 days **[ours]**, so all is gone by day 120. Any restore replays the deletion list before anyone gets access. A residual copy shows as pending, never deleted.
+- Shared backups of Cloud's own database expire within 30 days **[ours]**, so all is gone by day 120. Any restore replays the deletion list before anyone gets access, except for backups that an owner deleted: deletions found by their missing files are finished before anybody can log in; the rest are asked of the owners. (Changed on 2026-12-26.) A residual copy shows as pending, never deleted.
 - At the end the venue gets a certificate: what was deleted, when, what remains and why. Never its content.
 - One person's erasure in a live venue: the same replay list on every restore, kept outside the database (P4).
 

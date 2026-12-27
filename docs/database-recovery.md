@@ -186,7 +186,8 @@ machine, because Cloud repeats a reply it has already given. After boxes have co
 Cloud, do not put the old machine back into service: they would refuse its lower numbers.
 
 Also before opening traffic, ask each business owner which boxes they removed since the backup, because
-the restored data does not say. Those boxes can renew again until the business owner signs in and
+the restored data does not say. Ask at the same time about the stored backups they deleted: step 3 of
+[the check below](#check-the-venues-stored-backups) says which. The removed boxes can renew again until the business owner signs in and
 chooses **Remove venue** for each one, so have them do that as soon as they can reach the portal. An
 owner without an authenticator app or passkey needs an emailed code, so the email worker must be
 running by then.
@@ -202,7 +203,8 @@ previous owner again. Sales, menus and invoices stay on the box. **Do not
 open traffic on a restore if any customer's data was deleted since the backup:** the
 [provisional privacy answers](superpowers/specs/2026-11-24-d101-privacy-answers.md#5-backups-key-waiting-and-the-deletion-promise)
 say those deletions must be repeated first, and the list of deletions kept outside the database that
-this needs is not built.
+this needs is not built. The one exception is stored backups that a business owner deleted, once every step of the
+check below is done.
 
 #### Check the venues' stored backups
 
@@ -226,7 +228,8 @@ SQL
 
 If it fails, nothing is changed: do not start the worker. Afterwards no earlier pass counts for the clean-up, even if
 you [switch the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release) later. A
-venue's expired copies stay until one of its copies passes a new check. Practice copies still go on their date.
+venue's expired copies stay until one of its copies passes a new check. Practice copies still go on their date,
+and copies that the restored database holds as ordered (`ordered_at`) go as soon as the worker runs.
 
 Until its newest copy passes, a venue with a copy over 24 hours old is in the daily email as needing a check. Expect
 one email that names nearly every venue. A venue with an older refused copy is also named as refused until a newer copy
@@ -262,14 +265,16 @@ Compare the names with Cloud's list, where the last part of each name is the `id
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud <<'SQL'
-SELECT c.id, p.id IS NOT NULL AS recorded, p.deleting, p.deleted_at
+SELECT c.id, p.captured_at, p.id IS NOT NULL AS recorded, p.deleting, p.ordered_at, p.deleted_at
 FROM backup_captures c LEFT JOIN backup_points p ON p.id = c.id
 WHERE c.venue_id = '<venue id>' ORDER BY c.created_at;
 SQL
 ```
 
 **If a command fails, or either `snapshots/` list says `None` or holds none of the venue's copies, stop and mark
-nothing:** the bucket is probably wrong. A copy marked by mistake disappears from the venue's page, and no email says so.
+nothing:** the bucket is probably wrong. The one exception, for an empty list only, is an owner who says they deleted
+every backup that Cloud's list shows. Then check both bucket names again, against `backup_locations` and the copy rule, and go on only if they are
+right. A copy marked by mistake disappears from the venue's page, and no email says so.
 A venue with no copies in Cloud's list has nothing to mark.
 
 1. **Find the files that Cloud forgot:** the file is there, and `recorded` is false or its `id` is not in the list.
@@ -286,16 +291,31 @@ A venue with no copies in Cloud's list has nothing to mark.
 
 2. **Mark as deleted the copies whose file is gone.** `recorded` is true, `deleted_at` is empty and neither
    place holds the file. Otherwise Cloud can offer a destroyed copy as the venue's newest. If one place still holds the file,
-   leave the record as it is.
+   leave the record as it is. If neither `snapshots/` list has it but Spain still lists `incoming/<id>`, a deletion stopped before its last
+   file: run the statement of step 3 instead of this one, and the backup worker removes that file too.
 
    ```bash
    target_cloud exec -T postgres psql -U cloud -d cloud -c "UPDATE backup_points SET deleting = true, deleted_at = clock_timestamp() WHERE id = '<id>' AND venue_id = '<venue id>' AND deleted_at IS NULL"
    ```
 
    It must answer `UPDATE 1`. With any other answer, stop: the `id` or the venue is wrong, or the record is already marked.
-3. **Repeat every deletion that a restaurant ordered** and that the restored database has forgotten or shows as
-   unfinished. Restaurants cannot order one yet, so today there is nothing to repeat. Whoever builds that must also
-   keep the orders outside this database, or a restore loses them.
+3. **Repeat every deletion that the business owner ordered** and that the restored database has forgotten. An order
+   it still holds (`ordered_at` has a date, `deleted_at` is empty) needs nothing: the backup worker finishes it. A finished
+   deletion that it has forgotten is one that step 2 marked, because its files are gone.
+
+   What is left is a deletion that was not finished. Such a copy would show as an ordinary backup again. Ask the owner
+   which backups they deleted since the database backup. The email about each deletion gives the number
+   and the time, not which backups, so compare the number with the copies that you marked or ordered in step 2, some
+   of which may have expired instead, and ask only about the rest. Match the answer by the backup's date, `captured_at`. For each one:
+
+   ```bash
+   target_cloud exec -T postgres psql -U cloud -d cloud -c "UPDATE backup_points SET deleting = true, ordered_at = clock_timestamp() WHERE id = '<id>' AND venue_id = '<venue id>' AND deleted_at IS NULL AND ordered_at IS NULL"
+   ```
+
+   It must answer `UPDATE 1`. With any other answer, stop: the `id` or the venue is wrong, or the copy is already
+   ordered or gone. **Check the `id` twice: once the backup worker runs, it destroys every file of this copy, and nobody can
+   bring them back.** This adds no line to the owner's history and sends no email. The mark of step 2 is not enough here: it
+   hides the copy and leaves its files.
 
 #### Open traffic
 

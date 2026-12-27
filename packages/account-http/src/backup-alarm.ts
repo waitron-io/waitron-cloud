@@ -5,23 +5,30 @@ import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
 const warnAboveBytes = 256 * 1024 * 1024;
-// backup_points_catalogue covers these conditions, so each venue reads only its kept copies.
+// backup_points_catalogue covers these conditions, so each venue reads only its kept and ordered copies.
 const kept = (alias: string) =>
   `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL`;
+// An ordered copy counts by its stored result: unlike monitoring's rule, a new checker must not alarm at once.
+const counted = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
+  AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL AND ${alias}.verification='verified')`;
+const sent = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
+  AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL)`;
+const newestIsLarge = (which: (alias: string) => string) =>
+  `(SELECT p.size FROM backup_points p WHERE ${which('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1`;
 // Age uses Cloud's own clock: captured_at comes from the box.
 const problems = `SELECT * FROM (
   SELECT l.venue_id AS "venueId",l.cleanup_due AS "dueDays",ARRAY(SELECT c.id FROM backup_captures c
       WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL ORDER BY c.created_at,c.id LIMIT 5) AS files,
     array_remove(CASE WHEN EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL) THEN ARRAY[
-    CASE WHEN (SELECT p.verification FROM backup_points p WHERE ${kept('p')} AND p.verification<>'pending'
+    CASE WHEN (SELECT p.verification FROM backup_points p WHERE ${counted('p')} AND p.verification<>'pending'
       ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
     CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_captures c ON c.id=p.id
       WHERE ${kept('p')} AND p.verification<>'failed' AND c.created_at<clock_timestamp()-interval '24 hours'
         AND (NOT EXISTS(SELECT 1 FROM backup_verification_policy WHERE id=1 AND release_ready)
-          OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${kept('n')} AND ${passed('n')}
+          OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${counted('n')} AND ${passed('n')}
             AND (n.captured_at,n.id)>(p.captured_at,p.id)))) THEN 'unchecked' END,
-    CASE WHEN (SELECT p.size FROM backup_points p WHERE ${kept('p')}
-      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1 THEN 'large' END] ELSE '{}' END
+    -- A small newest copy that its owner deleted must not bring back an older large one.
+    CASE WHEN ${newestIsLarge(kept)} AND ${newestIsLarge(sent)} THEN 'large' END] ELSE '{}' END
     -- A venue whose box was removed still has copies to clean up.
     || CASE WHEN l.cleanup_due IS NOT NULL THEN 'too_many_due' END
     || ARRAY(SELECT DISTINCT CASE COALESCE(j.last_error,'') WHEN '' THEN 'cleanup_not_run' WHEN 'attempts_exhausted' THEN 'operation_failed' ELSE j.last_error END
@@ -56,16 +63,16 @@ export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, 
   if (warned) logVenues(warned);
 }
 
-// Any copy that arrived counts, whatever its check said; the daily email covers refused ones. When the operator
-// was told, every kept copy was over three days old, so a newer one arrived since. The days restart with the
-// active key, made when the present box got its place. A box just back from a closure is in contact at once, so it
-// must also have renewed its Cloud key at least a day ago and two days after that last copy, which is then over
-// three days old.
+// Any copy that arrived counts, whatever its check said and even if its owner has deleted it; the daily email
+// covers refused ones. When the operator was told, every such copy was over three days old, so a newer one
+// arrived since. The days restart with the active key, made when the present box got its place. A box just back
+// from a closure is in contact at once, so it must also have renewed its Cloud key at least a day ago and two
+// days after that last copy, which is then over three days old.
 // stopped_told_at is compared outside the subqueries: after another server saves, PostgreSQL rereads only the
 // locked row.
 const arrived = "newest.at>l.stopped_told_at-interval '3 days'";
 const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRUE AS stopped FROM backup_locations l
-  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${kept('p')}) newest
+  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${sent('p')}) newest
   CROSS JOIN LATERAL (SELECT GREATEST(newest.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
     WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
   WHERE ${arrived} OR (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {transaction} from '@waitron-cloud/registration';
-import {snapshotVenueSql,type BackupCatalogue} from './catalogue.ts';
+import {snapshotVenueSql,startRetention,type BackupCatalogue} from './catalogue.ts';
 import {isBackupCancellation} from './cancellation.ts';
 import type {DataRestoreVerifier} from './container-verifier.ts';
 import {lockVerificationPolicy} from './verification-admission.ts';
@@ -69,16 +69,21 @@ export class BackupWorker {
   }
   return true;
  }
- /** One stuck copy never holds up the others; a place that does not answer ends the pass. */
+ /** Orders go first. One stuck copy never holds up the others. A wrong clock or an unknown second place ends the pass; a place
+     that refuses or does not answer ends routine clean-up only. */
  async #cleanUp(job:Job,signal:AbortSignal){
-  const skip:string[]=[],end=Date.now()+60000;let failed:unknown;
+  const skip:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
   const fence=(client:PoolClient)=>this.#fence(client,job);
   while(!signal.aborted&&Date.now()<end){
-   try{if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;}
+   try{
+    if(orders){if(!await this.#catalogue.destroyOrdered(job.venue_id,fence,skip))orders=false;continue;}
+    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
+   }
    catch(error){
     failed??=error;
-    const {copyId}=error as {copyId?:string};
-    if(!copyId||!cleanupReason(error).startsWith('copy_'))break;
+    const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
+    // Storage may refuse or fail one ordered copy alone; routine clean-up takes either to mean the whole place.
+    if(!copyId||!(reason.startsWith('copy_')||orders&&['storage_refused','operation_failed'].includes(reason)))break;
     skip.push(copyId);
    }
   }
@@ -110,7 +115,7 @@ function cleanupReason(error:unknown){
 export async function allowCleanup(pool:Pool,venueId:string,days:number){
  return transaction(pool,async client=>{
   const allowed=await client.query('UPDATE backup_locations SET cleanup_allowed=$2,cleanup_due=NULL WHERE venue_id=$1 AND cleanup_due=$2',[venueId,days]);
-  if(allowed.rowCount)await client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'",[venueId]);
+  if(allowed.rowCount)await startRetention(client,venueId);
   return !!allowed.rowCount;
  });
 }
