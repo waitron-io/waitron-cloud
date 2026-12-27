@@ -57,7 +57,7 @@ async function waitFor<T>(read:()=>Promise<T>,milliseconds=10_000):Promise<T>{
  for(;;)try{return await read();}catch(error){if(Date.now()>until)throw error;await delay(20);}
 }
 /** The real gateway program, with stand-ins for the network commands. No box or sharing check can be reached. */
-async function program(t:TestContext,saved?:string|'folder'){
+async function program(t:TestContext,saved?:string|'folder',busyPort?:number){
  const root=await mkdtemp(join(tmpdir(),'cloud-contacts-')),state=join(root,'state'),bin=join(root,'bin'),file=join(state,'contacts.json'),input=join(root,'manifest.json');
  for(const folder of [state,bin,...(saved==='folder'?[file]:[])])await mkdir(folder);
  if(saved!==undefined&&saved!=='folder')await writeFile(file,saved);
@@ -71,7 +71,7 @@ async function program(t:TestContext,saved?:string|'folder'){
  const port=(free.address() as {port:number}).port;free.close();await once(free,'close');
  let output='';
  const gateway:ChildProcess=spawn(process.execPath,['--import',new URL('./fixtures/gateway-machine.ts',import.meta.url).href,fileURLToPath(new URL('../src/gateway-cli.ts',import.meta.url))],{stdio:['ignore','pipe','pipe'],
-  env:{PATH:bin+':'+process.env.PATH,NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1',TEST_GATE_PORT:String(port),GATEWAY_FIXTURE_ROOT:root,GATEWAY_STATE_DIR:state,GATEWAY_MANIFEST:input,GATEWAY_PUBLIC_CERTIFICATES:join(root,'certificates'),GATEWAY_CELL_ID:cellId,GATEWAY_TRUST_KEY:join(root,'issuer.pem'),GATEWAY_WIREGUARD_KEY:join(root,'wg.key'),GATEWAY_BOT_KEY:join(root,'bot.key')}});
+  env:{...(busyPort?{TEST_BUSY_PORT:String(busyPort),GATEWAY_PROXY_SOURCE:'127.0.0.1'}:{}),PATH:bin+':'+process.env.PATH,NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1',TEST_GATE_PORT:String(port),GATEWAY_FIXTURE_ROOT:root,GATEWAY_STATE_DIR:state,GATEWAY_MANIFEST:input,GATEWAY_PUBLIC_CERTIFICATES:join(root,'certificates'),GATEWAY_CELL_ID:cellId,GATEWAY_TRUST_KEY:join(root,'issuer.pem'),GATEWAY_WIREGUARD_KEY:join(root,'wg.key'),GATEWAY_BOT_KEY:join(root,'bot.key')}});
  for(const stream of [gateway.stdout!,gateway.stderr!])stream.on('data',chunk=>{output+=chunk;});
  t.after(async()=>{
   const gone=async()=>assert.ok(gateway.exitCode!==null||gateway.signalCode!==null);
@@ -81,8 +81,8 @@ async function program(t:TestContext,saved?:string|'folder'){
  const status=async()=>JSON.parse(await readFile(join(state,'status.json'),'utf8')) as {ready:boolean;sequence:number};
  const applied=(sequence:number)=>waitFor(async()=>{const now=await status();assert.ok(now.ready&&now.sequence===sequence,output);});
  await applied(1);
- const page=(host='sol.example.test',path='/_order/collect')=>new Promise<string>((resolve,reject)=>{
-  request({host:'127.0.0.1',port,path,headers:{host,accept:'text/html','x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
+ const page=(host='sol.example.test',path='/_order/collect',target=port)=>new Promise<string>((resolve,reject)=>{
+  request({host:'127.0.0.1',port:target,path,headers:{host,accept:'text/html','x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
    let body='';response.on('data',chunk=>{body+=chunk;}).on('end',()=>resolve(response.statusCode+body)).on('error',reject);
   }).on('error',reject).end();
  });
@@ -125,4 +125,12 @@ test('the gateway shows the same menu card after withdrawal and after a silent r
  await gateway.publish(4,[{...printed,installationId:randomUUID()}]);await gateway.applied(4);
  assert.equal(await selectors(),1);
  assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
+});
+
+test('the gateway program serves the busy port and reports the guest route on its tick',async t=>{
+ const free=createServer().listen(0,'127.0.0.1');await once(free,'listening');
+ const port=(free.address() as {port:number}).port;free.close();await once(free,'close');
+ const gateway=await program(t,undefined,port);
+ assert.match(await gateway.page(solRoute.publicHostname,'/',port),/^503.*Too many people/);
+ await waitFor(async()=>assert.ok(gateway.output().includes('/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/')));
 });

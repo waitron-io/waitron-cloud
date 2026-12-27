@@ -434,7 +434,7 @@ shows it with the reasons for a menu block, and leaves it out when the setting i
 malformed value stops the service at start. The [menu block command](../../docs/menu-blocks.md),
 run in the account container, refuses to block without it. The same command uses
 `CLOUD_OPERATOR_ACCOUNT_ID` to choose who is told when an owner's email cannot be delivered. The
-report and contact forms use it the same way. It also receives the
+report and contact forms use it the same way. It also receives guest gateway capacity warnings and the
 [backup problems emails](../../docs/authenticated-captures.md#get-told-about-backup-problems).
 
 `CLOUD_CONTACT_EMAIL` also turns on the public `/report` and `/contact` pages and receives what is

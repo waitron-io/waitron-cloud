@@ -244,7 +244,14 @@ export function validAutomaticNotice(message:AccountNotification):message is Aut
       &&(item.environment==='production'||item.environment==='test')&&typeof item.code==='string'
       &&item.code.length<=128&&/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(item.code));
 }
-export type OperatorWarning=AutomaticNotice|BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
+interface GatewayNotice extends AccountNotification {accountId:string;event:'gateway_full';venueId:string;venueName:string|null;at:string}
+export function validGatewayNotice(message:AccountNotification):message is GatewayNotice{
+ const {accountId,event,venueId,venueName,at}=message as GatewayNotice;
+ return event==='gateway_full'&&typeof accountId==='string'&&noticeId.test(accountId)&&typeof venueId==='string'&&noticeId.test(venueId)
+  &&(venueName===null||typeof venueName==='string'&&venueName.length<=320)
+  &&typeof at==='string'&&Number.isFinite(Date.parse(at))&&new Date(at).toISOString()===at;
+}
+export type OperatorWarning=GatewayNotice|AutomaticNotice|BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {
-  return validAutomaticNotice(message)||validBackupAlarmNotice(message)||validBackupTransferNotice(message)||validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
+  return validGatewayNotice(message)||validAutomaticNotice(message)||validBackupAlarmNotice(message)||validBackupTransferNotice(message)||validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
 }

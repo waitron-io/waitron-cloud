@@ -4636,6 +4636,10 @@ seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud g
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
 page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.
 
+### When the guest gateway is full
+
+At the one-host proxy's 400-connection limit, up to 16 more connections (four per address) can receive a busy reply for an active guest name. Further connections can close before the browser gets an answer. These replies never reach the box. A menu readiness check (`HEAD`) gets 429 without triggering a guest alert. On the guest-only gateway, pages including ordering pages get a 503 with a **Try again** button. Requests under `/_order/api/` get `429 limit.reached` with `Retry-After: 10`. The usual retry rules above apply. **Try again** reloads the same page, including its language and payment fragment, when scripts are enabled.
+
 ### When the box cannot be reached
 
 When a Waitron-issued `v-<venue ID>` address loses its route on a production menu gateway, that gateway remembers
@@ -4644,7 +4648,7 @@ and no current route, menu pages including `/` get a 503 with a button to retry 
 Ordering pages get the ordering card without contact details. Order API requests get
 `503 venue.unavailable`. These replies use neither a saved menu nor a connection to a box.
 
-With a current route, whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
+Except for the busy reply above, with a current route, whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
 name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, whichever the
 browser prefers, as on Cloud's "Venue unavailable" page. A browser asking for Catalan, Galician or Basque counts as asking for Spanish, and
 one that asks for none of these gets English. It also appears when the box answers badly, and when Cloud's own sharing check is down, still

@@ -224,6 +224,7 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   assert.equal(gateway.ports.length, 1);
   assert.equal(worker.ports, undefined);
   assert.equal(gateway.networks.private.ipv4_address, '10.79.0.4');
+  assert.equal(gateway.networks.private.ipv4_address, guestMenuAuthority.gateway);
   assert.deepEqual(gateway.environment, {NODE_ENV: 'production', GATEWAY_PRODUCTION_GUEST_MENU: '1',
     GATEWAY_COLLECTION_LIMIT: '60', GATEWAY_CELL_ID: settings.CLOUD_GATEWAY_CELL_ID, GATEWAY_SUBNET: '7',
     GATEWAY_PROXY_SOURCE: proxy.networks.private.ipv4_address, GATEWAY_TRUST_KEY: '/keys/issuer.pem',

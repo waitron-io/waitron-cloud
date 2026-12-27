@@ -76,13 +76,23 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
  return rowCount===1;
 }
 
-export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,production?:string|CustomerMenuCells,namedTestBox?:NamedTestBox){
+export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,production?:string|CustomerMenuCells,namedTestBox?:NamedTestBox,
+ busy?:{source:string;notify:(pool:Pool,placement:{venueId:string;installationId:string;cell:string;host:string},at:string)=>Promise<number>}){
+ const alerts=busy&&new Pool({...database,max:1,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
+ alerts?.on('error',()=>console.error('Gateway notice database connection failed'));
  const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  pool.on('error',()=>console.error('Guest menu authority database connection failed'));
  const server=createServer({maxHeaderSize:8192,headersTimeout:1000,requestTimeout:1000,connectionsCheckingInterval:100},async(req,res)=>{
   const path=/^\/guest-menu\/([^/]+)(?:\/([^/]+)(?:\/([^/]+)\/([^/]+))?)?$/.exec(req.url??'');
   const id=path?.[1],installationId=path?.[2],cellId=path?.[3],hostname=path?.[4];
   let status=404;
+  if(req.method==='POST'&&busy&&alerts&&req.socket.remoteAddress===busy.source){
+   const [,kind,venueId,installationId,cell,host,at,extra]=(req.url??'').split('/');
+   if(kind==='busy'&&isUuid(venueId)&&isUuid(installationId)&&isUuid(cell)&&isHostname(host)&&at&&extra===undefined
+    &&Number.isFinite(Date.parse(at))&&new Date(at).toISOString()===at){
+    try{status=await busy.notify(alerts,{venueId,installationId,cell,host},at);}catch{status=503;}
+   }
+  }
   if(req.method==='GET'&&isUuid(id)){
    // The dedicated pool bounds the number of queries and the time spent waiting for a connection.
    try{
@@ -107,7 +117,7 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
    server.listen(port,host,()=>{server.removeListener('error',reject);resolve();});
   });
  }catch(error){
-  await pool.end();
+  await Promise.all([pool.end(),alerts?.end()]);
   throw error;
  }
  const address=server.address();
@@ -117,6 +127,6 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
    await new Promise<void>((resolve,reject)=>{
     server.close(error=>error?reject(error):resolve());server.closeAllConnections();
    });
-  }finally{await pool.end();}
+  }finally{await Promise.all([pool.end(),alerts?.end()]);}
  }};
 }

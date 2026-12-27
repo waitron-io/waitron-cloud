@@ -6,7 +6,7 @@ export const guestConnections=400;
 const staffConnectionsPerVenue=80;
 // A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
 const requestsPerConnection=4,requestsPerAddress=250;
-export const guestMenuAuthority={host:'10.79.0.3',port:3445};
+export const guestMenuAuthority={host:'10.79.0.3',port:3445,gateway:'10.79.0.4'};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;retryNames?:string[];hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
@@ -42,6 +42,8 @@ function validate(routes:GatewayRoute[]){
 export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const alpnPort=o.alpnPort??gatewayAlpnPort,ports=[o.port,o.publicTlsPort,o.gatePort,alpnPort];
  const hosted=o.hostedStaff;
+ const busy=o.proxySource&&o.guestOnly&&routes.length;
+ if(busy)ports.push(8446,8081);
  if(hosted&&(o.traffic||o.guestOnly||!isHostedStaffRoute(hosted)))throw new Error('invalid_gateway_options');
  validate(routes);if(!ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535)||new Set(ports).size!==ports.length||!/^\/[A-Za-z0-9_/-]+$/.test(o.certificateDirectory))throw new Error('invalid_gateway_options');
  if(o.traffic)validateTrafficRenderOptions(o.traffic);
@@ -110,7 +112,23 @@ backend acme_alpn
   server alpn 127.0.0.1:${alpnPort} maxconn 16
 backend public_tls
   server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn ${guestConnections}
-frontend public_https
+${busy?`frontend busy_guest
+  bind :8446 ssl crt ${o.certificateDirectory} strict-sni
+  mode http
+  timeout client 3s
+  timeout http-request 3s
+  tcp-request connection reject unless { src ${o.proxySource} }
+  tcp-request connection expect-proxy layer4
+${routes.map(r=>'  acl busy_name ssl_fc_sni -m str '+r.publicHostname).join('\n')}
+  tcp-request content reject unless busy_name
+  http-request set-header X-Waitron-SNI %[ssl_fc_sni]
+  option httpclose
+  default_backend busy_answer
+backend busy_answer
+  mode http
+  timeout server 3s
+  server busy 127.0.0.1:8081
+`:''}frontend public_https
   bind 127.0.0.1:${o.publicTlsPort} accept-proxy ssl crt ${o.certificateDirectory} strict-sni
   mode http
   timeout http-request 10s
