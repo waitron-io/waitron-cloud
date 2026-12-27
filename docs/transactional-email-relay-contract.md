@@ -98,7 +98,7 @@ settings separately. An invitation shows the six digits as a temporary
 password. You can enter it on your till or in **Password** at the linked Dashboard
 address. You can ignore an unexpected invitation. The password reset
 email also labels the six digits as a temporary password and names the Dashboard’s
-**Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
+**Password** field. Code expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till and never links to the Dashboard.
 
 Cloud leaves the venue’s privacy link out of code emails because it cannot verify that address.
@@ -224,7 +224,18 @@ Every code is a string of six ASCII digits, including any leading zero.
 | `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin` and `greetingName`. The earlier code or action deadline controls delivery. |
 
 A new `invitation` or `password_reset` with the older link `token` returns
-`400 invalid_message`. One already waiting is still sent.
+`400 invalid_message`. Cloud still recognises a signed repeat of an earlier request.
+The worker refuses a queued link without sending it and records `failed` with reason `refused`.
+
+**Before deploying this release**, wait until the following count is zero.
+The encrypted payload hides whether an email contains a link, so this check
+includes codes too. New requests expire within a day of issue
+([`relay-messages.ts`](../packages/registration/src/relay-messages.ts)).
+
+```sql
+SELECT count(*) FROM relay_messages
+WHERE class IN ('invitation', 'password_reset') AND state IN ('queued', 'sending');
+```
 
 For emails with a greeting, put the venue in `displayName` and the person in `greetingName`.
 Use a nonblank name on one line, up to 80 Unicode code points, without angle brackets

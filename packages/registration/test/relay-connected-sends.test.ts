@@ -139,7 +139,7 @@ test('a replaced box gets no new hourly allowance, and another restaurant keeps 
  assert.equal((await a.submit(other,a.mail(other))).created,true);
 });
 
-test('an email waiting in release 134 answers and is sent under its old number, with no monthly record',async t=>{
+test('a link waiting in release 134 answers under its old number but is refused, with no monthly record',async t=>{
  const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
  await box.cancel((await box.submit()).messageId);
@@ -169,8 +169,12 @@ test('an email waiting in release 134 answers and is sent under its old number, 
  await assert.rejects(a.submit(box,a.mail(box,{grantId:waiting.grantId})),refused);
  assert.equal((await a.submit(box,a.mail(box))).created,true);
  assert.equal(await a.work(),true);
- assert.equal((await f.row(waiting.messageId)).state,'accepted');
- assert.ok((await inbox(waiting)).Text.includes(waiting.token));
+ const response=await fetch(process.env.MAILPIT_TEST_URL+'/api/v1/search?query='+encodeURIComponent('to:'+waiting.recipient));
+ assert.equal(response.status,200);
+ assert.equal((await response.json() as {messages_count:number}).messages_count,0);
+ const stopped=await f.row(waiting.messageId);
+ assert.equal(stopped.state,'failed');
+ assert.equal(stopped.reason,'refused');
 });
 
 test('a restaurant at its hourly limit in release 134 is still refused after the upgrade, its boxes counted together',async t=>{

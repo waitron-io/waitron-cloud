@@ -185,7 +185,8 @@ export class RelayWorker {
     WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3
     AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()`,[...key(candidate),candidate.claim_id])).rows[0]?.payload;
    if(payload)try{
-    const opened=this.#payload!.open({...candidate,payload});relayTemplate(opened);
+    const opened=this.#payload!.open({...candidate,payload});
+    if(!('token' in opened))relayTemplate(opened);
     if(opened.messageId===candidate.message_id&&opened.grantId===candidate.grant_id&&
       opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class&&paidRelayMessage(opened)===paid)content=opened;
    }catch{/* The queue row is checked again before settling unreadable payloads. */}
@@ -208,7 +209,7 @@ export class RelayWorker {
    if(row.attempts>=8){await this.#terminal(c,row,'failed','refused');return;}
    await assertLegacySuppressionKeys(c,this.#suppression);
    if(!content){await this.#terminal(c,row,'failed','payload_unavailable');return;}
-   if(await legacyRecipientIsSuppressed(c,content.recipient,this.#suppression)){await this.#terminal(c,row,'failed','refused');return;}
+   if('token' in content||await legacyRecipientIsSuppressed(c,content.recipient,this.#suppression)){await this.#terminal(c,row,'failed','refused');return;}
    let sender:RelaySender|undefined;
    let senderIdentityArn:string|undefined;
    if(this.#planMode==='test-venue-levels'){

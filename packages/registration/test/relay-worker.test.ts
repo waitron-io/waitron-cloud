@@ -373,7 +373,7 @@ test('the worker sends version 2 account, box and certificate notices through lo
  assert.equal(s.captured.length,3);
 });
 
-test('migrations 081 and 082 preserve and deliver a version 1 message already queued on schema 080',async t=>{
+test('migrations 081 and 082 preserve a link queued on schema 080 but the worker refuses delivery',async t=>{
  const release=await migrationRelease(80);t.after(()=>release.close());
  const f=await fixture(release);t.after(()=>f.close());
  const s=await smtp(t),v=await f.venue(),body=await v.submit();
@@ -393,10 +393,10 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  assert.equal(replay.created,false);assert.equal(replay.status.state,'queued');
  assert.deepEqual((await f.pool.query('SELECT paid FROM relay_reservations')).rows,[{paid:false}]);
  assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);
- assert.equal((await f.row(body.messageId)).state,'accepted');
- assert.equal(s.captured.length,1);
- const raw=readable(s.captured[0]!);
- for(const part of ['https://manage.example.test/manage/account?',body.token,'purpose=password_reset'])assert.ok(raw.includes(part),part);
+ assert.equal(s.captured.length,0);
+ const stopped=await f.row(body.messageId);
+ assert.equal(stopped.state,'failed');
+ assert.equal(stopped.reason,'refused');
 });
 
 test('the paid relay migration reserves invoice and report kinds while signed submit refuses incomplete facts',async t=>{

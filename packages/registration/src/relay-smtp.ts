@@ -1,7 +1,7 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {ACCOUNT_EMAIL_WORDS,accountEmail,certificateReminderEmail,mailLanguage,mailWords,renderEmail,renderNotice} from '@waitron-io/ui-core/email';
+import {accountEmail,certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
@@ -53,21 +53,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   }
   return relayStaffNotice(body);
  }
- if(body.version!==1)throw new Error('relay_unavailable');
- if('token' in body){
-  const {locale:language,timeZone,displayName:sender}=body;
-  const copy=mailWords(ACCOUNT_EMAIL_WORDS,mailLanguage(language));
-  const invitation=body.class==='invitation';
-  const subject=invitation?copy.invitationSubject:copy.resetSubject;
-  const link=new URL('/manage/account',origin);
-  link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();
-  link.hash=new URLSearchParams({email:body.recipient}).toString();
-  const date=new Intl.DateTimeFormat(language,{
-   timeZone,day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short',
-  }).formatToParts(new Date(body.expiresAt)).map(part=>part.type==='timeZoneName'?'('+part.value+')':part.value).join('').replaceAll(',', '');
-  return {subject,...renderEmail(WAITRON_DEFAULTS,{sender,language,title:subject,body:copy.codeExpiry(date),
-   action:{label:subject,url:link.href},...(invitation?{notice:[copy.ignore]}:{})})};
- }
+ if(body.version!==1||'token' in body)throw new Error('relay_unavailable');
  const options={timeZone:body.timeZone,...(body.greetingName&&{sender:body.displayName})};
  const account={locale:body.locale,displayName:body.greetingName??body.displayName,code:body.code};
  if(body.class==='password_reset'&&('dashboardOrigin' in body||'purpose' in body)){

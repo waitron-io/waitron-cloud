@@ -211,28 +211,12 @@ for (const [locale, invitation, reset] of [
     }
     assert.throws(() => relayTemplate({...body, managementOrigin: 'https://other.example.test'}));
   });
-  test(`queued account links keep the verified address, action and deadline in ${locale}`, () => {
-    const token = 'A'.repeat(43);
-    for (const [kind, title] of [['invitation', invitation], ['password_reset', reset]] as const) {
-      const body = relayBody(JSON.stringify({...common, locale, version: 1, class: kind, token}), true);
-      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test', linkOrigin: 'https://box.example.test'});
-      const url = `https://box.example.test/manage/account?token=${token}&purpose=${kind}#email=old%40example.test`;
-      assert.equal(mail.subject, title);
-      assert.ok(mail.text.includes(url));
-      assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
-      assert.ok(mail.html.includes(`href="${url.replace('&', '&amp;')}"`));
-      for (const part of [mail.text, mail.html]) assert.match(part, /2026 20:15 [(]GMT-5[)]/);
-    }
-  });
 }
 
-test('link invitations show the zone at the deadline and can be ignored', () => {
-  for (const [month, zone] of [['01', 'CET'], ['07', 'CEST']]) {
-    const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, timeZone: 'Europe/Madrid',
-      class: 'invitation', token: 'A'.repeat(43), expiresAt: '2026-'+month+'-02T01:15:00.000Z'}), true);
-    const {text} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-    assert.ok(text.includes('(' + zone + ')'));
-    assert.match(text, /puedes ignorarlo/);
+test('the renderer refuses queued invitation and reset links', () => {
+  for (const kind of ['invitation', 'password_reset']) {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, class: kind, token: 'A'.repeat(43)}), true);
+    assert.throws(() => relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), /relay_unavailable/);
   }
 });
 
