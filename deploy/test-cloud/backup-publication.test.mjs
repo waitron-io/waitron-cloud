@@ -119,6 +119,11 @@ test('signed publication retries an interrupted retained copy through real TLS a
  const started=performance.now(), interrupted=await submit('backup-publish',metadata);firstMs=Math.round(performance.now()-started);
  assert.equal(interrupted.status,503);assert.equal(copied,true,'the first request must complete the retained PUT before its reply is lost');
  assert.deepEqual((await db.pool.query('SELECT id FROM backup_points')).rows,[]);
+ if(bytes<=4*MiB){
+  const mismatch=await submit('backup-publish',{...metadata,digest:'0'.repeat(64)});
+  assert.equal(mismatch.status,409,JSON.stringify(mismatch.body));
+  assert.deepEqual(mismatch.body,{error:'object_mismatch'});
+ }
  operations.length=0;
  const retryStarted=performance.now(), retried=await submit('backup-publish',metadata);retryMs=Math.round(performance.now()-retryStarted);
  assert.equal(retried.status,200,JSON.stringify(retried.body));
