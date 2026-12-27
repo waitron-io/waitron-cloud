@@ -62,3 +62,26 @@ test('private socket refuses a replacement socket even with the same owner and m
  })();}));path=f.path;
  await assert.rejects(read(path),/^Error: traffic_socket_unavailable$/);
 });
+
+test('only fresh refusal counts warn, 319 is quiet and 320 warns',async t=>{
+ let open=2,active=319,retired=false;
+ const commands:string[]=[],warnings:string[]=[];
+ const {path}=await fixture(t,socket=>socket.once('data',data=>{
+  commands.push(data.toString());
+  socket.end('0x1: key=open use=0 conn_cnt='+open+' conn_cur=0\n0x2: key=active use=1 conn_cnt=500 conn_cur='+active+'\n');
+ }));
+ assert.equal(typeof api.connectionWarnings,'function');
+ const sample=api.connectionWarnings(path,()=>!retired,(limit:string)=>warnings.push(limit));
+ await Promise.all([sample(),sample()]);
+ assert.deepEqual(commands,['show table guest_limits\n']);
+ assert.deepEqual(warnings,['open-2']);
+ await sample();assert.deepEqual(warnings,['open-2']);
+ open=5;active=320;await sample();
+ assert.deepEqual(warnings,['open-2','open-3','early-320']);
+ retired=true;open=6;active=321;await sample();
+ assert.equal(warnings.length,3);
+ const next=api.connectionWarnings(path,()=>true,(limit:string)=>warnings.push(limit));
+ await chmod(path,0o666);await next();assert.equal(warnings.length,3);
+ await chmod(path,0o600);await next();
+ assert.deepEqual(warnings.slice(3),['open-6','early-321']);
+});

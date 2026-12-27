@@ -7,7 +7,7 @@ const staffConnectionsPerVenue=80;
 // A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
 const requestsPerConnection=4,requestsPerAddress=250;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445,gateway:'10.79.0.4'};
-interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;retryNames?:string[];hostedStaff?:HostedStaffRoute}
+interface HaproxyOptions {limitSocket?:string;alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;retryNames?:string[];hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
  if(value==='0')return false;
@@ -43,6 +43,8 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const alpnPort=o.alpnPort??gatewayAlpnPort,ports=[o.port,o.publicTlsPort,o.gatePort,alpnPort];
  const hosted=o.hostedStaff;
  const busy=o.proxySource&&o.guestOnly&&routes.length;
+ const socket=o.limitSocket;
+ if(socket!==undefined&&(!busy||o.traffic||socket.length>100||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.sock$/.test(socket)))throw new Error('invalid_gateway_options');
  if(busy)ports.push(8446,8081);
  if(hosted&&(o.traffic||o.guestOnly||!isHostedStaffRoute(hosted)))throw new Error('invalid_gateway_options');
  validate(routes);if(!ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535)||new Set(ports).size!==ports.length||!/^\/[A-Za-z0-9_/-]+$/.test(o.certificateDirectory))throw new Error('invalid_gateway_options');
@@ -89,7 +91,7 @@ backend ${name(r,kind,'public')}
   hard-stop-after 5s
   tune.h2.fe.max-concurrent-streams ${requestsPerConnection}
   log stdout format raw local0
-${o.traffic?`  stats socket ${o.traffic.socket} mode 600 level operator\n`:''}defaults
+${o.traffic?`  stats socket ${o.traffic.socket} mode 600 level operator\n`:socket?`  stats socket ${socket} mode 600 level operator\n`:''}defaults
   mode tcp
   timeout connect 3s
   timeout client 60s
@@ -98,8 +100,8 @@ frontend ingress
   bind :${o.port}
   stick-table type ipv6 size 10000 expire 1m store conn_cur,conn_rate(10s)
 ${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxySource} }\n`:''}  tcp-request ${sourcePhase} track-sc0 src,ipmask(32,64)
-  tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 200 }
-  tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 400 }
+${socket?'  tcp-request session track-sc2 str(open) table guest_limits if { sc0_conn_cur gt 200 }\n':''}  tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 200 }
+${socket?'  tcp-request session track-sc2 str(burst) table guest_limits if { sc0_conn_rate gt 400 }\n':''}  tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 400 }
   tcp-request inspect-delay 5s
 ${staffLimits}${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
 ${o.traffic?`  acl traffic_operational src ${o.traffic.operationalSources.join(' ')}\n`:''}  use_backend acme_alpn if { req.ssl_alpn -m str acme-tls/1 }
@@ -110,8 +112,8 @@ backend denied
 backend acme_alpn
   timeout server 3s
   server alpn 127.0.0.1:${alpnPort} maxconn 16
-backend public_tls
-  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn ${guestConnections}
+${socket?'backend guest_limits\n  stick-table type string size 3 store conn_cnt,conn_cur\n':''}backend public_tls
+${socket?'  tcp-request content track-sc2 str(active) table guest_limits\n':''}  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn ${guestConnections}
 ${busy?`frontend busy_guest
   bind :8446 ssl crt ${o.certificateDirectory} strict-sni
   mode http

@@ -27,7 +27,7 @@ function throughFront(address:string){
 }
 
 /** The rendered proxy in front of a stand-in gate, which answers once it has the whole request. */
-async function start(t:TestContext,front=false,staff=false,metered=false){
+async function start(t:TestContext,front=false,staff=false,metered=false,scaled=false){
  const root=await mkdtemp(join(tmpdir(),'one-address-')),sessions:ClientHttp2Session[]=[],streams:ClientHttp2Stream[]=[];
  let proxy:ChildProcess|undefined;
  const gate:Server=createServer((req,res)=>{req.resume();req.once('end',()=>setTimeout(()=>res.end(req.url==='/photo'?photo:'ok'),20));});
@@ -43,7 +43,7 @@ async function start(t:TestContext,front=false,staff=false,metered=false){
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname,second.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,...(metered?{traffic:{socket:join(root,'proxy.sock'),operationalSources:['127.0.0.3']}}:{}),retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replaceAll(route.address+':443','127.0.0.1:9443').replaceAll(second.address+':443','127.0.0.1:9443'));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,limitSocket:front&&!staff?join(root,'limits.sock'):undefined,...(metered?{traffic:{socket:join(root,'proxy.sock'),operationalSources:['127.0.0.3']}}:{}),retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replaceAll('gt 200',scaled?'gt 2':'gt 200').replaceAll('gt 400',scaled?'gt 3':'gt 400').replaceAll(route.address+':443','127.0.0.1:9443').replaceAll(second.address+':443','127.0.0.1:9443'));
  if(staff){
   const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca},socket=>{
    socket.on('error',()=>{});
@@ -246,10 +246,15 @@ test('a full gateway answers guests separately and leaves the portal and existin
   try{assert.match(await read(await open(withdrawn),'en','/',withdrawn),/200 OK/);break;}
   catch(e){if(i===30)throw e;await delay(50);}
  }
- const a=await open(),b=await open();
+ const {readTrafficSocket}=await import('../../src/traffic-socket.ts');
+ const active=()=>readTrafficSocket(join(root,'limits.sock'),true);
+ const a=await open();
+ assert.match(await active(),/key=active .*conn_cur=1\b/);
+ const b=await open();
  const check=await read(await open(),'en','/',hostname,'HEAD');
  assert.deepEqual([check.split(' ')[1],notices.length],['429',0]);
  const english=await read(await open());
+ assert.match(await active(),/key=active .*conn_cur=2\b/);
  assert.match(english,/503 Service Unavailable/);assert.match(english,/Too many people/);
  assert.match(english,/x-content-type-options: nosniff/i);assert.match(english,/referrer-policy: no-referrer/i);
  assert.match(english,/cache-control: no-store/i);
@@ -307,4 +312,32 @@ test('the first guest turned away reaches the account service without sending gu
  busy.record(route,now,'checks');await busy.flush();
  busy.record(second,now,'menus');await busy.flush();await busy.flush();
  assert.deepEqual(reports.slice(3).sort(),[first+'/checks',first+'/checks','POST /busy/'+[second.venueId,second.installationId,cell,second.publicHostname,now,'menus'].join('/')].sort());
+});
+
+test('each refusal counts once, with open connections taking precedence over starts',async t=>{
+ const {root,open,ask}=await start(t,true,false,false,true);
+ const visitor=(i:number)=>open(network+i.toString(16).padStart(16,'0'));
+ const first=visitor(1);
+ assert.equal(await ask(first,'/menu'),200);
+ assert.equal(await ask(visitor(2),'/menu'),200);
+ const rejected=(i:number)=>new Promise<boolean>(resolve=>{
+  const session=visitor(i);session.once('connect',()=>resolve(false));session.once('close',()=>resolve(true));
+ });
+ assert.equal(await rejected(3),true);
+ assert.equal(await rejected(4),true);
+ first.destroy();
+ const {readTrafficSocket}=await import('../../src/traffic-socket.ts');
+ const table=()=>readTrafficSocket(join(root,'limits.sock'),true);
+ await assertEventually();
+ async function assertEventually(){
+  for(let i=0;i<50;i++){
+   if(/key=active .*conn_cur=1\b/.test(await table()))return;
+   await delay(20);
+  }
+  assert.fail(await table());
+ }
+ assert.equal(await rejected(5),true);
+ const counts=await table();
+ assert.match(counts,/key=open .*conn_cnt=2\b/);
+ assert.match(counts,/key=burst .*conn_cnt=1\b/);
 });
