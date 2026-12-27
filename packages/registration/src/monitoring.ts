@@ -16,11 +16,11 @@ export class MonitorWorker {
   this.#quietSeconds=options.quietSeconds;this.#reminderSeconds=options.reminderSeconds;
  }
  async schedule(ready=false){
-  if(this.#silentBoxAlerts)await this.#pool.query(`INSERT INTO cloud_listening(id,listening_since,checked_at)
-   VALUES(true,CASE WHEN $1 THEN statement_timestamp() END,statement_timestamp())
+  if(this.#silentBoxAlerts&&ready)await this.#pool.query(`INSERT INTO cloud_listening(id,listening_since,checked_at)
+   VALUES(true,statement_timestamp(),statement_timestamp())
    ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,
-   listening_since=CASE WHEN $1 AND cloud_listening.checked_at>=excluded.checked_at-interval '10 minutes'
-    THEN coalesce(cloud_listening.listening_since,excluded.listening_since) ELSE excluded.listening_since END`,[ready]);
+   listening_since=CASE WHEN cloud_listening.checked_at>=excluded.checked_at-interval '10 minutes'
+    THEN cloud_listening.listening_since ELSE excluded.listening_since END`);
   // An older database without venue kinds still follows the test alert rules.
   const result=await this.#pool.query(`INSERT INTO venue_monitors(venue_id)
    SELECT i.venue_id FROM installations i JOIN venues v ON v.id=i.venue_id

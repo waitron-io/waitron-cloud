@@ -24,8 +24,9 @@ three days away, that gap can delay warnings to 74 hours for the next fortnight.
 
 The wait starts at the later of last contact and the start of uninterrupted Cloud
 checks. With warnings enabled, the monitor checks the public HTTPS address in
-`CLOUD_PORTAL_ORIGIN` at `/api/health/ready` each minute. A failed check or a break
-of more than ten minutes starts a fresh wait at the next successful check. This
+`CLOUD_PORTAL_ORIGIN` at `/api/health/ready` each minute. Only successful checks count.
+A gap of more than ten minutes between successes restarts the wait. Shorter
+outages count towards silence. This
 tests the public readiness page. It can miss a failure specific to box calls.
 
 The monitor still checks each restaurant every minute. After two hours it reads
@@ -47,9 +48,9 @@ warning per silence, with the last contact in Madrid time. If contact returns be
 delivery, the warning is cancelled. There is no reminder, recovery email or portal
 incident. A lost mail server reply can still cause duplicate delivery.
 
-Before enabling this, consider what happens when Cloud itself stops recording
-contacts. Each restaurant can get a warning even when its box is working. The first
-scan can also warn about a box that stopped calling months ago. These emails count
+A Cloud outage can leave a gap in contact history. Once a box calls again, that
+gap can lengthen the wait for the next fortnight. A box that stopped calling months
+ago can still trigger a warning after the wait. These emails count
 as service alerts in [usage reports](usage-metering.md).
 
 The checks and reminder settings below apply to test installations.
