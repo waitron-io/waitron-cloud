@@ -4,19 +4,23 @@ import {snapshotBinding} from './recovery.ts';
 import {randomUUID,verify} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
+import {installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
 import {decode,publicKey,type Proof} from './recovery.ts';
 import {backupPlan,backupFail,lockCustomerSnapshotVenue,lockVenue,snapshotVenueSql,uuid,uniqueViolation} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
-export interface ReplacementClaims {id:string;nodeId:string;publicKey:string;peerPublicKey:string;environment?:'test'|'production';issuedAt?:number;}
+export interface ReplacementClaims {id:string;nodeId:string;publicKey:string;peerPublicKey:string;environment?:'test'|'production';issuedAt?:number;replacementChart?:string;}
 export interface ReplacementEnvelope extends Proof {id:string;keySignature:string;}
-export function replacementPayload(origin:string,action:'prepare'|'status'|'reissue',c:ReplacementClaims,issuedAt:number){return Buffer.from(JSON.stringify(['waitron-cloud-replacement-v2',origin,c.id,action,c.nodeId,c.environment??'test',c.publicKey,c.peerPublicKey,issuedAt]));}
+export function replacementPayload(origin:string,action:'prepare'|'status'|'reissue',c:ReplacementClaims,issuedAt:number){return Buffer.from(JSON.stringify(['waitron-cloud-replacement-v2',origin,c.id,action,c.nodeId,c.environment??'test',c.publicKey,c.peerPublicKey,issuedAt,...(c.replacementChart===undefined?[]:[c.replacementChart])]));}
 function claims(origin:string,action:'prepare'|'status'|'reissue',envelope:ReplacementEnvelope):ReplacementClaims {
  try{
   if(!envelope||!uuid(envelope.id)||!['prepare','status','reissue'].includes(action))throw Error();
-  const bytes=decode(envelope.payload,4096),v:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(bytes));
-  if(!Array.isArray(v)||v.length!==9||!uuid(v[4])||(v[5]!=='test'&&v[5]!=='production')||typeof v[6]!=='string'||typeof v[7]!=='string'||!Number.isSafeInteger(v[8])||Math.abs(Date.now()-v[8])>60000)throw Error();
-  const c={id:envelope.id,nodeId:v[4],environment:v[5] as 'test'|'production',publicKey:v[6],peerPublicKey:v[7],issuedAt:v[8]};
+  const bytes=decode(envelope.payload,action==='status'?4096:60000),v:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(bytes));
+  if(!Array.isArray(v)||(v.length!==9&&v.length!==10)||!uuid(v[4])||(v[5]!=='test'&&v[5]!=='production')||typeof v[6]!=='string'||typeof v[7]!=='string'||!Number.isSafeInteger(v[8])||Math.abs(Date.now()-v[8])>60000)throw Error();
+  if(v.length===10){
+   if(action==='status'||v[5]!=='production'||typeof v[9]!=='string')throw Error();
+   decode(v[9],43691);
+  }
+  const c={...(v.length===10?{replacementChart:v[9] as string}:{}),id:envelope.id,nodeId:v[4],environment:v[5] as 'test'|'production',publicKey:v[6],peerPublicKey:v[7],issuedAt:v[8]};
   if(!replacementPayload(origin,action,c,v[8]).equals(bytes)||!verify(null,bytes,publicKey(c.publicKey),decode(envelope.keySignature,86))||! /^[A-Za-z0-9+/]{43}=$/.test(c.peerPublicKey)||Buffer.from(c.peerPublicKey,'base64').length!==32||Buffer.from(c.peerPublicKey,'base64').toString('base64')!==c.peerPublicKey)throw Error();
   return c;
  }catch{return backupFail('invalid_proof');}
@@ -46,7 +50,7 @@ export class ReplacementStore {
  constructor(pool:Pool,vault:BackupKeyVault,origin:string,planMode:PlanMode='existing',customerSnapshotsOnly=false,customerGuestMenu=false){this.planMode=planMode;this.#customerGuestMenu=customerGuestMenu;this.#customerSnapshotsOnly=customerSnapshotsOnly;this.pool=pool;this.vault=vault;this.origin=origin;}
  async authenticate(action:'prepare'|'status'|'reissue',envelope:ReplacementEnvelope){
   const c=claims(this.origin,action,envelope),r=(await this.pool.query('SELECT target_public_key FROM backup_recoveries WHERE id=$1',[c.id])).rows[0];
-  if(!r||!verify(null,decode(envelope.payload,4096),publicKey(r.target_public_key),decode(envelope.signature,86)))backupFail('invalid_proof');return c;
+  if(!r||!verify(null,decode(envelope.payload,action==='status'?4096:60000),publicKey(r.target_public_key),decode(envelope.signature,86)))backupFail('invalid_proof');return c;
  }
  async #locked(client:PoolClient,id:string,token?:string,csrf?:string){
   // Recovery request locks precede owner/session and resource locks, as in recovery approval.
@@ -104,8 +108,8 @@ export class ReplacementStore {
    if((await client.query('SELECT 1 FROM remote_placements WHERE peer_public_key=$1 UNION ALL SELECT 1 FROM installation_replacements WHERE peer_public_key=$1 OR old_peer_public_key=$1',[c.peerPublicKey])).rowCount)backupFail('target_not_fresh');
    const remote=(await client.query('SELECT peer_public_key FROM remote_placements WHERE venue_id=$1',[r.venue_id])).rows[0];
    const saved=p
-    ?(await client.query(`UPDATE installation_replacements SET old_installation_id=$2,public_key=$3,peer_public_key=$4,old_peer_public_key=$5 WHERE id=$1 RETURNING *`,[c.id,old.id,c.publicKey,c.peerPublicKey,remote?.peer_public_key??null])).rows[0]
-    :(await client.query(`INSERT INTO installation_replacements(id,venue_id,old_installation_id,public_key,peer_public_key,old_peer_public_key,node_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[c.id,r.venue_id,old.id,c.publicKey,c.peerPublicKey,remote?.peer_public_key??null,c.nodeId])).rows[0];
+    ?(await client.query(`UPDATE installation_replacements SET old_installation_id=$2,public_key=$3,peer_public_key=$4,old_peer_public_key=$5,replacement_chart=$6 WHERE id=$1 RETURNING *`,[c.id,old.id,c.publicKey,c.peerPublicKey,remote?.peer_public_key??null,c.replacementChart??null])).rows[0]
+    :(await client.query(`INSERT INTO installation_replacements(id,venue_id,old_installation_id,public_key,peer_public_key,old_peer_public_key,node_id,replacement_chart) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[c.id,r.venue_id,old.id,c.publicKey,c.peerPublicKey,remote?.peer_public_key??null,c.nodeId,c.replacementChart??null])).rows[0];
    await current(client,c.id,this.#customerSnapshotsOnly);claims(this.origin,action,envelope);return view(r,saved);
   }).catch(error=>{if(error?.code==='23505')backupFail('conflict');throw error;});
  }
@@ -119,7 +123,14 @@ export class ReplacementStore {
    }
    const p=(await client.query('SELECT * FROM installation_replacements WHERE id=$1',[id])).rows[0];
    if(p)await snapshotBinding(client,r,'unavailable');
-   await resolveSession(client,token,{csrfToken:csrf,touch:false});return p?view(r,p):null;
+   const result=p?view(r,p):null;
+   if(p&&!p.result&&r.environment==='production'){
+    const contact=await client.query(`SELECT contact.recent FROM installations i ${installationContactSql}
+      WHERE i.id=$1 AND i.venue_id=$2`,[p.old_installation_id,r.venue_id]);
+    result.recentContact=contact.rows[0]?.recent===true;
+    result.hasReplacementChart=!!p.replacement_chart;
+   }
+   await resolveSession(client,token,{csrfToken:csrf,touch:false});return result;
   });
  }
  async complete(id:string,token:string,csrf:string,input:{oldInstallationId:string;oldServerUnavailable:boolean;confirmReplacement:boolean}){
@@ -130,7 +141,8 @@ export class ReplacementStore {
    if(p.result){await resolveSession(client,token,{csrfToken:csrf,touch:false});return this.#activeResult(client,p);}
    await current(client,id,this.#customerSnapshotsOnly);if(old.id!==p.old_installation_id||l.installation_id!==old.id)backupFail('conflict');
    const installationId=randomUUID();
-   await client.query('UPDATE installations SET revoked_at=COALESCE(revoked_at,clock_timestamp()),superseded_by=$2 WHERE id=$1',[old.id,installationId]);
+   await client.query('UPDATE installations SET revoked_at=COALESCE(revoked_at,clock_timestamp()),superseded_by=$2, replacement_chart=$3 WHERE id=$1',
+    [old.id,installationId,r.environment==='production'?p.replacement_chart:null]);
    await client.query('INSERT INTO installations(id,venue_id,public_key,configuration_revision) VALUES($1,$2,$3,1)',[installationId,r.venue_id,p.public_key]);
    await client.query("INSERT INTO installation_services(installation_id,service,state) VALUES($1,'remote_access','unconfigured'),($1,'continuous_backup','unconfigured'),($1,'retained_snapshots','unconfigured'),($1,'content_translation','ready')",[installationId]);
    const version=l.active_key_version+1;

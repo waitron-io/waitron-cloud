@@ -19,8 +19,8 @@ import {startPortalFixture} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 
 // Approval requests and persisted sources must agree with the offered recovery venue.
-for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'continuous'] as const) for (const journey of ['return-from-account', 'account-api', 'test-venue', ...(source==='snapshot'?['trial','customer']:[])]) test(`${locale} recovery scope ${source}: ${journey}`, async () => {
-  const customer = journey === 'customer';
+for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'continuous'] as const) for (const journey of ['return-from-account', 'account-api', 'test-venue', ...(source==='snapshot'?['trial','customer','customer-no-list']:[])]) test(`${locale} recovery scope ${source}: ${journey}`, async () => {
+  const noList = journey === 'customer-no-list', customer = journey === 'customer' || noList;
   const vault = new BackupKeyVault(randomBytes(32)), data = new Map<string, Buffer>();
   const objects = () => ({async read(k: string) {return data.get(k)!;}, async put(k: string, b: Uint8Array) {data.set(k, Buffer.from(b)); return receipt(b);}, async remove(k: string) {data.delete(k);}});
   const streamObjects = new Map<string, Buffer>();
@@ -30,7 +30,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     const signup = new SignupStore(f.db.pool, f.db.outbox);
     await signup.request('recovery-scope@example.test');
     const mail = f.db.outbox.open((await f.db.pool.query('SELECT * FROM email_outbox')).rows[0]); assert('token' in mail);
-    const owner = await signup.complete(mail.token, {password: 'A long synthetic owner password', organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
+    const owner = await signup.complete(mail.token, {password: 'A long synthetic owner password', organisationName: 'Sol Group', legalBusinessName: 'Sol SL', countryCode: 'ES'});
     const reg = new RegistrationStore(f.db.pool), binding = {operationId: randomUUID(), installationKey: machineTarget().publicKey, venueId:'', environment: 'test', organisationId: owner.organisationId, legalBusinessId: owner.legalBusinessId};
     await reg.start(binding); await reg.approveCloud(binding, owner.accountId); await reg.approveLocal(binding, randomUUID()); const venue = await reg.complete(binding);
     if (customer) {
@@ -82,6 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
           await page.emulateMedia({colorScheme});
           await page.setViewportSize({width,height:900});
+          if(state.startsWith('replacement'))await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           await page.screenshot({path:`${dir}/${locale}-${colorScheme}-${width}-${state}.png`,fullPage:true});
         }
@@ -110,12 +111,28 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
       await recovery.target(target.id,'restored',target.envelope('restored',point.digest,Date.now(),f.origin));
-      const next=machineTarget(),proposal={id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
+      await f.db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-interval '6 minutes' WHERE id=$1",[venue.installationId]);
+      const next=machineTarget(),proposal={...(noList?{}:{replacementChart:Buffer.from('signed list').toString('base64url')}),id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
       const signed=replacementPayload(f.origin,'prepare',proposal,Date.now());
       await new ReplacementStore(f.db.pool,vault,f.origin,'existing',true).machine('prepare',{id:target.id,payload:signed.toString('base64url'),signature:target.sign(signed),keySignature:next.sign(signed)});
       await page.getByRole('button',{name:c.retry,exact:true}).click();
       const replace=page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true});
       assert.equal(await replace.isDisabled(),true);
+      assert.equal(await page.getByText(c.pairReplacingActive,{exact:true}).count(),0);
+      await f.db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[venue.installationId]);
+      await page.getByRole('button',{name:c.retry,exact:true}).click();
+      await page.getByText(c.pairReplacingActive,{exact:true}).waitFor();
+      const panel=page.getByRole('region',{name:c.recoveryReplacementTitle});
+      assert.equal(await panel.locator('dt').first().innerText(),c.recoveryRestaurant);
+      assert.equal(await panel.locator('dd').first().innerText(),'Café Sol');
+      const words=await panel.innerText();
+      assert.match(words,noList
+        ?locale==='en'?/will not be told to stop selling/:/no recibirá el aviso de dejar de vender/
+        :locale==='en'?/If the old box connects.*will be told to stop selling/:/Si el servidor anterior se conecta.*recibirá el aviso de dejar de vender/);
+      assert.match(words,locale==='en'?/both boxes can sell.*after the backup/s:/los dos servidores pueden vender.*después de la copia de seguridad/s);
+      assert.equal(await panel.getByText(c.pairReplacingLoss,{exact:true}).count(),1);
+      assert.equal(await panel.getByRole('checkbox',{name:locale==='en'?'The old box is switched off for good.':'El servidor anterior está apagado para siempre.',exact:true}).count(),1);
+      await capturePage(noList?'replacement-no-list':'replacement');
       await page.getByLabel(c.recoveryReplacementConfirm,{exact:true}).check();
       const lost=f.loseRecoveryReply('replace');
       await replace.click();

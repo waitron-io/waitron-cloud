@@ -36,9 +36,10 @@ export class EmergencyInstallationRevoked extends InstallationError {
   constructor(chart:string){super('revoked');this.chart=chart;}
 }
 export class ReplacedInstallationWentLive extends InstallationError {
-  constructor(){super('revoked');}
+  readonly replacementChart:string|null;
+  constructor(replacementChart:string|null){super('revoked');this.replacementChart=replacementChart;}
 }
-interface Row {id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
+interface Row {id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;replacement_chart:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
@@ -167,7 +168,7 @@ export class InstallationStore {
         if(action==='revoke'&&prior)return respond(prior.result);
         // A call that waited for the switch holds the venue's earlier environment in `row`, and a refused box does not ask again.
         if(row.superseded_by&&(await client.query("SELECT 1 FROM venues WHERE id=$1 AND environment='production'",[row.venue_id])).rowCount)
-          throw new ReplacedInstallationWentLive();
+          throw new ReplacedInstallationWentLive(row.replacement_chart);
         return fail('revoked');
       }
       if(action==='renew'||action==='revoke'){if(c.lease!=='')fail('invalid_proof');}

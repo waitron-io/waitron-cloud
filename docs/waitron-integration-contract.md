@@ -96,7 +96,9 @@ An absent proposal is created; a pending proposal can receive fresh keys without
 changing the recovery ID, venue/source bindings, creation time or original expiry.
 The box must set the unreadable replacement file aside and durably save new keys
 before sending; retry a lost reply with those keys. Identical keys replay a saved
-proposal or completed result; different keys after completion conflict. The existing
+proposal or completed result, including the original choice of signed list. To add,
+remove or replace the list on a pending proposal, reissue with fresh keys.
+Different keys after completion conflict. The existing
 owner confirmation still controls activation. Customer snapshot recovery admits
 preparation and real venues in their own environments. Creating or changing a proposal
 requires a restored recovery that has yet to expire. Reissue uses
@@ -546,6 +548,16 @@ as `true`, only when the box is revoked and replaced and its venue is now in the
 it too. The box's own saved environment tells the two apart: on a `test` box the venue
 went live on another box; on a `production` box Waitron can say "Another box has
 replaced this one in Waitron Cloud."
+
+When the owner confirms a Live backup replacement with a signed list of boxes,
+Cloud adds `replacementChart` to that refusal. It returns the list unchanged to the
+registration replaced, even after recovery history cleanup. The old box must verify
+the list itself. Pairing a key, taking a practice venue live and replacing a box
+without a list leave the field absent. A box that stopped asking after an earlier revocation
+will miss the list. See the successive restores in
+`packages/backups/test/replacement.test.ts` and the pairing case in
+`packages/account-http/test/installations.test.ts`.
+
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
@@ -683,6 +695,10 @@ A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
 
 Replacement signs compact UTF-8 JSON
 `["waitron-cloud-replacement-v2",origin,id,action,nodeId,environment,publicKey,peerPublicKey,issuedAt]`.
+For Live `prepare` and `reissue` only, you can append a tenth element after
+`issuedAt`. It carries the signed list as an unpadded base64url string, up to 32,768
+decoded bytes. Both signatures cover it. Keep nine elements for `status`.
+Cloud checks the encoding and length. It does not interpret the list.
 Sign `"production"` for a Live restaurant and `"test"` for a test or Preparation restaurant.
 Customer mode accepts only snapshot replacements. Trial mode requires a test restaurant.
 Its two signatures, owner approval, source node, installation and activation checks
@@ -4869,6 +4885,7 @@ authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
 `{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
 now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
+A confirmed Live restore can also return `replacementChart` as described there.
 This emergency move remains limited to Test Cloud. A real venue's replacement box
 connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
 and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

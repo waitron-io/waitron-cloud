@@ -11,6 +11,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const disabled=r.pending||!!app.waiting,op=r.view?.operation,replacement=r.view?.replacement,complete=replacement?.state==='complete',expired=!!r.view&&!complete&&Date.parse(op?.expiresAt??r.view.expiresAt)<=Date.now();
  const accepted=r.view?.acceptedSource;
  const venues=[...new Map(app.recoveryRestaurants.map(i=>[i.venueId,i])).values()];
+ const restaurant=venues.find(i=>i.venueId===replacement?.venueId)?.overview?.venueName?.trim();
  const choiceLabels=venueChoiceLabels(venues.map(i=>({venueId:i.venueId,venueName:i.overview?.venueName})),c.recoveryRestaurant);
  const selectionDisabled=disabled||installations.pending;
  const available=venues.find(i=>i.venueId===b.venueId);
@@ -47,8 +48,12 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
   ${replacement?html`<section aria-label=${c.recoveryReplacementTitle}>
     <h2>${c.recoveryReplacementTitle}</h2>
     <p role="status">${complete?c.recoveryReplacementComplete:replacement.state==='awaiting_owner'?c.recoveryReplacementReady:c.recoveryReplacementWaiting}</p>
-    <dl style="min-width:0;overflow-wrap:anywhere"><dt>${c.recoveryOrganisation}</dt><dd>${replacement.organisationName}</dd><dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.recoveryRestaurantId}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
+    <dl style="min-width:0;overflow-wrap:anywhere">${restaurant?html`<dt>${c.recoveryRestaurant}</dt><dd>${restaurant}</dd>`:nothing}<dt>${c.recoveryOrganisation}</dt><dd>${replacement.organisationName}</dd><dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.recoveryRestaurantId}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
     ${complete?html`<p>${c.recoveryReplacementCheck}</p><p>${c.recoveryReplacementStopAccess}</p>`:!expired&&op?.status==='restored'&&replacement.state==='awaiting_owner'?html`
+      ${replacement.environment==='production'?html`
+        <p>${replacement.hasReplacementChart?c.recoveryReplacementStop:c.recoveryReplacementNoList}</p>
+        <p>${c.pairReplacingLoss}</p>`:nothing}
+      ${replacement.recentContact?html`<p role="status"><strong>${c.pairReplacingActive}</strong></p>`:nothing}
       <label class="disclosure"><input type="checkbox" .checked=${r.confirmReplacement} ?disabled=${disabled||r.uncertain} @change=${(e:Event)=>{r.confirmReplacement=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryReplacementConfirm}</label>
       <wt-button variant="primary" .disabled=${disabled||r.uncertain||!r.confirmReplacement} @click=${()=>{app.error=undefined;void r.replace();}}>${c.recoveryReplacementApprove}</wt-button>`:nothing}
    </section>`:nothing}

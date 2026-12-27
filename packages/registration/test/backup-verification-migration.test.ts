@@ -151,6 +151,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.portal_removed_at=null;
       entry.row.setup_pairing_account_id=null;
       entry.row.emergency_handover=null;
+      entry.row.replacement_chart=null;
       entry.row.management_origin=null;
     }
     for(const entry of allBefore.backup_locations as {row:Record<string,unknown>}[])Object.assign(entry.row,{stopped_told_at:null,cleanup_due:null,cleanup_allowed:null});

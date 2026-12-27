@@ -1,3 +1,5 @@
+import {UsageReconciler} from '../../registration/src/usage-metering.ts';
+import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {BackupWorker} from '../src/worker.ts';
@@ -44,17 +46,98 @@ async function fixture(asReal=false){
  return {installedKey,reg,binding,owner,session,installed,point,capture,vault,objects,catalogue,recovery:new BackupRecovery(db.pool,vault,origin,undefined,'existing',asReal),requests:new RecoveryRequests(db.pool,vault,origin,undefined,'existing',asReal)};
 }
 
-async function ready(asReal=false){
- const f=await fixture(asReal),t=target();await f.requests.machine('start',t.proof('start'));
+async function ready(asReal=false,existing?:Awaited<ReturnType<typeof fixture>>,chart?:string){
+ const f=existing??await fixture(asReal),t=target();await f.requests.machine('start',t.proof('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,{pointId:f.point.id,oldServerUnavailable:true,acceptDataLoss:true});
   await f.recovery.target(t.id,'restored',t.recovery('restored',f.point.digest));
  const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),peerPublicKey=randomBytes(32).toString('base64');
  const proposed={id:t.id,nodeId:f.point.sourceNodeId,publicKey,peerPublicKey};
  const envelope=(action:'prepare'|'status'|'reissue',environment=asReal?'production':'test')=>{const issuedAt=Date.now();
   const bytes=environment==='test'?replacementPayload(origin,action,proposed,issuedAt)
-   :Buffer.from(JSON.stringify(['waitron-cloud-replacement-v2',origin,t.id,action,proposed.nodeId,environment,publicKey,peerPublicKey,issuedAt]));return {id:t.id,payload:bytes.toString('base64url'),signature:t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};};
+   :Buffer.from(JSON.stringify(['waitron-cloud-replacement-v2',origin,t.id,action,proposed.nodeId,environment,publicKey,peerPublicKey,issuedAt,...(chart&&action!=='status'?[chart]:[])]));return {id:t.id,payload:bytes.toString('base64url'),signature:t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};};
  return {...f,t,key,proposed,envelope,store:new ReplacementStore(db.pool,f.vault,origin,'existing',asReal)};
 }
+function renewalClient(vault:BackupKeyVault){
+  const captures={customerSnapshotsOnly:true,vault,objects:()=>({async read():Promise<Buffer>{throw Error();},async put():Promise<never>{throw Error();},async remove(){throw Error();}}),async grant():Promise<never>{throw Error();}};
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,
+  config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+  captures,leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'))});
+ async function renew(installationId:string,signBytes:(bytes:Buffer)=>string){
+  const bytes=encodeMachine({origin,action:'renew',installationId,operationId:randomUUID(),issuedAt:Date.now(),lease:'',body:'{}'});
+  return app.request(origin+'/api/installations/renew',{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({payload:bytes.toString('base64url'),signature:signBytes(bytes)})},{incoming:{socket:{remoteAddress:'192.0.2.1'}}});
+ }
+ return {renew,app};
+}
+test('a practice restore does not become a live restore when the venue goes live',async()=>{
+ const f=await ready();
+ await f.store.machine('prepare',f.envelope('prepare'));
+ await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[f.installed.venueId]);
+ const reply=await renewalClient(f.vault).renew(f.installed.installationId,f.installedKey.sign);
+ assert.equal(reply.status,403);
+ assert.deepEqual(await reply.json(),{error:'revoked',wentLive:true});
+});
+for(const action of ['prepare','status'] as const)test(`reject a list on ${action==='prepare'?'practice prepare':'Live status'}`,async()=>{
+ const live=action==='status',f=await ready(live);
+ if(live)await f.store.machine('prepare',f.envelope('prepare'));
+ const bytes=replacementPayload(origin,action,{...f.proposed,environment:live?'production':'test',replacementChart:'YQ'},Date.now());
+ await assert.rejects(f.store.machine(action,{id:f.t.id,payload:bytes.toString('base64url'),signature:f.t.sign(bytes),
+  keySignature:sign(null,bytes,f.key.privateKey).toString('base64url')}),/invalid_proof/);
+});
+test('only fresh keys can replace or remove a pending Live list',async()=>{
+ const f=await ready(true,undefined,'YQ');
+ await f.store.machine('prepare',f.envelope('prepare'));
+ const saved=async()=>(await db.pool.query('SELECT replacement_chart FROM installation_replacements WHERE id=$1',[f.t.id])).rows[0].replacement_chart;
+ async function reissue(key:typeof f.key,peerPublicKey:string,replacementChart?:string){
+  const publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
+  const bytes=replacementPayload(origin,'reissue',{...f.proposed,environment:'production',publicKey,peerPublicKey,...(replacementChart?{replacementChart}:{})},Date.now());
+  await f.store.machine('reissue',{id:f.t.id,payload:bytes.toString('base64url'),signature:f.t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')});
+ }
+ await reissue(f.key,f.proposed.peerPublicKey,'Yg');assert.equal(await saved(),'YQ');
+ await reissue(generateKeyPairSync('ed25519'),randomBytes(32).toString('base64'),'Yg');assert.equal(await saved(),'Yg');
+ await reissue(generateKeyPairSync('ed25519'),randomBytes(32).toString('base64'));assert.equal(await saved(),null);
+});
+test('the size limit rejects an extra decoded byte',async()=>{
+ const f=await ready(true,undefined,Buffer.alloc(32769).toString('base64url'));
+ await assert.rejects(f.store.machine('prepare',f.envelope('prepare')),/invalid_proof/);
+});
+test('a live replacement without a chart keeps the original response',async()=>{
+ const f=await ready(true);
+ await f.store.machine('prepare',f.envelope('prepare'));
+ await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
+ const reply=await renewalClient(f.vault).renew(f.installed.installationId,f.installedKey.sign);
+ assert.equal(reply.status,403);
+ assert.deepEqual(await reply.json(),{error:'revoked',wentLive:true});
+});
+test('each live predecessor learns of its own restore even after recovery cleanup',async()=>{
+ const firstChart=Buffer.alloc(32768,1).toString('base64url'),secondChart=Buffer.from('second signed list').toString('base64url');
+ const first=await ready(true,undefined,firstChart);
+ const {renew,app}=renewalClient(first.vault);
+ const original=()=>renew(first.installed.installationId,first.installedKey.sign);
+ const prepared=await app.request(origin+'/api/replacement/prepare',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify(first.envelope('prepare'))},{incoming:{socket:{remoteAddress:'192.0.2.1'}}});
+ assert.equal(prepared.status,200);
+ assert.equal((await original()).status,200);
+ const middle=await first.store.complete(first.t.id,first.session.token,first.session.csrfToken,confirm(first));
+ await first.recovery.close(first.session.token,first.session.csrfToken,first.t.id);
+ const second=await ready(true,first,secondChart);
+ await second.store.machine('reissue',second.envelope('reissue'));
+ const last=await second.store.complete(second.t.id,second.session.token,second.session.csrfToken,
+  {...confirm(second),oldInstallationId:middle.registration.installationId});
+ await second.recovery.close(second.session.token,second.session.csrfToken,second.t.id);
+ const ids=[first.t.id,second.t.id];
+ await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 minute' WHERE id=ANY($1::uuid[])",[ids]);
+ await new UsageReconciler(db.pool).runOnce(100);
+ const cleanup=new HistoryCleanup(db.pool);
+ await cleanup.run(parseHistoryCleanupPolicy({cutoffs:{recoveryHistory:(await db.pool.query('SELECT clock_timestamp() AS cutoff')).rows[0].cutoff.toISOString()}}),{apply:true});
+ assert.equal((await db.pool.query('SELECT id FROM installation_replacements WHERE id=ANY($1::uuid[])',[ids])).rowCount,0);
+ for(const [reply,replacementChart] of [[await original(),firstChart],[await renew(middle.registration.installationId,b=>sign(null,b,first.key.privateKey).toString('base64url')),secondChart]] as const){
+  assert.equal(reply.status,403);
+  assert.deepEqual(await reply.json(),{error:'revoked',wentLive:true,replacementChart});
+ }
+ assert.equal((await renew(last.registration.installationId,b=>sign(null,b,second.key.privateKey).toString('base64url'))).status,200);
+});
 test('real snapshot recovery confirms and replays only a production replacement',async()=>{
  const f=await ready(true);
  await assert.rejects(f.store.machine('prepare',f.envelope('prepare','test')),/permission_denied/);

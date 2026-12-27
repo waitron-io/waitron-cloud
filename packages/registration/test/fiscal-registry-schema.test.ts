@@ -115,7 +115,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
         venue_kind:null,demo_account_id:null,demo_expires_at:null,relay_stopped_at:null,went_live_at:null}};
     });
     const expectedInstallations=(before.installations as {value:Record<string,unknown>}[]).map(({value})=>({
-      value:{...value,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null,management_origin:'https://manage.example.test'},
+      value:{...value,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null,replacement_chart:null,management_origin:'https://manage.example.test'},
     }));
     const expectedRelayMessages = (before.relay_messages as { value: Record<string, unknown> }[])
       .map(({ value }) => ({ value: { ...value, use_waitron_sender: false, expired_claims: 0, cancel_requested: false } }));

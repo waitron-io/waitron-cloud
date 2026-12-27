@@ -84,6 +84,12 @@ test('only the authenticated replaced box learns that its venue went live',async
  assert.equal(forged.status,401);
  assert.deepEqual(await forged.json(),{error:'invalid_proof'});
 });
+test('pairing a different key at a live venue does not report a backup restore',async()=>{
+ const venueId=await venue();
+ await db.pool.query(goProduction,[venueId]);
+ await transaction(db.pool,client=>insertVenueInstallation(client,venueId,newKey(),id));
+ await refused('renew',proof('renew'),{error:'revoked',wentLive:true});
+});
 test('a box that was stopped but not replaced is not told its venue went live',async()=>{
  const stop=proof('revoke'),stopped=await request('/api/installations/revoke',stop);
  assert.equal(stopped.status,200);
