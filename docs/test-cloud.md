@@ -535,7 +535,8 @@ available memory and 8 GiB of free disk before the outage.
    can deadlock and roll back. Migration 135 keeps each restaurant's hourly count. A restaurant
    whose present owner had revoked its email on a box still connected stays
    [stopped](transactional-email-relay-contract.md#stop-and-resume-the-local-relay); a revocation
-   made by a change of owner stops nothing. Save a private custom-format `pg_dump` on the
+   made by a change of owner stops nothing, even if the new owner revoked the same approval
+   again, unless the former owner has since got the restaurant back. Save a private custom-format `pg_dump` on the
    host. Restore the full archive into a temporary database with `pg_restore --exit-on-error
    --single-transaction` and compare every migration name and digest with the
    original. Remove the temporary database after verification and keep the dump.

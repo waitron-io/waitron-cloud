@@ -468,7 +468,9 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
 | `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must be the box’s stated address or its remote Dashboard name, followed by `/sales/daily-report/<businessDay>`. | None. |
 
-Upgrade the workers before the API. An older API refuses `stuckOrders` with
+Upgrade the workers before the API, or
+[stop both first](test-cloud.md#upgrade-the-shared-test-cloud-image) if the release brings
+migration 135. An older API refuses `stuckOrders` with
 `400 invalid_message`. Drain reports containing it before rolling
 workers back.
 
