@@ -4752,7 +4752,7 @@ path on the same host, without a query, fragment or trailing slash. From `/`, re
 the final page because the readiness check follows only one redirect.
 
 Waitron must send a `Content-Security-Policy` that forbids framing on every new ordering page.
-Cloud passes that header through and adds no policy of its own outside `/_order/`.
+Cloud passes that header through and adds none to the box’s pages outside `/_order/`.
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
 `/_order/collect` with a 302, which Cloud must accept as it does a menu address, both when it passes the reply on and in its

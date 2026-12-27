@@ -205,7 +205,7 @@ waits for a free place. The proxy closes the connection after about three second
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
 ordering and dish links (D801). Upgrade the gateway before Waitron publishes them. The offline
-**Call** button still depends on the collection redirect, which A2523 must address before switching.
+**Call** button still depends on the collection redirect, which D802 and A2523 must address before switching.
 
 In the 14 December Test Cloud rehearsals, both original links reached the spare
 after a planned move and an emergency takeover, including after the former box
