@@ -11,6 +11,7 @@ import type { Pool, PoolClient } from "pg";
 import { LifecycleStore, readVenuePlan, readVenuePermissions, requireVenueService, type PlanMode, transaction } from "@waitron-cloud/registration";
 import { BackupKeyVault, type BackupKeys } from "./keys.ts";
 import {
+  status as storageStatus,
   validateLocation,
   type ObjectReceipt,
   type StorageLocation,
@@ -65,6 +66,22 @@ async function staged(objects:ObjectStore,key:string,options?:StageOptions){
     options.signal.throwIfAborted();
   }
   return source;
+}
+async function retainedMatches(objects:StreamingObjectStore & ObjectStore,key:string,expected:ObjectReceipt,options?:StageOptions){
+  let retained:ReplayableObject;
+  try{
+    retained=await staged(objects,key,options);
+  }catch(error){
+    // Without listing rights, a missing key can return 403. The fallback can only create.
+    const code=storageStatus(error);
+    if(code===403||code===404)return false;
+    throw error;
+  }
+  try{
+    if(retained.receipt.digest!==expected.digest||retained.receipt.size!==expected.size)
+      throw Error('backup.object_conflict');
+    return true;
+  }finally{await retained.dispose();}
 }
 async function putStaged(objects:ObjectStore,key:string,source:ReplayableObject,options?:StageOptions){
   if('putStaged' in objects)return objects.putStaged(key,source,undefined,options);
@@ -763,11 +780,14 @@ export class BackupCatalogue {
       if(first.prior){await objects.remove('incoming/'+id,storageOptions());return first.prior;}
       if(m.size>MAX_LEGACY_BACKUP_BYTES&&!('stage' in objects))backupFail('invalid_metadata');
       // Object I/O holds no authority locks; only the captured generation may admit its result.
-      const source=await staged(objects,'incoming/'+id,storageOptions()),objectKey='snapshots/'+id;
-      try{
-        if(source.receipt.digest!==m.digest||source.receipt.size!==m.size)backupFail('object_mismatch');
-        await putStaged(objects,objectKey,source,storageOptions());
-      }finally{await source.dispose();}
+      const objectKey='snapshots/'+id;
+      if(!('stage' in objects)||!await retainedMatches(objects,objectKey,m,storageOptions())){
+        const source=await staged(objects,'incoming/'+id,storageOptions());
+        try{
+          if(source.receipt.digest!==m.digest||source.receipt.size!==m.size)backupFail('object_mismatch');
+          await putStaged(objects,objectKey,source,storageOptions());
+        }finally{await source.dispose();}
+      }
       const published=await transact(async client=>{
         const install=await active(client,installationId,this.#planMode,this.#customerSnapshotsOnly),l=await lockBackupLocation(client,install.venue_id,this.#customerSnapshotsOnly);
         await fence?.(client);

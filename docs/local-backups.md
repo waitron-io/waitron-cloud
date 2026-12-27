@@ -75,7 +75,9 @@ Use disk stages when a backup would put pressure on the process's RAM-backed
 temporary directory. The test account in venue-level mode and the local backup
 worker each use a separate disk filesystem. Each file is private, and
 publication checks the exact length and SHA-256 before making the retained copy.
-A retry may need two files at once while it compares a retained object.
+If storage saved the file but its reply never arrived, the retry checks the
+saved file against the signed length and SHA-256. A match lets Cloud finish
+without reading the upload again. A mismatch stops publication.
 
 Create one image for each service on a disposable Linux host that has space
 for both filesystems. Run these commands as a user who can mount a loop
@@ -94,7 +96,9 @@ export TEST_CLOUD_ACCOUNT_BACKUP_STAGE="$stages/account/work"
 export LOCAL_BACKUP_WORKER_STAGE="$stages/worker/work"
 ```
 
-The 5 GiB images limit total disk writes even during simultaneous staging. Use
+If the first lookup returns 403 or 404, Cloud checks the upload
+and tries to create the retained copy. If the file already exists, Cloud must
+read it back while it still holds the upload. Use
 the container process's UID for the private directory if it runs as a different
 user. Append `-f deploy/test-cloud/compose.backup-stage.yaml` to the local Compose
 command so it mounts those existing directories. In test Cloud, the venue-level
