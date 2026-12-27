@@ -227,8 +227,7 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Every connected venue may send through Cloud (D779). **Open:** remove the tick box that no longer
-does anything, change the box's side in Waitron, and the owner's step of switching on real
+Every connected venue may send through Cloud (D779). **Open:** change the box's side in Waitron, and the owner's step of switching on real
 sending. [What is left](backlog/venue-email.md).
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
 PDFs and collection orders. Decide the production hourly limits that order notifications and receipts share.

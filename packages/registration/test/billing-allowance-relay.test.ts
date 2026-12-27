@@ -148,15 +148,14 @@ test('a paid message cancelled by a pause can be sent again as a new email',asyn
  assert.equal(local.captured.length,3);
 });
 
-test('giving and withdrawing the old paid mail consent changes nothing the box hears',async t=>{
+test('a box hears the same about email whatever its restaurant pays',async t=>{
  const f=await setup(t),v=await f.venue(),other=await f.venue();
  const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,
   relay:f.relay,config:{portalOrigin:'http://localhost',production:false,rateKey:'aa'.repeat(32),trustedProxyIps:[]}});
- const accountRequest=(route:string,session:typeof v.session,fields={})=>app.request('http://localhost/api/account/'+route,{
+ const accountRequest=(route:string,session:typeof v.session)=>app.request('http://localhost/api/account/'+route,{
   method:'POST',headers:{origin:'http://localhost','content-type':'application/json',cookie:'cloud_session='+session.token,
-   'x-csrf-token':session.csrfToken},body:JSON.stringify({installationId:v.installation,...fields})},
+   'x-csrf-token':session.csrfToken},body:JSON.stringify({installationId:v.installation})},
   {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
- const request=(session:typeof v.session,paid:string)=>accountRequest('venue-email/paid-consent',session,{paid});
  const envelope=v.proof('configuration',{servicesVersion:2});
  const discover=async(proof=envelope)=>{
   const response=await app.request('http://localhost/api/installations/configuration',{
@@ -165,41 +164,29 @@ test('giving and withdrawing the old paid mail consent changes nothing the box h
   assert.equal(response.status,200);
   return (await response.json() as {emailRelay:unknown}).emailRelay;
  };
- assert.equal((await request(v.session,'true')).status,403);
+ const on=emailOn(v.installation);
+ assert.deepEqual(await discover(),on);
  await v.trial();
- const on=emailOn(v.installation);assert.deepEqual(await discover(),on);
- assert.equal((await request(v.session,'true')).status,200);
- assert.equal((await request(other.session,'false')).status,403);
  assert.deepEqual(await discover(),on);
  assert.deepEqual(await discover(other.proof('configuration',{servicesVersion:2})),emailOn(other.installation));
- assert.deepEqual(await (await request(v.session,'true')).json(),{replyTo:null,paid:true});
- assert.deepEqual(await (await request(v.session,'false')).json(),{replyTo:null,paid:false});
- assert.deepEqual(await discover(),on);
- assert.equal((await request(v.session,'true')).status,200);
+ const connected=await accountRequest('remote-access/status',v.session);
+ assert.equal(connected.status,200);
+ assert.deepEqual((await connected.json() as {venueEmail?:unknown}).venueEmail,{replyTo:null});
  await f.pool.query("UPDATE billing_trials SET state='lapsed' WHERE venue_id=$1",[v.venueId]);
  assert.deepEqual(await discover(),on);
  const view=await accountRequest('remote-access/status',v.session);
  assert.equal(view.status,200);
- const status=await view.json() as {connectedRequired?:boolean;venueEmail?:unknown};
+ const status=await view.json() as {connectedRequired?:boolean};
  assert.equal(status.connectedRequired,true);
- assert.deepEqual(status.venueEmail,{replyTo:null,paid:true});
- assert.equal((await request(v.session,'true')).status,403);
- assert.equal((await request(other.session,'false')).status,403);
- const withdrawn=await request(v.session,'false');
- assert.equal(withdrawn.status,200);
- assert.deepEqual(await withdrawn.json(),{replyTo:null,paid:false});
- const refreshed=await accountRequest('remote-access/status',v.session);
- assert.equal(refreshed.status,200);
- assert.equal(Object.hasOwn(await refreshed.json() as object,'venueEmail'),false);
+ assert.equal(Object.hasOwn(status,'venueEmail'),false);
 });
 
-for(const lost of ['consent','level','allowances'] as const)test('a paid notice still leaves after losing '+lost,async t=>{
+for(const lost of ['level','allowances'] as const)test('a paid notice still leaves after losing '+lost,async t=>{
  const f=await setup(t),v=await f.venue(),s=await smtp(t);
- await v.trial();await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[v.venueId]);
+ await v.trial();
  const paid=paidAlert(v.body()),cancelled=paidAlert(v.body()),{code,...details}=v.body();
  await v.submit(paid);await v.submit(cancelled);
  await v.submit({...details,version:2,class:'box_alert',facts:{code:'storage.space_low'}});
- if(lost==='consent')await f.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1',[v.venueId]);
  if(lost==='level')await f.pool.query("UPDATE billing_trials SET state='lapsed' WHERE venue_id=$1",[v.venueId]);
  const withoutAllowance=new RelayMessages(f.pool,f.issuer,'http://localhost',f.relay,undefined,mode);
  const again=lost==='allowances'?await withoutAllowance.execute('email-submit',v.proof('email-submit',paid)):await v.submit(paid);
@@ -223,35 +210,6 @@ test('a venue without the paid plan is told when a backup is downloaded',async t
  assert.equal(await f.worker(s.port).runOnce(),true);
  assert.equal((await f.row(details.messageId)).state,'accepted');
  assert.equal(s.captured.length,1);
-});
-
-test('an owner can withdraw paid mail after removing the venue’s last paired box',async t=>{
- const f=await setup(t),v=await f.venue();
- await v.trial();
- const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,
-  relay:f.relay,config:{portalOrigin:'http://localhost',production:false,rateKey:'aa'.repeat(32),trustedProxyIps:[]}});
- const request=(route:string,body?:object)=>app.request('http://localhost/api/account/'+route,{
-  method:body?'POST':'GET',headers:{origin:'http://localhost','content-type':'application/json',cookie:'cloud_session='+v.session.token,
-   'x-csrf-token':v.session.csrfToken},body:body&&JSON.stringify({installationId:v.installation,...body})},
-  {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
- const consent=(paid:string)=>request('venue-email/paid-consent',{paid});
- assert.equal((await consent('true')).status,200);
- const removed=await request('installations/remove',{});
- assert.equal(removed.status,200);
- const change=await removed.json() as {portalRemovedAt?:string;paidMailConsent?:true};
- assert.ok(change.portalRemovedAt);
- assert.equal(change.paidMailConsent,true);
- const listed=async()=>{
-  const response=await request('installations');
-  assert.equal(response.status,200);
-  return (await response.json() as {installations:{paidMailConsent?:true}[]}).installations[0]!.paidMailConsent;
- };
- assert.equal(await listed(),true);
- assert.equal((await consent('true')).status,403);
- const off=await consent('false');
- assert.equal(off.status,200);
- assert.deepEqual(await off.json(),{replyTo:null,paid:false});
- assert.equal(await listed(),undefined);
 });
 
 for(const ending of ['cancelled','expired','refused','uncertain'] as const)test('relay '+ending+' retains spent monthly allowance',async t=>{

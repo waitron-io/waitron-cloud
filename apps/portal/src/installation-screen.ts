@@ -95,10 +95,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   const problem=state!=='accessActive'&&state!=='accessPending';
   return venueRow(app,href,app.venueTitle(i),html`${problem?html`<dashboard-status-dot tone=${state==='accessStopped'?'danger':'warning'}></dashboard-status-dot>`:nothing}${c[state]}`);
  };
- const canWithdrawPaidMail=(i:AccountInstallation)=>i.revokedAt&&i.canRevoke&&i.paidMailConsent;
- const removedPaidMail=remoteOnly&&!venueId?controller.installations.filter(i=>i.portalRemovedAt&&canWithdrawPaidMail(i)):[];
- const withdrawPaidMail=(i:AccountInstallation)=>html`<p>${c.venuePaidNoBox}</p>
-  <wt-button .disabled=${disabled} @click=${()=>void controller.withdrawPaidMail(i.installationId)}>${c.venuePaidTurnOff}</wt-button>`;
  const consent=app.translationConsent,session=app.session.state;
  const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
  const translationReadError=!remoteOnly&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
@@ -147,7 +143,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${remoteOnly ? html`<h3>${app.venueTitle(i)}</h3>
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
-      ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
     <div class="restaurant-cards">
     ${i.canRevoke?html`<wt-card>${backupScreen(app,i)}</wt-card>`:nothing}
@@ -160,8 +155,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     </wt-card>
     </div>`}
   </article>`)}
-  ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${app.venueTitle(i)}</h3>${withdrawPaidMail(i)}</article>`)}
-  ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
   ${remoteOnly||controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;
 }

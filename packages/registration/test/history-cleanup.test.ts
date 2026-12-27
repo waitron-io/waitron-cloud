@@ -722,7 +722,7 @@ test('paid pause owner notice reaches Mailpit without an operator setting', asyn
   await queueNotice();
   const worker = new EmailWorker(pool, outbox, createLocalAccountMailer({port: Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
   while (await worker.runOnce()) {}
-  const notice = await captured(process.env.MAILPIT_TEST_URL!, 'Paid mail was paused', email);
+  const notice = await captured(process.env.MAILPIT_TEST_URL!, 'Invoices, reports and other emails were paused', email);
   assert.match(notice.Text, new RegExp('Venue ID: ' + venueId));
 
   const staleNotice = await queueNotice();
@@ -773,7 +773,7 @@ test('a paid pause queues both Mailpit notices in the same transaction as the fe
     CLOUD_MAIL_TRANSPORT: 'local', CLOUD_MAIL_PROVIDER: 'generic', MAILPIT_SMTP_PORT: process.env.MAILPIT_TEST_SMTP_PORT};
   for (let i = 0; i < 2; i++) await execute(process.execPath, ['src/email-worker-cli.ts', '--once'], {env, timeout: 10000});
   const inbox = process.env.MAILPIT_TEST_URL!;
-  const owner = await captured(inbox, 'Se pausó el correo de pago', ownerEmail);
+  const owner = await captured(inbox, 'Se pausaron facturas, informes y otros correos', ownerEmail);
   const alert = await captured(inbox, 'Waitron Cloud: paid venue mail was paused', operatorEmail);
   assert.match(owner.Text, /Revisa los envíos fallidos en Waitron/);
   assert.match(alert.Text, new RegExp('/operator/venues#venue=' + venueId));

@@ -8,9 +8,6 @@ holds for the sending domain, the blocked addresses and the pause.
 
 **Open, in this order (D779):**
 
-- **The tick box goes.** "Waitron sends venue email" in **Remote access** changes nothing
-  about sending now. Remove it, its help line, the `paid-consent` route and
-  `venues.waitron_mail_paid`, in a migration numbered after 135.
 - **The box's side, in Waitron.** Remove the buttons that ask for approval in
   **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
   Cloud's `email-grant` setup route.
@@ -102,11 +99,11 @@ the scope or removed the domain from the test list, restore the original
 settings to retire that identity. If an interrupted run leaves both provider
 records absent, the command keeps the claim while you investigate the
 interrupted operation. Disable the signing pass and wait for the email worker
-to exit before running the command in the same scope. The portal tick checks
-the alias. [Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
+to exit before running the command in the same scope.
+[Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
 
 In **Remote access**, the signing status and the usual From explain what new
-staff mail will use in the test inbox. **Refresh status** checks the DNS alias
+email will use in the test inbox. **Refresh status** checks the DNS alias
 and reads the signing worker's latest result. **Signing not started** means the
 saved address has no matching signing record. If it persists after the alias
 is verified, ask the test Cloud operator to check whether the domain is
@@ -122,7 +119,7 @@ the sender again, publish its new DNS alias and add your custom reply address
 again. If you use the operator command, run it after clearing the sender and
 wait for `retired` before saving again.
 The test Cloud email worker delivers to Mailpit from the venue’s From after
-signing is verified. When a later check confirms loss, staff mail
+signing is verified. When a later check confirms loss, email
 returns to the Waitron sender and the same worker delivers an owner notice.
 To refresh existing signing records for the offline SES path, run the same signing
 command with `--watch` in place of a venue ID. Set `CLOUD_VENUE_MAIL_SES_ACCOUNT_ID`
@@ -142,7 +139,7 @@ Feedback must match the identity saved for the attempt. A mismatched identity
 for a known attempt is reported as a conflict and the feedback remains unacknowledged.
 Live shared delivery still needs deployment wiring and provider qualification.
 In the local rehearsal, an operator replaces a signing key without changing the
-venue’s DNS alias. Staff mail continues from the Waitron address with the venue’s
+venue’s DNS alias. Email continues from the Waitron address with the venue’s
 name and Reply-To. The next successful signing check restores the venue’s address.
 Live rotation still needs provider qualification.
 [Rotation steps](../test-cloud-service-controls.md#rotate-a-venue-email-signing-key).

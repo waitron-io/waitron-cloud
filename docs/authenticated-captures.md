@@ -228,9 +228,9 @@ This is a live step that nobody has run: the owner approves it first. Keep this 
 
 1. Give the backup worker [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) on every pair of
    buckets in use, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
-2. If the release also brings migration 135, first
-   [stop the account server and the email worker](test-cloud.md#upgrade-the-shared-test-cloud-image): step 4 runs both
-   migrations. Then [back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
+2. If the release also brings migration 135 or 138, first
+   [stop the account server and the email worker](test-cloud.md#upgrade-the-shared-test-cloud-image): step 4 runs every
+   migration in the release. Then [back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
    refuses to set up a database that has a newer migration, so this copy is the way back.
 3. Stop the older backup worker. It ignores orders and can put an ordered copy back on the page.
 4. Run migration 134 (`pnpm db:migrate`), **before anything of the new version**: the backup worker, the monitor

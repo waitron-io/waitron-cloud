@@ -262,3 +262,25 @@ test('backup deletion notice counts the backups and says when none is left, in t
   for(const wrong of [{count:0},{count:1.5},{noneLeft:undefined},{deletedAt:'yesterday'},{venueId:'x'},{venueName:undefined}])
     assert.throws(()=>accountMail(origin,'backups_deleted',{...message,...wrong} as typeof message),/Invalid account email/);
 });
+for(const locale of ['en','es'] as const)test(`the restaurant's paused email notice names every paused kind in ${locale}`,()=>{
+  const message={email:'owner@example.test',locale,accountId:'11111111-2222-4333-8444-555555555555',
+    organisationId:'22222222-3333-4444-8555-666666666666',venueId:'33333333-4444-4555-8666-777777777777',
+    pauseId:'44444444-5555-4666-8777-888888888888',operator:false,operatorRequired:false,venueName:'Café Olivo'};
+  assert.deepEqual(accountMail(new URL('https://cloud.example.test'),'paid_mail_pause',message),locale==='en'?{
+    subject:'Invoices, reports and other emails were paused',
+    text:'Café Olivo\nInvoices, receipts, daily reports, “order ready” emails, hours reminders and some box alerts were paused.\nReview failed deliveries in Waitron.',
+  }:{
+    subject:'Se pausaron facturas, informes y otros correos',
+    text:'Café Olivo\nSe pausaron las facturas, los tickets, los informes diarios, los avisos de pedido listo, los recordatorios de fichajes y algunas alertas del servidor.\nRevisa los envíos fallidos en Waitron.',
+  });
+});
+for(const locale of ['en','es'] as const)test(`the lost domain notice covers all the restaurant's email in ${locale}`,()=>{
+  const message={email:'owner@example.test',locale,
+    accountId:'11111111-2222-4333-8444-555555555555',organisationId:'22222222-3333-4444-8555-666666666666',
+    venueId:'33333333-4444-4555-8666-777777777777',domain:'cafesol.example'};
+  const notice=accountMail(new URL('https://cloud.example.test'),'venue_signing_lost',message);
+  assert.equal(notice.text,(locale==='en'
+    ?'Email for cafesol.example uses the Waitron address. Check your email records in Remote access.'
+    :'El correo de cafesol.example usa la dirección de Waitron. Revisa tus registros de correo en Acceso remoto.')
+    +`\nhttps://cloud.example.test/account#lang=${locale}`);
+});

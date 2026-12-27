@@ -51,7 +51,6 @@ export async function relayFixture(){
   const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'} as const});
   await billing.execute(scope,event(),{type:'ensure_business'});
   await billing.transition(scope,event(),{type:'start_trial',venueId:v.venueId,level:'connected',on:new Date().toISOString().slice(0,10)});
-  await db.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[v.venueId]);
   await running.close();
   paid=true;
   await start({...relay,testInbox:true});

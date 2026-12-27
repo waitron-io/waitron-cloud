@@ -328,7 +328,7 @@ On test Cloud, apply migrations 081 and 082, upgrade the email workers, then
 upgrade the HTTP API before the box starts sending these classes. A new alert
 code such as `backup.overdue` or `backup.resumed` needs no migration of its own.
 Apply any that the release brings, then use the same order before a box sends the
-code. A release that brings migration 135 is the exception:
+code. A release that brings migration 135 or 138 is the exception:
 [stop both first](test-cloud.md#upgrade-the-shared-test-cloud-image).
 The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
 Before rolling workers back, stop sending classes, codes or fields the old workers cannot
@@ -344,8 +344,6 @@ before widening use.
 below, `invoice`, `daily_report` and `collection_ready`. Every connected box may send them.
 The [failure list](#read-paid-delivery-failures-in-test-cloud) and the
 [pause](#handle-a-paid-venue-pause) cover this group alone.
-
-The **Waitron sends venue email** choice in **Remote access** changes nothing about sending.
 
 Require an enabled grant with `paid: true` in the [configuration answer](#what-the-box-is-told).
 Use the version 2 signed submit with these exact facts.
@@ -427,8 +425,8 @@ ordinary connection checks. Work already sending can settle. A paid message stil
 queued at handoff during the pause, or queued at or before the latest pause,
 returns `cancelled` with reason `paid_mail_paused`. Keep the original message ID for status or exact
 replay. To resend after the pause is lifted, submit with a new message ID. Any
-typed-address lift and cooldown continue to apply. Staff emails and Cloud's own account
-mail keep working.
+typed-address lift and cooldown continue to apply. Other emails, such as
+staff invitations, and Cloud's own account mail keep working.
 
 On signed version 2 configuration, a connected box can read
 `emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause
@@ -470,7 +468,7 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 
 Upgrade the workers before the API, or
 [stop both first](test-cloud.md#upgrade-the-shared-test-cloud-image) if the release brings
-migration 135. An older API refuses `stuckOrders` with
+migration 135 or 138. An older API refuses `stuckOrders` with
 `400 invalid_message`. Drain reports containing it before rolling
 workers back.
 

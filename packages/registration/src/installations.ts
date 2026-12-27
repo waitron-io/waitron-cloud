@@ -24,7 +24,6 @@ export interface InstallationView {
   demoExpiresAt?:string;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
-  paidMailConsent?:true;
   emailRelay?:RelayConfiguration;
 }
 export interface EmergencyHandoverState {
@@ -259,16 +258,10 @@ export class InstallationStore {
         const v=await view(client,i.id,1,true);
         if(this.#planMode==='test-venue-levels'&&(v.venueId!==i.venue_id||v.organisationId!==i.organisation_id||v.legalBusinessId!==i.legal_business_id))fail('permission_denied');
         maskPlan(v,plan,this.#planMode);v.canRevoke=memberships.rows.find(m=>m.organisation_id===i.organisation_id).is_owner;
-        if(v.canRevoke)await this.#includeSavedPaidMailConsent(client,v);
         // Provisioning values may contain adapter authority; account screens receive status only.
         for(const s of v.services)s.configuration={};result.push(v);}
       await resolveSession(client,token,{touch:false});return result;
     });
-  }
-  async #includeSavedPaidMailConsent(client:PoolClient,result:InstallationView){
-    if(!this.#sending||result.environment!=='test'||!result.revokedAt)return;
-    const saved=(await client.query('SELECT waitron_mail_paid FROM venues WHERE id=$1',[result.venueId])).rows[0];
-    if(saved?.waitron_mail_paid===true)result.paidMailConsent=true;
   }
   async revokeWithSession(token:string,csrfToken:string,id:string,{removeFromPortal=false}:{removeFromPortal?:boolean}={}):Promise<InstallationView> {
     if(!isPairingUuid(id))fail('permission_denied');
@@ -301,7 +294,6 @@ export class InstallationStore {
         const revocation=(await client.query<{actor_kind:SecurityAuditActorKind;actor_id:string}>('SELECT actor_kind,actor_id FROM installation_revocations WHERE installation_id=$1',[id])).rows[0]!;
         await recordSecurityAuditEvent(client,{organisationId:membership.organisation_id,venueId:result.venueId,type:'installation.revoked',actorKind:revocation.actor_kind,actorId:revocation.actor_id,subjectKind:'installation',subjectId:id,sourceId:id});
       }
-      if(removeFromPortal)await this.#includeSavedPaidMailConsent(client,result);
       return result;
     });
   }

@@ -530,7 +530,8 @@ available memory and 8 GiB of free disk before the outage.
    settings against the installed deployment and account for each expected change.
 2. Stop the project's application services and wait for them to exit. Keep PostgreSQL
    running. Stop the account server and the email worker before migration 135
-   (`135_connection_sends_email.sql`): the release before it cannot run after it, going back
+   (`135_connection_sends_email.sql`) and before 138 (`138_venue_mail_choice_gone.sql`), which
+   drops a column the older account server reads: the release before either cannot run after it, going back
    needs the backup, and an upgrade straight from before migration 122 during an account write
    can deadlock and roll back. Migration 135 keeps each restaurant's hourly count. A restaurant
    whose present owner had revoked its email on a box still connected stays

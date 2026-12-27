@@ -78,7 +78,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
    <p>${!v.publicForward?c.forwardUnknown:v.publicForward.category===null?c.forwardSuccess:c[forwardCopy[v.publicForward.category]]}</p>
    ${v.publicForward?html`<dl><dt>${c.forwardObserved}</dt><dd><time datetime=${v.publicForward.observedAt}>${formatDateTime(v.publicForward.observedAt,app.locale)}</time></dd><dt>${c.forwardExpires}</dt><dd><time datetime=${v.publicForward.expiresAt}>${formatDateTime(v.publicForward.expiresAt,app.locale)}</time></dd></dl>${v.publicForward.category!==null?html`<p>${c.forwardCheck}</p>`:nothing}`:nothing}
   </section>`:nothing}
-  ${v?.venueEmail&&!v.revoked?venueEmailScreen(app,v.venueEmail,disabled):nothing}
+  ${v?.venueEmail&&!v.revoked&&!v.connectedRequired?venueEmailScreen(app,v.venueEmail,disabled):nothing}
   ${v?.names&&!v.connectedRequired?html`<p>${staffFixed?nothing:c.remotePrivacy+' '}${c.remotePrivacyPublic}</p>
    ${(['staff','public'] as const).map(kind=>{
     const name=v.names![kind],heading='remote-name-'+kind;

@@ -166,7 +166,7 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
    if(saved.verified&&verified===false)await outbox.enqueueVenueSigningLoss(client,venueId,choice.organisation,choice.domain);
    return saved;
   });
-  if(previous?.verified&&verified===false)console.error(`Venue ${venueId} lost signing verification. Local staff mail uses the Waitron sender.`);
+  if(previous?.verified&&verified===false)console.error(`Venue ${venueId} lost signing verification. Local email uses the Waitron sender.`);
   return !!previous;
  };
  const aliasMatches=await hasAlias();
