@@ -306,12 +306,11 @@ test('account HTTP takes emails past the published allowance and records each',a
  assert.equal(await f.total(),3n);assert.equal((await f.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count,'3');
 });
 
-for(const [mismatch,change] of [['missing','missing'],['foreign',"binding='foreign-binding'"],['held',"state='held'"],['released',"state='released'"]] as const)test('relay replay and SMTP handoff refuse a '+mismatch+' monthly record',async t=>{
+for(const [mismatch,change] of [['missing','missing'],['missing paid','missing'],['foreign',"binding='foreign-binding'"],['held',"state='held'"],['released',"state='released'"]] as const)test('relay replay and SMTP handoff refuse a '+mismatch+' monthly record',async t=>{
  const f=await setup(t),v=await f.venue(),s=await smtp(t);
- // Only a paid email needs its record; a free one from before Cloud kept them still leaves.
- const body=mismatch==='missing'?paidAlert(v.body()):v.body();
+ const body=mismatch==='missing paid'?paidAlert(v.body()):v.body();
  await v.submit(body);await f.alter(change);
- const saved=await f.rows(),code=mismatch==='missing'?'allowance_unavailable':'allowance_conflict';
+ const saved=await f.rows(),code=change==='missing'?'allowance_unavailable':'allowance_conflict';
  await assert.rejects(v.submit(body),{code});await assert.rejects(v.status(body.messageId),{code});await assert.rejects(v.status(body.messageId,'email-cancel'),{code});
  await assert.rejects(f.worker(s.port).runOnce(),{code});assert.equal(s.captured.length,0);assert.equal((await f.row(body.messageId)).state,'queued');assert.deepEqual(await f.rows(),saved);
 });

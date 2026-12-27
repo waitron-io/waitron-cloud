@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {InstallationStore} from '../src/installations.ts';
+import {switchPreparationVenue} from '../src/pairing.ts';
 import {RelayControl} from '../src/relay-control.ts';
+import {applySesFeedback} from '../src/ses-feedback-store.ts';
 import {transaction} from '../src/transaction.ts';
+import {keys} from './fixtures/mail-attempt.ts';
+import {seedRelayProviderHistory} from './fixtures/paid-history.ts';
 import {emailOff,emailOn,handOver,type Box} from './fixtures/relay-connection.ts';
 import {fixture} from './fixtures/relay-worker.ts';
 
@@ -86,4 +91,59 @@ test('a new owner changes neither the answer nor the saved address',async t=>{
  assert.deepEqual(await c.ask(box),emailOn(box.installation));
  assert.equal(await c.address(box),'https://waitron.local');
  await box.submit();
+});
+
+/** Sends one paid email from the box, whose recipient then complains. */
+async function complaints({f}:Awaited<ReturnType<typeof setup>>,box:Box){
+ const {rows:[{legal_business_id:businessId}]}=await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[box.grant.venueId]);
+ const send=await seedRelayProviderHistory(f.pool,{accountId:box.account,organisationId:box.organisation,businessId,venueId:box.grant.venueId,installationId:box.installation},'2099-01-01T00:00:00.000Z');
+ return async()=>{
+  const {message,queue,feedback:{config,event}}=await send(true,new Date().toISOString(),randomBytes(32).toString('base64url'));
+  await queue();
+  return {message,complain:()=>applySesFeedback(f.pool,config,keys,{...event,kind:'complaint',snsId:randomUUID(),eventId:randomUUID(),eventTime:new Date().toISOString()},
+   transaction,{paidMailComplaintMinimum:2})};
+ };
+}
+
+test('a replacement box keeps the pause and the failed emails, and a live box starts with neither',async t=>{
+ const c=await setup(t),box=await c.box(),email=await complaints(c,box);
+ const [first,second,late]=[await email(),await email(),await email()];
+ for(const sent of [first,second])assert.equal(await sent.complain(),'applied');
+ const heard=async(from:Box)=>{const reply=await c.ask(from,{paidMailFailures:true});return {pause:reply?.paidPause,failed:reply?.paidFailures?.entries.map(entry=>entry.messageId).sort()};};
+ const before=await heard(box);
+ assert.equal(before.pause?.operatorRequired,false);
+ assert.deepEqual(before.failed,[first.message,second.message].sort());
+
+ const replacement=await c.f.venue(box);
+ assert.deepEqual(await heard(replacement),before);
+
+ const live=await c.f.venue(replacement,true);
+ assert.deepEqual(await heard(live),{pause:undefined,failed:[]});
+ await assert.rejects(c.ask(live,{resumePaidMail:before.pause!.pauseId}),{code:'conflict'});
+ assert.equal(await late.complain(),'applied');
+ assert.deepEqual(await heard(live),{pause:undefined,failed:[]});
+ const own=await(await complaints(c,live))();
+ assert.equal(await own.complain(),'applied');
+ assert.deepEqual(await heard(live),{pause:undefined,failed:[own.message]});
+});
+
+test('a complaint read while the restaurant goes live pauses nothing',async t=>{
+ const c=await setup(t),box=await c.box(),email=await complaints(c,box),venueId=box.grant.venueId;
+ const first=await email(),second=await email();
+ await first.complain();
+ await c.f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[venueId]);
+ const holder=await c.f.pool.connect();
+ try{
+  await holder.query('BEGIN');
+  await switchPreparationVenue(holder,{accountId:box.account,venueId,sourceInstallationId:box.installation,publicKey:randomUUID()},async()=>{});
+  const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
+  const pending=second.complain();pending.catch(()=>{});
+  for(const end=Date.now()+4000;;await delay(10)){
+   if((await c.f.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',[pid])).rowCount)break;
+   assert.ok(Date.now()<end,'the complaint waits for the switch');
+  }
+  await holder.query('COMMIT');
+  assert.equal(await pending,'applied');
+ }finally{await holder.query('ROLLBACK');holder.release();}
+ assert.deepEqual((await c.f.pool.query('SELECT reason FROM paid_mail_pauses')).rows,[]);
 });

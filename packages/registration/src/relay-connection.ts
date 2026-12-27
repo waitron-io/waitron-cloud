@@ -44,11 +44,12 @@ export async function readPaidRelayFailures(client:PoolClient,venueId:string):Pr
   WITH latest AS (
    SELECT DISTINCT ON (m.message_id) m.message_id,m.class,e.event_time,e.kind
    FROM installations i
+   JOIN venues v ON v.id=i.venue_id
    JOIN relay_messages m ON m.installation_id=i.id
    JOIN relay_reservations r USING (installation_id,message_id)
    JOIN mail_attempts a ON a.purpose='venue-email' AND a.installation_id=m.installation_id AND a.queue_id=m.message_id
    JOIN mail_feedback_events e ON e.attempt_tag=a.attempt_tag
-   WHERE i.venue_id=$1 AND r.paid
+   WHERE i.venue_id=$1 AND r.paid AND (v.went_live_at IS NULL OR m.created_at>v.went_live_at)
     AND e.kind IN ('hard_bounce','complaint','provider_suppressed')
     AND e.event_time>=statement_timestamp()-interval '31 days'
    ORDER BY m.message_id,e.event_time DESC,a.attempt DESC,e.id DESC
@@ -92,17 +93,18 @@ async function lockConnection(client:PoolClient,installationId:string):Promise<C
 export async function reserveRelay(client:PoolClient,input:RelayReservationInput,intent:RelayIntent):Promise<RelayReservation>{
  const connection=await lockConnection(client,input.installationId);
  const key=[input.installationId,input.messageId];
- const prior=(await client.query<{grant_id:string;grant_revision:number;binding:string;paid:boolean}>(
-  'SELECT grant_id,grant_revision,binding,paid FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',key)).rows[0];
- const monthly=(await client.query<{venue_id:string;binding:string;state:string}>(`SELECT venue_id,binding,state FROM billing_allowance_reservations
+ const prior=(await client.query<{grant_id:string;grant_revision:number;account_id:string;binding:string;paid:boolean}>(
+  'SELECT grant_id,grant_revision,account_id,binding,paid FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',key)).rows[0];
+ const monthly=(await client.query<{account_id:string;venue_id:string;binding:string;state:string}>(`SELECT account_id,venue_id,binding,state FROM billing_allowance_reservations
   WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2`,key)).rows[0];
  const known={accountId:connection.account_id,venueId:connection.venue_id};
  if(prior){
   // An owner may have changed since; the box, the restaurant and the content may not.
   if(prior.grant_id!==input.grantId||prior.grant_revision!==input.grantRevision||prior.binding!==input.binding
    ||(intent==='free-submit'&&prior.paid)||(intent==='paid-submit'&&!prior.paid))throw new RelayError('message_conflict');
-  if(!monthly&&prior.paid)throw new AllowanceError('allowance_unavailable');
-  if(monthly&&(monthly.venue_id!==connection.venue_id||monthly.binding!==input.binding||monthly.state!=='spent'))throw new AllowanceError('allowance_conflict');
+  // A staff email from before connected boxes sent carries another number, and may have no monthly record.
+  if(!monthly&&(prior.paid||prior.grant_id===input.installationId))throw new AllowanceError('allowance_unavailable');
+  if(monthly&&(monthly.account_id!==prior.account_id||monthly.venue_id!==connection.venue_id||monthly.binding!==input.binding||monthly.state!=='spent'))throw new AllowanceError('allowance_conflict');
   return {...known,paid:prior.paid,replay:true};
  }
  const managementOrigin=connection.management_origin;

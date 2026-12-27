@@ -59,10 +59,10 @@ export async function considerPaidMailPause(client: PoolClient, attemptTag: stri
         WHERE e.attempt_tag=a.attempt_tag AND e.kind='hard_bounce')) AS bounces,
       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM mail_feedback_events e
         WHERE e.attempt_tag=a.attempt_tag AND e.kind='complaint')) AS complaints
-    FROM spent_attempts a LEFT JOIN paid_mail_pauses p ON p.venue_id=a.venue_id
+    FROM spent_attempts a JOIN venues v ON v.id=a.venue_id LEFT JOIN paid_mail_pauses p ON p.venue_id=a.venue_id
     WHERE a.venue_id=$1 AND a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL
       AND a.allowance_month>=date_trunc('month',(statement_timestamp() AT TIME ZONE 'UTC')-interval '9 days')::date
-      AND a.admitted_at>GREATEST(statement_timestamp()-interval '168 hours',p.resumed_at)
+      AND a.admitted_at>GREATEST(statement_timestamp()-interval '168 hours',p.resumed_at,v.went_live_at)
   )
   SELECT CASE WHEN complaints >= GREATEST(2,$2::bigint) AND complaints*2000 >= sent THEN 'complaint'
     WHEN bounces >= 2 AND bounces*50 >= sent THEN 'hard_bounce' END AS reason FROM recent`,

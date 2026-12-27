@@ -92,7 +92,7 @@ test('a repeat, a status question and the handoff need the email that was accept
 });
 
 test('a monthly record that is missing or does not match refuses the email',async t=>{
- const c=await connection(t),box=await c.box(),{pool}=c.f;
+ const c=await connection(t),box=await c.box(),other=await c.box(),{pool}=c.f;
  const {legal_business_id:legalBusinessId}=(await pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[box.grant.venueId])).rows[0];
  const orphan=c.input(box);
  await transaction(pool,client=>recordMail(client,{accountId:box.account,organisationId:box.organisation,legalBusinessId,
@@ -101,13 +101,13 @@ test('a monthly record that is missing or does not match refuses the email',asyn
  const free=c.input(box),paid=c.input(box);
  await c.reserve(free,'free-submit');await c.reserve(paid,'paid-submit');
  await pool.query('ALTER TABLE billing_allowance_reservations DISABLE TRIGGER USER');
- for(const change of ["binding='other'","binding='body',state='held'"]){
+ for(const change of ["binding='other'","binding='body',state='held'",`state='spent',account_id='${other.account}'`]){
   await pool.query(`UPDATE billing_allowance_reservations SET ${change} WHERE operation_id=$1`,[free.messageId]);
-  for(const intent of ['free-submit','handoff'] as const)await assert.rejects(c.reserve(free,intent),{code:'allowance_conflict'},change);
+  for(const intent of ['free-submit','status','handoff'] as const)await assert.rejects(c.reserve(free,intent),{code:'allowance_conflict'},change);
  }
  await pool.query('DELETE FROM billing_allowance_reservations');
- assert.equal((await c.reserve(free,'handoff')).replay,true);
- await assert.rejects(c.reserve(paid,'handoff'),{code:'allowance_unavailable'});
+ for(const message of [free,paid])for(const intent of ['status','handoff'] as const)
+  await assert.rejects(c.reserve(message,intent),{code:'allowance_unavailable'},intent);
 });
 
 test('a new owner agreed while a send waits on the account keeps the restaurant sending',async t=>{

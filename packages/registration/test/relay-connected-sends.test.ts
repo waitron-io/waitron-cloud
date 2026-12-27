@@ -3,6 +3,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout} from 'node:timers/promises';
 import {migrate} from '../src/migrate.ts';
+import {RelayControl} from '../src/relay-control.ts';
 import {RelayMessages} from '../src/relay-messages.ts';
 import {legacySuppressionLock} from '../src/recipient-suppression.ts';
 import {RelayWorker} from '../src/relay-worker.ts';
@@ -160,6 +161,51 @@ test('an email waiting in release 131 answers and is sent under its old number, 
  assert.equal(await a.work(),true);
  assert.equal((await f.row(waiting.messageId)).state,'accepted');
  assert.ok((await inbox(waiting)).Text.includes(waiting.token));
+});
+
+test('a restaurant at its hourly limit in release 131 is still refused after the upgrade, its boxes counted together',async t=>{
+ const release=await migrationRelease(131);t.after(()=>release.close());
+ const f=await setup(t,release),old=await f.venue();await old.submit();
+ const box=await f.venue(old),other=await f.venue();await box.submit();await other.submit();
+ const limit=f.relay.bounds.grantLimit,venue=box.grant.venueId;
+ for(const [grant,count] of [[old.grant.id,limit-1],[box.grant.id,1]] as const)
+  assert.equal((await f.pool.query("UPDATE relay_bounds_counters SET count=$2 WHERE kind='grant' AND subject=$1",[grant,count])).rowCount,1);
+ await migrate(f.pool);
+ const counted=async()=>(await f.pool.query("SELECT subject,count::int FROM relay_bounds_counters WHERE kind='grant' ORDER BY count DESC")).rows;
+ assert.deepEqual(await counted(),[{subject:venue,count:limit},{subject:other.grant.venueId,count:1}]);
+ const a=asks(f);
+ await assert.rejects(a.submit(box,a.mail(box)),{code:'rate_limited'});
+ assert.equal((await a.submit(other,a.mail(other))).created,true);
+ assert.deepEqual(await counted(),[{subject:venue,count:limit},{subject:other.grant.venueId,count:2}]);
+});
+
+test('the upgrade keeps a restaurant stopped by its owner today, and no other',async t=>{
+ const release=await migrationRelease(131);t.after(()=>release.close());
+ const f=await setup(t,release),stopped=await f.venue(),moved=await f.venue(),expired=await f.venue(),replaced=await f.venue(),next=(await f.venue()).account;
+ const {RelayGrantStore}=await release.registrationModule<{RelayGrantStore:new(pool:unknown)=>{revoke(token:string,csrfToken:string,grantId:string):Promise<void>}}>('relay-grants.ts');
+ const revoke=(box:Box)=>new RelayGrantStore(f.pool).revoke(box.session.token,box.session.csrfToken,box.grant.id);
+ const waiting=await stopped.submit();
+ await revoke(stopped);await revoke(replaced);
+ const replacement=await f.venue(replaced);
+ // Release 131 revoked the former owner's approval when the restaurant changed hands.
+ await transaction(f.pool,async client=>{
+  await client.query('UPDATE relay_grants SET revoked_at=clock_timestamp(),enabled=false WHERE organisation_id=$1 AND account_id=$2 AND revoked_at IS NULL',[moved.organisation,moved.account]);
+  await handOver(client,moved,next);
+ });
+ await f.pool.query("UPDATE relay_grants SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired.grant.id]);
+ const stoppedAt=(await f.pool.query('SELECT revoked_at FROM relay_grants WHERE id=$1',[stopped.grant.id])).rows[0].revoked_at.toISOString();
+ await migrate(f.pool);
+ const a=asks(f);
+ assert.deepEqual(await new RelayControl(f.pool).list(),{stopped:false,venues:[{venueId:stopped.grant.venueId,stoppedAt}]});
+ await assert.rejects(a.submit(stopped,a.mail(stopped)),refused);
+ assert.equal(await a.work(),true);
+ assert.deepEqual([(await f.row(waiting.messageId)).state,(await f.row(waiting.messageId)).attempts],['cancelled',0]);
+ for(const box of [moved,expired,replacement]){
+  const body=a.mail(box);
+  assert.equal((await a.submit(box,body)).created,true);
+  assert.equal(await a.work(),true);
+  assert.equal((await f.row(body.messageId)).state,'accepted');
+ }
 });
 
 for(const live of [false,true])test(`a secret in a link is refused for a ${live?'live':'practice'} restaurant`,async t=>{

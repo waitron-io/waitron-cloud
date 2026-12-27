@@ -3,6 +3,7 @@ import {randomBytes,randomUUID,generateKeyPairSync,sign} from 'node:crypto';
 import {Pool} from 'pg';
 import {createSession} from '@waitron-cloud/identity';
 import {migrate} from './setup-waits.ts';
+import {switchPreparationVenue} from '../../src/pairing.ts';
 import {transaction} from '../../src/transaction.ts';
 import {RelayMessages,type RelayAdmissionConfig} from '../../src/relay-messages.ts';
 import {createLeaseIssuer,encodeMachine} from '../../src/installation-proof.ts';
@@ -39,10 +40,12 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
   await initialise.registrationModule<{RelayGrantStore:new(pool:Pool,config:unknown)=>{approve(token:string,csrfToken:string,approval:unknown):Promise<{id:string;revision:number;venueId:string}>}}>('relay-grants.ts');
  const grants={mode:'local-proof',consentVersion:'local-v1',policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},verifyOrigin:async(r:object)=>({...r,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+7200000).toISOString()})};
  const messages=new admission.RelayMessages(pool,issuer,'http://localhost',approval?{...relay,grants} as RelayAdmissionConfig:relay);
+ /** With `live`, a previous box goes live; without it, another box takes its place. */
  async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}},live=false){
   let stage='venue-prepare';
   try{
-  const account=previous?.account??randomUUID(),organisation=previous?.organisation??randomUUID(),business=randomUUID(),venue=previous?.grant.venueId??randomUUID(),installation=randomUUID();
+  const account=previous?.account??randomUUID(),organisation=previous?.organisation??randomUUID(),business=randomUUID(),venue=previous?.grant.venueId??randomUUID();
+  let installation:string=randomUUID();
   const environment=live?'production' as const:'test' as const;
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
   if(!previous){
@@ -63,7 +66,11 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
   }
   stage='installation-insert';
   const insert="INSERT INTO installations(id,venue_id,public_key,lease_expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '1 hour')";
-  if(previous)await transaction(pool,async client=>{
+  if(previous&&live){
+   await pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[venue]);
+   installation=(await transaction(pool,client=>switchPreparationVenue(client,{accountId:account,venueId:venue,sourceInstallationId:previous.installation,publicKey},async()=>{}))).installationId;
+   await pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1",[installation]);
+  }else if(previous)await transaction(pool,async client=>{
    await client.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$2 WHERE id=$1',[previous.installation,installation]);
    await client.query(insert,[installation,venue,publicKey]);
   });
