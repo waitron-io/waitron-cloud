@@ -1429,10 +1429,11 @@ test('ordering has its own allowance of 1,200 requests a minute for one address'
  assert.equal((await f.send(orderLive,{'x-waitron-client-ip':'192.0.2.3'})).status,200);
  assert.equal((await f.send(menuPath)).status,200);
  f.advance(40_000);
- for(let attempt=1;attempt<=1200;attempt++)await f.send(menuPath);
+ for(let attempt=2;attempt<=1200;attempt++)assert.equal((await f.send(menuPath)).status,200);
+ assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(orderLive)).status,200);
- assert.deepEqual(warnings,['ordering','menus']);
+ assert.deepEqual(warnings,['ordering','menus','menus']);
 });
 
 test('an ordering read with a body or an upgrade is refused before the box',async t=>{
