@@ -105,6 +105,29 @@ test('publish refuses wrong bytes and another installation; missing runtime stay
  assert.equal((await db.pool.query('SELECT count(*) FROM backup_points')).rows[0].count,'0');
  app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer});assert.equal((await request('backup-reserve',proof('backup-reserve'))).status,503);
 });
+test('an unexpected publish failure logs one line naming its cause and nothing private; an expected refusal logs none',async t=>{
+ const logged:unknown[][]=[];for(const method of ['log','info','warn','error','debug'] as const)t.mock.method(console,method,(...values:unknown[])=>{logged.push(values);});
+ const capture=randomUUID(),bytes=Buffer.from('archive'),m=metadata(bytes);
+ assert.equal((await request('backup-reserve',proof('backup-reserve',capture))).status,200);data.set('venue-one/incoming/'+capture,bytes);
+ const publish=(body:unknown=m,target=id,currentLease=lease)=>request('backup-publish',proof('backup-publish',capture,body,target,currentLease));
+ const secret='https://store.test/venue-one?key=scoped-secret';
+ for(const [failure,cause] of [
+  [Object.assign(Error(secret),{name:'InternalError'}),'InternalError'],
+  [Object.assign(Error(secret),{code:'ECONNRESET'}),'ECONNRESET'],
+  [Error('backup.cancelled'),'backup.cancelled'],
+  [Object.assign(Error(secret),{name:secret,code:secret}),'unknown'],
+ ] as const){
+  logged.length=0;putHook=async()=>{throw failure;};const response=await publish();
+  assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+  assert.deepEqual(logged,[['Cloud backup publish failed',cause]]);
+ }
+ logged.length=0;putHook=async()=>{};
+ assert.equal((await publish({...m,size:1})).status,409);
+ assert.equal((await publish(m,otherId,await renew(otherId))).status,503);
+ assert.equal((await request('backup-publish',{...proof('backup-publish',capture,m),signature:'a'.repeat(86)})).status,401);
+ await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[id]);assert.equal((await publish()).status,403);
+ assert.deepEqual(logged,[]);
+});
 test('a signed publication timeout uses the account retry hint',async()=>{
  app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:captureOptions,planMode:'test-venue-levels'});
  const response=await request('backup-publish',proof('backup-publish',randomUUID(),metadata(Buffer.from('archive')),id,lease,Date.now()-56_000));
