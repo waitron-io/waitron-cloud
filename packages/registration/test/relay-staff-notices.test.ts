@@ -686,7 +686,7 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
  assert.equal(rendered.subject, 'Factura A/1 · DUPLICADO');
  assert.match(rendered.text, /^Cafe Norte\nFactura A\/1 · DUPLICADO\nTotal\n12,34 €/);
- assert.match(rendered.html!, /Factura A\/1 <span[^>]*>DUPLICADO<\/span>/);
+ assert.match(rendered.html!, /Factura A\/1&nbsp; <span[^>]*>DUPLICADO<\/span>/);
  assert.match(rendered.html!, /<strong[^>]*>12,34 €<\/strong>/);
  assert.match(rendered.html!, /href="mailto:privacy@example.test"/);
  assert.match(rendered.html!, /href="https:\/\/privacy.example.test"/);
