@@ -160,6 +160,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const rangeRead = path === '/backups/download-range/read';
   const rangeRelease = path === '/backups/download-range/release';
   const download = wholeDownload || rangeRead || rangeRelease || path === '/backups/download-range/start';
+  const deletion = path === '/backups/delete';
   const installationWrite = path === '/installations/remove';
   const reportProof = path === '/sent-reports/list' || path === '/sent-reports/read' || path.startsWith('/country-feature-requests/');
   const auditRead = path === '/security-audit/read';
@@ -169,7 +170,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (path === '/recovery/inspect' && options?.recoverySources) headers['X-Waitron-Recovery-Sources'] = '1';
-  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
+  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || deletion || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }
   try {
@@ -182,7 +183,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       await response.body?.cancel().catch(()=>{});
       return {ok:false,status:503,code:'unexpected_response',retryAfterMs:0};
     }
-    if (rangeRelease && response.status === 204) return {ok:true,value:undefined as T};
+    if ((rangeRelease || deletion) && response.status === 204) return {ok:true,value:undefined as T};
     if (wholeDownload && response.ok) {
       const contentType = manifestDownload ? 'application/json' : keyDownload ? 'text/plain; charset=utf-8' : 'application/octet-stream';
       if (response.status === 200 && response.headers.get('content-type') === contentType) {
@@ -193,7 +194,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       }
       return {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0};
     }
-    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/alerts' || path === '/backups/list' || download || reportProof || auditRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || path.startsWith('/email-code/') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
+    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/alerts' || path === '/backups/list' || deletion || download || reportProof || auditRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || path.startsWith('/email-code/') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
     const retry = response.headers.get('retry-after') ?? '';
     const serverDate = elapsedRetry ? Date.parse(response.headers.get('date') ?? '') : NaN;
     const retryAfterMs = Math.max(0, /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - (Number.isFinite(serverDate) ? serverDate : Date.now())) || 0;
@@ -209,6 +210,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if (response.status === 400 && path.startsWith('/email-code/')) codes.push('email_code_invalid', 'email_code_ended');
     if(exporting&&response.status===400)codes.push('restore_key_unavailable');
     if(download&&response.status===413)codes.push('download_too_large');
+    if(deletion&&response.status===409)codes.push('backup_in_use');
     if(businessPath&&response.status===400)codes.push('country_unavailable');
     if(businessPath&&response.status===409)codes.push('business_match_ambiguous');
     if(path.startsWith('/owner-recovery/'))codes.push('recovery_scope_limited','recovery_unavailable','recovery_invalid','password_screening_unavailable');

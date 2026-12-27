@@ -12,6 +12,8 @@ test('catalogue validates bounded public metadata and refuses malformed success 
  assert.equal(validBackupPage({...page,exportAvailable:true}),true);
  assert.equal(validBackupPage({...page,exportAvailable:true,exitDownloadAvailable:true}),true);
  assert.equal(validBackupPage({...page,exportAvailable:'true'}),false);
+ assert.equal(validBackupPage({...page,deletionAvailable:true}),true);
+ for(const deletionAvailable of [false,'true',1])assert.equal(validBackupPage({...page,deletionAvailable}),false);
  for(const patch of [{points:Array(401).fill(point)},{points:[{...point,verification:'uploaded'}]},{points:[{...point,expiresAt:'bad'}]},{venueId:'bad'},
   {continuousRecovery:{...continuous,checkedAt:'bad'}},{continuousRecovery:{...continuous,sourceNodeId:'bad'}},{continuousRecovery:{...continuous,bucket:'secret'}}])assert.equal(validBackupPage({...page,...patch}),false);
  assert.equal(validBackupPage({...page,continuousRecovery:null}),true);

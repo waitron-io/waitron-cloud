@@ -365,3 +365,47 @@ for (const reply of ['network', {status: 503, body: {error: 'temporarily_unavail
     assert.equal(f.replies.length, 0);
   });
 }
+
+test('an order to delete backups carries the form token and exactly the ids, and 204 is its success', async t => {
+  const f = fixture(t), body = {venueId, pointIds: [pointId, olderPointId]};
+  f.replies.push({status: 204});
+  assert.deepEqual(await accountRequest<void>('/backups/delete', body), {ok: true, value: undefined});
+  const [{url, init}] = f.requests as [{url: string; init: RequestInit}];
+  assert.equal(url, '/api/account/backups/delete');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.credentials, 'same-origin');
+  assert.equal((init.headers as Record<string, string>)['X-CSRF-Token'], 'backup-proof');
+  assert.deepEqual(JSON.parse(String(init.body)), body);
+  f.replies.push({status: 200, body: {}});
+  assert.deepEqual(await accountRequest<void>('/backups/delete', body), {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0});
+});
+
+test('a refused order to delete backups keeps its reason', async t => {
+  const f = fixture(t), send = (path = '/backups/delete') => accountRequest<void>(path, {venueId, pointIds: [pointId]});
+  for (const [status, error, code] of [[409, 'backup_in_use', 'backup_in_use'], [403, 'permission_denied', 'permission_denied'],
+    [403, 'proof_required', 'proof_required'], [403, 'enrollment_required', 'enrollment_required'], [403, 'forbidden', 'forbidden'],
+    [401, 'unauthenticated', 'unauthenticated'], [410, 'unavailable', 'unexpected_response'], [503, 'temporarily_unavailable', 'temporarily_unavailable'],
+    [503, 'backup_in_use', 'unexpected_response']] as const) {
+    f.replies.push({status, body: {error}});
+    assert.deepEqual(await send(), {ok: false, status, code, retryAfterMs: 0}, `${status} ${error}`);
+  }
+  f.replies.push({status: 409, body: {error: 'backup_in_use'}});
+  assert.equal((await send('/backups/list') as {code: string}).code, 'unexpected_response');
+  f.replies.push('network');
+  assert.deepEqual(await send(), {ok: false, status: 0, code: 'network_error', retryAfterMs: 0});
+});
+
+test('a deletion refused for too many requests counts the wait from the server clock, as the list does', async t => {
+  const f = fixture(t);
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse(stamp)});
+  const serverNow = Date.parse(stamp) + 3_600_000;
+  t.mock.method(globalThis, 'fetch', async () => new Response('{"error":"rate_limited"}', {status: 429,
+    headers: {Date: new Date(serverNow).toUTCString(), 'Retry-After': new Date(serverNow + 20_000).toUTCString()}}));
+  for (const path of ['/backups/list', '/backups/delete']) {
+    const result = await accountRequest(path, {venueId, pointIds: [pointId]});
+    assert.ok(!result.ok);
+    assert.equal(result.code, 'rate_limited');
+    assert.ok(result.retryAfterMs > 19_000 && result.retryAfterMs <= 20_000, `${path} ${result.retryAfterMs}`);
+  }
+  assert.equal(f.requests.length, 0);
+});

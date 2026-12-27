@@ -11,7 +11,8 @@ export function cleanupObjects(env:Settings,ca?:string){
  const second=secondPlace(env);
  return pinned(env,(location,credentials,stageRoot)=>new CleanupObjects(location,second,credentials,ca,stageRoot));
 }
-function secondPlace(env:Settings):SecondPlace{
+/** Undefined: no usable second place, so nothing may be destroyed and owners are offered no deletion. */
+export function secondPlace(env:Settings):SecondPlace{
  const endpoint=env.CLOUD_BACKUP_SECOND_ENDPOINT??'',region=env.CLOUD_BACKUP_SECOND_REGION??'';
  // No Amazon region is called local: it is the stand-in storage, which has one place.
  if(!endpoint&&!region&&env.CLOUD_BACKUP_REGION==='local')return 'none';
