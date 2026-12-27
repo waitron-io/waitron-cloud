@@ -270,6 +270,9 @@ for (const locale of ['en', 'es'] as const) test(`${locale} setup pairing return
     const forwarded = await f.browser.newContext({locale});
     await forwarded.addCookies(earlierSession);
     const otherTab = await forwarded.newPage();
+    // CI's browser has no passkeys of its own, and the page then leaves their button out.
+    const otherAuthenticator = await addVirtualAuthenticator(forwarded, otherTab);
+    t.after(() => otherAuthenticator.close());
     const denied = otherTab.waitForResponse('**/api/account/pairing/authorize');
     assert.equal((await otherTab.goto(start.authorizationUrl))?.status(), 200);
     assert.equal((await denied).status(), 403);
