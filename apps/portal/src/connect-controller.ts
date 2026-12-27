@@ -1,12 +1,10 @@
-import type {WtButton} from '@waitron-io/ui-core/components/wt-button';
-import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
-import {forgetEmailProof} from './links.ts';
+import {changeSetupRecord, forgetEmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
-import {focusRedLine} from './page-parts.ts';
+import {focusControl, focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
 
 /** The pages of a waiting box: the password or passkey after an emailed code, the account's first passkey or app, and the return to the box. */
@@ -57,7 +55,7 @@ export class ConnectController {
   /** The pages that give the account its first passkey or app, and connect the box with it, or retry the return after a confirmed sign-in. */
   get active() {
     const app = this.#app;
-    return app.path === '/login' && !!app.setupPairing && (this.tied
+    return app.signInPage && !!app.setupPairing && (this.tied
       || app.enrollmentPage && !app.actionProof?.status?.methods.some(method => method !== 'email'));
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
@@ -95,6 +93,7 @@ export class ConnectController {
     if (proof !== this.#proof) return;
     if (reply.ok) {
       this.email = reply.value.email;
+      changeSetupRecord({email: this.email});
       this.hasPasskey = hasPasskey;
       this.#stage = !reply.value.account ? 'create' : this.offersPasskey ? 'choose' : 'password';
     }
@@ -109,11 +108,7 @@ export class ConnectController {
     void this.checkProof();
     this.#app.draw();
   }
-  async #focusPassword() {
-    const input = this.#app.root.querySelector<WtInput>('wt-input[name=password]');
-    await input?.updateComplete;
-    input?.focus();
-  }
+  #focusPassword() { return focusControl(this.#app.root, 'wt-input[name=password]'); }
   #refuse(reply: Extract<ApiResult<unknown>, {ok: false}>) {
     this.#app.error = reply.code === 'pairing_unavailable' ? 'connectTaken' : reply.code === 'signup_rate_limited' ? 'signupConnectionLimited'
       : reply.code === 'signup_domain_limited' ? 'signupDomainLimited' : reply.status === 429 ? 'limited' : 'requestFailed';
@@ -171,10 +166,7 @@ export class ConnectController {
   async usePasskey() {
     const app = this.#app;
     await app.signInWithPasskey();
-    if (this.stage !== 'choose' || app.passkeys.notice !== 'passkeyCancelled') return;
-    const button = app.root.querySelector<WtButton>('#connect-passkey');
-    await button?.updateComplete;
-    button?.focus();
+    if (app.passkeys.notice === 'passkeyCancelled') await focusControl(app.root, '#connect-passkey');
   }
   async usePassword(use = true) {
     const app = this.#app;
@@ -228,12 +220,7 @@ export class ConnectController {
     if (keys.notice === 'passkeyAdded') { this.tie(); await app.returnToSetup(); }
     else if (keys.error === 'actionProofUnavailable') await this.#prove(false, current);
     else if (keys.error) focusRedLine(app.root);
-    else if (keys.notice === 'passkeyCancelled') {
-      const button = app.root.querySelector<WtButton>('#passkey-add');
-      // It was switched off while the prompt was open.
-      await button?.updateComplete;
-      button?.focus();
-    }
+    else if (keys.notice === 'passkeyCancelled') await focusControl(app.root, '#passkey-add');
   }
   async openApp() {
     this.opening = true;
@@ -341,9 +328,7 @@ export class ConnectController {
       this.#app.draw();
     }
     if (!p.challengeToken || p.error && !this.codeError) { focusRedLine(root); return; }
-    const input = root.querySelector<WtInput>('wt-input[name=actionProofCode]');
-    await input?.updateComplete;
-    input?.focus();
+    await focusControl(root, 'wt-input[name=actionProofCode]');
   }
   /** What the field of the emailed code says. */
   get codeError() {

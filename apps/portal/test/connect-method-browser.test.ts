@@ -684,7 +684,7 @@ test('a request someone else took leaves the page as it is, with nothing saved',
   await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
   await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor({state: 'detached'});
-  assert.deepEqual([await redLines(page), calls.includes('/pairing/cancel')], [[c.connectTaken], true]);
+  assert.deepEqual([await redLines(page), calls.includes('/pairing/cancel')], [[c.connectTakenBefore], true]);
 });
 
 test('a return that fails after the passkey is saved is tried again without a second passkey', async t => {

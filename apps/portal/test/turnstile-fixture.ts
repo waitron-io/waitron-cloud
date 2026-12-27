@@ -1,12 +1,12 @@
 import type {Page} from 'playwright';
 import {startPortalFixture} from './fixtures.ts';
 
+export const siteverify: typeof fetch = async (_, options) => {
+  const token = (options?.body as URLSearchParams).get('response') ?? '';
+  const action = /^(signup|password_reset|report|contact|email_code)-proof-\d+$/.exec(token)?.[1];
+  return Response.json({success: !!action, hostname: 'localhost', action});
+};
 export function startTurnstilePortalFixture(contactEmail?: string) {
-  const siteverify: typeof fetch = async (_, options) => {
-    const token = (options?.body as URLSearchParams).get('response') ?? '';
-    const action = /^(signup|password_reset|report|contact)-proof-\d+$/.exec(token)?.[1];
-    return Response.json({success: !!action, hostname: 'localhost', action});
-  };
   return startPortalFixture(undefined, undefined, undefined, undefined, false, undefined, undefined, undefined, undefined, undefined, siteverify, contactEmail);
 }
 

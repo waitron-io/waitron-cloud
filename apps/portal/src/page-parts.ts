@@ -1,4 +1,4 @@
-import {html, nothing} from 'lit';
+import {html, nothing, type LitElement} from 'lit';
 import {keyed} from 'lit/directives/keyed.js';
 import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-icon';
@@ -57,6 +57,12 @@ export function cooldown(c: Copy, seconds: number, inMinutes: boolean) {
   return html`<p class="help" role="status">${c.cooldown} ${minutes ? `${minutes} ${minutes === 1 ? c.minute : c.minutes}` : `${seconds} ${seconds === 1 ? c.second : c.seconds}`}</p>`;
 }
 
+/** A control that was just drawn or switched on takes the focus only after its own update. */
+export async function focusControl(root: HTMLElement, selector: string) {
+  const control = root.querySelector<LitElement>(selector);
+  await control?.updateComplete;
+  control?.focus();
+}
 export function focusRedLine(root: HTMLElement) {
   queueMicrotask(async () => {
     const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);

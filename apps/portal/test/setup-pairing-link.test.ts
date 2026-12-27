@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {AuthenticatorController} from '../src/authenticator-controller.ts';
-import {captureEmailProof, captureSetupPairingLink} from '../src/links.ts';
+import {captureSetupPairingLink, changeSetupRecord, keepSetupLocale, provedToken, setupRecord, storeSetupPairingLink} from '../src/links.ts';
 import {translations} from '../src/locale.ts';
 
 const hour = 3_600_000, day = 86_400_000;
@@ -53,16 +53,171 @@ test('the page for a forgotten password keeps the request, and the account page 
 test('the page that saves a new password shows nothing of the request but keeps it for the sign-in, and forgets the emailed code', t => {
   tab(t);
   const {endsAt} = captureSetupPairingLink(opened)!, reset = new URL('https://cloud.example/reset-password');
-  sessionStorage.setItem('cloud.emailProof', 't'.repeat(43));
-  assert.equal(captureEmailProof(reset, !!captureSetupPairingLink(reset)), undefined);
+  changeSetupRecord({token: 't'.repeat(43), step: 'proved'});
+  assert.equal(provedToken(), 't'.repeat(43));
+  assert.equal(captureSetupPairingLink(reset), undefined);
   assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt});
-  assert.equal(captureEmailProof(reloaded, true), undefined);
+  assert.equal(provedToken(), undefined);
 });
 
 test('with tab storage blocked the open page keeps the request and a reload is a plain sign-in page', t => {
   tab(t, true);
   assert.deepEqual(captureSetupPairingLink(opened)?.link, link);
   assert.equal(captureSetupPairingLink(reloaded), undefined);
+});
+
+const more = {box: 'box-cfac', email: 'ana@example.test', locale: 'es', token: 't'.repeat(43), step: 'proved'} as const;
+const after = (values: Record<string, string>, from = opened) => new URL('#' + new URLSearchParams(values), from);
+const other = new URL(opened);
+other.searchParams.set('request_id', '87654321-1234-4234-8234-123456789abc');
+
+test("the box's link brings its name, the email and the language, and nothing else", t => {
+  tab(t);
+  const {box, email, locale} = more, now = Date.now();
+  const captured = captureSetupPairingLink(after({box, email, lang: locale, token: more.token, email_token: more.token, step: 'proved', resendAt: '9'}))!;
+  assert.deepEqual([captured.link, captured.locale, captured.endsAt >= now + hour], [link, locale, true]);
+  assert.deepEqual(setupRecord(), {...link, expiresAt: captured.endsAt, box, email, locale});
+  captureSetupPairingLink(after({box, email, lang: locale}, new URL('https://cloud.example/login')));
+  assert.equal(setupRecord()?.box, box, 'a page after the # alone changes nothing');
+});
+
+for (const [field, name, bad] of [
+  ['box', 'box', ['box-CFAC', 'box-cfa', 'box-cfacd', 'xbox-cfac', 'box-cfac\n', '<b>box-cfac</b>', '']],
+  ['email', 'email', ['ana', 'ana@example', '<b>ana</b>@example.test', '']],
+  ['locale', 'lang', ['fr', 'EN', '']],
+] as const) for (const value of bad)
+  test(`a link whose ${name} is ${JSON.stringify(value)} loses only that`, t => {
+    tab(t);
+    const {box, email, locale} = more, {endsAt} = captureSetupPairingLink(after({box, email, lang: locale, [name]: value}))!;
+    const kept: Partial<ReturnType<typeof setupRecord>> = {...link, expiresAt: endsAt, box, email, locale};
+    delete kept![field];
+    assert.deepEqual(setupRecord(), kept);
+  });
+
+test('a value that comes twice in the link is dropped', t => {
+  tab(t);
+  captureSetupPairingLink(new URL(after({box: more.box, email: more.email}) + '&box=box-0000&email=eva%40example.test'));
+  assert.deepEqual([setupRecord()?.box, setupRecord()?.email], [undefined, undefined]);
+});
+
+test('a stored field that is not as the page writes it is dropped alone, and without the request nothing is left', t => {
+  tab(t);
+  const now = 1_000_000, whole = {...link, expiresAt: now + hour, ...more, resendAt: now + 30_000};
+  t.mock.timers.enable({apis: ['Date'], now});
+  const store = (change: object) => { sessionStorage.setItem('cloud.setupPairing', JSON.stringify({...whole, ...change})); };
+  store({});
+  assert.deepEqual(setupRecord(), whole);
+  for (const [field, value] of [['box', 7], ['email', {}], ['locale', 'fr'], ['token', 'short'], ['step', 'done'], ['resendAt', 'soon']] as const) {
+    store({[field]: value});
+    const kept: Partial<typeof whole> = {...whole};
+    delete kept[field];
+    assert.deepEqual(setupRecord(), kept, field);
+  }
+  for (const change of [{requestId: 'x'}, {state: 'x'}, {codeChallenge: 'x'}, {expiresAt: 'x'}]) {
+    store(change);
+    assert.equal(setupRecord(), undefined);
+  }
+});
+
+test('the wait for another code is never read as more than 60 seconds', t => {
+  tab(t);
+  t.mock.timers.enable({apis: ['Date'], now: 10 * hour});
+  captureSetupPairingLink(opened);
+  changeSetupRecord({resendAt: 10 * hour + 45_000});
+  assert.equal(setupRecord()?.resendAt, 10 * hour + 45_000);
+  t.mock.timers.setTime(9 * hour);
+  assert.equal(setupRecord()?.resendAt, 9 * hour + 60_000, 'the clock went back');
+});
+
+test('the same request again changes nothing, its end included', t => {
+  tab(t);
+  t.mock.timers.enable({apis: ['Date'], now: 1_000_000});
+  const {box, email, token, step} = more, endsAt = 1_000_000 + hour;
+  captureSetupPairingLink(after({box, email, lang: 'es'}));
+  changeSetupRecord({token, step});
+  t.mock.timers.setTime(1_000_000 + 50 * 60_000);
+  assert.deepEqual(captureSetupPairingLink(after({box: 'box-0000', email: 'eva@example.test', lang: 'en'})), {link, endsAt, locale: 'es'});
+  assert.deepEqual(setupRecord(), {...link, expiresAt: endsAt, box, email, locale: 'es', token, step});
+  keepSetupLocale();
+  assert.deepEqual(captureSetupPairingLink(after({lang: 'es'})), {link, endsAt}, 'nor the language that the person picked');
+  assert.equal(setupRecord()?.locale, undefined);
+});
+
+for (const field of ['request_id', 'state', 'code_challenge'])
+  test(`a link with another ${field} starts a record of its own`, t => {
+    tab(t);
+    t.mock.timers.enable({apis: ['Date'], now: 1_000_000});
+    captureSetupPairingLink(after({box: more.box, email: more.email, lang: 'es'}));
+    changeSetupRecord({token: more.token, step: 'proved', resendAt: 1_030_000});
+    t.mock.timers.setTime(2_000_000);
+    const second = new URL(opened);
+    second.searchParams.set(field, field === 'request_id' ? other.searchParams.get(field)! : 'z'.repeat(43));
+    const query = second.searchParams;
+    captureSetupPairingLink(after({box: 'box-0000'}, second));
+    assert.deepEqual(setupRecord(), {requestId: query.get('request_id'), state: query.get('state'), codeChallenge: query.get('code_challenge'),
+      expiresAt: 2_000_000 + hour, box: 'box-0000'});
+  });
+
+test('a malformed link forgets everything', t => {
+  tab(t);
+  captureSetupPairingLink(after({box: more.box, email: more.email}));
+  assert.equal(captureSetupPairingLink(new URL('https://cloud.example/login?request_id=x')), undefined);
+  assert.equal(sessionStorage.getItem('cloud.setupPairing'), null);
+});
+
+for (const path of ['/signup', '/forgot-password', '/reset-password'])
+  test(`${path} keeps the box and forgets the emailed code and its wait`, t => {
+    tab(t);
+    const {box, email, locale, token} = more, {endsAt} = captureSetupPairingLink(after({box, email, lang: locale}))!;
+    changeSetupRecord({token, step: 'code', resendAt: Date.now() + 30_000});
+    captureSetupPairingLink(new URL(path, opened));
+    assert.deepEqual(setupRecord(), {...link, expiresAt: endsAt, box, email, locale});
+  });
+
+for (const path of ['/connect-box', '/login'])
+  test(`${path} keeps the whole record`, t => {
+    tab(t);
+    captureSetupPairingLink(after({box: more.box}));
+    changeSetupRecord({token: more.token, step: 'code', resendAt: Date.now() + 30_000});
+    const before = sessionStorage.getItem('cloud.setupPairing');
+    assert.deepEqual(captureSetupPairingLink(new URL(path, reloaded))?.link, link);
+    assert.equal(sessionStorage.getItem('cloud.setupPairing'), before);
+  });
+
+test('a corrected end changes the end alone, even where the clock had made the record look old', t => {
+  tab(t);
+  t.mock.timers.enable({apis: ['Date'], now: 1_000_000});
+  captureSetupPairingLink(after({box: more.box, email: more.email}));
+  changeSetupRecord({token: more.token, step: 'code'});
+  t.mock.timers.setTime(1_000_000 + 30 * day);
+  storeSetupPairingLink(link, Date.now() + 60_000);
+  assert.deepEqual(setupRecord(), {...link, expiresAt: Date.now() + 60_000, box: more.box, email: more.email, token: more.token, step: 'code'});
+});
+
+test('a corrected end of a request that the tab has replaced or forgotten changes nothing', t => {
+  tab(t);
+  captureSetupPairingLink(opened);
+  captureSetupPairingLink(after({box: more.box}, other));
+  const before = setupRecord();
+  assert.equal(before?.requestId, other.searchParams.get('request_id'));
+  storeSetupPairingLink(link, Date.now() + 60_000);
+  assert.deepEqual(setupRecord(), before);
+  captureSetupPairingLink(new URL('https://cloud.example/account'));
+  storeSetupPairingLink(link, Date.now() + 60_000);
+  assert.equal(sessionStorage.getItem('cloud.setupPairing'), null);
+});
+
+test('nothing is kept without a request, and only an entered code opens its pages', t => {
+  tab(t);
+  changeSetupRecord({email: more.email});
+  assert.equal(setupRecord(), undefined);
+  captureSetupPairingLink(opened);
+  changeSetupRecord({token: more.token});
+  assert.equal(provedToken(), undefined);
+  changeSetupRecord({step: 'code'});
+  assert.equal(provedToken(), undefined);
+  changeSetupRecord({step: 'proved'});
+  assert.equal(provedToken(), more.token);
 });
 
 test('an authenticator sign-in for a request someone else took says the request is unavailable', async () => {

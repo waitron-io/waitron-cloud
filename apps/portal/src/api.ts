@@ -99,6 +99,12 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/action-proof/passkey/options')return status===200&&validAuthenticationOptions(value);
   if(path==='/login')return validPasswordLogin(value,status);
   if((path==='/login/factor'||path==='/login/email'||path==='/login/recovery'))return validLoginCompletion(value,status,path,body?.setupPairing!==undefined);
+  if(path==='/email-code/request'){
+    const sent=value as {token?:unknown;expiresAt?:unknown;resendInSeconds?:unknown}|null;
+    return status===202&&typeof sent?.token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(sent.token)
+      &&typeof sent.expiresAt==='string'&&Number.isFinite(Date.parse(sent.expiresAt))
+      &&Number.isInteger(sent.resendInSeconds)&&Number(sent.resendInSeconds)>=0&&Number(sent.resendInSeconds)<=60;
+  }
   if(path==='/email-code/check'){
     const answer=value as {email?:unknown;account?:unknown;passkey?:unknown}|null;
     return status===200&&typeof answer?.email==='string'&&validEmail(answer.email)
@@ -204,8 +210,9 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if (response.ok && validResult(path, value, response.status, body)) return {ok: true, value: value as T};
     const codes = ['proof_required','enrollment_required','dns_not_verified','hostname_conflict','revision_conflict','remote_not_placed','invalid_hostname','pairing_unavailable', 'pairing_expired', 'permission_denied', 'binding_conflict', 'invalid_input', 'credentials_invalid', 'unauthenticated', 'session_expired', 'forbidden', 'link_unavailable', 'password_compromised', 'rate_limited', 'temporarily_unavailable'];
     if(path==='/pairing/approve'&&response.status===403)codes.push('venue_in_other_business','venue_went_live');
-    if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request'].includes(path)) codes.push('browser_check_failed');
-    if (response.status === 429 && ['/signup/request', '/signup/complete', '/email-code/password'].includes(path)) codes.push('signup_rate_limited');
+    if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request', '/email-code/request'].includes(path)) codes.push('browser_check_failed');
+    if (response.status === 429 && ['/signup/request', '/signup/complete', '/email-code/request', '/email-code/password'].includes(path)) codes.push('signup_rate_limited');
+    if (response.status === 429 && path === '/email-code/request') codes.push('email_code_limited');
     if (response.status === 429 && ['/signup/complete', '/email-code/password'].includes(path)) codes.push('signup_domain_limited');
     if (response.status === 400 && path.startsWith('/email-code/')) codes.push('email_code_invalid', 'email_code_ended');
     if(exporting&&response.status===400)codes.push('restore_key_unavailable');

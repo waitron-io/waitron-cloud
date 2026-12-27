@@ -56,7 +56,7 @@ const venueId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const venueDocument = new RegExp(
   '^/account/(?:venues/' + venueId + '(?:/(?:details|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
 );
-const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/account/staff-history', '/connect', '/recover']);
+const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/account/staff-history', '/connect', '/recover']);
 const errors = {
   en: {
     400: ['Invalid address', 'This address is not valid. Check the link and try again.'],
@@ -109,7 +109,7 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
   const document=documents.has(url.pathname)||venueDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues';
   const worker = url.pathname === '/backup-download-worker.js';
   const key = document ? '/index.html' : worker || ['/app.js', '/app.css', '/venue-dns-pdf.js'].includes(url.pathname) ? url.pathname : '';
-  const showTurnstile = !!turnstile && (!!form || url.pathname === '/forgot-password' ||
+  const showTurnstile = !!turnstile && (!!form || ['/forgot-password', '/connect-box'].includes(url.pathname) ||
     url.pathname === '/signup' && !url.searchParams.has('token'));
   const asset = form ?? (key === '/index.html' && turnstile ? (showTurnstile ? turnstile.request : turnstile.standard) : assets.get(key));
   if (!asset) return failure(404);

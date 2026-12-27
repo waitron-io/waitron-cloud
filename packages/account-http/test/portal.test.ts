@@ -42,7 +42,7 @@ test('portal serves only named documents and assets with host, method and securi
     const venue = '/account/venues/' + id;
     const sections = ['details', 'translation', 'reports', 'requests', 'diagnostics', 'remove'];
     for (const path of [venue, ...sections.map(section => venue + '/' + section), '/account/remote-access/' + id,
-      '/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/signup?token=old', '/reset-password?token=old']) {
+      '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/signup?token=old', '/reset-password?token=old']) {
       const res = await send(running.port, path).result;
       assert.equal(res.status, 200, path); assert.match(res.headers['content-type']!, /text\/html/);
       assert.equal(res.headers['cache-control'], 'no-store'); assert.equal(res.headers['referrer-policy'], 'no-referrer');
@@ -73,6 +73,7 @@ test('portal serves only named documents and assets with host, method and securi
     assert.match(refusedEs.body, /Page not found/);
     const rejectedQuery = await send(running.port, '/login?token=secret').result;
     assert.equal(rejectedQuery.status, 400); assert.match(rejectedQuery.body, /address is not valid/i);
+    assert.equal((await send(running.port, '/connect-box?box=box-cfac').result).status, 400);
     const wrongMethod = await send(running.port, '/login', 'POST').result;
     assert.equal(wrongMethod.status, 405); assert.match(wrongMethod.body, /cannot be opened this way/i);
     assert.equal(wrongMethod.headers.allow, 'GET, HEAD');
@@ -129,7 +130,7 @@ test('the Turnstile key and policy are added only to email request documents', a
   const address = running.server.address(); assert.ok(address && typeof address !== 'string');
   const port = address.port;
   try {
-    for (const path of ['/signup', '/forgot-password']) {
+    for (const path of ['/signup', '/forgot-password', '/connect-box']) {
       const res = await send(port, path).result;
       const head = await send(port, path, 'HEAD').result;
       assert.match(res.body, /<meta name="turnstile-site-key" content="test-site">/);

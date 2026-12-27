@@ -366,8 +366,8 @@ implementation or production evidence.
   emailed code connect it, with a recovery code if any is unused; with an app, the password and
   the app's code or a recovery code. A first sign-in with one email
   and one password is still to build: Cloud can email its code, and `/login` has the pages that follow
-  the code, for a new password and for an existing account. The pages that ask for the code and
-  lead there are missing.
+  the code, for a new password and for an existing account. `/connect-box` asks for the code and
+  leads there, but nothing opens it yet: the box's link still opens `/login`.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous restart journey.

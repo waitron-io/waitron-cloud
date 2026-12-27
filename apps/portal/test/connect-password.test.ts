@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
 import {accountRequest} from '../src/api.ts';
-import {captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink} from '../src/links.ts';
+import {captureSetupPairingLink, changeSetupRecord, forgetEmailProof, forgetSetupPairingLink, provedToken} from '../src/links.ts';
 
 const token = 't'.repeat(43), email = 'ana@example.test';
 const box = 'https://cloud.example/login?' + new URLSearchParams({request_id: '12345678-1234-4234-8234-123456789abc',
   state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'});
 const after = (values: Record<string, string>) => '#' + new URLSearchParams(values);
-const proved = after({email_token: token});
 
 function tab(t: TestContext) {
   const items = new Map<string, string>();
@@ -16,48 +15,57 @@ function tab(t: TestContext) {
   t.after(() => { Reflect.deleteProperty(globalThis, 'sessionStorage'); });
   return {kept: () => [...items.values()].join(' ')};
 }
-/** Reads an address in the order the page does. */
+/** Reads an address as the sign-in page does. */
 function open(address: string) {
-  const url = new URL(address);
-  return captureEmailProof(url, !!captureSetupPairingLink(url));
+  return captureSetupPairingLink(new URL(address)) && provedToken();
+}
+function prove() {
+  open(box);
+  changeSetupRecord({token, step: 'proved'});
 }
 
-test('a proved token opens with a live request, and a reload finds it again', t => {
+test('an entered code opens with a live request, and a reload finds it again', t => {
   const {kept} = tab(t);
-  assert.equal(open(box + proved), token);
+  prove();
+  assert.equal(open('https://cloud.example/login'), token);
   assert.equal(open('https://cloud.example/login'), token);
   assert.equal(kept().includes(token), true);
 });
 
-test('an address beside the token is neither read nor kept', t => {
-  const {kept} = tab(t);
-  assert.equal(open(box + after({email_token: token, email})), token);
-  assert.equal(kept().includes(email), false);
-});
-
 for (const [name, address] of [
-  ['no request', 'https://cloud.example/login' + proved],
-  ['another page', 'https://cloud.example/signup' + proved],
-  ['a short token', box + after({email_token: 'short'})],
+  ['an email_token in the link', box + after({email_token: token})],
+  ['an email_token beside an address', box + after({email_token: token, email})],
+  ['an email_token without a request', 'https://cloud.example/login' + after({email_token: token})],
+  ['an email_token on another page', 'https://cloud.example/signup' + after({email_token: token})],
+  ['a token under the name of the record', box + after({token, step: 'proved'})],
   ['no token', box + after({email})],
-  ['two tokens', `${box}${proved}&email_token=${token}`],
+  ['two tokens', `${box}${after({email_token: token})}&email_token=${token}`],
   ['the token in the query', box + '&email_token=' + token],
 ] as const)
-  test(`${name} opens nothing and keeps nothing`, t => {
+  test(`${name} opens nothing, and no token is kept`, t => {
     const {kept} = tab(t);
     assert.equal(open(address), undefined);
     assert.equal(kept().includes(token), false);
   });
 
+test('a short token in the record opens nothing', t => {
+  tab(t);
+  open(box);
+  changeSetupRecord({token: 'short', step: 'proved'});
+  assert.equal(open('https://cloud.example/login'), undefined);
+});
+
 for (const [name, leave] of [
   ['another page', () => open('https://cloud.example/account')],
-  ['a new link from the box', () => open(box)],
-  ['a bad link in the same tab', () => open(box + after({email_token: 'short'}))],
+  ["another box's link", () => open(box.replace('12345678', '87654321'))],
+  ['a bad link in the same tab', () => open(box + '&email_token=short')],
   ['forgetting the request', () => forgetSetupPairingLink()],
+  ['using it', () => forgetEmailProof()],
 ] as const)
   test(`the tab forgets the token on ${name}`, t => {
     const {kept} = tab(t);
-    open(box + proved);
+    prove();
+    assert.equal(kept().includes(token), true);
     leave();
     assert.equal(kept().includes(token), false);
   });
