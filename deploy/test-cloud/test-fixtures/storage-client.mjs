@@ -71,7 +71,7 @@ export async function storageClientProof(phase){
    assert.equal((await runtime.options.managedStreams.read(a.readerReference,a.location,a.stream.bucket.prefix+'before')).toString(),'isolated test Cloud data');
    const refusedCapture=await machine(a,'backup-reserve');assert.equal(refusedCapture.status,403);assert.equal(refusedCapture.body.error,'permission_denied');
    await plans.set(a.organisationId,'paid');const catalogue=new BackupCatalogue(pool,runtime.options.vault,runtime.options.objects,'test-free-paid');await catalogue.provision(a.installationId,a.location);
-   const fresh=await stream(a);assert.notEqual(fresh.bucket.accessKeyId,a.stream.bucket.accessKeyId);assert.equal(fresh.recoveryKey,a.stream.recoveryKey);await put(client(fresh.bucket),a.location.bucket,fresh.bucket.prefix+'fresh');await assert.rejects(put(writer,a.location.bucket,a.stream.bucket.prefix+'revival'),denied);
+   const fresh=await stream(a);assert.notEqual(fresh.bucket.accessKeyId,a.stream.bucket.accessKeyId);assert(!('recoveryKey' in a.stream));assert(!('recoveryKey' in fresh));await put(client(fresh.bucket),a.location.bucket,fresh.bucket.prefix+'fresh');await assert.rejects(put(writer,a.location.bucket,a.stream.bucket.prefix+'revival'),denied);
    const nextReader=(await pool.query('SELECT reader_reference FROM backup_managed_streams WHERE venue_id=$1',[a.venueId])).rows[0].reader_reference;assert.equal(nextReader,a.readerReference);
    a.stream=fresh;await atomicPrivateFile(saved,JSON.stringify(state));
    console.log(JSON.stringify({phase,oldWriterRefused:403,neighbourPreserved:true,retainedData:true,freshWriter:true,sameRecoveryKey:true,sameReader:true}));

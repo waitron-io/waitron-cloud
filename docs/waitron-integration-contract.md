@@ -675,7 +675,7 @@ and its old writer credential is not withdrawn here. Cloud revocation is not pro
 the A1018 selected-successor retirement adapter remains separate.
 
 For a managed stream, `streamId` is that same authenticated Cloud venue id. Configure
-with exactly `{revision,sourceNodeId,pointerSignerPublicKey}`. The reply's `recoveryKey` [must go](#the-mark-in-each-backup) before a box uses this. Use the full returned
+with exactly `{revision,sourceNodeId,pointerSignerPublicKey}`. Keep the box’s [own numbered backup key](#the-mark-in-each-backup). Use the full returned
 `streams/<Cloud venue id>/` folder and read `current.json` directly inside it. The signed
 pointer body uses `streamId`, retaining signature purpose `waitron.stream.pointer.v1`.
 A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
@@ -1458,11 +1458,16 @@ The continuous replica has no mark. Source: Waitron [#7016](https://github.com/c
 Cloud must never choose, hold or hand over a box's own backup key: whoever has it can make a mark that the box accepts. The backup keys
 and key versions that this contract says Cloud holds or delivers are Cloud's own.
 
-**One route would break this.** `backup-stream-configure`, which the test Cloud switches on, answers with a `recoveryKey` made by Cloud, for the box to use as its backup key
-(`configuration` in [managed-streams.ts](../packages/backups/src/managed-streams.ts)). Only tests and rehearsals call it; Waitron does not.
-Two rehearsals (`scripts/test-local-backups.mjs` and `integration-stream.mjs`) save the key in the box's `backup.env`, so they must change
-too. Take the key out of the answer before a box uses the route, and settle then what the
-`recoveryKey` in the managed recovery kit is for.
+The `backup-stream-configure` reply supplies storage credentials and omits `recoveryKey`.
+The box signs the live copy’s pointer with its node key. When the pointer includes
+`recovery`, Cloud checks its signer against the registered public key and checks the
+format of the key number and master key ID. It still accepts older signed pointers
+without these fields. See [managed-streams.ts](../packages/backups/src/managed-streams.ts).
+
+The version 2 recovery kit still carries Cloud’s `recoveryKey`. Keep it separate from
+the box’s master key. The current Waitron restore command takes the storage location
+and credentials separately and needs the restaurant’s master key
+(Waitron `apps/server/src/restore-command.ts`, `runBucketRestore`).
 
 ### Choosing a checked snapshot on the box
 

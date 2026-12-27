@@ -192,6 +192,7 @@ test("configuration retries preserve one venue-scoped authority and reject chang
   assert.equal(configured.bucket.accessKeyId, `write-${a.venueId}`);
   assert.equal(configured.configurationRevision, a.revision + 1);
   assert(!("readerReference" in configured));
+  assert.equal("recoveryKey" in configured, false);
   assert(!JSON.stringify(configured).includes(`writer:${a.venueId}`));
   assert(!JSON.stringify(configured).includes(`reader:${a.venueId}`));
   assert(!JSON.stringify(await db.pool.query("SELECT * FROM backup_managed_streams")).includes(configured.bucket.secretAccessKey));
@@ -299,6 +300,34 @@ test("observation accepts only the registered venue, node and signer and never m
     streams.observe(item.installationId, configured.configurationRevision),
     /backup.invalid_stream_pointer/,
   );
+});
+
+test("observation accepts signed recovery fields only for the registered signer and numbered key", async () => {
+  const item = await installed("Recovery"),
+    key = signer(),
+    streams = new ManagedStreams(db.pool, vault, authority),
+    desired = input(item, key.publicKey),
+    configured = await streams.configure(item.installationId, item.revision, desired);
+  const recovery = { keyNumber: 1, masterKeyId: "0123456789abcdef", signerPublicKey: key.publicKey };
+  const observe = (fields: typeof recovery) => {
+    const body = {
+      generation: `gen-2-${desired.sourceNodeId}-20260925T175500Z`,
+      nodeId: desired.sourceNodeId,
+      recovery: fields,
+      streamId: item.venueId,
+      term: 2,
+      writtenAt: "2026-09-25T18:00:00.000Z",
+    };
+    const message = JSON.stringify({ pointer: body, purpose: "waitron.stream.pointer.v1" });
+    const signature = sign(null, Buffer.from(message), key.privateKey).toString("base64");
+    storePointer(configured, Buffer.from(JSON.stringify({ body, signature })));
+    return streams.observe(item.installationId, configured.configurationRevision);
+  };
+  assert.equal((await observe(recovery)).recoverableAt, "2026-09-25T18:00:00.000Z");
+  for (const change of [{ signerPublicKey: signer().publicKey }, { keyNumber: 0 },
+    { keyNumber: 4294967296 }, { keyNumber: 1.5 }, { masterKeyId: "bad" }]) {
+    await assert.rejects(observe({ ...recovery, ...change }), /backup.invalid_stream_pointer/);
+  }
 });
 
 test("a late observation cannot commit after revocation or configuration replacement", async () => {

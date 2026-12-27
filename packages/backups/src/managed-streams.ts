@@ -42,7 +42,6 @@ export interface ManagedStreamConfiguration {
     accessKeyId: string;
     secretAccessKey: string;
   };
-  recoveryKey: string;
 }
 
 export interface ManagedStreamRecovery {
@@ -212,7 +211,6 @@ async function streamRow(client: PoolClient, venueId: string, lock = false) {
 function configuration(
   row: StreamRow,
   provision: ManagedStreamProvision,
-  recoveryKey: string,
 ): ManagedStreamConfiguration {
   return {
     venueId: row.venue_id,
@@ -225,7 +223,6 @@ function configuration(
       prefix: row.object_prefix,
       ...provision.writerCredentials,
     },
-    recoveryKey,
   };
 }
 
@@ -239,8 +236,23 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
   if (!exactObject(value, ["body", "signature"]) || typeof value.signature !== "string")
     backupFail("invalid_stream_pointer");
   const body = value.body;
+  const fields = ["streamId", "term", "nodeId", "generation", "writtenAt"];
+  if (!exactObject(body, fields) && !exactObject(body, [...fields, "recovery"]))
+    backupFail("invalid_stream_pointer");
+  if ("recovery" in body) {
+    const recovery = body.recovery;
+    if (
+      !exactObject(recovery, ["signerPublicKey", "keyNumber", "masterKeyId"]) ||
+      recovery.signerPublicKey !== expected.pointer_signer_public_key ||
+      typeof recovery.keyNumber !== "number" ||
+      !Number.isInteger(recovery.keyNumber) ||
+      recovery.keyNumber < 1 ||
+      recovery.keyNumber > 0xffffffff ||
+      typeof recovery.masterKeyId !== "string" ||
+      !/^[a-f0-9]{16}$/.test(recovery.masterKeyId)
+    ) backupFail("invalid_stream_pointer");
+  }
   if (
-    !exactObject(body, ["streamId", "term", "nodeId", "generation", "writtenAt"]) ||
     typeof body.streamId !== "string" ||
     !Number.isSafeInteger(body.term) ||
     Number(body.term) < 0 ||
@@ -380,8 +392,8 @@ export class ManagedStreams {
           [installationId],
         );
       }
-      const keys = await pointKeys(client, this.#vault, row.venue_id, row.key_version);
-      return configuration(row, provision, keys.recoveryKey);
+      await pointKeys(client, this.#vault, row.venue_id, row.key_version);
+      return configuration(row, provision);
     });
   }
 

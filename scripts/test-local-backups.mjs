@@ -639,11 +639,7 @@ try {
         sourceNodeId: snapshot.point.sourceNodeId,
         pointerSignerPublicKey: signer,
       });
-    await writeFile(
-      join(snapshot.venue.root, "backup.env"),
-      `WAITRON_BACKUP_RECOVERY_KEY=${configured.recoveryKey}\n`,
-      { mode: 0o600 },
-    );
+    assert(!('recoveryKey' in configured));
     await snapshot.venue.put("/api/backup/stream", configured.bucket);
 
     const attachedBy = Date.now() + 10_000;

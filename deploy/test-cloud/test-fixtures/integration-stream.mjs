@@ -45,7 +45,7 @@ export async function startIntegrationStream(root) {
   await phase('cloud-configuration');
   const configured=await machine('backup-stream-configure',{revision:state.lifecycle.view.revision,
     sourceNodeId:sourceIdentity.nodeId,pointerSignerPublicKey:signer});
-  await writeFile(root+'/backup.env','WAITRON_BACKUP_RECOVERY_KEY='+configured.recoveryKey+'\n',{mode:0o600});
+  assert(!('recoveryKey' in configured));
   await writeFile(root+'/direct-storage.json',JSON.stringify(configured.bucket),{mode:0o600});
   const ca=await readFile(root+'/tls/ca.crt');
   const local=(method,path,body,cookie='')=>new Promise((resolve,reject)=>{
