@@ -79,6 +79,9 @@ The portal table uses rounded milliseconds from all six jobs of
 [run 52077971786](https://github.com/waitron-io/waitron-cloud/actions/runs/52077971786).
 With this table, `connect-password-browser.test.ts` runs alone. The other
 jobs share the remaining files, including `connect-method-browser.test.ts`.
+Check a file’s time beside others when it moves out of a job of its own.
+The method file took 275 seconds alone in the source run and 411 seconds
+beside other files in [run 52013779583](https://github.com/waitron-io/waitron-cloud/actions/runs/52013779583).
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).

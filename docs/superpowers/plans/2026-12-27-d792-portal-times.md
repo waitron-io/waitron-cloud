@@ -25,7 +25,10 @@ They count as data outside the 40-line allowance.
   rounded milliseconds from that run. Replaying all measured times on
   the new groups estimates 345, 320, 320, 320, 320 and 320 seconds
   before setup. The old groups peaked at 405. A file measured alone
-  can slow down beside others. Check hosted totals including setup.
+  can slow down beside others. The method file took 275 seconds alone
+  and 411 seconds beside others on run 52013779583. Check both jobs
+  including setup. The first would take about 390 seconds with its
+  previous overhead.
 - [ ] Run `node --test scripts/ci-portal-partition.test.mjs` and check
   the password file runs alone. Update the source note and D546 results
   in the files below. Keep the five-minute target. Report the PR and head
@@ -38,6 +41,7 @@ product: 0-40
 tests: 0-40
 files:
 - .github/workflows/ci.yml
+- scripts/ci-workflow.test.mjs
 - scripts/ci-portal-durations.json
 - docs/ci-package-selection.md
 - docs/backlog.md
