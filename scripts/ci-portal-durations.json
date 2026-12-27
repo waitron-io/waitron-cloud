@@ -228,7 +228,6 @@
   "signup-reset-acknowledgement-browser.test.ts": 32744,
   "signup-reset-response-boundary.test.ts": 117,
   "signup-reset-transport.test.ts": 30037,
-  "staff-email-browser.test.ts": 3274,
   "staff-history-browser.test.ts": 6493,
   "stale-signout-focus-browser.test.ts": 19664,
   "static.test.ts": 2176,

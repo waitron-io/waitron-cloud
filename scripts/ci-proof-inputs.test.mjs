@@ -154,7 +154,8 @@ test('the PR merge environment does not widen a verified head checkout', () => f
 }));
 
 for (const path of ['packages/translation/test/free-service-plans.test.ts',
-  'packages/registration/test/relay-grants.test.ts', 'packages/registration/test/relay-worker.test.ts',
+  'packages/registration/test/relay-connection.test.ts', 'packages/registration/test/relay-connected-sends.test.ts',
+  'packages/registration/test/relay-worker.test.ts',
   'packages/registration/test/relay-control.test.ts', 'packages/registration/test/relay-operator-stop.test.ts',
   'packages/registration/test/content-translation-service.test.ts', 'packages/translation/test/machine.test.ts',
   'packages/translation/test/worker.test.ts', 'packages/translation/test/collect-page.test.ts',
