@@ -270,7 +270,7 @@ test('changing just the signed hosted till replaces its proxy destination and wi
  const applied=async(sequence:number)=>waitFor(async()=>{
   const view=await f.status();assert.equal(view.ready,true,f.output());assert.equal(view.sequence,sequence,'gateway did not apply the signed list');
   return readFile(join(f.root,'gateway','haproxy.cfg'),'utf8');
- },2500);
+ });
  const initial=await applied(1);assert.doesNotMatch(initial,/backend hosted_staff/);
  await f.publish({...base,version:3,sequence:2,hostedStaff});
  assert.match(await applied(2),/server till 10\.80\.115\.2:8443/);
