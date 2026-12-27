@@ -3,7 +3,6 @@ import {InstallationStore} from '@waitron-cloud/registration';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
-import {RelayGrantStore} from '../../registration/src/relay-grants.ts';
 import {invoice, invoiceLogo} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 let f:Awaited<ReturnType<typeof relayFixture>>;
@@ -23,7 +22,7 @@ test('signed admission commits one encrypted message and debit and replays after
  await f.restart();const again=await submit(a);assert.equal(again.status,200,again.text);assert.deepEqual(again.body,first.body);
  assert.deepEqual((await read(a)).body,first.body);assert.equal(await count('relay_reservations'),n+1);
  const row=(await f.db.pool.query('SELECT * FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0];
- for(const [field,secret] of Object.entries({recipient:a.body.recipient,token:a.body.token,displayName:a.body.displayName})){assert.equal(JSON.stringify(row).includes(secret),false);assert.equal(row.payload.toString('utf8').includes(JSON.stringify(field)+':'+JSON.stringify(secret)),false);}
+ for(const [field,secret] of Object.entries({recipient:a.body.recipient,code:a.body.code,displayName:a.body.displayName})){assert.equal(JSON.stringify(row).includes(secret),false);assert.equal(row.payload.toString('utf8').includes(JSON.stringify(field)+':'+JSON.stringify(secret)),false);}
  assert.ok(Buffer.isBuffer(row.payload));assert.ok(row.payload.length>28);
  assert.equal(await count('email_outbox'),0);
 });
@@ -41,7 +40,7 @@ test('signed security and role notices are admitted to the database',async()=>{
   {class:'role_membership_changed',facts:{change:'removed',editorName:'Ana',at,roleName:'Stock Lead'}},
  ]){
   const a=await f.venue();
-  const {token: _token,...common}=a.body;
+  const {code: _code,...common}=a.body;
   const response=await submit(a,{...common,version:2,...notice});
   assert.equal(response.status,202,notice.class+' '+response.text);
  }
@@ -49,7 +48,7 @@ test('signed security and role notices are admitted to the database',async()=>{
 
 test('a signed v2 notice can be replayed, read and cancelled with v1 replies',async()=>{
  const a=await f.venue(),n=await count('relay_reservations');
- const {token: _token,...common}=a.body;
+ const {code: _code,...common}=a.body;
  const body={...common,version:2,class:'email_changed',facts:{editorName:'Ana',at:new Date().toISOString()}};
  const first=await submit(a,body);assert.equal(first.status,202,first.text);
  assert.deepEqual(first.body,{version:1,messageId:body.messageId,state:'queued',statusRevision:1,expiresAt:body.expiresAt,reason:null});
@@ -65,7 +64,7 @@ test('a signed v2 notice can be replayed, read and cancelled with v1 replies',as
 
 test('a signed v2 notice with extra facts never queues or reserves allowance',async()=>{
  const a=await f.venue(),reservations=await count('relay_reservations'),messages=await count('relay_messages');
- const {token: _token,...common}=a.body;
+ const {code: _code,...common}=a.body;
  const body={...common,version:2,class:'email_changed',facts:{
   editorName:'Ana',at:new Date().toISOString(),newEmail:'private@example.test',
  }};
@@ -120,18 +119,26 @@ test('cancel clears queued ciphertext and records cancellation without changing 
  assert.equal((await f.db.pool.query('SELECT cancel_requested FROM relay_messages WHERE message_id=$1',[b.body.messageId])).rows[0].cancel_requested,true);
 });
 for(const [name,sql] of [
- ['revoked grant','UPDATE relay_grants SET enabled=false WHERE installation_id=$1'],
- ['stale grant','UPDATE relay_grants SET revision=revision+1 WHERE installation_id=$1'],
+ ['disabled owner account','UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=(SELECT m.account_id FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id JOIN installations i ON i.venue_id=v.id WHERE i.id=$1)'],
+ ['ended pass',"UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1"],
  ['removed owner','DELETE FROM organisation_memberships WHERE organisation_id=(SELECT v.organisation_id FROM venues v JOIN installations i ON i.venue_id=v.id WHERE i.id=$1)'],
  ['revoked installation','UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1'],
 ] as const)test(`${name} fences submit retries, status and cancel`,async()=>{
  const a=await f.venue();assert.equal((await submit(a)).status,202);await f.db.pool.query(sql,[a.installationId]);
  for(const r of [await submit(a),await read(a),await read(a,'cancel')])assert.equal(r.status,403,r.text);
 });
-test('origin revision replacement never delivers content using a newly approved origin',async()=>{
- const a=await f.venue();assert.equal((await submit(a)).status,202);
- await new RelayGrantStore(f.db.pool,f.grants).approve(a.session.token,a.session.csrfToken,{...a.approval,expectedRevision:1,managementOrigin:'https://new.example.test'});
- assert.equal((await read(a)).status,403);assert.equal((await submit(a)).status,403);
+test('a box that states a new address keeps its waiting email, which never opens the new address',async()=>{
+ const a=await f.venue(),change=()=>({...a.body,messageId:randomUUID(),class:'email_change',codeExpiresAt:a.body.expiresAt});
+ const waiting=change(),later=change(),first=await submit(a,waiting);assert.equal(first.status,202,first.text);
+ const stated=await f.request('/api/installations/configuration',a.proof('configuration',{servicesVersion:2,managementOrigin:'https://new.local'}));
+ assert.equal(stated.status,200,stated.text);
+ for(const r of [await read(a,'status',waiting.messageId),await submit(a,waiting)]){assert.equal(r.status,200,r.text);assert.deepEqual(r.body,first.body);}
+ assert.equal((await submit(a,later)).status,202);
+ const mail=await f.deliver();
+ for(const [body,own,other] of [[waiting,'https://manage.example.test','https://new.local'],[later,'https://new.local','https://manage.example.test']] as const){
+  const {text}=await mail(body);
+  assert.ok(text.includes(own),text);assert.equal(text.includes(other),false,text);
+ }
 });
 test('replay keys survive rotation; their loss fails closed without a second debit or content diagnostics',async()=>{
  const a=await f.venue(),body:any={...a.body,class:'email_change',code:'012345',codeExpiresAt:new Date(Date.now()+600000).toISOString()};delete body.token;
@@ -178,27 +185,33 @@ test('queued expiry clears payload and retry returns the expired tombstone with 
  assert.deepEqual((await submit(a)).body,r.body);assert.equal(await count('relay_reservations'),n);
  assert.equal((await f.db.pool.query('SELECT payload FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0].payload,null);
 });
-test('account contention across installations admits only the explicit fixture allowance',async()=>{
- // The concurrent burst must share one allowance period.
- const a=await f.venue(),b=await f.venue(a),other=await f.venue(),config={...f.relay,grants:{...f.grants,policy:{...f.grants.policy,version:'small-fixture',units:2,periodSeconds:366*86400}}};
- try{
-  await f.restart(config);
-  const results=await Promise.all(Array.from({length:6},(_,i)=>{const v=i%2?a:b;return submit(v,{...v.body,messageId:randomUUID()});}));
-  assert.deepEqual(results.map(r=>r.status).sort(),[202,202,429,429,429,429]);
-  assert.equal((await submit(other)).status,202);
-  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_reservations WHERE account_id=$1',[a.accountId])).rows[0].count,'2');
- }finally{await f.restart();}
+test('parallel emails keep to each restaurant’s own hourly limit, even under one owner',async t=>{
+ const f=await relayFixture();t.after(()=>f.close());
+ // The concurrent burst must share one window.
+ f.relay.bounds.grantLimit=2;f.relay.bounds.windowSeconds=366*86400;await f.restart();
+ const a=await f.venue(),b=await f.venue(a);
+ const results=await Promise.all(Array.from({length:8},(_,i)=>{const v=i%2?a:b;return f.request('submit',v.proof('email-submit',{...v.body,messageId:randomUUID()}));}));
+ for(const own of [0,1])assert.deepEqual(results.filter((_,i)=>i%2===own).map(r=>r.status).sort(),[202,202,429,429]);
+ for(const v of [a,b])assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_reservations WHERE installation_id=$1',[v.installationId])).rows[0].count,'2');
 });
-test('authority revoked while admission waits is rechecked under transaction locks',async()=>{
+test('a box removed while admission waits is rechecked under transaction locks',async()=>{
  const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');
- await block.query('UPDATE relay_grants SET enabled=false WHERE id=$1',[a.grant.id]);
+ const pid=(await block.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+ await block.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[a.installationId]);
  const pending=submit(a);
- try{await new Promise(r=>setTimeout(r,50));await block.query('COMMIT');assert.equal((await pending).status,403);}
- finally{await block.query('ROLLBACK');block.release();}
+ try{
+  let blocked=false;
+  for(let i=0;i<200&&!blocked;i++){
+   blocked=!!(await f.db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.db.schema,pid])).rowCount;
+   if(!blocked)await new Promise(r=>setTimeout(r,10));
+  }
+  assert.equal(blocked,true,'admission must have read the box before it is removed');
+  await block.query('COMMIT');const r=await pending;assert.equal(r.status,403,r.text);assert.deepEqual(r.body,{error:'grant_unavailable'});
+ }finally{await block.query('ROLLBACK');block.release();await pending;}
  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_reservations WHERE installation_id=$1',[a.installationId])).rows[0].count,'0');
 });
-test('a lease expiring behind a grant lock is refused without charging allowance',async()=>{
- const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT * FROM relay_grants WHERE id=$1 FOR UPDATE',[a.grant.id]);
+test('a lease expiring behind a box lock is refused without a record',async()=>{
+ const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const lease=f.issuer.issue({...a.leaseInput,expiresAt:Date.now()+150});
  const pending=f.request('submit',a.proof('email-submit',a.body,{lease:JSON.stringify(lease)}));
  try{await new Promise(r=>setTimeout(r,200));await block.query('COMMIT');assert.equal((await pending).status,401);}
@@ -271,12 +284,12 @@ test('a clock-ahead invitation is admitted but its queue deadline never exceeds 
  const beyond={...body,messageId:randomUUID(),expiresAt:new Date(issuedAt+86400001).toISOString()};
  assert.equal((await f.request('submit',a.proof('email-submit',beyond,{issuedAt}))).status,400);
 });
-test('the signed request age is rechecked after a grant lock wait even when its lease stays live',async()=>{
- const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT * FROM relay_grants WHERE id=$1 FOR UPDATE',[a.grant.id]);
+test('the signed request age is rechecked after a box lock wait even when its lease stays live',async()=>{
+ const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const issuedAt=Date.now()-55000,pending=f.request('submit',a.proof('email-submit',a.body,{issuedAt}));
  try{
-  let blocked=false;for(let i=0;i<200;i++){const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM relay_grants WHERE id=%'",[f.db.schema]);if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));}
-  assert.equal(blocked,true,'proof must authenticate before the grant wait');
+  let blocked=false;for(let i=0;i<200;i++){const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM installations WHERE id=%'",[f.db.schema]);if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));}
+  assert.equal(blocked,true,'proof must authenticate before the box lock wait');
   await new Promise(r=>setTimeout(r,Math.max(0,issuedAt+60050-Date.now())));await block.query('COMMIT');
   const r=await pending;assert.equal(r.status,401,r.text);
  }finally{await block.query('ROLLBACK');block.release();await pending;}
@@ -288,11 +301,6 @@ test('relay and lifecycle requests share the same authenticated machine request 
   const r=await f.request('/api/installations/configuration',a.proof('configuration',{}));assert.equal(r.status,200,r.text);
  }
  const r=await submit(a);assert.equal(r.status,429,r.text);assert.deepEqual(r.body,{error:'rate_limited'});
-});
-test('omitting the local grant configuration keeps admission disabled even when routes are injected',async()=>{
- const a=await f.venue();
- try{await f.restart({...f.relay,grants:undefined});const r=await submit(a);assert.equal(r.status,403,r.text);assert.deepEqual(r.body,{error:'relay_disabled'});}
- finally{await f.restart();}
 });
 
 test('paid invoice binds detached bytes before reserving and before replay', async t => {

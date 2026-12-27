@@ -13,7 +13,7 @@ import {startAccountServer} from '../../packages/account-http/src/server.ts';
 import {request} from 'node:http';
 
 // A plan gate on account mail, a missing outbox handoff or a wrong LAN link breaks this journey.
-test('both plans capture signup and recovery mail without granting venue relay', async () => {
+test('both plans capture signup and recovery mail without using venue relay', async () => {
   const db = await database();
   try {
     assert.ok(process.env.MAILPIT_TEST_URL && process.env.MAILPIT_TEST_SMTP_PORT, 'Use scripts/test-postgres.mjs');
@@ -39,7 +39,7 @@ test('both plans capture signup and recovery mail without granting venue relay',
       }
       assert.equal(texts.filter(text => text.includes('https://waitron.local:3000/signup#token=')).length, 1);
       assert.equal(texts.filter(text => text.includes('https://waitron.local:3000/reset-password#token=')).length, 1);
-      assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n, 0);
+      assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_reservations')).rows[0].n, 0);
       assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE status<>'sent'")).rows[0].n, 0);
     }
   } finally {await db.close();}

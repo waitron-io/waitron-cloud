@@ -189,7 +189,7 @@ node scripts/test-postgres.mjs exec node scripts/test-cloud-free-services.mjs > 
 
 The command owns a temporary PostgreSQL and Mailpit pair and removes them afterward. It runs seven groups of checks in separate processes, one file at a time, and emits a receipt containing the Cloud commit, tree and test counts. Run without `NODE_OPTIONS`: Node filters can silently omit cases, so the proof refuses that environment override. A missing file result, failure, cancellation, skip or unexpected child output refuses the receipt. Only fixed labels and counts enter it; account addresses, message links, tokens, translation content and database credentials stay out. The validator checks the receipt's structure and completeness; keep the original run as its evidence.
 
-Both plans receive Cloud signup and password-recovery mail. Paid status creates no venue email grant: the separate relay fixture needs explicit consent and an installation-bound challenge over HTTPS with its own trusted test CA. It captures delivery in Mailpit, then checks that revocation cancels queued mail before handoff. The translation fixture uses a fake loopback provider and checks that plan changes preserve an existing job's retry, collection and release after consent and readiness are withdrawn. Existing tests also cover false origin evidence, expired grants, ownership changes, stopped relay, missing consent, exhausted allowance, foreign jobs, invalid cursors and the complete 16,777,216-byte page bound.
+Both plans receive Cloud signup and password-recovery mail. The separate relay fixture checks that a [connected box](transactional-email-relay-contract.md#a-connected-box-may-send) sends to Mailpit during setup and after it, whatever the plan. The translation fixture uses a fake loopback provider and checks that plan changes preserve an existing job's retry, collection and release after consent and readiness are withdrawn. Existing tests also cover ended passes, ownership changes, a stopped relay, missing translation consent, foreign jobs, invalid cursors and the complete 16,777,216-byte page bound.
 
 These are Cloud fixture results. They leave deployed translation off, address providers disabled and normal relay startup unavailable. Waitron commit `e2ca1ca487412a2bb7ef1277e48c6adad6068c85` has a paged translation reader, but this proof does not qualify that client or satisfy the separate joint and owner gates. Its email transport still selects SMTP, local capture or unconfigured delivery; this proof supplies no Cloud relay caller. The receipt marks both Waitron journeys `not-qualified`. Final integration, image qualification and test-box deployment remain separate work.
 
@@ -529,8 +529,15 @@ available memory and 8 GiB of free disk before the outage.
    Compose with the active overlays and private settings. Compare the effective
    settings against the installed deployment and account for each expected change.
 2. Stop the project's application services and wait for them to exit. Keep PostgreSQL
-   running. Save a private custom-format `pg_dump` on the host. Restore the full
-   archive into a temporary database with `pg_restore --exit-on-error
+   running. Stop the account server and the email worker before migration 135
+   (`135_connection_sends_email.sql`): the release before it cannot run after it, going back
+   needs the backup, and an upgrade straight from before migration 122 during an account write
+   can deadlock and roll back. Migration 135 keeps each restaurant's hourly count. A restaurant
+   whose present owner had revoked its email on a box still connected stays
+   [stopped](transactional-email-relay-contract.md#stop-and-resume-the-local-relay); a revocation
+   made by a change of owner stops nothing, even if the new owner revoked the same approval
+   again, unless the former owner has since got the restaurant back. Save a private custom-format `pg_dump` on the
+   host. Restore the full archive into a temporary database with `pg_restore --exit-on-error
    --single-transaction` and compare every migration name and digest with the
    original. Remove the temporary database after verification and keep the dump.
 3. Keep private settings and local overlays in place. Save the previous Compose
@@ -2612,19 +2619,13 @@ remain for the next slice. Keep continuous recovery unavailable: the ordinary
 returns 503 without one. The explicit test-only adapter supplies one for these
 proofs. These local results qualify no deployment or published image.
 
-## Discover an installation's relay grant locally
+## Ask whether a test box may send email
 
-Your paired test box can request `POST /api/installations/configuration` with the
-existing signed `configuration` action and exact body `{"servicesVersion":2}`.
-The separate `emailRelay` hint reports the grant identity, revision, expiry and
-switch state, or null when current authority is unavailable. Replaying the same
-configuration request reads the current hint. It does not enable delivery or approve
-a grant. The [relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
-defines the one-submit and status-only recovery rule. The test-only private-origin
-approval core is described below. The [local owner commands](test-cloud-service-controls.md)
-control guest pages, independent remote-access and backup off/on, box relay grants
-and the relay-wide sending switch. The configured test layout captures approved
-box email in Mailpit through its account and email processes. SES startup remains unfinished.
+Your paired test box asks with its signed `configuration` action. The
+[relay contract](transactional-email-relay-contract.md#what-the-box-is-told) gives the request
+and the answer. The [local operator commands](test-cloud-service-controls.md)
+control guest pages, independent remote-access and backup off/on, and the sending switches.
+The configured test layout captures box email in Mailpit through its account and email processes.
 
 ## Rehearse synthetic Cloud actions
 
@@ -2706,16 +2707,3 @@ reply, interrupts reporting after the effect and reopens the workload before
 reconciling. The worker/store tests additionally retain unknown completion and
 replay an identical serialized C39-shaped fact with its original timestamp and notice; C39's producer
 is not connected by this demo.
-
-## Private box origin for test email
-
-Only on an explicitly test Cloud, trusted owner tooling can approve a paired box's
-signed RFC 1918 or `.local` management origin under its current key-bound lease
-with owner relay consent, without the HTTPS origin challenge; production refuses it.
-
-The [relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
-names the signed request and the internal approval call. This core has synthetic
-database checks in `packages/registration/test/installations.test.ts`. Use the
-[owner command](test-cloud-service-controls.md) to approve its private input.
-The box handoff and SES startup still need joint qualification. Approval is not
-evidence that the origin is publicly reachable.

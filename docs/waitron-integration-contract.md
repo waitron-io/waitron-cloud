@@ -412,20 +412,14 @@ sign-in, you can enter the details manually and connect later.
 When you have provisional IDs, renew the signed installation lease at
 `/api/installations/renew` before calling the address route or reading installation
 configuration with `servicesVersion: 2`. Allowance-backed services use the test
-Cloud's published allowances. The address pilot uses a fake provider. If you choose
-**Send email through Waitron Cloud**, the box submits the
-[signed staff email choice](transactional-email-relay-contract.md#choose-staff-email-in-test-setup)
-while the setup sign-in is current. Get the grant before sending signed complete.
-The pilot operator sets the grant's end date. Signed complete files the venue's
+Cloud's published allowances. The address pilot uses a fake provider. Email needs
+[no choice or approval](transactional-email-relay-contract.md#a-connected-box-may-send):
+the box states its address and [reads the answer](transactional-email-relay-contract.md#what-the-box-is-told).
+Signed complete files the venue's
 name and address and returns its final `registration`. Cloud fills missing
 organisation and business names from the legal name on the box, and fills a
 missing tax number. Names and a tax number already on file take precedence. The IDs stay the same, keeping any setup-time
 usage with the same business.
-
-After setup, a paired test box can read `staffEmailApproval: true` from
-signed configuration and open the [Cloud consent page](transactional-email-relay-contract.md#enable-staff-email-after-setup)
-in the owner's browser. After consent, read `emailRelay.grant` with new
-signed configuration.
 
 If the request expires or you sign out during setup, start again from Waitron.
 Use the same Cloud account and box key to resume a placeholder. **Remove venue** hides an abandoned placeholder
@@ -1855,12 +1849,10 @@ allowance. Never drop fields, names or corrections, or truncate text, to make a 
 ### Seeing the service
 
 The signed version-2 configuration also carries the separate `emailRelay` hint
-specified by the [transactional-email relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
+specified by the [transactional-email relay contract](transactional-email-relay-contract.md#what-the-box-is-told).
 It is read fresh on configuration replay and does not change the service revision.
 A box submits each mail claim once, then reconciles status without resubmission or
-direct-SMTP fallback; a lost reply can remain a final unknown result. The explicitly test-only private-origin approval core is described in the
-[relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
-Owner command and startup composition remain separate work.
+direct-SMTP fallback; a lost reply can remain a final unknown result.
 
 The default `configuration` reply returns exactly three services for existing callers. A `configuration` request whose signed body is exactly `{"servicesVersion":2}` receives four
 services: the three it receives today and this one:
@@ -1870,10 +1862,12 @@ services: the three it receives today and this one:
 ```
 
 Services are matched by name; their order in the list is not significant. A `configuration` body
-of `{}` keeps receiving exactly three. The test relay may additionally state a private
-management origin with canonical body `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
-on that same signed exchange, as the relay contract specifies; this alone grants no
-email authority. Every other `configuration` body is an invalid proof (401).
+of `{}` keeps receiving exactly three. A box may state its address with the canonical body
+`{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
+on that same signed exchange. The relay contract specifies it and the bodies for
+[failed](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud) and
+[paused](transactional-email-relay-contract.md#handle-a-paid-venue-pause) email. Every other
+`configuration` body is an invalid proof (401).
 `renew` and `report` replies are unchanged and always carry three, so the box keeps the
 `content_translation` entry from its last version-2 `configuration` reply.
 

@@ -1,5 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
-import {privateManagementOrigin} from './test-relay-origin.ts';
+import {privateManagementOrigin} from './management-origin.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
@@ -9,7 +9,7 @@ import {transaction} from './transaction.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verifyLease,type LeaseIssuer,type MachineAction,type SignedEnvelope} from './installation-proof.ts';
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
-import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
+import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-connection.ts';
 import {lockPaidMailPause,readPaidMailPause,resumePaidMail} from './paid-mail-pause.ts';
 import {readEmergencySpareRenewal,type EmergencySpare} from '@waitron-io/contract';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
@@ -25,7 +25,7 @@ export interface InstallationView {
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
   paidMailConsent?:true;
-  emailRelay?:RelayConfiguration;staffEmailApproval?:true;
+  emailRelay?:RelayConfiguration;
 }
 export interface EmergencyHandoverState {
   spare:EmergencySpare;
@@ -39,19 +39,21 @@ export class EmergencyInstallationRevoked extends InstallationError {
 export class ReplacedInstallationWentLive extends InstallationError {
   constructor(){super('revoked');}
 }
-interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
+interface Row {id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
   return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 }
-function readBody(action:MachineAction,text:string,now:number,environment:string,paidRelay:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true;resumePaidMail?:string}|undefined {
+function readBody(action:MachineAction,text:string,now:number,sending:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true;resumePaidMail?:string}|undefined {
   let v:unknown;try{v=JSON.parse(text);}catch{return fail('invalid_proof');}
-  if(action==='configuration'&&environment==='test'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2&&privateManagementOrigin(v.managementOrigin)
-    &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text)return {servicesVersion:2,managementOrigin:v.managementOrigin};
+  // An address that email links cannot use reads as none stated, so the box still gets its answer.
+  if(action==='configuration'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2&&typeof v.managementOrigin==='string'
+    &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text)
+    return {servicesVersion:2,...(privateManagementOrigin(v.managementOrigin)&&{managementOrigin:v.managementOrigin})};
   if(action==='configuration'&&text==='{"servicesVersion":2}')return {servicesVersion:2};
-  if(action==='configuration'&&environment==='test'&&paidRelay&&text==='{"servicesVersion":2,"paidMailFailures":true}')return {servicesVersion:2,paidMailFailures:true};
-  if(action==='configuration'&&environment==='test'&&paidRelay&&object(v,['servicesVersion','resumePaidMail'])&&v.servicesVersion===2
+  if(action==='configuration'&&sending&&text==='{"servicesVersion":2,"paidMailFailures":true}')return {servicesVersion:2,paidMailFailures:true};
+  if(action==='configuration'&&sending&&object(v,['servicesVersion','resumePaidMail'])&&v.servicesVersion===2
     &&typeof v.resumePaidMail==='string'&&isPairingUuid(v.resumePaidMail)&&JSON.stringify({servicesVersion:2,resumePaidMail:v.resumePaidMail})===text)return {servicesVersion:2,resumePaidMail:v.resumePaidMail};
   if(action!=='report'){if(text!=='{}')fail('invalid_proof');return;}
   if(!object(v,['revision','observedAt','services'])||!Number.isSafeInteger(v.revision)||Number(v.revision)<0
@@ -107,9 +109,9 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false,emergencyHandover=false){
-    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;this.#typedRetry=typedRetry;
+  readonly #sending:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',sending=false,typedRetry=false,emergencyHandover=false){
+    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#sending=sending;this.#typedRetry=typedRetry;
     this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
@@ -135,15 +137,14 @@ export class InstallationStore {
       // The retired box needs the chart even when its old lease or saved request can no longer be used.
       const completed=row.emergency_handover?.completed;
       if(row.environment==='test'&&row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
-      const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
       const spare=action==='renew'&&row.environment==='test'&&this.#emergencyHandover?readEmergencySpareRenewal(c):undefined;
       if(spare?.cloudPublicKey===row.public_key)fail('invalid_proof');
-      const body=spare?undefined:readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
+      const body=spare?undefined:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
         if(!body||!('servicesVersion' in body))return result;
         if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
-        const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
+        const emailRelay=await readRelayConfiguration(client,row.id,this.#sending);
         const paidPause=emailRelay.grant?.paid?await readPaidMailPause(client,row.venue_id):undefined;
         if(resume&&body.resumePaidMail){
           if(!emailRelay.grant?.paid)fail('permission_denied');
@@ -158,9 +159,7 @@ export class InstallationStore {
           if(this.#typedRetry&&emailRelay.grant?.paid)emailRelay.paidFailures.typedRetry=true;
         }
         verifyMachine(envelope,row.public_key,this.#origin,action);
-        const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
-          &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
-        return {...result,emailRelay,...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
+        return {...result,emailRelay};
       };
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];
@@ -204,6 +203,7 @@ export class InstallationStore {
           WHERE installation_observations.revision<excluded.revision OR installation_observations.observed_at<excluded.observed_at`,
         [row.id,s.service,report.revision,s.health,s.failure,new Date(report.observedAt)]);
       }
+      if(body&&'managementOrigin' in body)await client.query('UPDATE installations SET management_origin=$2 WHERE id=$1',[row.id,body.managementOrigin]);
       if(action==='revoke')await client.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[row.id]);
       await client.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[row.id]);
       const result=await view(client,row.id,body&&'servicesVersion' in body?2:1);if(lease)result.lease=lease;
@@ -266,7 +266,7 @@ export class InstallationStore {
     });
   }
   async #includeSavedPaidMailConsent(client:PoolClient,result:InstallationView){
-    if(!this.#paidRelay||result.environment!=='test'||!result.revokedAt)return;
+    if(!this.#sending||result.environment!=='test'||!result.revokedAt)return;
     const saved=(await client.query('SELECT waitron_mail_paid FROM venues WHERE id=$1',[result.venueId])).rows[0];
     if(saved?.waitron_mail_paid===true)result.paidMailConsent=true;
   }

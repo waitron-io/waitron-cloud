@@ -40,10 +40,8 @@ for(const level of ['registered','connected','hosted'])test(`venue basic ${level
   assert.deepEqual(await signup.request(newEmail,'en'),{status:'accepted'});
   const pending=(await db.pool.query("SELECT id,kind FROM email_outbox WHERE status='pending' ORDER BY kind")).rows;
   assert.deepEqual(pending.map(row=>row.kind),['password_reset','verification'],'both account mails must be admitted at every level');
-  const grants=(await db.pool.query('SELECT * FROM relay_grants ORDER BY id')).rows;
   for(const transition of ['registered','hosted','connected',level])await set(transition);
   assert.deepEqual((await db.pool.query("SELECT id,kind FROM email_outbox WHERE status='pending' ORDER BY kind")).rows,pending,'transitions must preserve queued account mail');
-  assert.deepEqual((await db.pool.query('SELECT * FROM relay_grants ORDER BY id')).rows,grants);assert.equal(grants.length,0);
   assert.equal(await worker.runOnce(),true);assert.equal(await worker.runOnce(),true);assert.equal(await worker.runOnce(),false);
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE status<>'sent'")).rows[0].n,0);
   const inbox=await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/messages?limit=1000`,{signal:AbortSignal.timeout(5000)});assert.equal(inbox.status,200);
@@ -52,7 +50,6 @@ for(const level of ['registered','connected','hosted'])test(`venue basic ${level
   for(const message of messages){const response=await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/message/${message.ID}`,{signal:AbortSignal.timeout(5000)});assert.equal(response.status,200);texts.push({to:message.To.map(to=>to.Address),text:(await response.json()).Text});}
   assert.equal(texts.filter(m=>m.to.includes(ownerEmail)&&m.text.includes('https://waitron.local:3000/reset-password#token=')).length,1);
   for(const email of [ownerEmail,newEmail])assert.equal(texts.filter(m=>m.to.includes(email)&&m.text.includes('https://waitron.local:3000/signup#token=')).length,1);
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
   assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_reservations')).rows[0].n,0);
  }finally{await db.close();}
 });

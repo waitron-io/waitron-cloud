@@ -4,7 +4,7 @@ import {request} from 'node:http';
 import {startAccountServer} from '../src/server.ts';
 import {database} from './fixtures.ts';
 
-test('normal HTTP startup exposes no relay grant or send capability',async()=>{
+test('normal HTTP startup exposes no way to send email',async()=>{
  const db=await database();
  const running=await startAccountServer({pool:db.pool,outbox:db.outbox,config:{portalOrigin:'http://localhost',production:false,rateKey:db.rateKey,trustedProxyIps:[]},port:0});
  try{
@@ -17,7 +17,7 @@ test('normal HTTP startup exposes no relay grant or send capability',async()=>{
    });
    assert.equal(response.status,404,path);
   }
-  assert.equal((await db.pool.query('SELECT count(*) FROM relay_grants')).rows[0].count,'0');
-  assert.equal((await db.pool.query('SELECT count(*) FROM email_outbox')).rows[0].count,'0');
+  for(const table of ['relay_messages','relay_reservations','email_outbox'])
+   assert.equal((await db.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count,'0',table);
  }finally{await running.close();await db.close();}
 });

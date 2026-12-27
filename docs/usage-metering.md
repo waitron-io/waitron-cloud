@@ -105,19 +105,18 @@ These totals are measurements only. They do not define billable units, free allo
 
 ## Exercise monthly limits separately
 
-The billing fixture mode uses a separate monthly reservation store for relay mail
-and translation. It does not add fields or reconciliation sources to the owner
+The billing fixture mode uses a separate monthly reservation store for translation.
+Each relay email is recorded there too, but [no monthly limit applies to it](transactional-email-relay-contract.md#limits-records-and-abuse). It does not add fields or reconciliation sources to the owner
 usage summary above. Supply explicit test limits and the test/UTC options described
 in the [registration guide](../packages/registration/README.md#monthly-allowances-in-test-fixtures).
 Missing options preserve the existing service behavior, and production enforcement
 stays off.
 
-The relay adapter spends one unit in the message-admission transaction. Delivery,
-cancellation and uncertain handoff retain the original debit. Translation holds
+Translation holds
 requested items when accepting a job and spends them immediately before a provider
 call under the current job lease. Work that was never leased can release its held
-items; a started or uncertain call cannot reclaim them. Neither adapter uses the
-owner usage totals as customer authority or replaces its existing safety limits.
+items; a started or uncertain call cannot reclaim them. It neither uses the
+owner usage totals as customer authority nor replaces its existing safety limits.
 
 The [allowance guard qualification](../packages/registration/README.md#monthly-allowances-in-test-fixtures)
 checks traffic authority, exact replay, operational-probe exclusion and incomplete

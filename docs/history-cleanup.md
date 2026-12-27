@@ -72,7 +72,7 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
 - `recoveryHistory` removes closed, expired recovery operations after their approved request and completed replacement reference. An incomplete replacement blocks deletion.
 - `backupTombstones` removes database metadata for objects that the backup worker already deleted. Any recovery or backup-job reference blocks deletion, so include `backupJobs` with a suitable cutoff when old completed jobs should be removed first. Current backup points are outside this category. Use a cutoff at least eight days old. A good copy that its owner deleted keeps counting in the [backup alarms](authenticated-captures.md#delete-the-copies-an-owner-orders) until a newer copy has a check result, so removing its record sooner can bring back an email about an older refused copy.
 
-- `relayAdmissionCounters` removes only expired recipient/grant counters and their
+- `relayAdmissionCounters` removes only expired recipient and restaurant counters and their
   empty windows, using PostgreSQL time and the admission lock. The chunk size counts
   both counters and windows. It never removes live budgets, messages or replay
   records. Include an explicit cutoff when you want idle relay schemas cleaned;
@@ -127,15 +127,13 @@ days from receipt. A send and its recipient links stay while recent feedback
 or a block needs them. A failure stays on the box’s list for its existing 31-day
 window. For terminal mail with no provider attempt, Cloud uses the handoff
 deadline as the start of the 31 days.
-The retention window keeps a pause cancellation available until its UTC
-allowance month ends, so cleanup cannot charge the unit to that month again.
 
 Cloud expires an independently proven paid hard bounce, complaint or provider
 suppression observation after 12 calendar months in UTC from its event time.
 Each expired event counts once, even when it blocked several key versions for
 the same address. Other causes still block the address, including Amazon’s own
-list. Reservations, billing debits and unlinked receipt IDs remain for replay,
-billing and deduplication.
+list. Each email's [two records](transactional-email-relay-contract.md#limits-records-and-abuse)
+and unlinked receipt IDs remain for replay and deduplication.
 
 Preview before applying. `eligible` counts records you can remove in the
 current state. Removing a record can make another record it relied on eligible

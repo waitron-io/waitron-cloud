@@ -1,34 +1,36 @@
 # Venue email: who sends it, and as which address
 
-**Paid venue email is open.** The owner approved the
-[paid venue email design](../superpowers/specs/2026-11-23-venue-email-paid-design.md)
-on 23 November 2026, for release soon after go-live. The
-[relay contract](../transactional-email-relay-contract.md#choose-staff-email-in-test-setup)
-tracks the free test pilot.
+Cloud sends for every connected venue that has no mail server of its own
+([the rule](../transactional-email-relay-contract.md#a-connected-box-may-send), owner,
+26 December 2026). No price plan or approval is involved. The
+[design of 23 November](../superpowers/specs/2026-11-23-venue-email-paid-design.md) still
+holds for the sending domain, the blocked addresses and the pause.
+
+**Open, in this order (D779):**
+
+- **The tick box goes.** "Waitron sends venue email" in **Remote access** changes nothing
+  about sending now. Remove it, its help line, the `paid-consent` route and
+  `venues.waitron_mail_paid`, in a migration numbered after 135.
+- **The box's side, in Waitron.** Remove the buttons that ask for approval in
+  **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
+  Cloud's `email-grant` setup route.
+- **Real sending stays off.** Switching it on is the owner's step, after the adviser confirms
+  that the Cloud terms cover email to guests. Before that, a worker in mode `existing` must
+  use the venue's saved name and reply address; today it does not read them.
 
 ## What the owner decided (2026-11-21)
 
 **A venue's own mail server always wins.** When the venue has saved one, the box sends every
-email straight to it, whatever the venue's plan, and Cloud is not in the path. Cloud sends only
-for a venue with no mail server:
+email straight to it, whatever the venue's plan, and Cloud is not in the path.
 
-- **Free (level 1).** Cloud covers staff invitations, password resets, PIN recovery and
-  email-change codes. Its notices cover old-address warnings, security changes (including
-  a manager replacing a PIN), role changes, box alerts and certificate reminders. The
-  [free relay pilot](free-services.md) covers that scope. Staff working-hours
-  questions, clock-in and clock-out reminders, invoices and reports need your own mail
-  server. In this pilot you also need your own mail server for unusable-clock and
-  full-disk emails.
-- **Paid (level 2).** Cloud sends every email the box sends. The venue chooses the sender:
-  1. **Their own domain**, such as `facturas@barpepe.es`, once they have added DNS records that
-     let Cloud send as it. The owner expects most venues to have their own domain, so this is
-     the main choice.
-  2. **A Waitron address**, with the venue's name as the sender's name and replies going to the
-     venue's own mailbox. This is the fallback for a venue with no domain, or one whose records
-     are not yet in place.
+**The venue chooses the sender** for the email Cloud sends:
 
-Waitron's box does the opposite today for account emails: a paired test Cloud that is switched
-on takes them ahead of a saved mail server. Waitron's backlog records that the order flips.
+1. **Their own domain**, such as `facturas@barpepe.es`, once they have added DNS records that
+   let Cloud send as it. The owner expects most venues to have their own domain, so this is
+   the main choice.
+2. **A Waitron address**, with the venue's name as the sender's name and replies going to the
+   venue's own mailbox. This is the fallback for a venue with no domain, or one whose records
+   are not yet in place.
 
 **Bounces belong to the venue.** The venue decides what to do about an address that bounced.
 Cloud still has to keep its own list of blocked addresses and tell the venue, because Amazon
@@ -159,8 +161,6 @@ pause stops every venue's mail, so one venue must not be able to cause it.
   alone before it harms the shared account. SES has a
   [tenants feature](https://docs.aws.amazon.com/ses/latest/dg/tenants.html) for this; **not
   checked** whether it fits.
-- **The free level** shares one per-account allowance across account email and staff
-  notices. See [free services](free-services.md).
 
 ## Remaining paid delivery checks
 
@@ -176,7 +176,7 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 - Use the pinned test venue, box and sender to check a direct invitation to the
   approved inbox and read the feedback. The first forwarded invitation kept
   the venue signature and reached spam. [Stockholm trial](../superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
-- Verify the paid grant and sender on the paired Waitron box and repeat the
+- Verify the sender on the paired Waitron box and repeat the
   daily-summary check on Amazon Test Cloud at 96 MiB. Open the captured link
   from an A2004 box while signed out, signed in without `report.view`, and
   signed in with it. The paired invoice already passed at 96 MiB in a separate
@@ -192,11 +192,9 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Still to decide
 
-- **Data protection.** At level 2 Cloud handles the venue's customers' email addresses,
-  invoice PDFs, order numbers and private order links, so Cloud becomes a data processor for them. The free relay carries staff account email and notices.
-- **The box's half.** Without a mail server, a paid venue's box hands every email to Cloud.
-  Waitron's backlog has the entry, next to its A987 entry.
-- **What an email costs Cloud**, so the paid plan covers it.
+- **Data protection.** Cloud handles the venue's customers' email addresses,
+  invoice PDFs, order numbers and private order links, so Cloud becomes a data processor for them.
+- **What an email costs Cloud**, now that no price plan is needed to send.
 
 ## Outside facts this relies on
 
@@ -218,4 +216,4 @@ Qualify live invitation delivery, feedback, retry, shared signing and key rotati
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](../history-cleanup.md#paid-venue-mail).
 Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
-The production mail limits are undecided; “order ready” emails share the monthly allowance, the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
+The production mail limits are undecided; “order ready” emails share the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.

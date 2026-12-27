@@ -6,11 +6,11 @@ import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
-import {AllowanceConfigStore,BillingStore,SignupStore,RegistrationStore,transaction} from '../src/index.ts';
+import {SignupStore,RegistrationStore,transaction} from '../src/index.ts';
 import {InstallationStore} from '../src/installations.ts';
-import {RelayGrantStore} from '../src/relay-grants.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
+import {emailOff,emailOn} from './fixtures/relay-connection.ts';
 const origin='https://cloud.example.test',password='a long enough local test password';
 const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
 let db:Awaited<ReturnType<typeof database>>,store:InstallationStore,other:InstallationStore;
@@ -27,14 +27,8 @@ function request(target=a,action:MachineAction='renew',lease:SignedEnvelope|unde
   return {payload:bytes.toString('base64url'),signature:sign(null,bytes,target.key.privateKey).toString('base64url')};
 }
 const config=(target=a,lease?:SignedEnvelope)=>store.execute('configuration',request(target,'configuration',lease));
-async function relayGrant(expectedRevision=0,target=a){
-  const grants=new RelayGrantStore(db.pool,{mode:'local-proof',consentVersion:'fixture-v1',
-    policy:{version:'fixture-v1',units:3,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
-    verifyOrigin:async challenge=>({...challenge,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+3600000).toISOString()})});
-  const grant=await grants.approve(session.token,session.csrfToken,{installationId:target.installationId,expectedRevision,
-    consent:true,consentVersion:'fixture-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+1800000).toISOString()});
-  return {grant,grants};
-}
+const sending=(mode:'existing'|'test-free-paid'|'test-venue-levels'='existing')=>new InstallationStore(db.pool,issuer,origin,undefined,mode,true);
+const savedAddress=async(target=a)=>(await db.pool.query('SELECT management_origin FROM installations WHERE id=$1',[target.installationId])).rows[0].management_origin;
 before(async()=>{db=await database();store=new InstallationStore(db.pool,issuer,origin);other=new InstallationStore(db.secondPool,issuer,origin);});
 after(async()=>db?.close());
 beforeEach(async()=>{
@@ -44,7 +38,7 @@ beforeEach(async()=>{
   session=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));a=await installation();b=await installation();
 });
 test('only a fresh naming renewal extends the spare permission and omission withdraws it',async t=>{
-  const enabled=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,false,false,true);
+  const enabled=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',false,false,true);
   const spare={sourceNodeId:randomUUID(),nodeId:randomUUID(),
     localPublicKey:b.key.publicKey.export({type:'spki',format:'der'}).toString('base64'),
     cloudPublicKey:b.publicKey,tunnelPublicKey:randomBytes(32).toString('base64')};
@@ -65,68 +59,44 @@ test('only a fresh naming renewal extends the spare permission and omission with
   assert.equal(await saved(),null);
 });
 
-test('version two discovers only its installation grant without changing service configuration',async()=>{
+test('version two tells a box only its own number without changing service configuration',async()=>{
   await store.configure(a.installationId,0,[{service:'remote_access',state:'ready',configuration:{hostname:'venue.example.test'}}]);
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const legacy=await config(a,renewed.lease);
   assert.equal(Object.hasOwn(legacy,'emailRelay'),false);
   const read=()=>store.execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
   const initial=await read();assert.deepEqual(initial.emailRelay,{version:1,grant:null});
-  const {grant}=await relayGrant();
-  const discovered=await read();
-  assert.deepEqual(discovered.emailRelay,{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true}});
+  const discovered=await sending().execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
+  assert.deepEqual(discovered.emailRelay,emailOn(a.installationId));
   assert.equal(discovered.revision,legacy.revision);
   assert.deepEqual(discovered.services,initial.services);
   for(const mode of ['test-free-paid','test-venue-levels'] as const){
-    const masked=await new InstallationStore(db.pool,issuer,origin,undefined,mode).execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
+    const masked=await sending(mode).execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
     assert.deepEqual(masked.emailRelay,discovered.emailRelay);
     assert.equal(masked.services.find(s=>s.service==='remote_access')?.state,'unconfigured');
     assert.equal(masked.revision,legacy.revision);
   }
   const second=await store.execute('renew',request(b));assert.ok(second.lease);
-  assert.deepEqual((await store.execute('configuration',request(b,'configuration',second.lease,{servicesVersion:2}))).emailRelay,{version:1,grant:null});
+  assert.deepEqual((await sending().execute('configuration',request(b,'configuration',second.lease,{servicesVersion:2}))).emailRelay,emailOn(b.installationId));
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM installation_operations WHERE result ? 'emailRelay'")).rows[0].n,0);
 });
-test('exact version two replay reads current relay stop, revoke and renewed grant hints',async()=>{
+test('exact version two replay reads the current stop and the current state of its owner',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
-  const {grant,grants}=await relayGrant(),control=new RelayControl(db.pool);
-  const read=()=>store.execute('configuration',proof);
-  assert.equal((await read()).emailRelay?.grant?.enabled,true);
-  await control.stop();assert.equal((await read()).emailRelay?.grant?.enabled,false);
-  await control.resume();assert.equal((await read()).emailRelay?.grant?.enabled,true);
-  await grants.revoke(session.token,session.csrfToken,grant.id);
-  assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:false}});
-  const next=await relayGrant(1);
-  assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:next.grant.id,revision:2,expiresAt:next.grant.expiresAt,enabled:true}});
+  const control=new RelayControl(db.pool),on=emailOn(a.installationId);
+  const read=async()=>(await sending().execute('configuration',proof)).emailRelay;
+  assert.deepEqual(await read(),on);
+  await control.stop();assert.deepEqual(await read(),emailOff(a.installationId));
+  await control.resume();assert.deepEqual(await read(),on);
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1',[owner.accountId]);
+  assert.deepEqual(await read(),{version:1,grant:null});
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=NULL WHERE id=$1',[owner.accountId]);
+  assert.deepEqual(await read(),on);
   assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[a.installationId])).rows[0].configuration_revision,0);
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM installation_operations WHERE installation_id=$1 AND operation_id=$2",[a.installationId,JSON.parse(Buffer.from(proof.payload,'base64url').toString())[4]])).rows[0].n,1);
 });
-test('a stopped paid relay hides its sender and preserves saved consent on replay',async()=>{
-  const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const {grant}=await relayGrant(),billing=new BillingStore(db.pool),control=new RelayControl(db.pool);
-  const scope={organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
-  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
-  await billing.execute(scope,event(),{type:'ensure_business'});
-  await billing.transition(scope,event(),{type:'set_venue',venueId:a.venueId,expectedRevision:0,
-    value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
-  const limits={transactional_email:'1',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
-  await new AllowanceConfigStore(db.pool).publish({revision:1,effectiveFrom:'2020-01-01',
-    limits:{registered:limits,connected:limits,hosted:limits},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
-  await db.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[a.venueId]);
-  const paid=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
-  const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
-  const read=async()=>(await paid.execute('configuration',proof)).emailRelay;
-  const live={id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true};
-  const enabled={version:1,grant:{...live,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
-  assert.deepEqual(await read(),enabled);
-  await control.stop();
-  assert.deepEqual(await read(),{version:1,grant:{...live,enabled:false},consent:true,sender:null});
-  await control.resume();
-  assert.deepEqual(await read(),enabled);
-});
 test('a signed paid failure read lists recent messages once for the current box of the venue',async()=>{
-  const reader=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
+  const reader=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',true);
   const leaseFor=async(target:typeof a)=>(await reader.execute('renew',request(target))).lease!;
   const paidFailures=(target:typeof a,lease:SignedEnvelope)=>request(target,'configuration',lease,{servicesVersion:2,paidMailFailures:true});
   const proof=paidFailures(a,await leaseFor(a));
@@ -134,23 +104,20 @@ test('a signed paid failure read lists recent messages once for the current box 
   const read=async(signed=proof)=>(await reader.execute('configuration',signed)).emailRelay?.paidFailures;
   assert.deepEqual(await read(),{entries:[],olderCount:0});
   await leaseFor(b);
-  const {grant}=await relayGrant(),{grant:otherGrant}=await relayGrant(0,b);
-  await db.pool.query(`INSERT INTO relay_policies VALUES ('fixture-v1','{}');
-    INSERT INTO mail_recipient_key_versions(country,provider_account_id,region,key_id,commitment)
+  await db.pool.query(`INSERT INTO mail_recipient_key_versions(country,provider_account_id,region,key_id,commitment)
     VALUES ('ES','123456789012','eu-north-1','fixture',repeat('a',64))`);
   const now=(await db.pool.query<{now:Date}>('SELECT clock_timestamp() AS now')).rows[0]!.now.getTime();
   const at=(minutes:number)=>new Date(now-minutes*60000).toISOString();
   const fresh=randomUUID(),edge=randomUUID();
   const attempt=(messageId:string,failedAt:string,reason:string,number=1)=>
     ({message_id:messageId,failed_at:failedAt,reason,number,tag:randomBytes(32).toString('base64url')});
-  async function seed(g:typeof grant,attempts:ReturnType<typeof attempt>[],paid=true){
+  async function seed(target:typeof a,attempts:ReturnType<typeof attempt>[],paid=true){
     await transaction(db.pool,async client=>{
       await client.query(`WITH records AS (
       SELECT * FROM jsonb_to_recordset($2::jsonb) AS a(message_id uuid,failed_at timestamptz,reason text,number int,tag text)
     ), reservations AS (
-      INSERT INTO relay_reservations(installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
-      SELECT DISTINCT g.installation_id,a.message_id,g.id,g.revision,g.account_id,'fixture-v1',now(),now()+interval '1 hour','fixture',$3::boolean
-      FROM records a CROSS JOIN relay_grants g WHERE g.id=$1 RETURNING *
+      INSERT INTO relay_reservations(installation_id,message_id,grant_id,grant_revision,account_id,binding,paid)
+      SELECT DISTINCT $1::uuid,a.message_id,$1::uuid,1,$4::uuid,'fixture',$3::boolean FROM records a RETURNING *
     ), messages AS (
       INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,state,expires_at)
       SELECT installation_id,message_id,grant_id,grant_revision,CASE WHEN paid THEN 'invoice' ELSE 'password_reset' END,
@@ -166,18 +133,18 @@ test('a signed paid failure read lists recent messages once for the current box 
     )
     INSERT INTO mail_feedback_events(id,attempt_tag,country,provider_account_id,region,recipient_identity,event_identity,kind,event_time)
     SELECT gen_random_uuid(),m.attempt_tag,m.country,m.provider_account_id,m.region,repeat('a',64),a.tag,a.reason,a.failed_at
-    FROM admitted m JOIN records a ON a.tag=m.attempt_tag`,[g.id,JSON.stringify(attempts),paid]);
+    FROM admitted m JOIN records a ON a.tag=m.attempt_tag`,[target.installationId,JSON.stringify(attempts),paid,owner.accountId]);
       const tags=attempts.map(row=>row.tag);
       await client.query(`INSERT INTO mail_attempt_recipients(attempt_tag,country,provider_account_id,region,key_id,digest)
         SELECT attempt_tag,country,provider_account_id,region,'fixture',repeat('a',64) FROM mail_attempts WHERE attempt_tag=ANY($1)`,[tags]);
       await client.query('UPDATE mail_attempts SET recipient_refs_sealed=true WHERE attempt_tag=ANY($1)',[tags]);
     });
   }
-  await seed(grant,[attempt(fresh,at(3),'hard_bounce'),attempt(fresh,at(2),'complaint',2),
+  await seed(a,[attempt(fresh,at(3),'hard_bounce'),attempt(fresh,at(2),'complaint',2),
     attempt(edge,at(31*24*60-1),'hard_bounce'),attempt(randomUUID(),at(31*24*60+1),'hard_bounce'),
     attempt(randomUUID(),at(1),'delivery')]);
-  await seed(grant,[attempt(randomUUID(),at(1),'hard_bounce')],false);
-  await seed(otherGrant,[attempt(fresh,at(1),'hard_bounce')]);
+  await seed(a,[attempt(randomUUID(),at(1),'hard_bounce')],false);
+  await seed(b,[attempt(fresh,at(1),'hard_bounce')]);
   const entries=[{messageId:fresh,class:'invoice',failedAt:at(2),reason:'complaint'},
     {messageId:edge,class:'invoice',failedAt:at(31*24*60-1),reason:'hard_bounce'}];
   assert.deepEqual(await read(),{entries,olderCount:0});
@@ -186,31 +153,24 @@ test('a signed paid failure read lists recent messages once for the current box 
   const replacementProof=paidFailures(replacement,await leaseFor(replacement));
   await assert.rejects(read(),/revoked/);
   assert.deepEqual(await read(replacementProof),{entries,olderCount:0});
-  const {grant:replacementGrant}=await relayGrant(0,replacement);
-  await seed(replacementGrant,[attempt(fresh,at(1),'provider_suppressed')]);
+  await seed(replacement,[attempt(fresh,at(1),'provider_suppressed')]);
   const latest={messageId:fresh,class:'invoice',failedAt:at(1),reason:'provider_suppressed'};
   assert.deepEqual(await read(replacementProof),{entries:[latest,entries[1]],olderCount:0});
   const extras=Array.from({length:99},(_,i)=>attempt(randomUUID(),at(i+5),'hard_bounce'));
-  await seed(grant,extras);
+  await seed(a,extras);
   assert.deepEqual(await read(replacementProof),{entries:[latest,...extras.map(extra=>
     ({messageId:extra.message_id,class:'invoice',failedAt:extra.failed_at,reason:'hard_bounce'}))],olderCount:1});
 });
-test('unavailable grant authority is unknown rather than an explicit off hint',async()=>{
+test('a box without the authority to send hears nothing rather than an explicit off',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const {grant}=await relayGrant();
-  const proof=request(a,'configuration',renewed.lease,{servicesVersion:2}),read=()=>store.execute('configuration',proof);
+  const proof=request(a,'configuration',renewed.lease,{servicesVersion:2}),read=()=>sending().execute('configuration',proof);
   const mutations=[
-    ["UPDATE relay_grants SET created_at=clock_timestamp()-interval '1 day',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1","UPDATE relay_grants SET expires_at=$2 WHERE id=$1",grant.id,grant.expiresAt],
-    ["UPDATE relay_grants SET public_key='wrong' WHERE id=$1","UPDATE relay_grants SET public_key=$2 WHERE id=$1",grant.id,a.publicKey],
     ["UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1","UPDATE cloud_accounts SET disabled_at=NULL WHERE id=$1",owner.accountId],
     ["UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1","UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1",owner.accountId],
     ["UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1","UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1",owner.accountId],
     ["UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1","UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1",a.installationId],
   ];
   assert.equal((await read()).emailRelay?.grant?.enabled,true);
-  await db.pool.query("UPDATE relay_grants SET venue_id=$2 WHERE id=$1",[grant.id,b.venueId]);
-  assert.deepEqual((await read()).emailRelay,{version:1,grant:null});
-  await db.pool.query("UPDATE relay_grants SET venue_id=$2 WHERE id=$1",[grant.id,a.venueId]);
   for(const [change,restore,...values] of mutations){
     // Each change is committed so the independent machine transaction observes it.
     const count=(sql:string)=>Math.max(...[...sql.matchAll(/\$(\d+)/g)].map(m=>Number(m[1])));
@@ -220,103 +180,40 @@ test('unavailable grant authority is unknown rather than an explicit off hint',a
     assert.equal((await read()).emailRelay?.grant?.enabled,true);
   }
 });
-function privateRelayStore(environment='test',pool=db.pool){
-  return new RelayGrantStore(pool,{mode:'local-proof',consentVersion:'fixture-v1',
-    policy:{version:'fixture-v1',units:3,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
-    verifyOrigin:async()=>{throw Error('No public origin challenge for a private box');},
-    testOrigin:{environment,origin,trusted:new Map([[issuer.keyId,issuer.publicKey]])}});
-}
-function privateApproval(managementOrigin:string,expectedRevision=0){
-  return {installationId:a.installationId,expectedRevision,consent:true as const,consentVersion:'fixture-v1',
-    managementOrigin,expiresAt:new Date(Date.now()+1800000).toISOString()};
-}
-test('test owner approves only the private origin stated in a signed current configuration exchange',async()=>{
+test('a box’s private address is saved from its signed statement',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const grants=privateRelayStore();let revision=0;
   for(const managementOrigin of ['https://192.168.10.10:3000','https://10.1.2.3','https://172.16.0.1','https://172.31.255.254','https://waitron.local:3000']){
-    const proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin});
-    const configuration=await store.execute('configuration',proof);
+    const configuration=await sending().execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin}));
     assert.equal(configuration.revision,0);
-    const grant=await grants.approve(session.token,session.csrfToken,privateApproval(managementOrigin,revision),proof);
-    assert.equal(grant.managementOrigin,managementOrigin);assert.equal(grant.enabled,true);revision++;
-    const hint=await store.execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
-    assert.equal(hint.emailRelay?.grant?.id,grant.id);assert.equal(hint.emailRelay?.grant?.revision,revision);
+    assert.deepEqual(configuration.emailRelay,emailOn(a.installationId));
+    assert.equal(await savedAddress(),managementOrigin);
+    assert.equal(await savedAddress(b),null);
   }
-  const grant=(await db.pool.query('SELECT id FROM relay_grants WHERE installation_id=$1',[a.installationId])).rows[0];
-  await grants.revoke(session.token,session.csrfToken,grant.id);
-  assert.equal((await store.execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}))).emailRelay?.grant?.enabled,false);
 });
-test('private-origin approval requires the same statement to complete its configuration exchange',async()=>{
+test('an unsigned, mismatched, stale or unleased statement changes no address',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const managementOrigin='https://waitron.local:3000';
-  const operationId=randomUUID(),proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin},operationId),grants=privateRelayStore();
-  await assert.rejects(grants.approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof),/origin_unverified/);
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
-  await store.execute('configuration',proof);
-  const changedOrigin='https://other.local';
-  const changed=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin:changedOrigin},operationId);
-  await assert.rejects(grants.approve(session.token,session.csrfToken,privateApproval(changedOrigin),changed),/origin_unverified/);
-  assert.equal((await grants.approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof)).enabled,true);
-});
-test('private-origin approval rejects unsigned, mismatched, stale and unleased statements and missing owner consent',async()=>{
-  const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const managementOrigin='https://waitron.local:3000',input=privateApproval(managementOrigin),grants=privateRelayStore();
-  const body={servicesVersion:2,managementOrigin};
-  const operationId=randomUUID(),good=request(a,'configuration',renewed.lease,body,operationId);
-  await store.execute('configuration',good);
   const otherLease=(await store.execute('renew',request(b))).lease;assert.ok(otherLease);
-  const cases=[request(a,'configuration',otherLease,body,operationId),undefined,{...good,signature:'invalid'},request(a,'configuration',undefined,body,operationId),
-    request(a,'configuration',renewed.lease,body,operationId,Date.now()-120000),
-    request(a,'report',renewed.lease,body,operationId),request(b,'configuration',renewed.lease,body,operationId),
-    request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin:'https://other.local'}),
-    request(a,'configuration',renewed.lease,{servicesVersion:2})];
-  for(const proof of cases)await assert.rejects(grants.approve(session.token,session.csrfToken,input,proof),/origin_unverified/);
-  await assert.rejects(grants.approve(session.token,session.csrfToken,{...input,consent:false} as any,good),/invalid_input/);
-  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[owner.accountId]);
-  await assert.rejects(grants.approve(session.token,session.csrfToken,input,good),/grant_unavailable/);
-  await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[owner.accountId]);
-  for(const [change,restore] of [
-    ["UPDATE installations SET public_key='changed' WHERE id=$1",'UPDATE installations SET public_key=$2 WHERE id=$1'],
-    ["UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", "UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1"]] as const){
-    await db.pool.query(change,[a.installationId]);
-    await assert.rejects(grants.approve(session.token,session.csrfToken,input,good));
-    await db.pool.query(restore,restore.includes('$2')?[a.installationId,a.publicKey]:[a.installationId]);
-  }
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
+  const operationId=randomUUID(),known='https://waitron.local:3000',body={servicesVersion:2,managementOrigin:'https://other.local'};
+  await store.execute('configuration',request(a,'configuration',renewed.lease,{...body,managementOrigin:known},operationId));
+  const good=request(a,'configuration',renewed.lease,body);
+  const cases:[SignedEnvelope,RegExp][]=[[request(a,'configuration',renewed.lease,body,operationId),/conflict/],
+    [request(a,'configuration',otherLease,body),/invalid_proof/],[{...good,signature:'invalid'},/invalid_proof/],[{...good,signature:request(b).signature},/invalid_proof/],
+    [request(a,'configuration',undefined,body),/invalid_proof/],[request(a,'configuration',renewed.lease,body,randomUUID(),Date.now()-120000),/invalid_proof/],
+    [request(a,'report',renewed.lease,body),/invalid_proof/],[request(b,'configuration',renewed.lease,body),/invalid_proof/]];
+  for(const [proof,refusal] of cases)await assert.rejects(store.execute('configuration',proof),refusal);
+  await db.pool.query("UPDATE installations SET public_key='changed' WHERE id=$1",[a.installationId]);
+  await assert.rejects(store.execute('configuration',good),/invalid_proof/);
+  await db.pool.query('UPDATE installations SET public_key=$2 WHERE id=$1',[a.installationId,a.publicKey]);
+  assert.equal(await savedAddress(),known);assert.equal(await savedAddress(b),null);
+  await store.execute('configuration',good);assert.equal(await savedAddress(),'https://other.local');
 });
-test('test-only origin exception excludes public, loopback, link-local and non-HTTPS origins',async()=>{
+test('a public, loopback, link-local or non-HTTPS address is never saved',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const grants=privateRelayStore();
   for(const managementOrigin of ['https://example.test','https://127.0.0.1','https://169.254.1.2','https://172.15.255.255','https://172.32.0.1','https://[fe80::1]','https://localhost','https://local','https://waitron.local.example','http://192.168.1.2','https://waitron.local/path','https://.local','https://a..local','https://-.local','https://_x.local']){
-    const proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin});
-    await assert.rejects(store.execute('configuration',proof),/invalid_proof/);
-    await assert.rejects(grants.approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof));
+    const configuration=await sending().execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin}));
+    assert.deepEqual(configuration.emailRelay,emailOn(a.installationId),managementOrigin);
+    assert.equal(await savedAddress(),null,managementOrigin);
   }
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
-});
-test('private-origin proof expiry during grant lock waits rolls approval back',async t=>{
-  let time=Date.now();t.mock.method(Date,'now',()=>time);
-  const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const grants=privateRelayStore('test',databaseClock(db.pool,()=>time));
-  const managementOrigin='https://waitron.local:3000';
-  const proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin});
-  await store.execute('configuration',proof);
-  const blocker=await db.secondPool.connect();await blocker.query('BEGIN');
-  await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-grant:'||$1,0))",[a.installationId]);
-  const pending=assert.rejects(grants.approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof),/origin_unverified/);
-  try{await waitForLock();time+=61000;}
-  finally{await blocker.query('COMMIT');blocker.release();await Promise.allSettled([pending]);}
-  await pending;
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
-});
-test('production cannot enable the private-origin exception or approve a production box',async()=>{
-  assert.throws(()=>privateRelayStore('production'),/invalid_input/);
-  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[a.venueId]);
-  const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
-  const managementOrigin='https://waitron.local:3000',proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin});
-  await assert.rejects(store.execute('configuration',proof),/invalid_proof/);
-  await assert.rejects(privateRelayStore().approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof),/grant_unavailable/);
-  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
 });
 test('durable renewal is scoped and replayed once across independent workers',async()=>{
   const operationId=randomUUID(),proof=request(a,'renew',undefined,{},operationId),[one,two]=await Promise.all([store.execute('renew',proof),other.execute('renew',proof)]);
@@ -507,16 +404,17 @@ test('proof expiry during the final configuration read rolls back all writes',as
   await expired;assert.equal((await db.pool.query('SELECT count(*) FROM installation_operations')).rows[0].count,'0');
   assert.equal((await db.pool.query('SELECT lease_expires_at FROM installations WHERE id=$1',[a.installationId])).rows[0].lease_expires_at,null);
 });
-test('proof expiry during the relay hint read rolls back configuration acknowledgement',async t=>{
+test('proof expiry during the relay hint read rolls back the acknowledgement and the stated address',async t=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   let now=Date.now();t.mock.method(Date,'now',()=>now);
-  const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('LOCK TABLE relay_grants IN ACCESS EXCLUSIVE MODE');
+  const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('LOCK TABLE relay_control IN ACCESS EXCLUSIVE MODE');
   const before=(await db.pool.query('SELECT count(*)::int AS n FROM installation_operations')).rows[0].n;
-  const pending=store.execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
+  const pending=sending().execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin:'https://waitron.local'}));
   const expired=assert.rejects(pending,/invalid_proof/);void expired.catch(()=>{});
   try{await waitForLock();now+=61000;}finally{await blocker.query('COMMIT');blocker.release();}
   await expired;
   assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM installation_operations')).rows[0].n,before);
+  assert.equal(await savedAddress(),null);
 });
 
 test('recovered scope: installation list and revoke ignore retained outside memberships',async()=>{

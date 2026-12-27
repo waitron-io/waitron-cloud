@@ -155,10 +155,10 @@ Check replay and poison-message transfer without purging queues or resending old
 mail. Runtime schema, health and shutdown tests are local evidence until the
 actual deployment is qualified.
 
-Production relay remains independently gated on consent and origin proof,
-allowances, recovery alternatives, key custody, abuse limits and pinned
+Production relay remains independently gated on
+recovery alternatives, key custody, abuse limits and pinned
 Cloud/Waitron compatibility. Neither an account-only qualification nor this
-bundle wires relay routes, grant construction or a production worker.
+bundle wires relay routes or a production worker.
 
 ## Inventory retained evidence before choosing deletion
 

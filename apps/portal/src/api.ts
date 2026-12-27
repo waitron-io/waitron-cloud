@@ -16,7 +16,6 @@ import {validAccountSessions} from './account-security-types.ts';
 import {validDiagnosticExport} from './diagnostic-types.ts';
 import {validBackupEndResult,validBillingView,validMethodPresentation,validMethodResult} from './billing-types.ts';
 export const enrollmentRequiredEvent = 'cloud-enrollment-required';
-export type StaffEmailPreview={venueName:string|null;pilotEndsAt:string;proofExpiresAt:string;consentVersion:string;revision:number;revoked:boolean};
 export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string};
 const operatorId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 type PaidPause={pauseId:string;operatorRequired:boolean};
@@ -55,13 +54,6 @@ function validCountryFeatureRequests(data: Record<string, unknown>, votes: boole
       && (!votes || validFeatureVote(request, false)));
 }
 function validResult(path: string, value: unknown, status: number, body?: Record<string, unknown>): boolean {
-  if(path==='/staff-email/preview'){
-    const preview=value as Partial<StaffEmailPreview>|null;
-    return status===200&&!!preview&&(preview.venueName===null||typeof preview.venueName==='string')
-      &&validRecoveryDate(preview.pilotEndsAt)&&validRecoveryDate(preview.proofExpiresAt)&&typeof preview.consentVersion==='string'
-      &&Number.isSafeInteger(preview.revision)&&Number(preview.revision)>=0&&typeof preview.revoked==='boolean';
-  }
-  if(path==='/staff-email/approve')return status===200&&(value as {enabled?:unknown}|null)?.enabled===true;
   if(path==='/backups/download-range/start')return status===200&&validBackupRangeStage(value);
   if(path.startsWith('/owner-recovery/'))return status===200&&validOwnerRecoveryResult(path,value);
   if (path === '/businesses' || path === '/organisations/rename') return status === 200 && validAccountBusinesses(value);
@@ -173,11 +165,11 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const auditRead = path === '/security-audit/read';
   const businessPath = path === '/businesses' || path === '/organisations/rename';
   const operatorVenue = path.startsWith('/operator/venues/');
-  const venueEmail = path.startsWith('/venue-email/'), staffEmail = path.startsWith('/staff-email/');
+  const venueEmail = path.startsWith('/venue-email/');
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (path === '/recovery/inspect' && options?.recoverySources) headers['X-Waitron-Recovery-Sources'] = '1';
-  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
+  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }
   try {
@@ -225,7 +217,6 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if(path.startsWith('/operator/actions/')&&response.status===409)codes.push('conflict');
     if(path.startsWith('/billing/')&&response.status===409)codes.push('conflict');
     if(response.status===400&&path.startsWith('/authenticator/'))codes.push('setup_unavailable','factor_not_active');
-    if(staffEmail)codes.push('relay_disabled','grant_unavailable','origin_unverified','grant_conflict');
     if(response.status===403&&venueEmail)codes.push('venue_email_connected_required');
     if(response.status===403&&['/remote-access/status','/remote-access/dns','/remote-access/apply','/remote-access/recheck'].includes(path))codes.push('remote_plan_required','remote_setup_required','remote_test_only','revoked');
     if(path.startsWith('/recovery/')){

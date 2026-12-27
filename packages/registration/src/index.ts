@@ -319,8 +319,8 @@ export {pairingCodeKeysFromEnv,upgradePairingCodes,type PairingCodeKeys} from '.
 
 export {RelayMessages,type RelayAdmissionConfig,type RelayAction} from './relay-messages.ts';
 export {RelayMessageError,RelayKeys,relayDetachedField} from './relay-payload.ts';
-export {privateManagementOrigin} from './test-relay-origin.ts';
-export {RelayError,RelayGrantStore,setupEmailConsentBody,type RelayAfterSetupConsent} from './relay-grants.ts';
+export {privateManagementOrigin} from './management-origin.ts';
+export {RelayError} from './relay-connection.ts';
 export {RelayControl, type RelayControlStatus} from './relay-control.ts';
 
 export {RelayWorker,type RelayWorkerConfig} from './relay-worker.ts';

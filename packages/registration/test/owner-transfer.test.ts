@@ -15,6 +15,7 @@ import {transaction} from '../src/transaction.ts';
 import {BillingStore,RegistrationStore} from '../src/index.ts';
 import {SignupStore} from '../src/signup.ts';
 import {OwnerTransferStore} from '../src/owner-transfer.ts';
+import {readRelayConfiguration} from '../src/relay-connection.ts';
 import {AuthenticatorFactorStore} from '../src/authenticator-factor.ts';
 import {PasswordRecoveryStore} from '../src/password-recovery.ts';
 import {EmailWorker} from '../src/email-outbox.ts';
@@ -152,16 +153,16 @@ async function venueFor(sender:Awaited<ReturnType<typeof signedAccount>>){
  const store=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url'),venueId:'',environment:'test',organisationId:sender.organisationId,legalBusinessId:sender.legalBusinessId};
  await store.start(binding);await store.approveCloud(binding,sender.accountId);await store.approveLocal(binding,randomUUID());return store.complete(binding);
 }
-test('accept revokes the former owner’s grants and consent without changing machine authority',async()=>{
+test('accept revokes the former owner’s support and translation consent, and the box keeps its authority and its email',async()=>{
  const sender=await signedAccount(),recipient=await signedAccount(),v=await venueFor(sender),store=new OwnerTransferStore(db.pool,db.outbox),grant=randomUUID();
  await db.pool.query("INSERT INTO support_grants(id,organisation_id,platform_account_id,approved_by_account_id,actions,reason,expires_at) VALUES($1,$2,$3,$4,ARRAY['diagnostics.run'],'Check this venue',clock_timestamp()+interval '1 hour')",[grant,sender.organisationId,recipient.accountId,sender.accountId]);
- await db.pool.query(`INSERT INTO relay_grants(id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,consent_version,revision,enabled,expires_at,origin_verified_until)
-  SELECT $1,i.id,$2,$3,$4,'test',i.public_key,'https://manage.example.test','local-v1',1,true,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours' FROM installations i WHERE i.id=$5`,[randomUUID(),sender.accountId,sender.organisationId,v.venueId,v.installationId]);
+ await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1",[v.installationId]);
+ const email=()=>transaction(db.pool,c=>readRelayConfiguration(c,v.installationId,true)),sending=await email();assert.equal(sending.grant?.enabled,true);
  await db.pool.query("INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers) VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])",[randomUUID(),v.venueId,sender.organisationId,sender.accountId]);
  const machine=(await db.pool.query('SELECT * FROM installations WHERE id=$1',[v.installationId])).rows[0];
  const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);await store.decide(recipient.token,recipient.csrfToken,offer.id,'accept');
  assert.ok((await db.pool.query('SELECT revoked_at FROM support_grants WHERE id=$1',[grant])).rows[0].revoked_at);
- const relay=(await db.pool.query('SELECT revoked_at,enabled FROM relay_grants WHERE installation_id=$1',[v.installationId])).rows[0];assert.ok(relay.revoked_at);assert.equal(relay.enabled,false);
+ assert.deepEqual(await email(),sending,'email goes on under the new owner');
  assert.ok((await db.pool.query('SELECT withdrawn_at FROM translation_consents WHERE venue_id=$1',[v.venueId])).rows[0].withdrawn_at);
  assert.deepEqual((await db.pool.query('SELECT * FROM installations WHERE id=$1',[v.installationId])).rows[0],machine);
  const back=await store.create(recipient.token,recipient.csrfToken,sender.organisationId,sender.email);await store.decide(sender.token,sender.csrfToken,back.id,'accept');
@@ -242,7 +243,7 @@ test('upgrade refuses duplicate owners and preserves both rows until the duplica
   assert.deepEqual((await legacy.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner ORDER BY account_id',[org])).rows,[first,second].sort().map(account_id=>({account_id})));
   assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'67');
   await legacy.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[second]);await migrate(legacy.pool);
-  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'132');
+  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'133');
  }finally{await legacy.close();await old.close();}
 });
 

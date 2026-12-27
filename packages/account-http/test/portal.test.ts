@@ -42,7 +42,7 @@ test('portal serves only named documents and assets with host, method and securi
     const venue = '/account/venues/' + id;
     const sections = ['details', 'translation', 'reports', 'requests', 'diagnostics', 'remove'];
     for (const path of [venue, ...sections.map(section => venue + '/' + section), '/account/remote-access/' + id,
-      '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/signup?token=old', '/reset-password?token=old']) {
+      '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/signup?token=old', '/reset-password?token=old']) {
       const res = await send(running.port, path).result;
       assert.equal(res.status, 200, path); assert.match(res.headers['content-type']!, /text\/html/);
       assert.equal(res.headers['cache-control'], 'no-store'); assert.equal(res.headers['referrer-policy'], 'no-referrer');
@@ -106,13 +106,13 @@ test('portal unavailability remains retryable and translated without an applicat
   assert.match(await response.text(), /Servicio no disponible/);
 });
 
-test('retired_registry_document uses the ordinary translated missing page for GET and HEAD', async () => {
+for (const path of ['/fiscal-allocations', '/account/staff-email']) test(`retired ${path} uses the ordinary translated missing page for GET and HEAD`, async () => {
   const running = await host();
   try {
     for (const locale of ['en', 'es']) for (const method of ['GET', 'HEAD']) {
       const headers = {'accept-language': locale};
       const missing = await send(running.port, '/missing', method, 'localhost', false, headers).result;
-      const retired = await send(running.port, '/fiscal-allocations', method, 'localhost', false, headers).result;
+      const retired = await send(running.port, path, method, 'localhost', false, headers).result;
       assert.equal(retired.status, 404);
       assert.equal(retired.status, missing.status);
       assert.equal(retired.body, missing.body);

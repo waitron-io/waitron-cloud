@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {EmailOutbox,EmailWorker} from '../src/email-outbox.ts';
 import type {EmailDeliveryContext,EmailDeliveryReceipt} from '../src/email-delivery.ts';
 import {SignupStore} from '../src/signup.ts';
@@ -348,7 +348,7 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
 
   const free={version:1,class:'password_reset',messageId:randomUUID(),grantId:replacement.grant.id,
    grantRevision:replacement.grant.revision,recipient,displayName:body.displayName,locale:body.locale,
-   timeZone:body.timeZone,expiresAt:body.expiresAt,token:randomBytes(32).toString('base64url')};
+   timeZone:body.timeZone,expiresAt:body.expiresAt,code:'123456'};
   await retryMessages.execute('email-submit',replacement.proof('email-submit',free));
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
   const freeRow=await f.row(free.messageId);

@@ -98,9 +98,10 @@ session, so they save their recovery codes and sign in again before accepting.
 Acceptance gives them sole ownership of the whole organisation and removes your
 membership there. You keep your other organisations. The venue’s paired
 machines keep their existing access.
-Old support and email-relay approvals are revoked; translation consent and
+Old support approvals are revoked; translation consent and
 queued or running translation work stop. Handing the business back does not
-restore those approvals. Close any unfinished backup recovery or replacement first.
+restore those approvals. The venues' [email goes on](transactional-email-relay-contract.md#a-connected-box-may-send)
+from the standard sender. Close any unfinished backup recovery or replacement first.
 
 Refresh handovers if a reply is lost. The offer’s saved state shows whether
 acceptance or cancellation won. Password, email and proof changes cancel pending

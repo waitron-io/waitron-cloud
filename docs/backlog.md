@@ -36,10 +36,10 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
 - Every message Cloud sends for a venue uses a fixed Cloud template (owner, 2026-11-08),
   for email and SMS. Callers supply a template name and values; refuse free text and values
   outside the template's allowed type and length. A code is digits; a time is a time.
-- A venue's own mail server always sends its email (owner, 2026-11-21). Without one,
-  the free scope covers account emails, including PIN recovery codes, and staff notices,
-  including a manager replacing a PIN. The paid scope covers every venue email, from its
-  own domain or a Waitron address. The venue decides what to do about bounces. [Detail](backlog/venue-email.md).
+- A venue's own mail server always sends its email (owner, 2026-11-21). Without one, Cloud
+  sends [every email of a connected venue](transactional-email-relay-contract.md#a-connected-box-may-send)
+  (owner, 2026-12-26), from the venue's own domain or a Waitron address. The venue decides what
+  to do about bounces. [Detail](backlog/venue-email.md).
 - Email resend waits belong to each address and operation (owner, 2026-10-25).
   Correcting an address allows an immediate send; returning to it keeps its wait.
   A server Retry-After still blocks every address for that operation.
@@ -222,10 +222,12 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
+Every connected venue may send through Cloud (D779). **Open:** remove the tick box that no longer
+does anything, change the box's side in Waitron, and the owner's step of switching on real
+sending. [What is left](backlog/venue-email.md).
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
-PDFs and collection orders. Decide production limits for the allowance shared by order notifications and receipts.
-Cloud accepts the invoice issuer and logo in paid mail. The Waitron box still needs to send
-them when the grant includes `invoiceBranding`. See the [relay contract](transactional-email-relay-contract.md).
+PDFs and collection orders. Decide the production hourly limits that order notifications and receipts share.
+See the [relay contract](transactional-email-relay-contract.md).
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
 
 ## Launch platform work, in priority order
@@ -335,8 +337,8 @@ remain open.
 
 ## Free services for open-source Waitron
 
-Cloud accounts can try address suggestions and staff email without a subscription
-in the test pilot. Finish the connected-box address and staff email checks, and
+Cloud accounts can try address suggestions and email without a subscription
+on Test Cloud. Finish the connected-box address and email checks, and
 qualify provider terms, quotas, allowances and abuse limits before production.
 [Free services backlog](backlog/free-services.md).
 

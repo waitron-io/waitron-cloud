@@ -32,13 +32,12 @@ export async function relayMessageResponse(c:Context,options:{relay:RelayMessage
  try{const result=await options.relay.execute(action,envelope,detached);return c.json(result.status,result.created?202:200);}
  catch(error){
   if(error instanceof RelayError||error instanceof RelayMessageError||error instanceof RelayBoundsError){
-   const code=error.code==='invalid_input'?'invalid_message':error.code;
+   const code=error.code;
    if(code==='invalid_message')throw new AccountHttpError(400,code);
    if(code==='grant_unavailable'||code==='relay_disabled'||code==='paid_mail_paused')throw new AccountHttpError(403,code);
    if(code==='message_conflict'||code==='retry_blocked'||code==='provider_suppressed')throw new AccountHttpError(409,code);
    if(error instanceof RelayMessageError&&code==='retry_cooldown')throw new AccountHttpError(429,code,error.retryAfter);
    if(code==='rate_limited')throw new AccountHttpError(429,code,60);
-   if(code==='allowance_exhausted')throw new AccountHttpError(429,code,60);
    throw new AccountHttpError(503,'relay_unavailable',1);
   }
   throw error;

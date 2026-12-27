@@ -70,15 +70,13 @@ test('only the authenticated replaced box learns that its venue went live',async
  await transaction(db.pool,client=>insertVenueInstallation(client,venueId,newKey(),id));
  await refused('renew',proof('renew'),{error:'revoked'});
  await refused('configuration',proof('configuration',lease),{error:'revoked'});
- const testOnly=JSON.stringify({servicesVersion:2,managementOrigin:'https://192.168.1.10'});
- await refused('configuration',proof('configuration',lease,testOnly),{error:'revoked'});
+ const withAddress=JSON.stringify({servicesVersion:2,managementOrigin:'https://192.168.1.10'});
+ await refused('configuration',proof('configuration',lease,withAddress),{error:'revoked'});
  await db.pool.query(goProduction,[venueId]);
  const live = (await (await browser('')).json()).installations[0];
  assert.equal(live.environment, 'production');
  assert.equal('preparation' in live.overview, false);
- const testOnlyReply=await request('/api/installations/configuration',proof('configuration',lease,testOnly));
- assert.equal(testOnlyReply.status,401);
- assert.deepEqual(await testOnlyReply.json(),{error:'invalid_proof'});
+ await refused('configuration',proof('configuration',lease,withAddress),{error:'revoked',wentLive:true});
  await refused('renew',proof('renew'),{error:'revoked',wentLive:true});
  await refused('configuration',proof('configuration',lease),{error:'revoked',wentLive:true});
  await refused('revoke',proof('revoke'),{error:'revoked',wentLive:true});

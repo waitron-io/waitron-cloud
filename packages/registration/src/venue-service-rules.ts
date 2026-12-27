@@ -7,7 +7,7 @@ export type VenueService=PlanService|'rota_solver'|'hosting';
 
 export function levelAllows(level:BillingLevel,service:VenueService):boolean{
  if(level!=='registered'&&level!=='connected'&&level!=='hosted')return false;
- if(service==='address_lookup'||service==='transactional_email')return true;
+ if(service==='address_lookup')return true;
  if(service==='hosting')return level==='hosted';
  return level!=='registered'&&['content_translation','continuous_backup','retained_snapshots','remote_access','rota_solver'].includes(service);
 }

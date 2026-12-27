@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {dailyReport, dailyReportTotals, invoice, invoiceLogo, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {RelayControl} from '../../registration/src/relay-control.ts';
 import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
@@ -28,14 +29,6 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  const from = 'orders@cafe.example.test', replyTo = 'reservations@cafe.example.test', name = 'Cafe Norte';
  await f.db.pool.query('UPDATE venues SET display_name=$2,waitron_mail_from=$3,waitron_mail_reply_to=$4,waitron_mail_dns_token=$5 WHERE id=$1',
   [venue.venueId, name, from, replyTo, selector]);
- async function discoverSender(address: string) {
-  const reply = await f.request('/api/installations/configuration', venue.proof('configuration', {servicesVersion: 2}));
-  assert.equal(reply.status, 200, reply.text);
-  const sender = reply.body.emailRelay.sender;
-  assert.deepEqual(sender, {address, name, replyTo});
-  return sender as {address: string; name: string; replyTo: string};
- }
- const beforeSigning = await discoverSender('relay@example.test');
  const legacy = await f.request('submit', venue.proof('email-submit'));
  assert.equal(legacy.status, 202, legacy.text);
 
@@ -58,17 +51,16 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  const {bytes: reservedBytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
  assert.ok(reservedBytes > 1000000 && reservedBytes < 2000000, String(reservedBytes));
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
-  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
  for (let i = 0; i < 2; i++) assert.equal(await worker.runOnce(), true);
  assert.equal(await worker.runOnce(), false);
 
  const signing = fakeVenueMailProviders('cloud.example.test', ['cafe.example.test']);
  assert.equal(await runVenueMailSigning(f.db.pool, venue.venueId, {...signing.options, outbox: f.db.outbox}), 'verified');
- const afterSigning = await discoverSender(from);
- const {token, ...details} = venue.body;
+ const {code, ...details} = venue.body;
  const reminder = {...details, messageId: randomUUID(), version: 2, class: 'attendance_question',
   facts: {businessDay: '2026-01-02', missing: 'both'}};
  const queued = await f.request('submit', venue.proof('email-submit', reminder));
@@ -96,8 +88,8 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  }
  const capturedBill = await capture(bill.body.messageId);
  assert.ok(capturedBill.size < 2000000, String(capturedBill.size));
- assert.deepEqual(capturedBill.detail.From, {Address: beforeSigning.address, Name: beforeSigning.name});
- assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [beforeSigning.replyTo]);
+ assert.deepEqual(capturedBill.detail.From, {Address: 'relay@example.test', Name: name});
+ assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [replyTo]);
  assert.equal(capturedBill.detail.Attachments.length, 1);
  assert.equal(capturedBill.detail.Inline.length, 1);
  const image = await get(capturedBill.route + '/part/' + capturedBill.detail.Inline[0]!.PartID);
@@ -112,8 +104,8 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  assert.equal(createHash('sha256').update(bytes).digest('hex'), bill.body.attachment.sha256);
 
  const {detail: capturedReminder} = await capture(reminder.messageId);
- assert.deepEqual(capturedReminder.From, {Address: afterSigning.address, Name: afterSigning.name});
- assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [afterSigning.replyTo]);
+ assert.deepEqual(capturedReminder.From, {Address: from, Name: name});
+ assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [replyTo]);
  assert.match(capturedReminder.Text, /entrada.*salida/s);
  assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
  assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
@@ -142,7 +134,7 @@ for (const [locale, stuckOrders, expected] of [
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
 
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
@@ -235,6 +227,8 @@ test('signed typed retry requires the paid capability and replays its cancelled 
  const debits = await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'");
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
  await f.db.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1', [venue.venueId]);
+ assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, true);
+ await new RelayControl(f.db.pool).stop();
  assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
 });
 
@@ -251,7 +245,7 @@ test('signed typed retry exposes the refusal code and a cooldown in seconds', as
  await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
  const recipient = 'owner@example.test';
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
    smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
    scope: {venueId: venue.venueId, installationId: venue.installationId, recipient, from: smtpConfig.from},
@@ -302,9 +296,9 @@ test('a pruned paid relay message stays sent and charged only once', async t => 
  const {body, detached} = invoice(venue.body);
  const submit = () => f.request('submit', {...venue.proof('email-submit', body), ...detached});
  const worker = new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}},
-  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
  }, paidPlan.planMode, paidPlan.allowances);
  assert.equal((await submit()).status, 202);
  assert.equal(await worker.runOnce(), true);
@@ -343,7 +337,7 @@ test('two addressless paid complaints pause only that venue and leave signed res
  const legacyKeys = {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}};
  await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
  const workerFor = (address: string) => new RelayWorker(f.db.pool, {
-  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  mode: 'local-proof', payloadKeys: f.relay.payloadKeys,
   suppressionKeys: legacyKeys,
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
    smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
@@ -505,6 +499,21 @@ const orderKey = 'order-key_1234.ABCD';
 const publicName = 'cafe.example.test';
 const orderUrl = `https://${publicName}/_order/o/${orderKey}`;
 
+const ownAddress = 'https://manage.example.test', remoteAddress = 'https://staff-' + publicName;
+const reportPath = '/sales/daily-report/2026-11-29';
+const linkLines = {
+ invitation: (origin: string) => `\nDashboard: ${origin}\n`,
+ email_change: (origin: string) => `\n${origin}/\n`,
+ daily_report: (origin: string) => `\n\nView full report:\n${origin}${reportPath}`,
+ monthly_hours_reminder: (origin: string) => `: ${origin}/hours\n`,
+ box_alert: (origin: string) => `: ${origin}/backup\n`,
+};
+type LinkKind = keyof typeof linkLines;
+const linkKinds = Object.keys(linkLines) as LinkKind[];
+// The report's link is the last thing in its text.
+const opens = (text: string, kind: LinkKind, origin: string) =>
+ kind === 'daily_report' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
+
 async function collection(t: test.TestContext, bounds = {}) {
  const f = await relayFixture();
  t.after(() => f.close());
@@ -519,10 +528,12 @@ async function collection(t: test.TestContext, bounds = {}) {
    VALUES($1,$2,$3,$4::inet,$4::text,443)`, [target.venueId, target.installationId, cell, address]);
   await f.db.pool.query(`INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname)
    VALUES($1,$2,'public',$1),('staff-'||$1,$2,'staff','staff-'||$1)`, [name, target.venueId]);
+  await f.db.pool.query("INSERT INTO installation_services(installation_id,service,state,configuration) VALUES($1,'remote_access','ready',$2)",
+   [target.installationId, {staffHostname: 'staff-' + name}]);
  }
- const {token, ...common} = {...venue.body, displayName: 'Café Norte'};
+ const {code, ...common} = {...venue.body, displayName: 'Café Norte'};
  function receipt(locale: string, link?: {orderUrl: unknown}) {
-  const {body, detached} = invoice({...common, token, locale, messageId: randomUUID()});
+  const {body, detached} = invoice({...common, locale, messageId: randomUUID()});
   const facts = {invoiceNumber: 'A/1', invoiceType: 'F2', total: '12.34', duplicate: false, ...link};
   return {messageId: body.messageId, envelope: {...venue.proof('email-submit', {...body, facts}), ...detached}};
  }
@@ -531,30 +542,29 @@ async function collection(t: test.TestContext, bounds = {}) {
   return {messageId, envelope: venue.proof('email-submit',
    {...common, version: 2, class: 'collection_ready', locale, messageId, facts})};
  }
+ // Without an origin, the message links to the permission's own address.
+ function linked(kind: LinkKind, origin?: string) {
+  const messageId = randomUUID(), base = {...common, locale: 'en', messageId}, at = origin ?? ownAddress;
+  const v1 = {...base, code: '123456', ...(origin !== undefined && {dashboardOrigin: origin})};
+  const report = dailyReportTotals(base);
+  const body = {
+   invitation: {...v1, class: 'invitation'},
+   email_change: {...v1, class: 'email_change', codeExpiresAt: common.expiresAt},
+   daily_report: {...report, facts: {...report.facts, salesUrl: at + reportPath}},
+   monthly_hours_reminder: {...base, version: 2, class: 'monthly_hours_reminder',
+    facts: {periodStart: '2026-01-01', scheduledCloseAt: '2026-02-01T00:00:00Z', count: 1, hoursUrl: at + '/hours'}},
+   box_alert: {...base, version: 2, class: 'box_alert',
+    facts: {code: 'backup.resumed', working: [{place: 'off_box', day: '2026-12-25'}], failing: [], backupsUrl: at + '/backup'}},
+  }[kind];
+  return {messageId, envelope: venue.proof('email-submit', body)};
+ }
  const submit = async ({envelope}: {envelope: object}) => {
   const {status, body} = await f.request('submit', envelope);
   return status === 202 ? 202 : [status, body.error ?? body.state];
  };
  const charged = async () => (await f.db.pool.query(
   "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
- async function deliver() {
-  const worker = new RelayWorker(f.db.pool, {
-   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
-   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
-   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
-  }, paidPlan.planMode, paidPlan.allowances);
-  while (await worker.runOnce()) {}
-  const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
-  const get = async (route: string) => (await fetch(inbox + route, {signal: AbortSignal.timeout(15000)})).json();
-  const {messages} = await get('messages?limit=1000') as {messages: Summary[]};
-  return async ({messageId}: {messageId: string}) => {
-   const found = messages.filter(mail => mail.MessageID === messageId + '@relay.example.test');
-   assert.equal(found.length, 1, messageId);
-   const mail = await get('message/' + found[0]!.ID) as Detail & {Subject: string};
-   return {subject: mail.Subject, text: mail.Text.replaceAll('\r\n', '\n'), html: mail.HTML, files: mail.Attachments.map(file => file.FileName)};
-  };
- }
- return {f, venue, place, receipt, ready, submit, charged, deliver};
+ return {f, venue, place, receipt, ready, linked, submit, charged, deliver: () => f.deliver(paidPlan.planMode)};
 }
 
 test('a receipt links to its collection order in both versions of the email, once', async t => {
@@ -639,7 +649,7 @@ test('Ready names the order in the customer’s language and refuses anything el
  }
 });
 
-test('Ready stops at half of the box’s hourly limit and receipts use the rest', async t => {
+test('Ready stops at half of the restaurant’s hourly limit and receipts use the rest', async t => {
  const c = await collection(t, {grantLimit: 4, epoch: new Date(Date.now() - 60000).toISOString()});
  assert.equal(await c.submit(c.receipt('en')), 202);
  assert.equal(await c.submit(c.ready('en')), 202);
@@ -657,4 +667,72 @@ for (const limit of [1, 3]) test(`Ready rounds half of an hourly limit of ${limi
  for (let i = half; i < limit; i++) assert.equal(await c.submit(c.receipt('en')), 202);
  assert.deepEqual(await c.submit(c.receipt('en')), [429, 'rate_limited']);
  assert.equal(await c.charged(), limit);
+});
+
+test('a link opens the remote Dashboard only when the box asks', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const sent = linkKinds.flatMap(kind => [undefined, remoteAddress].map(asked => ({kind, asked, message: c.linked(kind, asked)})));
+ for (const {kind, asked, message} of sent) assert.equal(await c.submit(message), 202, kind + ' ' + asked);
+ const mail = await c.deliver();
+ for (const {kind, asked, message} of sent) {
+  const {text, html} = await mail(message), other = asked ? ownAddress : remoteAddress;
+  assert.ok(opens(text, kind, asked ?? ownAddress), kind + ' ' + text);
+  assert.equal((text + html).includes(other), false, kind);
+ }
+});
+
+test('a link follows the name the box was given', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const custom = 'https://panel.example.test';
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname='panel.example.test' WHERE venue_id=$1 AND kind='staff'", [c.venue.venueId]);
+ for (const kind of ['invitation', 'daily_report'] as const) {
+  assert.equal(await c.submit(c.linked(kind, remoteAddress)), 202, kind);
+  assert.deepEqual(await c.submit(c.linked(kind, custom)), [400, 'invalid_message'], kind);
+ }
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname=assigned_hostname WHERE venue_id=$1 AND kind='staff'", [c.venue.venueId]);
+ await c.f.db.pool.query('UPDATE installation_services SET configuration=$2 WHERE installation_id=$1',
+  [c.venue.installationId, {staffHostname: 'panel.example.test'}]);
+ for (const kind of ['invitation', 'daily_report'] as const) {
+  assert.equal(await c.submit(c.linked(kind, custom)), 202, kind);
+  assert.deepEqual(await c.submit(c.linked(kind, remoteAddress)), [400, 'invalid_message'], kind);
+ }
+ // The permission's own address stays available, also when the box names it.
+ assert.equal(await c.submit(c.linked('invitation', ownAddress)), 202);
+});
+
+test('a link to any other address is refused', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ await c.place(await c.f.venue(), 'other.example.test', '10.77.7.3');
+ const refuse = async (address: string, kinds: readonly LinkKind[] = ['invitation', 'email_change', 'daily_report']) => {
+  for (const kind of kinds) assert.deepEqual(await c.submit(c.linked(kind, address)), [400, 'invalid_message'], kind + ' ' + address);
+ };
+ await refuse('https://staff-other.example.test', linkKinds);
+ for (const address of ['https://' + publicName, remoteAddress + ':8443', remoteAddress + '/x', 'https://ana@staff-' + publicName]) await refuse(address);
+ await refuse('no address', ['email_change', 'daily_report']);
+ await refuse(remoteAddress + '/', ['invitation']);
+ // Only the invitation with a code and the change of address may name an address.
+ const {code: _, ...rest} = JSON.parse(JSON.parse(Buffer.from(c.linked('invitation', remoteAddress).envelope.payload, 'base64url').toString()).at(-1));
+ for (const body of [{...rest, token: randomBytes(32).toString('base64url')}, {...rest, class: 'password_reset', code: '123456'}])
+  assert.deepEqual(await c.submit({envelope: c.venue.proof('email-submit', body)}), [400, 'invalid_message'], body.class);
+ await c.f.db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1", [c.venue.installationId]);
+ await refuse(remoteAddress);
+ await c.f.db.pool.query("UPDATE installation_services SET state='ready',configuration='{}' WHERE installation_id=$1", [c.venue.installationId]);
+ for (const name of ['undefined', 'null']) await refuse('https://' + name, ['invitation']);
+ assert.equal(await c.charged(), 0);
+ for (const table of ['relay_messages', 'relay_reservations'])
+  assert.equal((await c.f.db.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, 0, table);
+});
+
+test('a queued email keeps the link it was accepted with', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const sent = linkKinds.map(kind => ({kind, message: c.linked(kind, remoteAddress)}));
+ for (const {kind, message} of sent) assert.equal(await c.submit(message), 202, kind);
+ await c.f.db.pool.query('UPDATE installation_services SET configuration=$2 WHERE installation_id=$1',
+  [c.venue.installationId, {staffHostname: 'panel.example.test'}]);
+ const mail = await c.deliver();
+ for (const {kind, message} of sent) assert.ok(opens((await mail(message)).text, kind, remoteAddress), kind);
 });

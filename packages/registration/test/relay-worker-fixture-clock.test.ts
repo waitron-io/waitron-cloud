@@ -32,7 +32,7 @@ async function reserve(config: RelayBoundsConfig, time: number) {
     return {rows: [], rowCount: 0};
   }};
   return new RelayBounds({} as any, config).reserve(client as any, {
-    grantId: 'b33fc552-389f-462a-a7e6-94c112343994', recipient: 'ana@example.test',
+    venueId: 'b33fc552-389f-462a-a7e6-94c112343994', recipient: 'ana@example.test',
   });
 }
 

@@ -6,6 +6,7 @@ import {insertVenueInstallation,RegistrationError,RegistrationStore,type Connect
 import {transaction} from './transaction.ts';
 import {isPairingUuid,PairingError,type GoLiveBinding,type PairingAttempt} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
+import {lockPaidMailPause} from './paid-mail-pause.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
 import {ordinaryOrganisationSql} from './account-businesses.ts';
@@ -173,7 +174,9 @@ export async function switchPreparationVenue(client: PoolClient, input: {
   await client.query("UPDATE backup_recoveries SET status='closed' WHERE venue_id=$1 AND status<>'closed'", [venueId]);
   // Preparation archives stop being eligible for recovery and verification at the switch.
   await client.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=statement_timestamp()+interval '720 hours' WHERE venue_id=$1 AND deleted_at IS NULL AND NOT deleting", [venueId]);
-  await client.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1", [venueId]);
+  await lockPaidMailPause(client, venueId);
+  await client.query('DELETE FROM paid_mail_pauses WHERE venue_id=$1', [venueId]);
+  await client.query("UPDATE venues SET environment='production',venue_kind=NULL,went_live_at=clock_timestamp() WHERE id=$1", [venueId]);
   if (location) await reclaimBackup(client, installation.id, location);
   return {venueId, installationId: installation.id, organisationId: owner.organisation_id, legalBusinessId: venue.legal_business_id};
 }

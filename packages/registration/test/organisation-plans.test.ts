@@ -15,7 +15,7 @@ const pool = new Pool({connectionString: process.env.TEST_DATABASE_URL, applicat
   options: `-c search_path=${schema} -c statement_timeout=5000`});
 const store = new OrganisationPlanStore(pool);
 const first = randomUUID(), second = randomUUID();
-const services: PlanService[] = ['address_lookup', 'transactional_email', 'content_translation',
+const services: PlanService[] = ['address_lookup', 'content_translation',
   'continuous_backup', 'retained_snapshots', 'remote_access'];
 before(async () => {await admin.query(`CREATE SCHEMA ${schema}`); await migrate(pool);});
 beforeEach(async () => {
@@ -28,10 +28,10 @@ const view = (organisationId = first, plan = 'free', revision = 0, changed = fal
 test('free_is_default_and_paid_adds_only_backup_and_remote', async () => {
   assert.deepEqual(await store.show(first), view());
   for (const [index, service] of services.entries()) {
-    assert.equal(planAllows('free', service), index < 3, service);
+    assert.equal(planAllows('free', service), index < 2, service);
     assert.equal(planAllows('paid', service), true, service);
     await transaction(pool, async client => {
-      if (index < 3) await requirePlanService(client, first, service, 'test-free-paid');
+      if (index < 2) await requirePlanService(client, first, service, 'test-free-paid');
       else await assert.rejects(requirePlanService(client, first, service, 'test-free-paid'), /permission_denied/);
     });
   }

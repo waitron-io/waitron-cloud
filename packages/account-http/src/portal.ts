@@ -56,7 +56,7 @@ const venueId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const venueDocument = new RegExp(
   '^/account/(?:venues/' + venueId + '(?:/(?:details|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
 );
-const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/account/staff-history', '/connect', '/recover']);
+const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history', '/connect', '/recover']);
 const errors = {
   en: {
     400: ['Invalid address', 'This address is not valid. Check the link and try again.'],

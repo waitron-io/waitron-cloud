@@ -29,7 +29,7 @@ grants no general platform permission.
 Cloud-account mail and venue-instructed relay retain separate purposes, queues,
 authority checks and usage attribution. Neither permits marketing. Feedback changes
 no allowance, debit, refund or recovery policy; those decisions remain with the
-[relay contract](../../transactional-email-relay-contract.md#allowances-abuse-and-status).
+[relay contract](../../transactional-email-relay-contract.md#limits-records-and-abuse).
 Missing approved configuration keeps production off, with no fallback region or provider.
 
 ## Receive feedback through a private queue

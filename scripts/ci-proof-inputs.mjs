@@ -6,7 +6,7 @@ const backend = /^packages\/(account-http|backups|identity|operations|registrati
 // These named proof cases do not carry the venue-service filename prefix.
 const packageProofCases = new Set([
   'packages/translation/test/free-service-plans.test.ts',
-  ...['relay-grants', 'relay-worker', 'relay-control', 'relay-operator-stop', 'content-translation-service']
+  ...['relay-connection', 'relay-connected-sends', 'relay-worker', 'relay-control', 'relay-operator-stop', 'content-translation-service']
     .map(name => `packages/registration/test/${name}.test.ts`),
   ...['machine', 'worker', 'collect-page', 'consent', 'worker-cli']
     .map(name => `packages/translation/test/${name}.test.ts`),

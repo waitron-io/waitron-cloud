@@ -110,9 +110,9 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
     await c.query("INSERT INTO backup_recoveries(id,venue_id,point_id,account_id,target_public_key,mode) VALUES($1,$2,$3,$4,$5,'failure')", [randomUUID(), f.venue, f.point, f.account, randomUUID()]);
     await c.query('INSERT INTO backup_recovery_requests(id,public_key,code_hash) VALUES($1,$2,$3)', [randomUUID(), randomUUID(), '5'.repeat(64)]);
     const oldTables = (await c.query('SELECT tablename FROM pg_tables WHERE schemaname=current_schema() ORDER BY tablename')).rows.map(row => row.tablename as string);
-    async function allOldRows() {
+    async function allOldRows(tables = oldTables) {
       const rows: Record<string, unknown> = {};
-      for (const name of oldTables) rows[name] = (await p.query(`SELECT to_jsonb(t)-ARRAY['current_evidence_id','last_attempt_id','protocol_version','verification_target','verification_attempt_id'] AS row FROM "${name}" t ORDER BY 1`)).rows;
+      for (const name of tables) rows[name] = (await p.query(`SELECT to_jsonb(t)-ARRAY['current_evidence_id','last_attempt_id','protocol_version','verification_target','verification_attempt_id'] AS row FROM "${name}" t ORDER BY 1`)).rows;
       delete rows.schema_migrations;
       return rows;
     }
@@ -145,16 +145,24 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.venue_kind=null;
       entry.row.demo_account_id=null;
       entry.row.demo_expires_at=null;
+      entry.row.relay_stopped_at=null;
+      entry.row.went_live_at=null;
     }
     for(const entry of allBefore.installations as {row:Record<string,unknown>}[]){
       entry.row.portal_removed_at=null;
       entry.row.setup_pairing_account_id=null;
       entry.row.emergency_handover=null;
+      entry.row.management_origin=null;
     }
     for(const entry of allBefore.backup_locations as {row:Record<string,unknown>}[])Object.assign(entry.row,{stopped_told_at:null,cleanup_due:null,cleanup_allowed:null});
     for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null,recovery_enrollment_required:false});
     for(const entry of allBefore.legal_businesses as {row:Record<string,unknown>}[])Object.assign(entry.row,{billing_address:null,tax_number:null});
-    const allAfter=await allOldRows();
+    // Migration 135 drops these; every other old table stays.
+    for(const name of ['relay_account_policies','relay_grants','relay_policies']){
+      assert.deepEqual(allBefore[name],[],name);delete allBefore[name];
+      assert.equal((await p.query('SELECT to_regclass($1) AS relation',[name])).rows[0].relation,null,name);
+    }
+    const allAfter=await allOldRows(Object.keys(allBefore));
     for(const entry of allBefore.backup_recovery_requests as {row:Record<string,unknown>}[]){
       if(entry.row.operation_id!==null)continue;
       assert.equal((await p.query(`SELECT expires_at BETWEEN $2::timestamptz AND $3::timestamptz

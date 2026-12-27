@@ -1,5 +1,9 @@
 # D610: Venue SMS gateway
 
+**Update, 26 December 2026.** Every connected box may send email. No level, agreement or
+allowance decides. [The rule](../../transactional-email-relay-contract.md#a-connected-box-may-send)
+This is about email; the rules for texts below still stand.
+
 **Design only; owner decisions recorded 9 November 2026.** Choose SMS when receiving a text is easier than opening email. Email remains the default for a sign-in check; SMS cannot replace an enrolled authenticator app or sign you in by itself. The owner chose GatewayAPI. Registered (level 1, free) includes 10 texts per venue a month; Connected (level 2) includes 25; Hosted (level 3) includes Connected. Monthly figures are initially unenforced. From day one, Cloud enforces 10 texts per venue per UTC day, to eligible EU numbers only. Operators and the owner receive usage warnings. This is not a spending cap: multiple free accounts remain possible. Nothing is built or approved for provider access, spending or implementation.
 
 Owner and supervising reviewer decisions are recorded with dates in the [revision plan](../plans/2026-11-08-cloud-sms-design-revision.md). The approved D608 owner-lifecycle design records the settled sign-in and recovery rules; this gateway decides neither recovery nor which proof an account needs.
@@ -20,7 +24,7 @@ Reuse the private phone key needed for the request wait to count distinct submit
 
 ## Requesting a code
 
-Reuse the [email relay's authority rules](../../transactional-email-relay-contract.md#authority-belongs-to-an-installation-and-a-consenting-account): authenticate the paired box and derive its consenting account, venue and country. Cloud owns delivery and venue counting; Waitron owns its codes and checks replies. Keep customer records and credentials in-country. Owner consent to the service is separate from proving control of a phone. The first confirmation text necessarily goes to an unproven number; its recipient-consent rule remains to settle before enablement.
+Reuse the [email relay's authority rules](../../transactional-email-relay-contract.md#a-connected-box-may-send): authenticate the paired box and derive its owner's account, venue and country. Cloud owns delivery and venue counting; Waitron owns its codes and checks replies. Keep customer records and credentials in-country. Owner consent to the service is separate from proving control of a phone. The first confirmation text necessarily goes to an unproven number; its recipient-consent rule remains to settle before enablement.
 
 Callers supply one international-format phone number, purpose, template name, values, English/Spanish language, expiry and a message ID kept across retries. Cloud holds the fixed templates. Refuse free text and any value outside its template's allowed type and length: a code is digits; a time is a time. Refuse caller-selected senders, country overrides, credentials, marketing and expired requests. Recheck current authority and consent before sending, including after queue delays. Never log raw phones, codes or bodies.
 

@@ -70,13 +70,8 @@ try {
     captures=planMode!=='existing'?await openTestCaptureRuntime({pool,mode:planMode,stageRoot:process.env.CLOUD_BACKUP_STAGE_ROOT,directory,uploadOrigin}):undefined;
     const exitRanges=await openExitStage(process.env.CLOUD_EXIT_STAGE_ROOT,process.env.CLOUD_EXIT_STAGE_LOCKED,process.env.CLOUD_EXIT_RANGE_DOWNLOADS==='1');
     let relay;
-    try{relay=await openTestRelayRuntime({pool,directory,issuer:leaseIssuer,origin:config.portalOrigin,mode:planMode,
-      setupExpiresAt:process.env.CLOUD_TEST_RELAY_SETUP_EXPIRES_AT || undefined});}
-    catch(error){
-      if(error?.message==='test_cloud.relay_setup_expiry')
-        console.error('Test relay startup refused: use a UTC timestamp with milliseconds for CLOUD_TEST_RELAY_SETUP_EXPIRES_AT');
-      else console.error('Test relay startup failed; restore private keys and check schema');
-    }
+    try{relay=await openTestRelayRuntime({pool,directory,mode:planMode});}
+    catch{console.error('Test relay startup failed; restore private keys and check schema');}
     if(liveGuestMenu&&!stopRequested){
       const ephemeral=Number(portText)===0;
       guestAuthority=await startGuestMenuAuthority({connectionString:process.env.DATABASE_URL},

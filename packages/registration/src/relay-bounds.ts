@@ -65,16 +65,16 @@ export class RelayBounds {
    if(this.#hmac(w.key_id,'relay-recipient-key-verifier-v1')!==w.key_verifier)fail();
   }
  }
- async reserve(c:PoolClient,input:{grantId:string;recipient:string;halfLimit?:boolean}):Promise<Date>{
+ async reserve(c:PoolClient,input:{venueId:string;recipient:string;halfLimit?:boolean}):Promise<Date>{
   await this.check(c);await this.prune(c,this.#policy.maxCounterRows);
-  if(normaliseEmail(input.recipient)!==input.recipient||!/^[0-9a-f-]{36}$/i.test(input.grantId))fail();
+  if(normaliseEmail(input.recipient)!==input.recipient||!/^[0-9a-f-]{36}$/i.test(input.venueId))fail();
   const time=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
   const epoch=Date.parse(this.#policy.epoch),duration=this.#policy.windowSeconds*1000;
   const start=new Date(epoch+Math.floor((time-epoch)/duration)*duration),end=new Date(start.getTime()+duration);
   if(!Number.isFinite(end.getTime()))fail();
   const prior=(await c.query('SELECT key_id FROM relay_bounds_windows WHERE window_start=$1',[start])).rows[0];
   const id=prior?.key_id??this.#active;
-  const subjects=[['recipient',this.#hmac(id,'relay-recipient-budget-v1',input.recipient),this.#policy.recipientLimit],['grant',input.grantId,Math.floor(this.#policy.grantLimit/(input.halfLimit?2:1))]] as const;
+  const subjects=[['recipient',this.#hmac(id,'relay-recipient-budget-v1',input.recipient),this.#policy.recipientLimit],['grant',input.venueId,Math.floor(this.#policy.grantLimit/(input.halfLimit?2:1))]] as const;
   let needed=prior?0:1;
   for(const [kind,subject,limit] of subjects){
    const found=(await c.query('SELECT count FROM relay_bounds_counters WHERE window_start=$1 AND kind=$2 AND subject=$3',[start,kind,subject])).rows[0];

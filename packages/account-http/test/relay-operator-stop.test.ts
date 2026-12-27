@@ -23,7 +23,7 @@ async function command(f:Fixture,mode:string){
 }
 async function snapshot(f:Fixture){
  const result:Record<string,unknown>={};
- for(const table of ['relay_messages','relay_reservations','relay_policies','relay_account_policies','relay_bounds_policy','relay_bounds_windows','relay_bounds_counters','relay_queue_bytes']){
+ for(const table of ['relay_messages','relay_reservations','billing_allowance_reservations','relay_bounds_policy','relay_bounds_windows','relay_bounds_counters','relay_queue_bytes']){
   result[table]=(await f.db.pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
  }
  return result;
@@ -63,15 +63,16 @@ test('two live APIs refuse new mail without relay spend and resume without resta
  }finally{await f.close();}
 });
 
-test('stopped new submit refuses before a locked account authority or allowance',async()=>{
+test('stopped new submit refuses before a locked account, box or hourly limit',async()=>{
  const f=await relayFixture();try{
   const v=await f.venue(),name=`${f.db.schema}_authority`,api=await f.second(f.relay,name);
   await new RelayControl(f.db.pool).stop();
-  for(const kind of ['authority','allowance']){
+  for(const kind of ['account','box','limit']){
    const block=await blocker(f);let pending:ReturnType<typeof submit>|undefined;
    try{
-    if(kind==='authority')await block.client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[v.accountId]);
-    else await block.client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-account:'||$1,0))",[v.accountId]);
+    if(kind==='account')await block.client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[v.accountId]);
+    else if(kind==='box')await block.client.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[v.installationId]);
+    else await block.client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('relay-admission-bounds'))");
     pending=submit(api,v);let response:Awaited<ReturnType<typeof submit>>|undefined;pending.then(r=>{response=r;});
     const end=Date.now()+2500;
     while(!response&&Date.now()<end){
@@ -112,11 +113,11 @@ test('stopped status cancel and exact replay retain queued sending and terminal 
 });
 
 for(const [name,sql,status] of [
- ['revoked grant','UPDATE relay_grants SET enabled=false WHERE installation_id=$1',403],
- ['stale revision','UPDATE relay_grants SET revision=revision+1 WHERE installation_id=$1',403],
- ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=(SELECT account_id FROM relay_grants WHERE installation_id=$1)',403],
- ['removed owner','DELETE FROM organisation_memberships WHERE organisation_id=(SELECT organisation_id FROM relay_grants WHERE installation_id=$1)',403],
- ['removed owner privilege','UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=(SELECT organisation_id FROM relay_grants WHERE installation_id=$1)',403],
+ ['Demo restaurant',"UPDATE venues v SET venue_kind='demo',demo_expires_at=clock_timestamp()+interval '1 day',demo_account_id=(SELECT account_id FROM organisation_memberships m WHERE m.is_owner AND m.organisation_id=v.organisation_id) WHERE id=(SELECT venue_id FROM installations WHERE id=$1)",403],
+ ['unverified owner email','UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=(SELECT account_id FROM organisation_memberships WHERE is_owner AND organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1))',403],
+ ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=(SELECT account_id FROM organisation_memberships WHERE is_owner AND organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1))',403],
+ ['removed owner','DELETE FROM organisation_memberships WHERE organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1)',403],
+ ['removed owner privilege','UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=(SELECT v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1)',403],
  ['revoked installation','UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',403],
  ['expired installation lease',"UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",403],
  ['replaced key','UPDATE installations SET public_key=$2 WHERE id=$1',401],
@@ -141,7 +142,7 @@ test('stopped replay preserves foreign missing stale-lease and forged-proof refu
   const clock=t.mock.method(Date,'now',()=>{const value=tick;tick+=2;return value;});let expired:ReturnType<typeof f.issuer.issue>;
   try{const issuedAt=Date.now()-3600000;expired=f.issuer.issue({...v.leaseInput,issuedAt,expiresAt:issuedAt+3599999});}finally{clock.mock.restore();}
   for(const proof of [v.proof('email-submit',v.body,{lease:JSON.stringify(expired)}),v.proof('email-submit',v.body,{installationId:other.installationId}),v.proof('email-submit',v.body,{origin:'https://wrong.example.test'}),v.proof('email-submit',v.body,{issuedAt:Date.now()-120000})])assert.equal((await api.request('submit',proof)).status,401);
-  assert.equal((await submit(api,v,{...v.body,grantId:other.grant.id})).status,403);assert.deepEqual(await snapshot(f),before);
+  const borrowed=await submit(api,v,{...v.body,grantId:other.grant.id});assert.equal(borrowed.status,409);assert.deepEqual(borrowed.body,{error:'message_conflict'});assert.deepEqual(await snapshot(f),before);
  }finally{await f.close();}
 });
 
@@ -196,7 +197,7 @@ for(const abort of [false,true])test(`admission SHARE holds stop through ${abort
    stop=new RelayControl(operator).stop();stop.then(()=>events.push('stop'));
    const stopPid=await wait(f,operatorName,'SELECT stopped FROM relay_control%FOR UPDATE',admissionPid);
    const readerBody={...v.body,messageId:randomUUID()};reader=submit(other,v,readerBody);
-   const readerPid=await wait(f,otherName,"%relay-account:%",admissionPid);
+   const readerPid=await wait(f,otherName,'%relay-admission-bounds%',admissionPid);
    assert.ok((await f.db.secondPool.query('SELECT $1=ANY(pg_blocking_pids($2)) AS blocked',[admissionPid,stopPid])).rows[0].blocked);
    assert.equal(events.length,0,'stop must stay blocked until admission finishes');
    if(abort){

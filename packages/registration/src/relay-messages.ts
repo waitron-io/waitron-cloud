@@ -3,8 +3,8 @@ import {RelayBounds,RelayBoundsError,type RelayBoundsConfig} from './relay-bound
 import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
-import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayError,relayConnected,reserveRelay} from './relay-connection.ts';
+import {RelayKeys,relayBody,relayLinkOrigin,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -14,14 +14,14 @@ import {mailRecipientRefs} from './mail-attempts.ts';
 import {lockPaidMailPause,readPaidMailPause} from './paid-mail-pause.ts';
 interface TypedRetryConfig {scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:RelayKeyConfig}
 export type RelayAction='email-submit'|'email-status'|'email-cancel';
-export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;grants:RelayConfig;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
+export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
 interface MessageRow extends RelayPayloadBinding {binding:string;replay_key_id:string;payload:Buffer|null;state:string;status_revision:number;reason:string|null;expires_at:Date}
 function view(row:MessageRow){return {version:1,messageId:row.message_id,state:row.state,statusRevision:row.status_revision,expiresAt:row.expires_at.toISOString(),reason:row.reason};}
 /** Admission stays separately configured from the local capture worker. */
 export class RelayMessages {
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;
  readonly #typedRetry?:{scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:ReadonlyMap<string,Buffer>};
- readonly #bounds:RelayBounds;readonly #grants:RelayGrantStore;readonly #payload:RelayKeys;readonly #replay:RelayKeys;
+ readonly #bounds:RelayBounds;readonly #payload:RelayKeys;readonly #replay:RelayKeys;
  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,config:RelayAdmissionConfig,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',allowances?:AllowanceOptions,paidCapture=config?.testInbox===true){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
@@ -32,7 +32,7 @@ export class RelayMessages {
    new RelayKeys(legacyKeys);
    this.#typedRetry={scope,recipientKeys,legacyKeys:new Map(Object.entries(legacyKeys.keys).map(([id,key])=>[id,Buffer.from(key,'hex')]))};
   }
-  this.#bounds=new RelayBounds(pool,config.bounds);this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
+  this.#bounds=new RelayBounds(pool,config.bounds);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
  }
  authenticate(action:RelayAction,envelope:unknown){return this.#installations.authenticate(action,envelope);}
  async execute(action:RelayAction,envelope:unknown,detached?:RelayDetached){
@@ -45,21 +45,17 @@ export class RelayMessages {
   }else if(detached!==undefined)messageError('invalid_message');
   return transaction(this.#pool,async client=>{
    const control=action==='email-submit'?await new RelayControl(this.#pool).lock(client):undefined;
-   // Serialize the missing row as well as replays before taking authority/allowance locks.
+   // Serialize the missing row as well as replays before taking authority locks.
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",[claims.installationId,body.messageId]);
    let row=(await client.query<MessageRow>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2',[claims.installationId,body.messageId])).rows[0];
    if(control?.stopped&&!row)throw new RelayError('relay_disabled');
    if(action!=='email-submit'&&!row)messageError('grant_unavailable');
    const grantId=action==='email-submit'?submitted.grantId:row!.grant_id,revision=action==='email-submit'?submitted.grantRevision:row!.grant_revision;
-   const current=(await client.query('SELECT public_key FROM installations WHERE id=$1',[claims.installationId])).rows[0];
-   if(!current)throw new InstallationError('invalid_proof');
-   // Status/cancel reuse the stored reservation and never mint an allowance unit.
+   // Status/cancel reuse the stored reservation and never write a new record.
    const replayKey=row?.replay_key_id??this.#replay.active;
    const binding=action==='email-submit'?this.#replay.fingerprint(replayKey,claims.installationId,body.messageId,claims.body):row!.binding;
    const intent=action!=='email-submit'?'status':paidRelayMessage(submitted)?'paid-submit':'free-submit';
-   const reservation=await this.#grants.reserve(client,{installationId:claims.installationId,publicKey:current.public_key},
-    {grantId,grantRevision:revision,messageId:body.messageId,binding},intent);
-   // reserve holds account, membership, venue, installation and grant locks through this commit.
+   const reservation=await reserveRelay(client,{installationId:claims.installationId,grantId,grantRevision:revision,messageId:body.messageId,binding},intent);
    const installation=(await client.query('SELECT i.*,v.environment FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[claims.installationId])).rows[0];
    let now=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
    verifyMachine(envelope,installation.public_key,this.#origin,action,now);
@@ -71,15 +67,13 @@ export class RelayMessages {
     now=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
     verifyMachine(envelope,installation.public_key,this.#origin,action,now);
     verifyLease(encoded,this.#trusted,this.#origin,now);
-    // reserve already holds these authority rows; a deadline can pass without a writer.
-    const live=(await client.query(`SELECT 1 FROM installations i JOIN relay_grants g ON g.installation_id=i.id
-     WHERE i.id=$1 AND g.id=$2 AND i.lease_expires_at>$3 AND g.expires_at>$3 AND g.origin_verified_until>$3`,[installation.id,grantId,new Date(now)])).rowCount;
-    if(!live)throw new RelayError('grant_unavailable');
+    if(!await relayConnected(client,installation.id))throw new RelayError('grant_unavailable');
    };
    await this.#bounds.check(client);await recheck();
    let created=false;
    if(!row){
     if(reservation.replay)messageError('relay_unavailable');
+    if(Object.hasOwn(submitted,'token'))messageError('invalid_message');
     // Signed time already passed the 60-second proof window; keep the queue's own
     // deadline within 24 Cloud hours without rejecting a slightly fast venue clock.
     const deadline=Date.parse(submitted.expiresAt);
@@ -87,7 +81,7 @@ export class RelayMessages {
     const codeDeadline=codeExpiresAt?Date.parse(codeExpiresAt):undefined;
     const expiry=Math.min(deadline,codeDeadline??Infinity,now+86400000);
     if(expiry<=now||deadline>claims.issuedAt+86400000||(codeDeadline!==undefined&&codeDeadline>claims.issuedAt+86400000))messageError('invalid_message');
-    const counterEnd=await this.#bounds.reserve(client,{grantId,recipient:submitted.recipient,halfLimit:submitted.class==='collection_ready'});
+    const counterEnd=await this.#bounds.reserve(client,{venueId:reservation.venueId,recipient:submitted.recipient,halfLimit:submitted.class==='collection_ready'});
     const typedRetry=submitted.typedRetry?this.#typedRetry:undefined;
     if(typedRetry){
      await client.query(legacySuppressionLock);
@@ -106,14 +100,20 @@ export class RelayMessages {
     }
     await recheck();
     if(expiry<=now)messageError('invalid_message');
-    const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
-    relayNoticeLink(submitted,grant.management_origin);
-    if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,grant.management_origin))
+    const {managementOrigin}=reservation,linkOrigin=relayLinkOrigin(submitted)??managementOrigin,remote=linkOrigin!==managementOrigin;
+    if(remote){
+     // The name this box was given, which can differ from the venue's current one.
+     const name=(await client.query(`SELECT configuration->>'staffHostname' AS hostname FROM installation_services
+      WHERE installation_id=$1 AND service='remote_access' AND state<>'unconfigured'`,[installation.id])).rows[0]?.hostname;
+     if(!name||linkOrigin!=='https://'+name)messageError('invalid_message');
+    }
+    relayNoticeLink(submitted,linkOrigin);
+    if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,linkOrigin))
      messageError('invalid_message');
     if(submitted.class==='invoice'&&!(await client.query("SELECT 1 FROM remote_hostnames WHERE venue_id=$1 AND kind='public' AND hostname=$2",
      [installation.venue_id,relayOrderHost(submitted.facts.orderUrl)])).rowCount)delete submitted.facts.orderUrl;
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
-    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,
+    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin,...(remote&&{linkOrigin}),
      ...(detached&&{detached})});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[metadata.installation_id,metadata.message_id,grantId,revision,submitted.class,binding,replayKey,metadata.key_id,encrypted,new Date(expiry)])).rows[0]!;

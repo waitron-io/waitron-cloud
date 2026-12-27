@@ -9,7 +9,7 @@ export const testInboxFrom='relay@example.test';
 export const venueMailSigningJoin=`LEFT JOIN venue_mail_signing s ON s.venue_id=v.id
  AND s.organisation_id=v.organisation_id AND s.selector=v.waitron_mail_dns_token AND s.domain=split_part(v.waitron_mail_from,'@',2)`;
 
-export interface LocalRelaySender {
+interface LocalRelaySender {
  address:string;
  name:string;
  replyTo:string|null;

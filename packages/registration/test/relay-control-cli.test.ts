@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {createServer, type Socket} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
@@ -106,7 +107,8 @@ test('control commands acknowledge committed state across fresh processes and si
   assert.deepEqual(inbox.captured, [], 'control commands send no mail to any destination');
 });
 
-for (const [name, args] of [['missing', []], ['unknown', ['--unknown']], ['extra', ['--stop', '--status']]] as const) {
+for (const [name, args] of [['missing', []], ['unknown', ['--unknown']], ['extra', ['--stop', '--status']],
+  ['restaurant', ['--stop-venue']]] as const) {
   test(`control command refuses ${name} arguments without changing state`, async () => {
     await failure(command([...args])); await flag(false);
   });
@@ -198,4 +200,30 @@ test('whole transaction deadline covers two waits shorter than the statement lim
     await held.close(); await child.done;
     await f.pool.query('DROP TRIGGER relay_cli_slow ON relay_control'); await f.pool.query('DROP FUNCTION relay_cli_slow()');
   }
+});
+
+async function answer(...args: string[]) {
+  const child = command(args);
+  assert.deepEqual(await child.done, {code: 0, signal: null}, child.error()); assert.equal(child.error(), '');
+  return JSON.parse(child.output());
+}
+test('one restaurant can be stopped, listed and resumed', async () => {
+  const {venueId} = (await f.venue()).grant, other = (await f.venue()).grant.venueId;
+  assert.deepEqual(await answer('--list'), {stopped: false, venues: []});
+  assert.deepEqual(await answer('--stop-venue', venueId), {venueId, stopped: true});
+  const listed = await answer('--list'), {stoppedAt} = listed.venues[0];
+  assert.deepEqual(listed, {stopped: false, venues: [{venueId, stoppedAt}]});
+  assert.ok(Math.abs(Date.now() - Date.parse(stoppedAt)) < 60000, stoppedAt);
+  assert.deepEqual(await answer('--stop-venue', venueId), {venueId, stopped: true});
+  assert.deepEqual(await answer('--list'), listed, 'a repeated stop keeps its first time');
+  assert.deepEqual(await answer('--resume-venue', other), {venueId: other, stopped: false});
+  assert.deepEqual(await answer('--list'), listed);
+  assert.deepEqual(await answer('--resume-venue', venueId), {venueId, stopped: false});
+  assert.deepEqual(await answer('--list'), {stopped: false, venues: []});
+  await flag(false);
+});
+test('an unknown restaurant is refused without a change', async () => {
+  const before = (await f.pool.query('SELECT * FROM venues ORDER BY id')).rows;
+  for (const mode of ['--stop-venue', '--resume-venue']) for (const id of [randomUUID(), 'not-a-restaurant']) await failure(command([mode, id]));
+  assert.deepEqual((await f.pool.query('SELECT * FROM venues ORDER BY id')).rows, before);
 });

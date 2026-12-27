@@ -101,8 +101,8 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
  const directory=mkdtempSync(join(tmpdir(),'test-cloud-deployment-'));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
- const relay=await openTestRelayRuntime({directory,origin:env.TEST_CLOUD_ORIGIN,mode:'test-venue-levels',
-  issuer:{keyId:'fixture',publicKey:'fixture'},pool:{query:async()=>({rows:[{present:false}]})}});
+ const relay=await openTestRelayRuntime({directory,mode:'test-venue-levels',
+  pool:{query:async()=>({rows:[{present:false}]})}});
  assert.equal(relay.admission.bounds.queuedPayloadBytes,2000000);
  const settings=join(directory,'test.env');
  writeFileSync(settings,readFileSync(join(root,envFile),'utf8')+'\nCLOUD_TEST_ALLOWANCES=1\nCLOUD_ALLOWANCE_CALENDAR=UTC\n');
