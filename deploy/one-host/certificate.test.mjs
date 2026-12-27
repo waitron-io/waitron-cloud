@@ -132,7 +132,9 @@ test('one-host certificate: a missed reload fails, the next run repairs it, and 
     assert.deepEqual(await serving(), fingerprints(next));
   }
 
-  docker('exec', name, 'sh', '-c', 'kill -KILL $(pidof haproxy)');
+  assert.equal(docker('inspect', '--format', '{{.RestartCount}}', name), '0');
+  // The crash stops the container, which can kill this command's own shell first. The restart count below proves the crash.
+  spawnSync('docker', ['exec', name, 'sh', '-c', 'kill -KILL $(pidof haproxy)'], {timeout: 90_000});
   assert.deepEqual(await eventuallyServing(), fingerprints(longer));
   assert.equal(docker('inspect', '--format', '{{.RestartCount}}', name), '1');
 });

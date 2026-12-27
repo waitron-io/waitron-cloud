@@ -546,7 +546,7 @@ test('the deletion email goes to the owner who ordered it, in their language, an
   assert.equal((await row()).id, id);assert.deepEqual(sent, {...notice, email, locale:'es'});assert(Math.abs(Date.now() - Date.parse(deletedAt)) < 60_000);
 });
 
-test('a backup deletion delivers its count and last line once without a token', async () => {
+test('a backup deletion delivers its count and whether none is left once without a token', async () => {
   const notice = {email:'owner@example.test', locale:'es' as const, deletedAt:'2026-12-26T11:00:00Z', venueId:randomUUID(), venueName:null, count:3, noneLeft:true};
   await assert.rejects(transaction(pool, client => outbox.enqueue(client, 'backups_deleted', {...notice, count:0})), /Invalid queued email/);
   await transaction(pool, client => outbox.enqueue(client, 'backups_deleted', notice));

@@ -21,7 +21,7 @@ const backupProblems={
     second_place_unknown:'Backups due for deletion are being kept: the worker’s second storage settings or Amazon’s copy rule are missing or wrong.',
     copy_on_its_way:'A backup due for deletion is being kept: Amazon is still copying it to the second storage place.',
     copy_state_unknown:'A backup due for deletion is being kept: Amazon does not say whether it reached the second storage place.',
-    copy_still_stored:'A backup due for deletion is still stored after its deletion.',
+    copy_still_stored:'Cloud tried to delete a backup due for deletion, but it is still stored.',
     storage_refused:'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.',
     operation_failed:'Backups or uploads due for deletion have not been deleted for over 24 hours.',
     cleanup_not_run:'The clean-up of backups and uploads due for deletion has not run for over 24 hours.',
@@ -37,8 +37,8 @@ const backupProblems={
     second_place_unknown:'Se conservan copias pendientes de borrar: la configuración del segundo almacenamiento o la regla de copia de Amazon falta o es incorrecta.',
     copy_on_its_way:'Se conserva una copia pendiente de borrar: Amazon aún la está copiando al segundo almacenamiento.',
     copy_state_unknown:'Se conserva una copia pendiente de borrar: Amazon no indica si llegó al segundo almacenamiento.',
-    copy_still_stored:'Una copia pendiente de borrar sigue almacenada después de borrarla.',
-    storage_refused:'No se borran copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.',
+    copy_still_stored:'Cloud ha intentado borrar una copia pendiente de borrar, pero sigue almacenada.',
+    storage_refused:'No se están borrando las copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.',
     operation_failed:'Hace más de 24 horas que no se borran las copias o cargas pendientes de borrar.',
     cleanup_not_run:'La limpieza de copias y cargas pendientes de borrar no se ejecuta desde hace más de 24 horas.',
     unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
@@ -121,20 +121,22 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
   const locale = message.locale ?? 'en';
   const text = copy[locale];
   const venueLabel = ({venueId, venueName}: {venueId: string; venueName: string | null}) => venueName?.trim().replace(/[\r\n]+/g,' ') || (locale==='es'?'ID del local: ':'Venue ID: ')+venueId;
+  const resetHref=()=>{const reset=new URL('/forgot-password',origin);reset.hash=new URLSearchParams({lang:locale}).toString();return reset.href;};
+  const notYou=()=>`\n\n${locale==='es'?'Si no has sido tú, restablece tu contraseña.':'If you did not do this, reset your password.'}\n${resetHref()}`;
   if (kind === 'backups_deleted') {
     if (!validBackupsDeletedNotice(message)) throw new Error('Invalid account email');
     const venue=venueLabel(message),{count,email,noneLeft}=message,one=count===1,time=mailDateTime(message.deletedAt,locale);
     if(locale==='es')return {subject:`${one?'Se está eliminando una copia':`Se están eliminando ${count} copias`} de seguridad de ${venue}`,
-      text:`${one?'Eliminada':'Eliminadas'} por ${email} el ${time}${noneLeft?'\nNo quedará ninguna copia verificada en Waitron Cloud.':''}`};
+      text:`Eliminación solicitada por ${email} el ${time}${noneLeft?'\nNo queda ninguna copia verificada en Waitron Cloud.':''}${notYou()}`};
     return {subject:one?`A backup of ${venue} is being deleted`:`${count} backups of ${venue} are being deleted`,
-      text:`Deleted by ${email} on ${time}${noneLeft?'\nNo verified backup will be left in Waitron Cloud.':''}`};
+      text:`Deletion requested by ${email} on ${time}${noneLeft?'\nNo verified backup is left in Waitron Cloud.':''}${notYou()}`};
   }
   if (kind === 'backup_downloaded') {
     if (!validBackupDownloadNotice(message)) throw new Error('Invalid account email');
     const venue = venueLabel(message);
     const subject=locale==='es'?`Se ha descargado una copia de seguridad de ${venue}`:`A backup of ${venue} was downloaded`;
     const time=mailDateTime(message.downloadedAt,locale);
-    return {subject,text:locale==='es'?`Descargada por ${message.email} el ${time}`:`Downloaded by ${message.email} on ${time}`};
+    return {subject,text:(locale==='es'?`Descargada por ${message.email} el ${time}`:`Downloaded by ${message.email} on ${time}`)+notYou()};
   }
   if (kind === 'billing_trial_reminder') {
     if (!validBillingTrialReminder(message)) throw new Error('Invalid account email');
@@ -310,8 +312,7 @@ ${link.href}`};
     }
     const subject=locale==='es'?'Tu código de verificación de Waitron Cloud':'Your Waitron Cloud verification code';
     const expiry=mailDateTime(message.expiresAt,locale);
-    const reset=new URL('/forgot-password',origin);reset.hash=new URLSearchParams({lang:locale}).toString();
-    return {subject,text:[subject,'',message.code,'',`${locale==='es'?'Este código de un solo uso caduca el':'This single-use code expires on'} ${expiry}.`,locale==='es'?'Si no has solicitado este código, restablece tu contraseña.':'If you did not request this code, reset your password.',reset.href].join('\n')};
+    return {subject,text:[subject,'',message.code,'',`${locale==='es'?'Este código de un solo uso caduca el':'This single-use code expires on'} ${expiry}.`,locale==='es'?'Si no has solicitado este código, restablece tu contraseña.':'If you did not request this code, reset your password.',resetHref()].join('\n')};
   }
   if(kind==='service_alert'){
     if(!validServiceAlert(message))throw new Error('Invalid account email');
@@ -367,11 +368,8 @@ ${link.href}`};
     const when=(value:string,label:string)=>`${label}: ${mailDateTime(value,locale)}.`;
     return {subject,text:[subject,'',`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
   }
-  if (kind === 'password_changed') {
-    const link = new URL('/forgot-password', origin);
-    link.hash = new URLSearchParams({lang: locale}).toString();
-    return {subject: text.password_changed, text: [text.changed, '', link.href].join('\n')};
-  }
+  if (kind === 'password_changed')
+    return {subject: text.password_changed, text: [text.changed, '', resetHref()].join('\n')};
   if (!('token' in message)) throw new Error('Invalid account email');
   const link = new URL(kind === 'verification' ? '/signup' : '/reset-password', origin);
   if(kind==='email_recovery'){
