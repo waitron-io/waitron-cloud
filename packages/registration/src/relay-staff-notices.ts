@@ -89,13 +89,6 @@ function observedTime(locale: string, timestamp: string, offset: number): string
   return mailDayTime(timestamp, locale, `${offset < 0 ? '-' : '+'}${hours}:${remainder}`);
 }
 
-function bytes(locale: string, count: number): string {
-  const gigabytes = Math.round(count / 1e6) >= 1000;
-  return new Intl.NumberFormat(locale, {
-    style: 'unit', unit: gigabytes ? 'gigabyte' : 'megabyte', maximumFractionDigits: gigabytes ? 1 : 0,
-  }).format(count / (gigabytes ? 1e9 : 1e6));
-}
-
 function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
   const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
   const lastGood = (date: string) => `${spanish ? 'última copia correcta el' : 'last good backup'} ${day(date)}`;
@@ -148,18 +141,7 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('Se borraron copias antiguas por falta de espacio', `El servidor borró ${count === 1 ? 'su copia de seguridad más antigua' : `sus ${copies} copias más antiguas`} (${dates}).`)
         : render('Old backups deleted due to low disk space', `The box deleted its ${count === 1 ? 'oldest backup' : `${copies} oldest backups`} (${dates}).`);
     }
-    case 'backup.run_stopped': {
-      const needed = bytes(body.locale, body.facts.neededBytes);
-      const available = bytes(body.locale, body.facts.availableBytes);
-      if (needed === available && body.facts.availableBytes < body.facts.neededBytes) {
-        return spanish
-          ? render('No se hizo la copia por falta de espacio', `Hay menos espacio libre del que necesita la copia (unos ${needed}).`)
-          : render('Backup skipped due to low disk space', `There is less free space than the backup needs (about ${needed}).`);
-      }
-      return spanish
-        ? render('No se hizo la copia por falta de espacio', `La copia necesita ${needed} libres y el disco tiene ${available}.`)
-        : render('Backup skipped due to low disk space', `The backup needs ${needed} free and the disk has ${available}.`);
-    }
+    case 'backup.run_stopped':
     case 'clock.corrected':
     case 'backup.downloaded': {
       const sender = body.displayName;

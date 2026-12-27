@@ -255,7 +255,7 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       ['box_alert', {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 0},
         /needs 2 GB.*has 0 MB/, /necesita 2 GB.*tiene 0 MB/],
       ['box_alert', {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 1_960_000_000},
-        /less free space than the backup needs \(about 2 GB\)/, /menos espacio libre del que necesita la copia \(unos 2 GB\)/],
+        /less free space than the backup needs \(about 2 GB\)/, /menos espacio libre del que necesita la copia \(alrededor de 2 GB\)/],
       ['box_alert', {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0-rc.1'},
         /upgrade to 1\.3\.0-rc\.1.*back on 1\.2\.3/, /actualización a 1\.3\.0-rc\.1.*versión 1\.2\.3/],
       ['certificate_reminder', {stage: 'expired', date: '2026-01-02'},
@@ -272,6 +272,11 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
         const later = renderPaid({class: kind, facts: {stage: 'due', date: facts.date, daysLeft: 7}}, locale);
         assert.equal(later.subject, english ? 'AEAT certificate expires on 2 Jan 2026' : 'El certificado de la AEAT caduca el 2 ene 2026');
         assert.match(later.text, english ? /in 7 days/ : /dentro de 7 días/);
+      } else if (facts.code === 'backup.run_stopped') {
+        const heading = english ? 'Backup not made: low disk space' : 'Copia no hecha: poco espacio en disco';
+        assert.equal(subject, 'Cafe Norte: ' + heading);
+        assert.ok(html?.includes('>' + heading + '</h3>'));
+        assert.ok(html?.includes(text));
       } else {
         assert.ok(html?.includes('</p><p>'));
       }
@@ -299,6 +304,20 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(render({...anonymous, source: 'setup'}).text, english ? /setup or restore/ : /configuración o restauración/);
     assert.match(render({...anonymous, source: 'admin', person, stepMs: 60_000}).text,
       english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantado 1 minuto/);
+  });
+}
+
+for (const [locale, phrase] of [
+  ['ca-ES', 'al voltant de 2 GB'],
+  ['ca-ES-valencia', 'al voltant de 2 GB'],
+  ['gl-ES', 'arredor de 2 GB'],
+] as const) {
+  test(`Cloud explains a skipped backup when both sizes read 2 GB in ${locale}`, () => {
+    const facts = {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 1_960_000_000};
+    const mail = renderPaid({class: 'box_alert', facts}, locale);
+    assert.ok(mail.text.includes(phrase));
+    assert.ok(mail.html?.includes('lang="' + locale + '"'));
+    assert.ok(mail.html?.includes(mail.text));
   });
 }
 
