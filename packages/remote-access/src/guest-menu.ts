@@ -3,7 +3,7 @@ import {isHostname,isUuid} from './manifest.ts';
 import {currentMenuBlock,waitronBlockedSql,type MenuBlockView} from './menu-block.ts';
 import {menuPagePath} from './public-gate.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
-import {effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
+import {validGatewayLimit,effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
 export {guestMenuAuthority} from './config.ts';
 export interface GuestMenuView {
  version:1;revision:number;state:'off'|'blocked';
@@ -77,7 +77,7 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
 }
 
 export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,production?:string|CustomerMenuCells,namedTestBox?:NamedTestBox,
- busy?:{source:string;notify:(pool:Pool,placement:{venueId:string;installationId:string;cell:string;host:string},at:string)=>Promise<number>}){
+ busy?:{source:string;notify:(pool:Pool,placement:{venueId:string;installationId:string;cell:string;host:string;limit?:string},at:string)=>Promise<number>}){
  const alerts=busy&&new Pool({...database,max:1,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  alerts?.on('error',()=>console.error('Gateway notice database connection failed'));
  const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
@@ -87,10 +87,11 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
   const id=path?.[1],installationId=path?.[2],cellId=path?.[3],hostname=path?.[4];
   let status=404;
   if(req.method==='POST'&&busy&&alerts&&req.socket.remoteAddress===busy.source){
-   const [,kind,venueId,installationId,cell,host,at,extra]=(req.url??'').split('/');
+   const [,kind,venueId,installationId,cell,host,at,limit,extra]=(req.url??'').split('/');
    if(kind==='busy'&&isUuid(venueId)&&isUuid(installationId)&&isUuid(cell)&&isHostname(host)&&at&&extra===undefined
+    &&validGatewayLimit(limit)
     &&Number.isFinite(Date.parse(at))&&new Date(at).toISOString()===at){
-    try{status=await busy.notify(alerts,{venueId,installationId,cell,host},at);}catch{status=503;}
+    try{status=await busy.notify(alerts,{venueId,installationId,cell,host,limit},at);}catch{status=503;}
    }
   }
   if(req.method==='GET'&&isUuid(id)){

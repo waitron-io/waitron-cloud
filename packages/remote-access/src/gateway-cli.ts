@@ -57,6 +57,7 @@ run('ip',['address','replace',`10.77.${subnet}.1/24`,'dev','wg-cloud']);run('ip'
 run('iptables',['-P','FORWARD','DROP']);
 await atomic('wireguard.conf',`[Interface]\nPrivateKey = ${wgKey}\nListenPort = 51820\n`);run('wg',['syncconf','wg-cloud',join(root,'wireguard.conf')]);
 const children=new Set<ChildProcess>();let current:ChildProcess|undefined,currentTraffic:string|undefined,lastRoutes='',lastTrafficRoutes='';
+const draining=new WeakSet<ChildProcess>();
 const alive=()=>trafficRuntime?!!currentTraffic&&trafficRuntime.pid(currentTraffic)!==undefined:current?.exitCode===null&&current?.signalCode===null;
 const trafficError=()=>console.error('gateway.traffic_unavailable');
 async function stop(){
@@ -92,7 +93,15 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
   if(predecessor)void trafficRuntime.finish(predecessor).catch(trafficError);
   return;
  }
- const child=spawn('haproxy',args,{stdio:['ignore','ignore','pipe']});children.add(child);child.stderr?.on('data',()=>{});child.once('exit',()=>children.delete(child));
+ const child=spawn('haproxy',args,{stdio:['ignore','ignore','pipe']});
+ if(current&&args.includes('-sf'))draining.add(current);
+ children.add(child);
+ // Proxy diagnostics may contain customer data. Keep only the exit status.
+ child.stderr?.resume();
+ child.once('exit',(code,signal)=>{
+  children.delete(child);
+  if(!child.killed&&(!draining.has(child)||signal==='SIGKILL'))console.error(`gateway.proxy_exit code=${code} signal=${signal}`);
+ });
  await new Promise<void>((resolve,reject)=>{child.once('error',reject);const timer=setTimeout(resolve,200);child.once('exit',()=>{clearTimeout(timer);reject(new Error('gateway_start_failed'));});});
  current=child;lastRoutes=fingerprint;
 }
@@ -104,13 +113,15 @@ const forwardReports=new GatewayForwardReports(authority,{directory:process.env.
 const contacts=new VenueContacts();let savedContacts:string|undefined;
 try{savedContacts=await readFile(join(root,'contacts.json'),'utf8');contacts.load(savedContacts);}
 catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))console.error('gateway.contacts_unavailable');}
-const gate=createPublicGate<GatewayRoute>({contacts,beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
+const reports=busyReports(cell,guestMenuAuthority);
+const busy=guestOnly&&process.env.GATEWAY_PROXY_SOURCE?busyServer(()=>authority.routes,reports.record):undefined;
+const gate=createPublicGate<GatewayRoute>({contacts,
+ ...(busy&&{warn:(route:GatewayRoute,limit:string)=>reports.record(route,undefined,limit)}),
+ beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
  key:await readFile(botKeyFile),ca:process.env.GATEWAY_UPSTREAM_CA?await readFile(process.env.GATEWAY_UPSTREAM_CA):undefined,routes:()=>authority.routes,
  retryName:name=>authority.retryNames.includes(name),...gateOptions});
 const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=guestConnections;
 await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
-const reports=busyReports(cell,guestMenuAuthority);
-const busy=guestOnly&&process.env.GATEWAY_PROXY_SOURCE?busyServer(()=>authority.routes,reports.record):undefined;
 if(busy)await new Promise<void>(resolve=>busy.listen(8081,'127.0.0.1',resolve));
 // Delivery can wait seconds per child. Authority expiry and withdrawal must keep their own clock.
 let trafficPending:Promise<void>|undefined;

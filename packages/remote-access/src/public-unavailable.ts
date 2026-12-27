@@ -77,27 +77,26 @@ export function busyServer(routes:()=>readonly GatewayRoute[],report:(route:Gate
 }
 
 export function busyReports(cell:string,authority:{host:string;port:number}){
- let day='',pending='',sending=false;
+ const reports=new Map<string,{day:string;pending:string;sending:boolean}>();
+ async function send(entry:{day:string;pending:string;sending:boolean}){
+  if(!entry.pending||entry.sending)return;
+  entry.sending=true;
+  try{
+   const reply=await fetch('http://'+authority.host+':'+authority.port+'/busy/'+entry.pending,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(2000),
+   });
+   if(reply.status===204)entry.pending='';
+   if(reply.status===404){entry.pending='';entry.day='';}
+  }catch{/* Retry on the next gateway tick, outside the guest request. */}
+  finally{entry.sending=false;}
+ }
  return {
-  record(route:GatewayRoute,at=new Date().toISOString()){
-   if(day===at.slice(0,10))return;
-   day=at.slice(0,10);
-   pending=[route.venueId,route.installationId,cell,route.publicHostname,at].join('/');
+  record(route:GatewayRoute,at=new Date().toISOString(),limit=''){
+   const day=at.slice(0,10),key=limit.split('-')[0]!;
+   if(reports.get(key)?.day===day)return;
+   const pending=[route.venueId,route.installationId,cell,route.publicHostname,at].join('/')+(limit?'/'+limit:'');
+   reports.set(key,{day,pending,sending:false});
   },
-  async flush(){
-   if(!pending||sending)return;
-   sending=true;
-   const report=pending;
-   try{
-    const reply=await fetch('http://'+authority.host+':'+authority.port+'/busy/'+report,{
-     method:'POST',redirect:'error',signal:AbortSignal.timeout(2000),
-    });
-    if(pending===report){
-     if(reply.status===204)pending='';
-     if(reply.status===404){pending='';day='';}
-    }
-   }catch{/* Retry on the next gateway tick, outside the guest request. */}
-   finally{sending=false;}
-  },
+  async flush(){await Promise.all(Array.from(reports.values(),send));},
  };
 }

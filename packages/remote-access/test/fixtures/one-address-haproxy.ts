@@ -291,7 +291,7 @@ test('the first guest turned away reaches the account service without sending gu
  const reports:string[]=[];
  const account=createServer((req,res)=>{
   reports.push(req.method+' '+req.url);
-  res.writeHead(reports.length===1?503:204).end();
+  res.writeHead(reports.length===1||reports.length===4?503:204).end();
  });
  await new Promise<void>(resolve=>account.listen(3445,'127.0.0.1',resolve));
  t.after(()=>{account.close();});
@@ -304,4 +304,7 @@ test('the first guest turned away reaches the account service without sending gu
  assert.deepEqual(reports,[first,first]);
  busy.record(second,'2026-12-28T00:00:00.000Z');await busy.flush();
  assert.equal(reports.length,3);assert.ok(reports[2]!.includes(second.venueId));
+ busy.record(route,now,'checks');await busy.flush();
+ busy.record(second,now,'menus');await busy.flush();await busy.flush();
+ assert.deepEqual(reports.slice(3).sort(),[first+'/checks',first+'/checks','POST /busy/'+[second.venueId,second.installationId,cell,second.publicHostname,now,'menus'].join('/')].sort());
 });
