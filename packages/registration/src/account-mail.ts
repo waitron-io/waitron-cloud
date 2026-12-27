@@ -186,8 +186,8 @@ ${detail}
 ${link.href}`};
     }
     const subject=locale==='es'?'Se pausaron facturas, informes y otros correos':'Invoices, reports and other emails were paused';
-    const paused=locale==='es'?'Se pausaron las facturas, los informes diarios, los avisos de pedido listo, los recordatorios de fichajes y de horas mensuales, y algunas alertas del servidor.'
-      :'Invoices, daily reports, “order ready” emails, timesheet and monthly hours reminders, and some box alerts were paused.';
+    const paused=locale==='es'?'Se pausaron las facturas, los tickets, los informes diarios, los avisos de pedido listo, los recordatorios de fichajes y algunas alertas del servidor.'
+      :'Invoices, receipts, daily reports, “order ready” emails, hours reminders and some box alerts were paused.';
     const detail=locale==='es'?'Revisa los envíos fallidos en Waitron.':'Review failed deliveries in Waitron.';
     const help=locale==='es'?'Una pausa repetida requiere la intervención de un operador.':'An operator handles repeat pauses.';
     return {subject,text:[venue,paused,detail,...(message.operatorRequired?[help]:[])].join('\n')};
