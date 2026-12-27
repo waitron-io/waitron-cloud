@@ -252,8 +252,8 @@ another box, still asks for it.
 
 A page connecting a box can ask Cloud to email a six-digit code before anyone knows whether the address
 has an account. The code comes before the password here; it is not the code that `POST /login` sends after
-one, and neither call accepts the other's token. The portal's `/connect-box` page asks for the code and
-then for its six digits. Nothing leads to that page yet: the box's link opens `/login`. The page sends
+one, and neither call accepts the other's token. The portal's `/connect-box` page, which
+[the box's link](#what-the-boxs-link-carries) opens, asks for the code and then for its six digits. It sends
 `POST /api/account/email-code/request` from the portal's origin:
 
 | Field | Value |
@@ -337,10 +337,15 @@ After a refusal other than `email_code_ended`, a token whose code was entered st
 
 After the right code, `/connect-box` opens `/login`, which shows the password or passkey page. The code's
 token is never in an address: the tab keeps it with [the waiting request](#what-the-boxs-link-carries).
-`/login` shows these pages only when the tab says that the code was entered; otherwise it is the ordinary
-sign-in. The token stays for a reload until the password or a passkey is accepted, Cloud says that the
-token has ended, the person chooses another address, the page for signing up, for a forgotten password or
-for a new one opens, or the request is forgotten.
+`/login` shows these pages only when the tab says that the code was entered. The token stays for a reload
+until the password or a passkey is accepted, Cloud says that the token has ended, the person chooses
+another address, the page for a forgotten password, for a new one, `/contact` or `/report` opens, or the
+request is forgotten.
+
+While a request waits and no code was entered, `/login` asks for the email address and the password, without
+saying whether the address has an account. "Use your password" on `/connect-box` leads there. It sends
+`POST /login`, and [the steps after it](#connecting-a-box-without-the-passkey) connect the box. Without a waiting
+request, `/login` is the ordinary sign-in.
 
 The email address on the page is the one in Cloud's answer to the check, never the link's. A
 passkey belongs to whichever account the device offers, so the box can be connected to another account
@@ -348,7 +353,8 @@ than the address shown.
 
 If the answer to the password is lost, the page looks for a new session. It goes on with one only if Cloud had
 said, before the password was sent, who was signed in here. Otherwise it checks the token. A token that
-still works can be sent again. A used one says that the emailed code is no longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
+still works can be sent again. A used one says that the emailed code is no longer valid, and the page leads back to `/connect-box`. From there,
+"Use your password" signs in with a password that did make an account.
 If the lost sign-in had already connected the request, the page says that the request is no longer available,
 and the person cancels and starts again from the box.
 
@@ -359,7 +365,7 @@ The box's own link to `/login` holds the request in its query. The box may add t
 | Value | Kept if it is | Use |
 | --- | --- | --- |
 | `box` | `box-` and four of `0-9a-f` | The box's name on `/connect-box` |
-| `email` | A valid email address | Filled in on `/connect-box` and on the page for a forgotten password |
+| `email` | A valid email address | Filled in on `/connect-box` and on the pages for the password and for a forgotten one |
 | `lang` | `en` or `es` | The language of the pages and of the emails they ask for, until the person picks another |
 
 A value that is malformed or comes twice is ignored, and the others still count. Anybody can make such a link, so
@@ -368,8 +374,8 @@ only when the person presses a button. Without `lang`, the language chosen earli
 browser's own: Catalan, Galician and Basque count as Spanish, and a browser that asks for none of these
 gets English.
 
-The page removes the link's values from the address bar before it calls Cloud, and keeps the request and
-these values in the tab. The same link opened again changes nothing there, the end of the hour included.
+The page keeps the request and these values in the tab and opens `/connect-box`, whose address holds none of
+them, before it calls Cloud. A tab that can keep nothing shows the ordinary sign-in instead. The same link opened again changes nothing there, the end of the hour included.
 Another request's link replaces everything. The tab forgets it all when:
 
 - the page returns to the box;
@@ -377,8 +383,8 @@ Another request's link replaces everything. The tab forgets it all when:
   gets a `400` page and changes nothing;
 - Cloud says after the hour that somebody else's sign-in used the request;
 - a page opens more than a day after the hour ended;
-- any page opens other than `/login`, `/connect-box`, `/report`, `/contact` and those for signing up, a
-  forgotten password and a new one.
+- any page opens other than `/login`, `/connect-box`, `/report`, `/contact` and those for a forgotten
+  password and a new one. The page for signing up forgets it too.
 
 Without a waiting request, `/connect-box` opens the ordinary sign-in.
 
@@ -440,7 +446,7 @@ optional port. Its host must be a `.local` name or a private IPv4 address
 path must be at most 253 characters. Cloud refuses any other address with
 `401 invalid_proof` and saves no request. Cloud
 binds the signed intent, request ID and box key to the same attempt. The account
-uses the existing signup and sign-in, and its first passkey or app
+uses the same pages as any other box's, and its first passkey or app
 [connects the box](#connecting-a-box-with-a-first-passkey-or-app). An account that already has a
 passkey can also [connect without it](#connecting-a-box-without-the-passkey). Redeem returns `account_bound`
 without a provisional venue. Complete sends `[countryCode, venueName, address,
