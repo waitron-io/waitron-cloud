@@ -187,6 +187,12 @@ key-bound lease and origin checks. Status, cancel and all replies use version 1.
 Submit uses version 1 for account actions or version 2 for the notices below.
 Unsupported versions and unknown fields fail before queueing.
 
+For `locale`, send `en-GB`, `es-ES`, `ca-ES`, `ca-ES-valencia` or `gl-ES`.
+Cloud also accepts `en` and `es` for every class, `en-US` for all except
+`collection_ready`, and `ca` and `gl` only for `collection_ready`.
+For a password reset without `dashboardOrigin`, use only `en`, `en-GB`,
+`en-US`, `es` or `es-ES`. PIN recovery accepts all five languages without an address.
+
 Persist a UUID `messageId` with the local action before the first network attempt.
 For submit, use it as the signed `operationId`. The box submits at most once per
 mail claim. After a lost reply or an abandoned claim, reconcile status without
@@ -339,8 +345,7 @@ again. All three are days in the venue's time zone.
 `backup.overdue` and `backup.resumed` carry `backupsUrl`: the box's stated address
 or its [remote Dashboard name](#version-1-account-actions), followed by exactly `/backup`. Any other address returns
 `400 invalid_message`.
-The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
-link. A box sends it whatever its address: a `.local` address opens only on the
+The email ends with a link to Backups in the selected language. A box sends it whatever its address: a `.local` address opens only on the
 venue's own network.
 
 A venue without a mail server gets no email when the box clock is unusable.
@@ -554,6 +559,15 @@ Cloud accepts the two additions below. An older Cloud never sends it: leave out
 | `invoice` | Optional `facts.orderUrl`, the address of the customer’s order. |
 | `collection_ready` | Version 2 and paid. `facts` holds only `orderNumber`, a whole number of 1 or more. Use `en-GB`, `es-ES`, `ca-ES`, `ca-ES-valencia` or `gl-ES` for `locale`. Ready also accepts `en`, `es`, `ca` and `gl`. A field with a link is refused like any other extra field. |
 
+For a cancelled collection order, include `facts.cancellation` on the corrective
+invoice (`R1`, `R4` or `R5`) to show the cancellation above the receipt.
+Send exactly two fields together, for example `{"number":42,"amount":"12.50"}`.
+Use a positive safe integer for the order number and a positive decimal string
+for the refund. Cloud refuses this field on `F1` and `F2`.
+The `collectionMail` flag alone does not establish support for cancellation.
+An older Cloud can reject the entire invoice with `400 invalid_message`.
+Verify the new Cloud release before sending this field.
+
 `orderUrl` must be `https://`, the venue’s current public name in Cloud,
 `/_order/o/` and a key of 16 to 512 letters, digits, `.`, `_` or `-`:
 
@@ -570,8 +584,7 @@ that would just fit without one. An exact retry still matches the first submit. 
 worker checks the address’s shape again before sending.
 
 Cloud sends both plain text and HTML for invoices and `collection_ready`.
-When Cloud keeps your order link, the invoice shows “View order” or “Ver pedido”
-below the total. The plain text gives the address and the HTML shows a button.
+When Cloud keeps your order link, the invoice shows it below the total in the selected language. The plain text gives the address and the HTML shows a button.
 Any privacy notice follows the link. Without a link, both versions omit the order action.
 
 For `collection_ready`, the plain text repeats the subject followed by `displayName`.

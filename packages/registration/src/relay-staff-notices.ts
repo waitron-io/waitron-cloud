@@ -28,7 +28,8 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
     const copy = mailWords(ROLE_MEMBERSHIP_EMAIL_WORDS, mailLanguage(locale));
     message.subject = copy[body.facts.change].subject('').replace(/: $/, '');
   }
-  return renderNotice(WAITRON_DEFAULTS, {sender, language: locale, ...message});
+  const mail = renderNotice(WAITRON_DEFAULTS, {sender, language: locale, ...message});
+  return {...mail, text: sender + '\n\n' + mail.text};
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;

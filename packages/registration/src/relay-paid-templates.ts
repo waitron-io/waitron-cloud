@@ -35,5 +35,5 @@ export function relayHours(body: Extract<RelayStaffNotice, {class: 'attendance_q
  const {periodStart, scheduledCloseAt, count, hoursUrl} = body.facts;
  const {subject, text, label} = monthlyHoursEmail(words, periodStart, scheduledCloseAt, body.timeZone, count);
  const {html} = renderNotice(WAITRON_DEFAULTS, {sender, language, subject, text, action: {label, url: hoursUrl}});
- return {subject, html, text: `${text}\n\n${label}\n${hoursUrl}`};
+ return {subject, html, text: `${sender}\n\n${text}\n\n${label}\n${hoursUrl}`};
 }

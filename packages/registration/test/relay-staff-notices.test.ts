@@ -258,6 +258,7 @@ for (const [locale, added, removed, manager] of [
         assert.equal(mail.subject, label.roleName ? title : title + ': ' + manager);
         assert.ok(mail.html?.includes(`lang="${locale}"`));
         assert.ok(mail.html?.includes(label.roleName ? 'Night &lt;service&gt;' : manager));
+        assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
         assert.ok(mail.text.includes(label.roleName ?? manager));
         assert.ok(mail.text.includes('19:15 GMT-5'));
       }
@@ -767,6 +768,7 @@ for (const [locale, missing, action] of [
       assert.ok(mail.html?.includes(words));
       assert.ok(mail.text.includes(words));
     }
+    assert.ok(reminder.text.startsWith('Cafe Norte\n\n'));
     assert.ok(reminder.text.endsWith(`\n\n${action}\n${hoursOrigin}/hours`));
   });
 }
