@@ -101,9 +101,10 @@ Each item needs the owner's approval first. The commands shown only read, except
 1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
    the first signup. If it is missing or the server refuses it, a correct password in a new
    browser gets a 503. The command below prints `accepted` or `missing or refused`. If it is not
-   accepted, set `CLOUD_IMAGE` to an image built from this version of the code, copy the line from
-   the [sample settings](../deploy/one-host/.env.example), run the one-host `up` command and check
-   again.
+   accepted, copy the line from the [sample settings](../deploy/one-host/.env.example). If you also
+   need an image built from this version of the code and it brings migration 135, first
+   [stop both programs and save a backup](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
+   Then set `CLOUD_IMAGE` to it, run the one-host `up` command and check again.
 
    ```sh
    docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml \

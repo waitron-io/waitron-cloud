@@ -264,7 +264,7 @@ update the account service. `docker ps --filter label=com.docker.compose.service
 ones on this machine, including those of another Compose project.
 A worker left from the previous version can give up on a report or an email to the operator after about 45 minutes, with no alert.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker`, then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`.
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker`, then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
 Set `CLOUD_IMAGE` to the new image, then run:
 
