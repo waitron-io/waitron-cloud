@@ -136,10 +136,11 @@ moves between workers; the running-backup check and the Test Cloud till sale; re
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
-**Online orders (D761).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
+**Online orders (D761, D792).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. Several addresses can still fill slots or use up the box's collection price checks. No production trial yet.
+[Dashboard limits, memory under full load and operator warnings](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway

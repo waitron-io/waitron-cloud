@@ -11,7 +11,7 @@
 
 Local `lunch-run.sh` saved 20/60, `lunch-diagnostic.sh` 60/60. For waits over 60 seconds guests keep their basket and see “Request unsuccessful, please try again.” (`collection-checkout.ts:74–85`, `guest-menu.ts:204`).
 
-- [ ] Use public-gate.test.ts and compose.test.mjs to show the failure first. Set gateway and Compose defaults to **60 collection attempts in ten minutes per address across all restaurants on that gateway**, without pacing. Test 60 accepted, 61st refused (429), reset, overrides and table orders. Keep 240 sends per minute. Remember the first 60 distinct venue and submission ID pairs for free retries against this limit. At 4,096 full addresses the watcher reports 17.5 MiB for remembered IDs, up from 10.8 MiB (27 December, 01:26). At 4,096 tracked addresses new ones bypass this order count (public-gate.ts:202). One stranger can fill available unpaid slots despite slot limits and payment expiry (ordering §§5,7).
+- [ ] Use public-gate.test.ts and compose.test.mjs to show the failure first. Set gateway and Compose defaults to **60 collection attempts in ten minutes per address across all restaurants on that gateway**, without pacing. Test 60 accepted, 61st refused (429), reset, overrides and table orders. Keep 240 sends per minute. Remember the first 60 distinct venue and submission ID pairs for free retries against this limit. At 4,096 full addresses the review measured about 28.5 MiB for remembered IDs, up from 11 MiB (+17.5 MiB, same map and keys after garbage collection, 27 December). At 4,096 tracked addresses new ones bypass this order count (public-gate.ts:202). One stranger can fill available unpaid slots despite slot limits and payment expiry (ordering §§5,7).
 
 Land-check:
 product: 2-8
@@ -41,7 +41,7 @@ files:
 
 ## 2. Waitron · Protect the tills
 
-`listener-run.sh` saw eight forwarded connections (four menus, two reads, two sends). With 60 orders and six local browsers (`mixed-any.sh`), 95% of floor reads started within 45.90 ms, worst 60.48 ms.
+`listener-run.sh` saw eight forwarded connections (four menus, two reads, two sends). With 60 orders and six local browsers (`mixed-any.sh`), 95% of floor reads started within 45.90 ms, worst 60.48 ms. Two runs on the shared Mac without browsers missed the target at 60 orders (95th percentile and worst in ms, 62/275 and 71.7/95.9, lunch-start and lunch-timing at 129caec1). Both saved all 60 orders in pairs.
 
 - [ ] **Before choosing either total**, measure whole-box memory from idle to eight guest and 80 staff connections. Flood both listeners during lunch, six Dashboard sessions, abandoned password checks, passkeys and a backup. Require correct floor reads, 95% starting within 50 ms and all within 100 ms.
 - [ ] Test a shared outside cap from connection setup to close in `cloud-remote.test.ts` and `customer-menu-public.test.ts`. Keep tills outside the cap but include them in memory readings. Try 88 active outside connections. Lower the cap and retest if needed. Count refusals in signed box reports. For excess staff, try a separate, bounded port on the existing tunnel serving only a busy reply with the box’s staff certificate. Verify reachability and isolation before building.

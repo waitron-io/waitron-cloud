@@ -4527,8 +4527,10 @@ Missing or invalid IDs count every time, as do retries beyond the 60 remembered 
 All attempts still count towards the 240 sends per minute.
 The gateway logs `gateway.collection_limit_reached` on the first refusal for that address in that period. It tracks
 up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits.
-One person can fill up to 60 available slots with unpaid orders at the default limit. Several addresses
-or two bursts either side of a reset can still fill more.
+The gateway cannot tell one person from 60 colleagues sharing an address. One person can send 60 attempts
+every ten minutes and repeat when the count resets. The box limits places at each collection time, but
+unpaid orders can tie them up until payment expires (see [Paying](#paying)). Several addresses or two
+bursts either side of a reset can still fill more.
 
 For `POST /_order/api/check`, the gateway counts, also at dispatch, every JSON object with a top-level `collection`, even `null` or beside a
 `table`. Repeats count, and so do malformed ones that the box refuses with a 400 without counting them. Every check
