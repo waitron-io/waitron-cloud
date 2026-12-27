@@ -75,14 +75,13 @@ for that table's source runs.
 
 To refresh portal’s table, take the basename and `durationMs` from each
 `# File duration:` record in all six portal jobs of one healthy hosted run.
-The portal table uses [the #1764 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51773538441)
-and [the #1759 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51774629638),
-because neither ran every file; it keeps the higher value per file.
-The `connect-` files are newer. `connect-lost-passkey-browser` and `connect-password` have the higher value of
-[two](https://github.com/waitron-io/waitron-cloud/actions/runs/51865249956)
-[#1773 PR runs](https://github.com/waitron-io/waitron-cloud/actions/runs/51868086896). The others come from
-[the first #1788 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/52013779583), where
-`connect-method-browser` took 411 seconds beside other files. With this table it has a job to itself.
+The portal table uses rounded milliseconds from all six jobs of
+[run 52077971786](https://github.com/waitron-io/waitron-cloud/actions/runs/52077971786).
+With this table, `connect-password-browser.test.ts` runs alone. The other
+jobs share the remaining files, including `connect-method-browser.test.ts`.
+Check a file’s time beside others when it moves out of a job of its own.
+The method file took 275 seconds alone in the source run and 411 seconds
+beside 33 other files in job 2 of [run 52013779583](https://github.com/waitron-io/waitron-cloud/actions/runs/52013779583).
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).
@@ -91,7 +90,7 @@ jobs 1 and 3 took 1.7 and 2.1 times as long there as in other runs of the same b
 so they weigh more here than they would in an even run.
 `email-code.test.ts` is newer than that run, so its time comes from
 [run 51803286958](https://github.com/waitron-io/waitron-cloud/actions/runs/51803286958), where every job passed.
-Account HTTP jobs stop after 12 minutes; other package jobs stop after eight.
+Account HTTP and portal jobs stop after 12 minutes. Other package jobs stop after eight.
 Test deadlines remain 120 seconds for portal and 30 for registration and account HTTP.
 
 Check discovery and packing with the focused runner tests.
