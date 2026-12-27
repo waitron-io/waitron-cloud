@@ -48,7 +48,7 @@ test('signed publication retries an interrupted retained copy through real TLS a
   try{return await run();}
   finally{
    const current=phases[name]??={rssGrowth:0,bufferGrowth:0,stageBytes:0};
-   current.ms=Math.round(performance.now()-start);
+   current.ms??=Math.round(performance.now()-start);
    phase='other';
   }
  }
