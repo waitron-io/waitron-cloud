@@ -521,14 +521,13 @@ const linkLines = {
  invitation: (origin: string) => `\nDashboard: ${origin}\n`,
  email_change: (origin: string) => `\n${origin}/\n`,
  daily_report: (origin: string) => `\n\nView full report:\n${origin}${reportPath}`,
- monthly_hours_reminder: (origin: string) => `: ${origin}/hours\n`,
+ monthly_hours_reminder: (origin: string) => `\nOpen Hours\n${origin}/hours`,
  box_alert: (origin: string) => `: ${origin}/backup\n`,
 };
 type LinkKind = keyof typeof linkLines;
 const linkKinds = Object.keys(linkLines) as LinkKind[];
-// The report's link is the last thing in its text.
 const opens = (text: string, kind: LinkKind, origin: string) =>
- kind === 'daily_report' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
+ kind === 'daily_report' || kind === 'monthly_hours_reminder' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
 
 async function collection(t: test.TestContext, bounds = {}) {
  const f = await relayFixture();

@@ -28,29 +28,9 @@ export const backupPlaces = {
   stream: {en: 'Continuous copy', es: 'Copia continua'},
 } as const;
 
-export function relayStaffNotice(body: RelayStaffNotice) {
+export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder'}>) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
-  if (body.class === 'attendance_question') {
-    const day = mailDay(body.facts.businessDay, body.locale, 'UTC');
-    const missing = {
-      in: {en: 'a clock-in', es: 'el fichaje de entrada'},
-      out: {en: 'a clock-out', es: 'el fichaje de salida'},
-      both: {en: 'a clock-in and a clock-out', es: 'los fichajes de entrada y salida'},
-    }[body.facts.missing][language];
-    return language === 'es'
-      ? {subject: 'Revisa tus fichajes', text: `${body.displayName}\n\nEl ${day} ${body.facts.missing==='both'?'faltan':'falta'} ${missing}. Revisa tus fichajes en Waitron.\n`}
-      : {subject: 'Check your timesheet', text: `${body.displayName}\n\nOn ${day}, you’re missing ${missing}. Check your timesheet in Waitron.\n`};
-  }
-  if (body.class === 'monthly_hours_reminder') {
-    const {periodStart, scheduledCloseAt, count} = body.facts;
-    const day = mailDay(periodStart, body.locale, 'UTC');
-    const closes = mailDayTime(scheduledCloseAt, body.locale, body.timeZone);
-    const number = new Intl.NumberFormat(body.locale).format(count);
-    return language === 'es'
-      ? {subject: 'Revisa las horas del mes', text: `${body.displayName}\n\nFichajes pendientes de revisar: ${number}. Periodo desde el ${day}. El cierre está previsto para el ${closes}.\n`}
-      : {subject: 'Review the month’s hours', text: `${body.displayName}\n\nClock entries to review: ${number}. The period started on ${day}. It is due to close on ${closes}.\n`};
-  }
   const at = mailDayTime(body.facts.at, body.locale, body.timeZone);
   const venue = body.displayName;
   switch (body.class) {

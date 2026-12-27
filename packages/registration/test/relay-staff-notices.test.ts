@@ -535,13 +535,32 @@ function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
   return relayTemplate({...body, managementOrigin: hoursOrigin});
 }
 
+for (const [locale, missing, action] of [
+  ['ca-ES', 'ni l’entrada ni la sortida', 'Obre Hores'],
+  ['ca-ES-valencia', 'ni l’entrada ni l’eixida', 'Obri Hores'],
+  ['gl-ES', 'a entrada e a saída', 'Abre Horas'],
+  ['es-ES', 'la entrada y la salida', 'Abre Horas'],
+  ['en-GB', 'clock in or out', 'Open Hours'],
+] as const) {
+  test(`attendance and hours use the venue templates in ${locale}`, () => {
+    const question = renderPaid(attendance, locale);
+    const reminder = renderPaid(hours, locale);
+    for (const [mail, words] of [[question, missing], [reminder, action]] as const) {
+      assert.ok(mail.html?.includes(`lang="${locale}"`));
+      assert.ok(mail.html?.includes(words));
+      assert.ok(mail.text.includes(words));
+    }
+    assert.ok(reminder.text.endsWith(`\n\n${action}\n${hoursOrigin}/hours`));
+  });
+}
+
 test('paid notices render their declared facts in both languages', () => {
   for (const [locale, en] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(renderPaid(attendance, locale).text,
-      en ? /Cafe Norte.*2 Jan 2026.*clock-in.*clock-out/s : /Cafe Norte.*2 ene 2026.*entrada.*salida/s);
+      en ? /2 Jan 2026 at Cafe Norte, you did not clock in or out/s : /2 ene 2026, en Cafe Norte, faltó fichar la entrada y la salida/s);
     const renderedHours = renderPaid(hours, locale);
-    assert.match(renderedHours.text, en ? /2.*1 Jan 2026/s : /2.*1 ene 2026/s);
-    assert.match(renderedHours.text, en ? /due to close on 1 Jan 2026 19:15\./ : /previsto para el 1 ene 2026 19:15\./);
+    assert.match(renderedHours.text, en ? /2 issues are open. Hours for January 2026/s : /2 asuntos pendientes. Las horas de enero de 2026/s);
+    assert.match(renderedHours.text, en ? /close on 1 Jan 2026 19:15 GMT-5\./ : /se cierran el 1 ene 2026 19:15 GMT-5\./);
     assert.ok(renderedHours.html?.includes('href="https://manage.example.test/hours"'));
     for (const [facts, english, spanish] of paidAlerts) {
       const rendered = renderPaid({class: 'box_alert', facts}, locale);

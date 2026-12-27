@@ -1,6 +1,6 @@
-import {collectionReadyEmail, dailyReportEmail, invoiceEmail, invoicePrivacyNotice, renderEmail} from '@waitron-io/ui-core/email';
+import {attendanceEmail, mailLanguage, monthlyHoursEmail, renderNotice, collectionReadyEmail, dailyReportEmail, invoiceEmail, invoicePrivacyNotice, renderEmail} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
-import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay-payload.ts';
+import type {RelayCollectionReady, RelayDailyReport, RelayInvoice, RelayStaffNotice} from './relay-payload.ts';
 
 export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  const sender = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
@@ -22,4 +22,18 @@ export function relayCollectionReady(body: RelayCollectionReady) {
  const {subject, text, mail} = collectionReadyEmail(body.locale, 'es', body.facts.orderNumber, body.displayName);
  const {html} = renderEmail(WAITRON_DEFAULTS, {...mail, language: body.locale});
  return {subject, html, text};
+}
+
+export function relayHours(body: Extract<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder'}>) {
+ const sender = body.displayName;
+ const language = body.locale;
+ const words = mailLanguage(language === 'es' ? 'es-ES' : language);
+ if (body.class === 'attendance_question') {
+  const {businessDay, missing} = body.facts;
+  return renderNotice(WAITRON_DEFAULTS, {sender, language, ...attendanceEmail(words, businessDay, sender, missing)});
+ }
+ const {periodStart, scheduledCloseAt, count, hoursUrl} = body.facts;
+ const {subject, text, label} = monthlyHoursEmail(words, periodStart, scheduledCloseAt, body.timeZone, count);
+ const {html} = renderNotice(WAITRON_DEFAULTS, {sender, language, subject, text, action: {label, url: hoursUrl}});
+ return {subject, html, text: `${text}\n\n${label}\n${hoursUrl}`};
 }

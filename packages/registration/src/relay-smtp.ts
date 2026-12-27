@@ -3,7 +3,7 @@ import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
-import {relayCollectionReady,relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
+import {relayCollectionReady,relayDailyReport,relayHours,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
 export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
@@ -38,12 +38,13 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return relayDailyReport(body,link);
  }
  if(body.version===2&&body.class!=='invoice'){
+  const link=relayNoticeLink(body,linkOrigin);
+  if(body.class==='attendance_question'||body.class==='monthly_hours_reminder')return relayHours(body);
   const {subject,text}=relayStaffNotice(body);
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  const link=relayNoticeLink(body,linkOrigin);
   if(!link)return {subject,text,html};
   const spanish=body.locale.startsWith('es');
-  const label=body.class==='box_alert'?(spanish?'Abre Copias de seguridad':'Open Backups'):spanish?'Revisar horas':'Review hours';
+  const label=spanish?'Abre Copias de seguridad':'Open Backups';
   return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
  }
  if(body.version!==1)throw new Error('relay_unavailable');
