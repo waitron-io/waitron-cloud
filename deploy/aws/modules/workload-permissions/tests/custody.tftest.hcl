@@ -103,7 +103,7 @@ run "no_broad_allow_permissions" {
 run "runtime_secret_least_privilege" {
   command = plan
   assert {
-    condition     = alltrue([for role, purposes in { api = ["email-key-ring", "installation-signing", "gateway-signing"], registration-worker = ["email-key-ring", "installation-signing"], backup-worker = ["backup-master-key"], backup-verifier = ["backup-master-key"], remote-gateway = ["gateway-signing", "wireguard"], remote-reconciler = ["gateway-signing"], monitor-worker = ["email-key-ring"] } : try(one([for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : st if st.Sid == "ReadApplicationSecrets"]) == { Sid = "ReadApplicationSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for purpose in purposes : var.custody_refs.secrets[purpose]] } && one([for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : st if st.Sid == "DecryptApplicationSecrets"]) == { Sid = "DecryptApplicationSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.eu-south-2.amazonaws.com", "kms:EncryptionContext:SecretARN" = [for purpose in purposes : var.custody_refs.secrets[purpose]] } } } && length(jsondecode(aws_iam_role_policy.runtime[role].policy).Statement) == lookup({ "backup-worker" = 7, "backup-verifier" = 4 }, role, 2), false)])
+    condition     = alltrue([for role, purposes in { api = ["email-key-ring", "installation-signing", "gateway-signing", "backup-master-key"], registration-worker = ["email-key-ring", "installation-signing"], backup-worker = ["backup-master-key"], backup-verifier = ["backup-master-key"], remote-gateway = ["gateway-signing", "wireguard"], remote-reconciler = ["gateway-signing"], monitor-worker = ["email-key-ring"] } : try(one([for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : st if st.Sid == "ReadApplicationSecrets"]) == { Sid = "ReadApplicationSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for purpose in purposes : var.custody_refs.secrets[purpose]] } && one([for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : st if st.Sid == "DecryptApplicationSecrets"]) == { Sid = "DecryptApplicationSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.eu-south-2.amazonaws.com", "kms:EncryptionContext:SecretARN" = [for purpose in purposes : var.custody_refs.secrets[purpose]] } } } && length(jsondecode(aws_iam_role_policy.runtime[role].policy).Statement) == lookup({ api = 6, "backup-worker" = 7, "backup-verifier" = 4 }, role, 2), false)])
     error_message = "RUNTIME_SECRETS: each service can read only its named secret purposes through the primary regional key"
   }
 }
@@ -124,6 +124,25 @@ run "snapshot_worker_and_verifier_permissions" {
       ] : jsonencode(st)]
     } : [for st in jsondecode(aws_iam_role_policy.runtime[role].policy).Statement : jsonencode(st) if !contains(["ReadApplicationSecrets", "DecryptApplicationSecrets"], st.Sid)] == expected]), false)
     error_message = "SNAPSHOT_ROLES: only the worker destroys named versions, in both snapshot stores, and it can neither store nor use the ordinary delete; the verifier is read-only under snapshots/"
+  }
+}
+run "account_server_and_restore_role" {
+  command = plan
+  assert {
+    condition = try([for st in jsondecode(aws_iam_role_policy.runtime["api"].policy).Statement : jsonencode(st) if !contains(["ReadApplicationSecrets", "DecryptApplicationSecrets"], st.Sid)] == [for st in [
+      { Sid = "StoreNewFiles", Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/incoming/*"], Condition = { Null = { "s3:if-none-match" = "false" } } },
+      { Sid = "ReadFiles", Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/incoming/*"] },
+      { Sid = "HideUploads", Effect = "Allow", Action = ["s3:DeleteObject"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/incoming/*" },
+      { Sid = "FileEncryption", Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/incoming/*"] } } },
+    ] : jsonencode(st)], false)
+    error_message = "ACCOUNT_SERVER: the account server stores only new files, reads them and hides uploads; it destroys nothing"
+  }
+  assert {
+    condition = try(aws_iam_role.restore["restore"].name == "waitron-es-a-restore" && aws_iam_role.restore["restore"].max_session_duration == 3600 && jsondecode(aws_iam_role.restore["restore"].assume_role_policy).Statement == [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { AWS = "arn:aws:iam::333333333333:role/waitron-es-a-api" } }] && [for st in jsondecode(aws_iam_role_policy.restore["restore"].policy).Statement : jsonencode(st)] == [for st in [
+      { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" },
+      { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" } } },
+    ] : jsonencode(st)], false)
+    error_message = "RESTORE_ROLE: only this cell's account server may take the role, and it only reads finished copies"
   }
 }
 run "rejects_cross_country_secret" {
