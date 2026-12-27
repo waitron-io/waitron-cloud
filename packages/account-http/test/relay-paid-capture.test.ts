@@ -519,7 +519,7 @@ const ownAddress = 'https://manage.example.test', remoteAddress = 'https://staff
 const reportPath = '/sales/daily-report/2026-11-29';
 const linkLines = {
  invitation: (origin: string) => `Enter it in Password at ${origin} or enter these six digits on your till.`,
- email_change: (origin: string) => `\n${origin}/\n`,
+ email_change: (origin: string) => `\n${origin}/profile\n`,
  daily_report: (origin: string) => `\n\nView full report:\n${origin}${reportPath}`,
  monthly_hours_reminder: (origin: string) => `\nOpen Hours\n${origin}/hours`,
  box_alert: (origin: string) => `\n\nOpen Backups: ${origin}/backup`,
