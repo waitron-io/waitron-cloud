@@ -1461,7 +1461,13 @@ and key versions that this contract says Cloud holds or delivers are Cloud's own
 The `backup-stream-configure` reply supplies storage credentials and omits `recoveryKey`.
 For a temporary session the bucket also carries `sessionToken` and `expiresAt` (UTC).
 Repeat the signed configuration request with the original revision, node and signer
-to renew without changing the configured revision. The recovery kit carries its own
+to renew while the setup revision is unchanged. After a conflict, fetch the
+current setup revision and sign a new request with that revision. If another
+service changed the revision, Cloud refreshes the same managed live copy for
+the same installation, node and signer. It advances the setup and live copy
+revisions together. A stale revision cannot renew access.
+
+The recovery kit carries its own
 read-only session in the bucket. The local fixed-key client omits both fields.
 
 The box signs the live copy’s pointer with its node key. When the pointer includes

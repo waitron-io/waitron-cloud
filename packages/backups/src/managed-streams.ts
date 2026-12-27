@@ -207,8 +207,12 @@ async function lockedInstallation(client: PoolClient, installationId: string, mo
   if (row.revoked_at || row.superseded_by) backupFail("revoked");
   if (row.environment !== "test") backupFail("local_integration_only");
   if (row.id !== installationId) backupFail("conflict");
-  if(mode==='test-venue-levels' && (await client.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",[installationId])).rows[0]?.configuration.testCloudEnabled===false)backupFail('permission_denied');
-  return row;
+  const service = (await client.query(
+    "SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",
+    [installationId],
+  )).rows[0];
+  if (mode === "test-venue-levels" && service?.configuration.testCloudEnabled === false) backupFail("permission_denied");
+  return { ...row, serviceState: service?.state, managed: service?.configuration.managed === true && service.state !== "unconfigured" };
 }
 
 async function streamRow(client: PoolClient, venueId: string, lock = false) {
@@ -334,13 +338,17 @@ export class ManagedStreams {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
       const existing = await streamRow(client, install.venue_id);
-      const cleared=(this.#planMode==='test-free-paid'||this.#planMode==='test-venue-levels') && existing && install.configuration_revision===revision
-        && (await client.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",[installationId])).rows[0]?.state==='unconfigured';
-      if (existing && !cleared && (existing.installation_id !== installationId ||
-          existing.configuration_revision !== install.configuration_revision)) backupFail("conflict");
-      if (existing && !sameInput(existing, revision, input) && !(cleared && existing.source_node_id===input.sourceNodeId && existing.pointer_signer_public_key===input.pointerSignerPublicKey)) backupFail("conflict");
-      if (!existing && install.configuration_revision !== revision) backupFail("conflict");
-      return { install, existing, cleared };
+      const current = install.configuration_revision === revision;
+      const cleared = existing && current && install.serviceState === "unconfigured" &&
+        (this.#planMode === "test-free-paid" || this.#planMode === "test-venue-levels");
+      const refresh = existing && current && existing.configuration_revision < revision && install.managed;
+      if (existing) {
+        if (existing.installation_id !== installationId || existing.source_node_id !== input.sourceNodeId ||
+            existing.pointer_signer_public_key !== input.pointerSignerPublicKey) backupFail("conflict");
+        if (!cleared && !refresh && (existing.configuration_revision !== install.configuration_revision ||
+            existing.requested_revision !== revision)) backupFail("conflict");
+      } else if (!current) backupFail("conflict");
+      return { install, existing, cleared, refresh };
     });
     const prefix = `streams/${initial.install.venue_id}/`;
     const provision = await this.#authority.provision({
@@ -352,15 +360,19 @@ export class ManagedStreams {
     return transaction(this.#pool, async (client) => {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
-      if (this.#planMode === 'test-venue-levels' &&
+      if ((initial.refresh || this.#planMode === 'test-venue-levels') &&
           (install.venue_id !== initial.install.venue_id || install.endpoint !== initial.install.endpoint ||
            install.bucket !== initial.install.bucket || install.region !== initial.install.region)) backupFail('conflict');
       let row = await streamRow(client, install.venue_id, true);
-      if (row && initial.cleared) {
+      if (initial.cleared || initial.refresh) {
+        if (!row || row.installation_id !== installationId || !sameInput(row, initial.existing!.requested_revision, input))
+          backupFail("conflict");
+        if (initial.refresh && (!install.managed || row.writer_reference !== provision.writerReference ||
+            row.reader_reference !== provision.readerReference)) backupFail("conflict");
         if(install.configuration_revision!==revision || row.configuration_revision!==initial.existing!.configuration_revision)backupFail('conflict');
         row=(await client.query<StreamRow>(`UPDATE backup_managed_streams SET requested_revision=$2,configuration_revision=$2+1,writer_reference=$3,reader_reference=$4
           WHERE venue_id=$1 RETURNING *,$5::text AS endpoint,$6::text AS bucket,$7::text AS region`,[install.venue_id,revision,provision.writerReference,provision.readerReference,install.endpoint,install.bucket,install.region])).rows[0]!;
-        await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
+        if (initial.cleared) await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
         await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
       } else if (row) {
         if (

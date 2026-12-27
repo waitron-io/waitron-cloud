@@ -83,7 +83,11 @@ writer. It then restored a fresh database from the stored generation. SQLite
 integrity and the exact changed venue name matched. This exercised storage and local
 restoration; it performed no Waitron activation or Cloud guided-recovery journey.
 
-The existing managed-stream interface carries an access-key ID and secret without a
+**27 December 2026, A2330.** Cloud now accepts a temporary key with both
+`sessionToken` and `expiresAt`. See the [current contract](waitron-integration-contract.md).
+The following result describes the earlier rehearsal.
+
+At the time, the managed-stream interface carried an access-key ID and secret without a
 session-token field. Ordinary AWS assumed-role credentials also require a session
 token. A real PostgreSQL `ManagedStreams.configure` probe refused a provider response
 containing `sessionToken` with `backup.storage_grant`, left no stream binding and

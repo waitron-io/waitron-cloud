@@ -200,6 +200,11 @@ test("configuration retries preserve one venue-scoped authority and reject chang
     streams.configure(a.installationId, a.revision, { ...aInput, sourceNodeId: bInput.sourceNodeId }),
     /backup.conflict/,
   );
+  await db.pool.query("UPDATE backup_managed_streams SET installation_id=$2 WHERE venue_id=$1", [a.venueId, b.installationId]);
+  provisionFailure = new Error("unexpected provider call");
+  await assert.rejects(streams.configure(a.installationId, a.revision, aInput), /backup.conflict/);
+  provisionFailure = undefined;
+  await db.pool.query("UPDATE backup_managed_streams SET installation_id=$2 WHERE venue_id=$1", [a.venueId, a.installationId]);
   const other = await streams.configure(b.installationId, b.revision, bInput);
   assert.notEqual(other.bucket.prefix, configured.bucket.prefix);
   assert.notEqual(other.bucket.accessKeyId, configured.bucket.accessKeyId);

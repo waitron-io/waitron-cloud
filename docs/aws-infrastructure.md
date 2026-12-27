@@ -710,7 +710,7 @@ file here makes one.
 **Somebody who takes over the account server can read every restaurant's backups.** Its role reads every copy, and
 also the backup master key that opens them, because the server needs that key to start.
 
-These are the server's requests to Amazon, and the rights that its role, `waitron-es-<cell>-api`, has in the bucket in
+For snapshots, these are the server's requests to Amazon and the rights that its role, `waitron-es-<cell>-api`, has in the bucket in
 Spain. They are declared, checked only as mocked plans and against imitation storage on one computer, and in force
 nowhere.
 
@@ -724,9 +724,9 @@ nowhere.
 
 "Only if the name is free" is the condition `"Null": {"s3:if-none-match": "false"}` on the right
 ([Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)). The server
-always asks for this, in the box's link too. With the condition, a stolen server cannot put a new file over a good copy.
-It cannot hide or destroy a finished copy through storage either. Through the shared database it can still order the
-worker to destroy copies.
+always asks for this, in the box's link too. With the condition, a stolen server cannot overwrite a finished snapshot.
+It cannot hide or destroy a finished snapshot through storage either. Through the shared database it can still order the
+worker to destroy copies. The stream role can overwrite or delete current live files.
 
 **For a restore** the server takes on a second role, `waitron-es-<cell>-restore`, for 15 minutes, with a rule that names
 one file, and gives the box that key. The role reads finished copies and nothing else, and only that cell's `api` role
