@@ -11,10 +11,6 @@ holds for the sending domain, the blocked addresses and the pause.
 - **The box's side, in Waitron.** Remove the buttons that ask for approval in
   **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
   Cloud's `email-grant` setup route.
-- Before enabling restaurant mail, make live restaurants pause after complaints. The
-  [pause rule](../transactional-email-relay-contract.md#handle-a-paid-venue-pause)
-  and its notices cover practice restaurants only (`paid-mail-pause.ts:48`,
-  `email-outbox.ts:557`). Blocking a recipient and listing a failed send are separate.
 - **Real sending stays off.** Switching it on is the owner's step, after the adviser confirms
   that the Cloud terms cover email to guests. Before that, a worker in mode `existing` must
   use the venue's saved name and reply address; today it does not read them.
@@ -184,8 +180,8 @@ pause stops every venue's mail, so one venue must not be able to cause it.
   run. [Report and invoice checks](../transactional-email-relay-contract.md#upgrade-and-check-paid-mail) ·
   [Invoice result](https://github.com/waitron-io/waitron-cloud/pull/1582).
 - Qualify live shared sending and signing-key rotation, feedback that pauses a
-  venue, and retry after lifting a hard bounce. Waitron still needs its pause
-  controls. Configure owner and operator notice delivery and turn on the paid mail
+  venue, and retry after lifting a hard bounce. Waitron's pause
+  controls work for practice boxes only. Configure owner and operator notice delivery and turn on the paid mail
   cleanup option in the country render. [Pause policy](../transactional-email-relay-contract.md#handle-a-paid-venue-pause) ·
   [Retry check](../transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test) ·
   [Cleanup](../history-cleanup.md#paid-venue-mail).
@@ -213,8 +209,8 @@ protected report download and repeat the paired delivery checks. With Waitron A2
 check that staff can use the emailed invitation digits to choose a first PIN on a
 paired till or set a password on the Dashboard. Check the time zone on each code’s expiry time.
 Check that the digits from the two recovery emails work in **Forgot PIN?** on the till and in the **Password** field on the Dashboard sign-in screen.
-Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
-delivery, processor terms and the
+Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs a pause
+notice checked through real Amazon, processor terms and the
 [paid mail cleanup option enabled in the country render](../history-cleanup.md#paid-venue-mail).
 Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
 The production mail limits are undecided; “order ready” emails share the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.

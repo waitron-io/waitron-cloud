@@ -18,7 +18,8 @@ requirements separately.
 - customer replacement approvals
 - temporary support grant approvals and early revocations
 - successful database actions protected by a temporary support grant
-- venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
+- venue views, address suggestion changes and moderation in the LAN action demo
+- the end of a restaurant's email pause, by its box, the test console or the operator's command
 - verified owner email displays and staff report listings in the LAN action demo
 - staff report and diagnostic reads through the report command
 - refusals for venue views and the protected changes listed below
@@ -58,9 +59,10 @@ history fails to commit, Cloud returns a temporary error without an address
 or report summaries. The two event types carry the operator and venue scope
 and omit email addresses and report contents.
 
-`venue.paid_mail_resumed` records a successful test-venue resume with subject
-kind `venue`. The actor is an `installation` for a signed box request or a
-`platform_account` for the country operator. The source identity is the pause
+`venue.paid_mail_resumed` records that a box or the operator ended a restaurant's
+email pause, live or practice, with subject kind `venue`. The actor is an `installation` for a signed box request or a
+`platform_account` for the operator, from the test console or the
+[command](../deploy/one-host/README.md#end-a-restaurants-pause). The source identity is the pause
 ID, which stays in the internal ledger.
 
 `feature_request.hidden` records the first hide in the test country feature

@@ -239,12 +239,13 @@ region = eu-west-3
 ```
 
 Set `CLOUD_SES_READER_PROFILE_FILE` to its absolute host path. Keep the sender's
-`CLOUD_SES_SETTINGS_FILE` and recipient keys. When the file includes restaurant mail, the reader requires these settings for practice pauses. Set
+`CLOUD_SES_SETTINGS_FILE` and recipient keys. When the file includes restaurant mail, the reader requires these settings for the pause. Set
 `CLOUD_OPERATOR_ACCOUNT_ID` to the verified operator account and
 `CLOUD_PAID_MAIL_COMPLAINT_MINIMUM=2` (we propose the minimum of two complaints).
 The [pause and both notices](../../docs/transactional-email-relay-contract.md#handle-a-paid-venue-pause)
-apply only to practice restaurants, with a floor of two complaints even if you set one.
-Live addresses can be blocked and failed sends listed without pausing the restaurant.
+apply to live and practice restaurants, with a floor of two complaints even if you set one.
+Each pause stops one restaurant's invoices, receipts, reports and notices. Its password resets and
+invitations still leave. To end one, [run a command](#end-a-restaurants-pause).
 Keep **all** active profiles in `COMPOSE_PROFILES=email,feedback` (add `,menu` if used).
 Omit explicit profile flags on later commands, including updates and shutdown.
 Stop the reader alongside the worker before a database upgrade. The role check
@@ -278,6 +279,42 @@ releases the pilot restriction. Then remove only the pilot email subscription wi
 `aws sns unsubscribe --subscription-arn "$PILOT_MAILBOX_SUBSCRIPTION"`.
 To stop reading, run `compose stop feedback` before removing its profile. Keep the
 queues and key. Stopping does not undo a block.
+
+### End a restaurant's pause
+
+A paused practice restaurant's box can end the pause itself, unless it began within 30 days of the
+start of the pause before it. Nobody can end that second pause from the box, however long it lasts.
+Waitron does not yet let a live restaurant's box end any pause. The operator page of the test Cloud is
+closed in production, so you end these pauses with this command.
+
+First check why the emails were reported or came back. The notice sent to the operator account ends with a link like
+`https://<your address>/operator/venues#venue=11111111-1111-4111-8111-111111111111&lang=en`.
+The link does not open that page in production, but the value after `venue=` is the restaurant's number.
+
+Run the command in the `account` container, which holds the database address and
+`CLOUD_OPERATOR_ACCOUNT_ID`. It uses the `compose` function defined above.
+
+```sh
+compose exec -T account node packages/registration/src/relay-control-cli.ts \
+  --resume-paused 11111111-1111-4111-8111-111111111111
+# {"venueId":"11111111-1111-4111-8111-111111111111","paused":false}
+```
+
+The restaurant can send again at once, unless its email is also stopped another way (`--stop` or
+`--stop-venue`). The security audit records your operator number. Blocked addresses stay blocked, and
+emails cancelled by the pause are not sent. Other restaurants' pauses stay.
+
+The command ends the pause open when it runs, a first one too. Each pause sends its own notice, so read
+the restaurant's latest one first.
+
+`Relay control failed; check configuration, database and migrations` with exit status 1 means that no
+pause ended or the reply was lost. You also get it when the restaurant is not paused, its number is wrong
+or not in lowercase, or `CLOUD_OPERATOR_ACCOUNT_ID` is missing or not an active account. If you change
+that setting, run `compose up -d account email-worker feedback` before you repeat the command.
+
+If the reply was lost, the owner can check **Activity history**. A "Paid email service resumed" entry
+from a Waitron staff account, dated when you ran the command, means the pause ended. An older entry is
+about an earlier pause. If the pause ended, the command fails when you repeat it.
 
 ## Rehearse demo and preparation venues
 

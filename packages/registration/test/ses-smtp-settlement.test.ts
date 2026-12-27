@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {EmailOutbox,EmailWorker} from '../src/email-outbox.ts';
 import type {EmailDeliveryContext,EmailDeliveryReceipt} from '../src/email-delivery.ts';
 import {SignupStore} from '../src/signup.ts';
@@ -22,6 +22,8 @@ import {BillingStore} from '../src/billing-store.ts';
 import {AllowanceConfigStore} from '../src/billing-allowances.ts';
 import {RelayMessages} from '../src/relay-messages.ts';
 import {invoice} from './fixtures/paid-relay.ts';
+import {seedRelayProviderHistory} from './fixtures/paid-history.ts';
+import {transaction} from '../src/transaction.ts';
 import {lockMailScope} from '../src/recipient-suppression.ts';
 
 const outbox=new EmailOutbox({activeKeyId:'payload',keys:{payload:'77'.repeat(32)}});
@@ -202,6 +204,43 @@ test('real TLS account handoff correlates early feedback and acceptance to its c
   assert.equal((await f.pool.query('SELECT count(*) FROM mail_feedback_receipts')).rows[0].count,'1');
   assert.equal((await f.pool.query('SELECT count(*) FROM mail_suppressions')).rows[0].count,'1');
  }finally{await smtp?.close();await f.close();}
+});
+
+test('the pause notices of a live restaurant leave through Amazon, but not in the one-mailbox trial',async t=>{
+ const f=await relayFixture();t.after(()=>f.close());
+ const smtp=await tlsSmtp({distinctProviderIds:true});t.after(()=>smtp.close());
+ const operator=await f.venue(),email=(box:typeof operator)=>`${box.account}@example.test`;
+ const mailer=createSmtpAccountMailer({...smtpConfig,port:smtp.port},{ca:smtp.cert},ses.config);
+ async function pause(){
+  const box=await f.venue(undefined,true),venueId=box.grant.venueId;
+  const {rows:[{legal_business_id:businessId}]}=await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[venueId]);
+  const send=await seedRelayProviderHistory(f.pool,{accountId:box.account,organisationId:box.organisation,businessId,venueId,installationId:box.installation},'2099-01-01T00:00:00.000Z');
+  for(let i=0;i<2;i++){
+   const {event}=(await send(true,new Date().toISOString(),randomBytes(32).toString('base64url'))).feedback;
+   assert.equal(await applySesFeedback(f.pool,ses.config,keys,{...event,kind:'complaint',snsId:randomUUID(),eventId:randomUUID()},
+    transaction,{paidMailComplaintMinimum:2,paidMailNotices:{outbox,operatorAccountId:operator.account}}),'applied');
+  }
+  return box;
+ }
+ const handled=async(options={})=>{
+  const w=new EmailWorker(f.pool,outbox,mailer,{ses,paidMailPauseOperatorId:operator.account,...options});
+  while(await w.runOnce()){}
+  const {rows}=await f.pool.query('SELECT status,last_error FROM email_outbox');
+  await f.pool.query('DELETE FROM email_outbox');
+  return rows.map(row=>[row.status,row.last_error]);
+ };
+ const paused=await pause();
+ assert.deepEqual(await handled(),[['sent',null],['sent',null]]);
+ assert.deepEqual(smtp.captured.flatMap(mail=>mail.to).sort(),[email(paused),email(operator)].sort());
+ const received=(to:string)=>smtp.captured.find(mail=>mail.to[0]===to)!.raw.replace(/=\r\n/g,'');
+ assert.match(received(email(paused)),/Subject: Invoices, reports and other emails were paused/);
+ assert.match(received(email(operator)),/Subject: Waitron Cloud: paid venue mail was paused/);
+ assert.ok(received(email(operator)).includes(paused.grant.venueId),'our own notice carries the number the command needs');
+
+ const inTrial=await pause();
+ assert.deepEqual(await handled({sesRecipient:{email:email(inTrial),captureMailer:mailer}}),
+  [['failed','delivery_configuration'],['failed','delivery_configuration']]);
+ assert.equal(smtp.captured.length,2,'the trial sends neither notice');
 });
 
 test('relay SES settings require validated venue admission before claiming',async()=>{

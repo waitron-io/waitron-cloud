@@ -24,7 +24,7 @@ export interface OperatorNoticeMailer {sendOperatorNotice?(message:AccountNotifi
 export interface OwnerTransferMailer {sendOwnerTransfer?(message:OwnerTransferMail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface EmailRecoveryMailer {sendEmailRecovery?(message:AccountEmail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface PaidMailPauseMailer {
-  sendPaidMailPause?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
+  sendPaidMailPause?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
 }
 export interface MenuBlockedMailer {
   sendMenuBlocked?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
@@ -384,8 +384,8 @@ export class EmailWorker {
     const pilot=this.#sesRecipient;
     const signingNotice=claim.kind==='venue_signing_lost',pauseNotice=claim.kind==='paid_mail_pause';
     const trialReminder=claim.kind==='billing_trial_reminder';
-    // These notices may only reach the private Mailpit. The provider pilot forbids both.
-    if((pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause))
+    // The one-mailbox trial sends no pause notice. The trial reminder never leaves through Amazon.
+    if((pauseNotice&&(pilot||!this.#mailer.sendPaidMailPause))
       ||(trialReminder&&(this.#ses||!this.#mailer.sendBillingTrialReminder))){
       await this.#fail(claim,'delivery_configuration',false);
       return true;
@@ -556,7 +556,7 @@ export class EmailWorker {
       if(!validPaidMailPauseNotice(message)||message.operator&&message.accountId!==this.#paidMailPauseOperatorId)return false;
       return !!(await client.query(`SELECT 1 FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
         JOIN venues v ON v.id=$4 JOIN paid_mail_pauses p ON p.venue_id=v.id AND p.pause_id=$5
-        WHERE a.id=$1 AND c.email=$2 AND v.organisation_id=$3 AND v.environment='test'
+        WHERE a.id=$1 AND c.email=$2 AND v.organisation_id=$3
           AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL
           AND ($6 OR EXISTS(SELECT 1 FROM organisation_memberships m WHERE m.account_id=a.id AND m.organisation_id=$3 AND m.is_owner))`,
       [message.accountId,message.email,message.organisationId,message.venueId,message.pauseId,message.operator])).rowCount;

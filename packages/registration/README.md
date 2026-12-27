@@ -653,7 +653,7 @@ Startup requires `CLOUD_SES_FEEDBACK_CONSUMER=enabled`, `DATABASE_URL`,
 the standard SDK chain, without SMTP credentials. A supplied file cannot qualify
 its own settings. The default command checks the same Paris fingerprint as the sender.
 See the [one-host reader](../../deploy/one-host/README.md#read-returned-mail-in-paris)
-for its optional profile and the extra settings for practice pause notices.
+for its optional profile and the extra settings for the pause and its notices.
 
 The separate `--test-venue` command is for the Stockholm Test Cloud reader.
 It requires `CLOUD_TEST_VENUE_SES_FEEDBACK=1`, the reviewed trial policy and
