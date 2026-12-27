@@ -35,7 +35,7 @@ const examples = [
  ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
  ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
  ['backup.downloaded', 'account', 'venue', 'Backup downloaded'],
- ['backup.deleted', 'account', 'backup', 'Backup deleted'],
+ ['backup.deleted', 'account', 'backup', 'Backup deletion requested'],
 ] as const satisfies readonly [
  SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string,
  SecurityAuditInput['bugStatusChange']?,
@@ -107,7 +107,7 @@ test('an owner reads staff history without a connected box', async () => {
   assert.equal(await changedEn.getByText('Report 1.2.3 · Fixed in version 1.2.4', {exact: true}).count(), 1);
   assert.equal(await changedEn.getByText('Report 1.2.2 · Open', {exact: true}).count(), 1);
   assert.doesNotMatch(await rows.filter({hasText: 'Sent report status change refused'}).innerText(), /Report 1\.2\.|Fixed in version/);
- assert.match(await rows.filter({hasText: 'Backup deleted'}).innerText(), new RegExp('Backup ' + recorded.find(row => row.type === 'backup.deleted')!.subjectId.slice(0, 8)));
+ assert.match(await rows.filter({hasText: 'Backup deletion requested'}).innerText(), new RegExp('Backup ' + recorded.find(row => row.type === 'backup.deleted')!.subjectId.slice(0, 8)));
  const emailEvent = await rows.filter({hasText: 'Account email shown'}).innerText();
  assert.ok(emailEvent.includes('Cloud account ' + owner.accountId.slice(0, 8)));
  assert.ok(!emailEvent.includes(email));
@@ -115,13 +115,13 @@ test('an owner reads staff history without a connected box', async () => {
   await page.goto(f.origin + '/account');
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
-   'Copia de seguridad descargada', 'Copia de seguridad eliminada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
+   'Copia de seguridad descargada', 'Eliminación de copia de seguridad solicitada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
    'Cambio de estado del informe enviado rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
   }
-  assert.match(await rows.filter({hasText: 'Copia de seguridad eliminada'}).innerText(), /Copia de seguridad [0-9a-f]{8}/);
+  assert.match(await rows.filter({hasText: 'Eliminación de copia de seguridad solicitada'}).innerText(), /Copia de seguridad [0-9a-f]{8}/);
   const changedEs = rows.filter({hasText: 'Estado del informe enviado cambiado'});
   assert.equal(await changedEs.getByText('Informe 1.2.3 · Corregido en la versión 1.2.4', {exact: true}).count(), 1);
   assert.equal(await changedEs.getByText('Informe 1.2.2 · Abierto', {exact: true}).count(), 1);

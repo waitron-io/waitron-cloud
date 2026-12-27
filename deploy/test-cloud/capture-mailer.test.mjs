@@ -102,7 +102,7 @@ test('backup deletion notices reach the owner through both loopback mailers',asy
  for(const mailer of [createLocalAccountMailer({port}),createTestCaptureMailer({origin:'https://waitron.local:3000',port})])
   await mailer.sendBackupsDeleted({email:'owner@example.test',venueName:'Olive House',deletedAt:'2026-12-26T11:00:00Z',venueId:'33333333-4444-4555-8666-777777777777',count:2,noneLeft:true});
  assert.equal(messages.length,2);
- for(const mail of messages){assert.match(mail,/To: owner@example.test/);assert.match(mail,/Subject: 2 backups of Olive House are being deleted/);assert.match(mail,/No verified backup will be left in Waitron Cloud\./);}
+ for(const mail of messages){assert.match(mail,/To: owner@example.test/);assert.match(mail,/Subject: 2 backups of Olive House are being deleted/);assert.match(mail,/No verified backup is left in Waitron Cloud\./);}
 });
 
 test('emailed codes reach the owner through both loopback mailers',async t=>{
