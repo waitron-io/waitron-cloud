@@ -109,7 +109,7 @@ empty value, a path or a different address, including the remote Dashboard name.
 When an older box omits the field, Cloud still sends the temporary password with
 the original instructions and no link.
 
-Email change carries a code and uses `/`
+Email change carries a code and opens Account settings at `/profile`
 at the same address. Cloud refuses caller-provided
 action URLs. Cloud must not fetch message-supplied links.
 
@@ -220,17 +220,17 @@ Every code is a string of six ASCII digits, including any leading zero.
 | Class | Exact additional fields |
 | --- | --- |
 | `invitation` | `code` and optional `greetingName`, `roles` and [`dashboardOrigin`](#version-1-account-actions). |
-| `password_reset` | `code` with optional `dashboardOrigin`, or `code` with `purpose: "pin_recovery"`. |
-| `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin`. The earlier code or action deadline controls delivery. |
+| `password_reset` | `code` with optional `dashboardOrigin`, or `code` with `purpose: "pin_recovery"`. You can include `greetingName` with either the Dashboard address or the PIN recovery purpose. |
+| `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin` and `greetingName`. The earlier code or action deadline controls delivery. |
 
 A new `invitation` or `password_reset` with the older link `token` returns
 `400 invalid_message`. One already waiting is still sent.
 
-For an invitation, put the venue in `displayName` and the person in `greetingName`.
+For emails with a greeting, put the venue in `displayName` and the person in `greetingName`.
 Use a nonblank name on one line, up to 80 Unicode code points, without angle brackets
-or control or format characters. You can include a `roles` array with each of
+or control or format characters. For invitations, you can include a `roles` array with each of
 `staff`, `supervisor`, `manager` and `admin` at most once. Cloud translates the roles
-in the order you send them. For other codes and invitations without `greetingName`,
+in the order you send them. Leave `roles` out if the venue named any of the person’s roles. Without `greetingName`,
 put the person in `displayName`.
 
 Waitron issues and redeems the codes. Put the deadline in `expiresAt` for

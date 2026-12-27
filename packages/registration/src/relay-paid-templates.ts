@@ -7,27 +7,27 @@ export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  return dailyReportEmail(WAITRON_DEFAULTS, {...body.facts, sender, locale: body.locale, salesUrl});
 }
 
-export function relayInvoice(body: RelayInvoice, orderUrl?: string, logo?: {width: number; height: number}) {
+export function relayInvoice(body: RelayInvoice, language: string, orderUrl?: string, logo?: {width: number; height: number}) {
  const {invoiceNumber, invoiceType, total, duplicate, privacy, cancellation} = body.facts;
- const locale = body.locale.startsWith('en') ? 'en-GB' : body.locale === 'es' ? 'es-ES' : body.locale;
+ const locale = body.locale;
  const notice = privacy && invoiceType !== 'F2' && invoiceType !== 'R5'
   ? invoicePrivacyNotice(locale, privacy.issuerName ?? body.displayName, privacy) : undefined;
  return invoiceEmail(WAITRON_DEFAULTS, {
-  sender: body.displayName, language: body.locale, locale, invoiceNumber, invoiceType, total, duplicate,
+  sender: body.displayName, language, locale, invoiceNumber, invoiceType, total, duplicate,
   ...(logo && {logo}), ...(orderUrl && {orderUrl}), ...(notice && {notice}), ...(cancellation && {cancellation}),
  });
 }
 
-export function relayCollectionReady(body: RelayCollectionReady) {
+export function relayCollectionReady(body: RelayCollectionReady, language: string) {
  const {subject, text, mail} = collectionReadyEmail(body.locale, 'es', body.facts.orderNumber, body.displayName);
- const {html} = renderEmail(WAITRON_DEFAULTS, {...mail, language: body.locale});
+ const {html} = renderEmail(WAITRON_DEFAULTS, {...mail, language});
  return {subject, html, text};
 }
 
 export function relayHours(body: Extract<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder'}>) {
  const sender = body.displayName;
  const language = body.locale;
- const words = mailLanguage(language === 'es' ? 'es-ES' : language);
+ const words = mailLanguage(language);
  if (body.class === 'attendance_question') {
   const {businessDay, missing} = body.facts;
   return renderNotice(WAITRON_DEFAULTS, {sender, language, ...attendanceEmail(words, businessDay, sender, missing)});

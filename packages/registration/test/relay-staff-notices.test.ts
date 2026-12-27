@@ -157,6 +157,17 @@ for (const [locale, address, removed, pin] of [
   });
 }
 
+const dashboardOrigin = 'https://manage.example.test';
+for (const message of [{...resetCode, dashboardOrigin}, pinCode,
+  {version: 1, class: 'email_change', code: '014529', codeExpiresAt: at}]) {
+  test(`venue and greeting stay separate for ${'purpose' in message ? message.purpose : message.class}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', ...message, greetingName: 'Mar & Bo'}), true);
+    const mail = relayTemplate({...body, managementOrigin: dashboardOrigin});
+    assert.match(mail.text, /^Cafe Norte\n\nHola, Mar & Bo\n/);
+    assert.match(mail.html!, /Cafe Norte.*Hola, Mar &amp; Bo/s);
+  });
+}
+
 for (const [locale, invitation, reset] of [
   ['en-GB', 'Set up your Waitron account', 'Reset your Waitron password'],
   ['es-ES', 'Configura tu cuenta de Waitron', 'Restablece tu contraseña de Waitron'],
@@ -238,12 +249,12 @@ for (const [locale, title] of [
     const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.equal(subject, title);
     assert.ok(html?.includes(`lang="${locale}"`));
-    assert.deepEqual(html?.match(/href="[^"]*"/g), ['href="https://manage.example.test/"']);
+    assert.deepEqual(html?.match(/href="[^"]*"/g), ['href="https://manage.example.test/profile"']);
     for (const part of [text, html!]) {
       assert.ok(part.includes('014529') && part.includes('19:15'));
       if (locale === 'en-GB') assert.ok(part.includes('1 Jan 2026 19:15 GMT-5'));
     }
-    assert.ok(text.includes('\nhttps://manage.example.test/\n'));
+    assert.ok(text.includes('\nhttps://manage.example.test/profile\n'));
   });
 }
 
@@ -890,6 +901,7 @@ test('daily report names missing orders between gross and closed bills in both f
  const managementOrigin = 'https://manage.example.test';
  for (const [locale, gross, closed, single, multiple, seven] of [
   ['en-GB', '€12.10', 'Bills closed', 'order 42', 'orders 2 and 4', 'orders 2, 4, 6, 8 and 3 more'],
+  ['es', '12,10 €', 'Cuentas cerradas', 'el pedido 42', 'los pedidos 2 y 4', 'los pedidos 2, 4, 6, 8 y 3 más'],
   ['es-ES', '12,10 €', 'Cuentas cerradas', 'el pedido 42', 'los pedidos 2 y 4', 'los pedidos 2, 4, 6, 8 y 3 más'],
  ] as const) {
   const body = dailyReportTotals({...common, locale, token: ''});

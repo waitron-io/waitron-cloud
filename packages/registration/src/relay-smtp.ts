@@ -23,6 +23,9 @@ export interface RelayTemplate {
 export function relayTemplate(content:RelayContent):RelayTemplate{
  const {managementOrigin,linkOrigin=managementOrigin,detached,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
+ const language=body.locale;
+ if(language==='es')body.locale='es-ES';
+ if(language==='en'||language==='en-US')body.locale='en-GB';
  const parts=relayDetachedContent(body,detached);
  const origin=new URL(linkOrigin);
  if(origin.protocol!=='https:'||origin.origin!==linkOrigin)throw new Error('relay_unavailable');
@@ -30,9 +33,9 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   const link=body.facts.orderUrl;
   const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
   const attachments=parts.logo?[parts.attachment,parts.logo.inline]:[parts.attachment];
-  return {...relayInvoice(body,orderUrl,parts.logo?.size),attachments};
+  return {...relayInvoice(body,language,orderUrl,parts.logo?.size),attachments};
  }
- if(body.class==='collection_ready')return relayCollectionReady(body);
+ if(body.class==='collection_ready')return relayCollectionReady(body,language);
  if(body.class==='daily_report'){
   const link=relayDailyReportLink(body,origin);
   if(!link)throw new Error('relay_unavailable');
@@ -43,7 +46,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   if(body.class==='attendance_question'||body.class==='monthly_hours_reminder')return relayHours(body);
   if(body.class==='certificate_reminder'){
    const language=body.locale;
-   const reminder=certificateReminderEmail(mailLanguage(language==='es'?'es-ES':language),body.facts);
+   const reminder=certificateReminderEmail(mailLanguage(language),body.facts);
    const sender=body.displayName;
    const {html}=renderNotice(WAITRON_DEFAULTS,{sender,language,...reminder});
    return {subject:reminder.subject,html,text:sender+'\n\n'+reminder.text};
@@ -53,7 +56,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.version!==1)throw new Error('relay_unavailable');
  if('token' in body){
   const {locale:language,timeZone,displayName:sender}=body;
-  const copy=mailWords(ACCOUNT_EMAIL_WORDS,mailLanguage(language==='es'?'es-ES':language));
+  const copy=mailWords(ACCOUNT_EMAIL_WORDS,mailLanguage(language));
   const invitation=body.class==='invitation';
   const subject=invitation?copy.invitationSubject:copy.resetSubject;
   const link=new URL('/manage/account',origin);
@@ -65,21 +68,22 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return {subject,...renderEmail(WAITRON_DEFAULTS,{sender,language,title:subject,body:copy.codeExpiry(date),
    action:{label:subject,url:link.href},...(invitation?{notice:[copy.ignore]}:{})})};
  }
+ const options={timeZone:body.timeZone,...(body.greetingName&&{sender:body.displayName})};
+ const account={locale:body.locale,displayName:body.greetingName??body.displayName,code:body.code};
  if(body.class==='password_reset'&&('dashboardOrigin' in body||'purpose' in body)){
   if('dashboardOrigin' in body&&body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
   const pin='purpose' in body;
-  return accountEmail(WAITRON_DEFAULTS,{purpose:pin?body.purpose:body.class,locale:body.locale,displayName:body.displayName,
-   code:body.code,codeExpiresAt:body.expiresAt,actionUrl:pin?'':managementOrigin},{timeZone:body.timeZone});
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:pin?body.purpose:body.class,
+   codeExpiresAt:body.expiresAt,actionUrl:pin?'':managementOrigin},options);
  }
  if(body.class==='email_change'){
-  return accountEmail(WAITRON_DEFAULTS,{purpose:body.class,locale:body.locale,displayName:body.displayName,
-   code:body.code,codeExpiresAt:body.codeExpiresAt,actionUrl:origin.href},{timeZone:body.timeZone});
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:body.class,
+   codeExpiresAt:body.codeExpiresAt,actionUrl:new URL('/profile',origin).href},options);
  }
  if(body.class==='invitation'){
-  return accountEmail(WAITRON_DEFAULTS,{purpose:body.class,locale:body.locale,displayName:body.greetingName??body.displayName,
-   code:body.code,codeExpiresAt:body.expiresAt,actionUrl:origin.origin,
-   roles:body.roles?.map(builtInKey=>({builtInKey,name:null}))},
-   {timeZone:body.timeZone,...(body.greetingName&&{sender:body.displayName})});
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:body.class,
+   codeExpiresAt:body.expiresAt,actionUrl:origin.origin,
+   roles:body.roles?.map(builtInKey=>({builtInKey,name:null}))},options);
  }
  const spanish=body.locale.startsWith('es');
  const subject=spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password';

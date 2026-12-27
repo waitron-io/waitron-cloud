@@ -42,9 +42,9 @@ test('all three templates use the box’s address, fixed sender and bounded stru
   assert.ok(raw.includes(body.code));
   if(kind!=='password_reset'){
    assert.match(raw,/Content-Type: text\/html/);
-   assert.deepEqual(raw.match(/href="[^"]*"/g),[kind==='invitation'?'href="https://manage.example.test"':'href="https://manage.example.test/"']);
+   assert.deepEqual(raw.match(/href="[^"]*"/g),[kind==='invitation'?'href="https://manage.example.test"':'href="https://manage.example.test/profile"']);
   }else assert.ok(!raw.includes('Content-Type: text/html'));
-  assert.deepEqual(raw.split('Content-Type: text/html')[0]!.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/']}[kind]);
+  assert.deepEqual(raw.split('Content-Type: text/html')[0]!.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/profile']}[kind]);
  }
 });
 test('password codes accept only the verified Dashboard and refuse a Dashboard for PIN recovery',async t=>{

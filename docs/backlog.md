@@ -234,8 +234,8 @@ Every connected venue may send through Cloud (D779). **Open:** change the box's 
 sending. [What is left](backlog/venue-email.md).
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
 PDFs and collection orders. Decide the production hourly limits that order notifications and receipts share.
-See the [relay contract](transactional-email-relay-contract.md). After the Cloud update, have the box send the verified Dashboard address for password resets and the greeting and built-in roles for invitations (D784).
-Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
+See the [relay contract](transactional-email-relay-contract.md). After the Cloud update, have the box send the verified Dashboard address for password resets and the greeting for staff codes and built-in roles for invitations (D784).
+Have the box request each invoice’s language where supported. Add Basque invoice emails.
 
 ## Launch platform work, in priority order
 

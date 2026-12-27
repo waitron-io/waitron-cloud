@@ -21,10 +21,10 @@ interface RelayRequest {
 }
 type RelayV1Body = RelayRequest & {version: 1} & (
   | {class: 'invitation' | 'password_reset'; token: string}
-  | {class: 'password_reset'; code: string; dashboardOrigin?: string}
+  | {class: 'password_reset'; code: string; dashboardOrigin?: string; greetingName?: string}
   | {class: 'invitation'; code: string; dashboardOrigin?: string; greetingName?: string; roles?: (keyof typeof builtInRoles)[]}
-  | {class: 'password_reset'; purpose: 'pin_recovery'; code: string}
-  | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string}
+  | {class: 'password_reset'; purpose: 'pin_recovery'; code: string; greetingName?: string}
+  | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string; greetingName?: string}
 );
 type SecurityChangeFacts =
   | {change: keyof typeof securityChanges; at: string}
@@ -413,6 +413,12 @@ const submitFields = [
   'displayName', 'locale', 'timeZone', 'expiresAt',
 ];
 
+function greetingField(value: Record<string, unknown>): string[] {
+  if (!Object.hasOwn(value, 'greetingName')) return [];
+  if (!noticeLabel(value.greetingName) || !validRelayDisplayName(value.greetingName)) messageError('invalid_message');
+  return ['greetingName'];
+}
+
 function dashboardField(value: Record<string, unknown>): string[] {
   if (!Object.hasOwn(value, 'dashboardOrigin')) return [];
   if (!canonicalOrigin(value.dashboardOrigin)) messageError('invalid_message');
@@ -465,7 +471,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
       messageError('invalid_message');
     }
   } else if (value.class === 'email_change') {
-    if (!exact(value, [...submitFields, 'code', 'codeExpiresAt', ...dashboardField(value)])
+    if (!exact(value, [...submitFields, 'code', 'codeExpiresAt', ...greetingField(value), ...dashboardField(value)])
       || !sixDigitCode(value.code) || !date(value.codeExpiresAt)) {
       messageError('invalid_message');
     }
@@ -475,11 +481,10 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
       ? [...submitFields, 'code', 'purpose']
       : [...submitFields, 'code', ...dashboardField(value)];
+    if (value.class === 'invitation' || value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')) {
+      fields.push(...greetingField(value));
+    }
     if (value.class === 'invitation') {
-      if (Object.hasOwn(value, 'greetingName')) {
-        if (!noticeLabel(value.greetingName) || !validRelayDisplayName(value.greetingName)) messageError('invalid_message');
-        fields.push('greetingName');
-      }
       if (Object.hasOwn(value, 'roles')) {
         if (!Array.isArray(value.roles) || new Set(value.roles).size !== value.roles.length
           || !value.roles.every(key => typeof key === 'string' && Object.hasOwn(builtInRoles, key))) messageError('invalid_message');

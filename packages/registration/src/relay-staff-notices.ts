@@ -12,13 +12,12 @@ export const builtInRoles = {staff: true, supervisor: true, manager: true, admin
 
 export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>) {
   if (body.class === 'box_alert') return relayBoxNotice(body);
-  const {displayName: sender, locale: tag, timeZone, facts} = body;
-  const locale = tag === 'es' ? 'es-ES' : tag;
+  const {displayName: sender, locale, timeZone, facts} = body;
   if (body.class === 'email_changed' || body.class === 'security_change') {
     const message = body.class === 'email_changed'
       ? emailChanged({...body.facts, locale, venue: sender}, timeZone)
       : securityChangeEmail(locale, sender, facts.at, timeZone, body.facts);
-    return renderNotice(WAITRON_DEFAULTS, {sender, language: tag, ...message});
+    return renderNotice(WAITRON_DEFAULTS, {sender, language: locale, ...message});
   }
   const role = 'builtInKey' in body.facts
     ? shownRoleName({builtInKey: body.facts.builtInKey, name: null}, [], locale).label
@@ -29,13 +28,13 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
     const copy = mailWords(ROLE_MEMBERSHIP_EMAIL_WORDS, mailLanguage(locale));
     message.subject = copy[body.facts.change].subject('').replace(/: $/, '');
   }
-  return renderNotice(WAITRON_DEFAULTS, {sender, language: tag, ...message});
+  return renderNotice(WAITRON_DEFAULTS, {sender, language: locale, ...message});
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
 
 function relayBoxNotice({displayName: sender, locale: language, facts}: BoxNotice) {
-  const locale = mailLanguage(language === 'es' ? 'es-ES' : language);
+  const locale = mailLanguage(language);
   if ('backupsUrl' in facts) {
     const {backupsUrl, ...params} = facts;
     const message = boxEmailMessage(facts.code, locale, sender, params);
