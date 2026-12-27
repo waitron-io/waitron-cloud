@@ -10,25 +10,25 @@ Base #1809 (`1720dc50f`). D798’s local walk “A second recovery within the fi
 
 ## First see the failures
 
-Use `verifyPointFixture`. Keep D799’s four PostgreSQL cases and both replay cases. Change only same-copy second-pass expectations. Name all six under **Changed test checks** in the PR.
+Use `verifyPointFixture`. Keep all four second-pass cases and the four changed-copy refusals. Name the seven second-pass changes and both pending Close cases under **Changed test checks** in the PR.
 
 - [ ] **backups** `recovery-qualification.test.ts:32,77` · “all snapshot access rechecks new-success” allows info, read and restored with original evidence. “replacement cannot silently adopt a newer success” completes with the saved check unchanged.
 - [ ] **account-http** `recovery-qualification.test.ts:13,35` · “grant wait rechecks new-success” and “already unqualified new-success” each return 200, one grant, the chosen key and original evidence. Preserve all four refusals when the copy changes, even with identical bytes (`recovery-v2.test.ts:253`).
-- [ ] **backups** `recovery-v2.test.ts:209,389` · “owner replay” keeps the approved evidence. In “an explicit selection”, allow read after a second pass. Keep the successful explicit refresh before download in a separate run. After read, selecting the same copy returns the fixed evidence and expiry. Test “a new incompatible pass releases no key” alongside a compatible checker change.
+- [ ] **backups** `recovery-v2.test.ts:209,308,389` · “owner replay” keeps the approved evidence. In “an explicit selection”, allow read after a second pass. Keep the successful explicit refresh before download in a separate run. After read, selecting the same copy returns the fixed evidence and expiry. At line 323 read the newly chosen copy with its saved evidence after another pass. Test “a new incompatible pass releases no key” alongside a compatible checker change.
 - [ ] **account-http** `recovery-v2.test.ts` · “original link survives a second pass” checks inspection after replacement preparation, Close and immediate approval of another recovery. “Close reports closed after a failed check” still requires inspection to refuse.
 
 Run both first. Expect same-copy refusals or changed evidence and 410 on Close. Rerun after the fix. Require every case to pass.
 
 ```sh
-node scripts/test-postgres.mjs exec pnpm --dir packages/backups exec node --test --test-concurrency=1 test/recovery-qualification.test.ts test/recovery-v2.test.ts test/recovery-older-checker.test.ts
-node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test --test-concurrency=1 test/recovery-qualification.test.ts test/recovery-v2.test.ts
+node scripts/test-postgres.mjs exec pnpm --dir packages/backups exec node --test --test-concurrency=1 test/recovery-qualification.test.ts test/recovery-v2.test.ts test/recovery-older-checker.test.ts test/replacement.test.ts
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test --test-concurrency=1 test/recovery-qualification.test.ts test/recovery-v2.test.ts test/venue-service-replacement.test.ts
 ```
 
 ## Apply the watcher’s 21:35 rule
 
-- [ ] In backups `recovery.ts`, join the saved pass and current check for the same point in `snapshotBinding`. Require matching copy metadata, current verified status and box compatibility with both checks. Return only the saved evidence. Preserve explicit selection before download as documented in the integration contract at lines 1524–1528. Keep every check after waits and every refusal for failed, missing, deleting or incompatible copies.
-- [ ] Return the closed operation from the authorised update in `BackupRecovery.close`. In account-http `recovery.ts`, reply 200 with that operation in the checked request view and `replacement` null. Skip further inspection only for Close.
-- [ ] Correct the retry advice in `docs/waitron-integration-contract.md:1524–1556` and record local results in `docs/backlog.md:165`. No migration, Waitron, portal, continuous recovery, expiry or deployment changes. Allow up to 60 product and 220 test lines.
+- [ ] In backups `recovery.ts`, join the saved pass and current check for the same point in `snapshotBinding`. Keep `FROM backup_point_qualification` for the lock test at `recovery-qualification.test.ts:153`. Require matching copy metadata, current verified status and box compatibility with both checks. Return only the saved evidence. Preserve explicit selection before download as documented in the integration contract at lines 1524–1528. Keep every check after waits and every refusal for failed, missing, deleting or incompatible copies.
+- [ ] Before Close in account-http `recovery.ts`, inspect replacement, treating only `backup.unavailable` as absent. Return the closed operation from the authorised update in `BackupRecovery.close`. Reply with it in the checked request view without another read. Preserve completed registration (`replacement.test.ts:306`). Subject to watcher clearance, return null for pending replacements on Close for both sources (`venue-service-replacement.test.ts:84`). The portal accepts pending only while restored (`recovery-types.ts:43`). Leave later inspection alone.
+- [ ] Correct the retry advice in `docs/waitron-integration-contract.md:1524–1556` and record local results in `docs/backlog.md:165`. No migration, Waitron, portal, continuous copy verification, expiry or deployment changes. Allow up to 60 product and 220 test lines.
 
 Land-check:
 product: 1-60
@@ -40,6 +40,7 @@ files:
 - packages/backups/test/recovery-v2.test.ts
 - packages/account-http/test/recovery-qualification.test.ts
 - packages/account-http/test/recovery-v2.test.ts
+- packages/account-http/test/venue-service-replacement.test.ts
 - docs/waitron-integration-contract.md
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-27-d799-recovery-recheck.md
