@@ -36,11 +36,11 @@ async function listenHttps(material:Awaited<ReturnType<typeof certificate>>,hand
 test('guest menu readiness checks uncached HTML with HEAD and follows one menu redirect',async t=>{
  const box=target(),material=await certificate(box.publicHostname);
  const requests:string[]=[];
- let root=200;
+ let root=200,location='/lunch/en';
  const server=await listenHttps(material,(req,res)=>{
   requests.push(`${req.method} ${req.url} ${req.headers.accept}`);
   const status=req.url==='/'?root:200;
-  res.writeHead(status,status===302?{location:'/lunch/en'}:{'content-type':'text/html; charset=utf-8'}).end();
+  res.writeHead(status,status===302?{location}:{'content-type':'text/html; charset=utf-8'}).end();
  });
  t.after(()=>server.close());
  const check=()=>probeGuestMenu(box,{ca:material.cert,connect:connect(server.port)});
@@ -48,7 +48,16 @@ test('guest menu readiness checks uncached HTML with HEAD and follows one menu r
  assert.deepEqual(requests.splice(0),['HEAD / text/html']);
  root=302;
  assert.equal((await check())?.status,'healthy');
- assert.deepEqual(requests,['HEAD / text/html','HEAD /lunch/en text/html']);
+ assert.deepEqual(requests.splice(0),['HEAD / text/html','HEAD /lunch/en text/html']);
+ location='/en/menu/comida';
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests.splice(0),['HEAD / text/html','HEAD /en/menu/comida text/html']);
+ location='/en/menu/comida?x=1';
+ assert.equal((await check())?.status,'failed');
+ assert.deepEqual(requests.splice(0),['HEAD / text/html']);
+ location='/help/en';
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests,['HEAD / text/html','HEAD /help/en text/html']);
 });
 
 test('guest readiness stays healthy through the gate when the main address leads to the collection page',async t=>{

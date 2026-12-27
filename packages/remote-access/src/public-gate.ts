@@ -85,29 +85,41 @@ const menuRefusals:Record<number,[string,string]>={
 };
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
 const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
-const dishPage=/^(\/[^/]+\/[^/]+)\/dish\/([^/]+)$/;
-function matchesDishPage(path:string):boolean{
- const match=dishPage.exec(path);
- return match!==null&&menuPage.test(match[1]!)&&isUuid(match[2]);
+const language=/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
+const pageWord=/^[a-z]{4,63}$/;
+const dishPage=/^(\/[^/]+\/[^/]+(?:\/[^/]+)?)\/dish\/([^/]+)$/;
+function matchesPage(path:string):boolean{
+ const dish=dishPage.exec(path);
+ if(dish&&!isUuid(dish[2]))return false;
+ const page=dish?.[1]??path;
+ if(menuPage.test(page))return true;
+ const [,locale,word,name,extra]=page.split('/');
+ if(!page.startsWith('/')||!locale||!language.test(locale)||extra!==undefined)return false;
+ if(word===undefined)return true;
+ return pageWord.test(word)&&(name===undefined||menuPage.test('/'+name));
 }
 const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png|fonts\/[a-f0-9]{64}\.woff2)$/;
 const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|preview|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
 function matchGuestMenu(target:string):MenuKind|undefined{
  const query=target.indexOf('?');
  const path=query===-1?target:target.slice(0,query);
- if(path==='/'||menuPage.test(path)||matchesDishPage(path))return 'page';
+ if(path==='/'||matchesPage(path))return 'page';
  if(query!==-1)return;
  if(menuAsset.test(path))return 'asset';
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
+}
+export function isGuestPageRedirect(location:string):boolean{
+ return !location.includes('?')&&!availabilityPaths.includes(location)&&matchGuestMenu(location)==='page';
 }
 const productionReservedPaths=new Set([
  'api','management-api','setup-api','setup-assets','recovery-api','locked-api','print-api','webhooks','health','help',
  'legal','media','public','handover','carry-on','restore-clock','setup','app','pos','till','assets',
 ]);
 function matchProductionGuestMenu(target:string):MenuKind|undefined{
- const first=target.split(/[/?]/,2)[1]??'';
- if(!productionReservedPaths.has(first))return matchGuestMenu(target);
+ const [,first='',second='']=target.split('?',1)[0]!.split('/',3);
+ if(productionReservedPaths.has(first)||language.test(first)&&productionReservedPaths.has(second))return;
+ return matchGuestMenu(target);
 }
 /** The menu page a public path belongs to, without the dish. Undefined when the path is not a menu's. */
 export function menuPagePath(path:string):string|undefined{
@@ -351,6 +363,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
    const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:shareSeconds);
    if(order&&!order.api)headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']||orderPagePolicy);
+   else if(kind==='page'&&upstream.headers['content-security-policy'])
+    headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']);
    const retryAfter=upstream.headers['retry-after'];
    if(boxRefusal&&retryAfter)headers['Retry-After']=retryAfter;
    const maxAge=publicMenuCache.exec(headers['Cache-Control']!);
@@ -360,8 +374,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(status===302&&kind==='page'){
     const location=upstream.headers.location;
     const toCollection=location===orderCollectionPath&&root;
-    if(location&&(toCollection||(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
-     &&!availabilityPaths.includes(location)&&menu.match(location)==='page')){
+    if(location&&(toCollection||isGuestPageRedirect(location)&&menu.match(location)==='page')){
      if(root)contacts.setTakesCollection(venue,toCollection);
      signal.throwIfAborted();
      headers.Location=location;
