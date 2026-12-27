@@ -1,18 +1,14 @@
-import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {rmSync} from 'node:fs';
 import {createServer} from 'node:https';
 import type {AddressInfo} from 'node:net';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 import {setTimeout} from 'node:timers/promises';
+import {localhostCertificate} from './localhost-certificate.ts';
 interface Version {id:string;key:string;marker:boolean;size:number;state?:string}
 /** Imitation Amazon storage in two regions, with versions kept and a copy rule. It listens on this machine only. */
 export async function twoPlaces(){
- const directory=mkdtempSync(join(tmpdir(),'two-places-'));
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',join(directory,'key.pem'),'-out',join(directory,'cert.pem')],{stdio:'ignore'});
- const ca=readFileSync(join(directory,'cert.pem'),'utf8'),key=readFileSync(join(directory,'key.pem'));rmSync(directory,{recursive:true});
+ const {directory,ca,key}=localhostCertificate();rmSync(directory,{recursive:true});
  const buckets=new Map<string,Version[]>(),rules=new Map<string,string>(),log:string[]=[];
  const versions=(bucket:string)=>{if(!buckets.has(bucket))buckets.set(bucket,[]);return buckets.get(bucket)!;};
  const storage={ca,endpoint:'',log,pageSize:1000,delay:0,date:undefined as Date|undefined,

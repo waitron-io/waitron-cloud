@@ -78,7 +78,7 @@ test('custody and scoped permissions compose without a cycle and retain every na
   for (const name of ['key_administration_keeps_only_explicit_management_actions', 'alarm_key_use_keeps_exact_account_and_sources']) {
     assert.equal(result.split(`run "${name}"... pass`).length - 1, 1, `${name} must execute once`);
   }
-  assert.match(result, /Isolated suite aggregate: Success! 22 passed, 0 failed/);
+  assert.match(result, /Isolated suite aggregate: Success! 23 passed, 0 failed/);
   assert.match(result, /Isolated suite aggregate: Success! 18 passed, 0 failed/);
   assert.equal(summaries.at(-1), 3);
 });

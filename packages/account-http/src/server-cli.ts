@@ -104,6 +104,8 @@ try {
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
+    // Backups are only one of its services, so the server runs on without them.
+    void captures?.signIn().catch(()=>console.error('Account server could not sign in to Amazon for backup storage'));
     const limiter = new AccountRateLimiter(pool, config.rateKey);
     const lifecycle = new LifecycleStore(pool);
     let pruning = false;

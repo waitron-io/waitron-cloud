@@ -25,11 +25,19 @@ activation.
   [rights](../aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) are declared, checked only as mocked plans.
   Open, each with the owner's approval:
   [one try on real storage](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage), then the
-  live step: the worker's settings, a key with its rights for each venue's own pair of buckets, and
-  [the account server's rights](../aws-infrastructure.md#what-the-account-server-still-needs-in-storage), without which
-  no copy is stored: the set-up declares them for no role. Also open, in the code: the server asks for the short-lived
-  keys of a restore at the storage address, but Amazon gives them at a separate one, so a restore there is
-  expected to fail.
+  live step, with the settings of the worker and of the account server.
+- **Cloud takes in and gives back a copy on Amazon (D782).** The account server signs in under its own role and asks
+  Amazon for a 15-minute key to one file for each restore. The code and
+  [the declared rights](../aws-infrastructure.md#what-the-account-server-may-do-in-storage) are proved only against
+  imitation storage on one computer. Open:
+  - Every venue is to use the one declared pair of buckets (watcher, 27 December 2026). The database still refuses a
+    second venue there (`UNIQUE(endpoint,bucket)`).
+  - For the owner, before anything is switched on: whoever takes over this server can read every restaurant's backups;
+    where backups run first, since these roles work only in the cluster; and a try in Staging with two throwaway
+    roles, one bucket and one key.
+  - The cluster files give the server no backup settings yet.
+  - A signed download link would replace the restore role, but a box reads a restore only with a key, so Waitron needs a
+    release first.
 - **Backups an owner deletes (D780).** The server's part is
   [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. Open: the
   page's Delete window, and then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud),

@@ -11,11 +11,11 @@ let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 let fixtureNumber=0;
 async function fixture(customerSnapshotsOnly=false,planMode?:PlanMode){
- const f=await recoveryFixture(db);const scopes:string[]=[];let grants=0,credentialBytes=6,duringGrant:undefined|(()=>Promise<void>);
- const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},...(planMode?{planMode}:{}),leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{customerSnapshotsOnly,vault:f.vault,objects:()=>f.store,async grant(_location,{scope}){grants++;scopes.push(scope);await duringGrant?.();return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
+ const f=await recoveryFixture(db);const scopes:string[]=[];let grants=0,credentialBytes=6,ahead=0,duringGrant:undefined|(()=>Promise<void>);
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},...(planMode?{planMode}:{}),leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{customerSnapshotsOnly,vault:f.vault,objects:()=>f.store,async grant(_location,{scope}){grants++;scopes.push(scope);await duringGrant?.();return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000+ahead).toISOString()};}}});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++fixtureNumber)}}};
  const post=(action:string,body:unknown,owner=false,headers:Record<string,string>={})=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
- return {...f,post,app,bindings,grants:()=>grants,scopes,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;},duringGrant:(hook?:()=>Promise<void>)=>{duringGrant=hook;}};
+ return {...f,post,app,bindings,grants:()=>grants,scopes,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;},setAhead:(ms:number)=>{ahead=ms;},duringGrant:(hook?:()=>Promise<void>)=>{duringGrant=hook;}};
 }
 test('the preparation account issues a restore grant for the snapshot selected by the replacement box',async()=>{
  const f=await fixture(true),t=machineTarget();
@@ -173,6 +173,15 @@ test('v2 refuses a provider grant that would exceed Waitron’s 65536-byte respo
  await f.post('approve',{requestId:t.id,code:t.code,pointId:f.point.id,oldServerUnavailable:'true',acceptDataLoss:'true'},true);
  f.setCredentialBytes(65536);const response=await f.post('read',t.envelope('read',f.point.digest));
  assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+});
+
+test('a restore passes with the storage clock 5 seconds ahead and is refused at 2 minutes',async()=>{
+ const f=await fixture(),t=machineTarget();await f.post('start',t.envelope('start'));
+ await f.post('approve',{requestId:t.id,code:t.code,pointId:f.point.id,oldServerUnavailable:'true',acceptDataLoss:'true'},true);
+ const read=()=>f.post('read',t.envelope('read',f.point.digest));
+ f.setAhead(5000);assert.equal((await read()).status,200);
+ f.setAhead(120000);const late=await read();
+ assert.equal(late.status,503);assert.deepEqual(await late.json(),{error:'temporarily_unavailable'});
 });
 
 test('machine reader bounds advertised and split streamed bytes before parsing',async()=>{

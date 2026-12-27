@@ -18,6 +18,7 @@ import {RemoteAccessStore} from '../../remote-access/src/placement.ts';
 import {guestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
 import {guestMenuFixture} from '../../remote-access/test/fixtures/guest-menu.ts';
 import { database } from './fixtures.ts';
+import {amazon,arn,onlyAwsSettings} from '../../backups/test/fixtures/amazon.ts';
 let db: Awaited<ReturnType<typeof database>>;
 before(async () => {db = await database();});
 after(async () => {await db.close();});
@@ -1003,6 +1004,30 @@ test('unfinished Turnstile uploads do not occupy verification slots', async () =
   }
 });
 
+const amazonBackups=(aws:Record<string,string>={}):NodeJS.ProcessEnv=>({...onlyAwsSettings(aws),
+  CLOUD_INSTALLATION_ISSUER_KEY:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'),
+  CLOUD_BACKUP_MASTER_KEY:'a'.repeat(64),CLOUD_BACKUP_ENDPOINT:'https://s3.eu-south-2.amazonaws.com',CLOUD_BACKUP_REGION:'eu-south-2',
+  CLOUD_BACKUP_AUTHORITY:JSON.stringify({restoreRole:arn('restore')})});
+const signInFailed=/^Account server could not sign in to Amazon for backup storage$/m;
+test('with no Amazon role to be found the server serves and says so in one line',async()=>{
+  const running=cli(amazonBackups());
+  try{
+    const port=await running.ready();
+    assert.equal((await health(port,'/api/health/ready').result).status,200);
+    await until(async()=>signInFailed.test(running.diagnostics()));
+    assert.equal(running.diagnostics().split('backup storage').length,2,running.diagnostics());
+  }finally{assert.equal((await running.stop()).code,0);}
+});
+test('with its Amazon role the server signs in once at start and logs nothing',async()=>{
+  const fake=await amazon();
+  try{
+    fake.roles.set('api',{trust:{subject:'api'},rights:[]});
+    const running=cli({...amazonBackups(fake.signInAs('api','api')),NODE_EXTRA_CA_CERTS:fake.caFile});
+    try{await running.ready();await until(async()=>fake.asked.length>0);}
+    finally{const outcome=await running.stop();assert.equal(outcome.code,0);assert.doesNotMatch(outcome.stderr,/Amazon/);}
+    assert.deepEqual(fake.asked.map(({role})=>role),['api']);
+  }finally{await fake.close();}
+});
 test('startup reports a real snapshot place without Cloud backup settings before serving',async()=>{
   const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const {venueId,installationId}=await connectedVenue(db,issuer,'http://localhost');

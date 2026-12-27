@@ -112,6 +112,13 @@ test('a signed publication timeout uses the account retry hint',async()=>{
  assert.equal(response.headers.get('retry-after'),'1');
  assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
 });
+test('an old-style upload request is refused by name where storage only signs links',async()=>{
+ app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,signedUploadsOnly:true}} as Parameters<typeof createAccountApp>[0]);
+ const before=(await db.pool.query('SELECT count(*)::int n FROM backup_captures')).rows[0].n;
+ const refused=await request('backup-reserve',proof('backup-reserve'));
+ assert.equal(refused.status,400);assert.deepEqual(await refused.json(),{error:'invalid_metadata'});
+ assert.equal((await db.pool.query('SELECT count(*)::int n FROM backup_captures')).rows[0].n,before);
+});
 test('configured captures require an issuer at app creation',()=>{
  assert.throws(()=>createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),captures:captureOptions}),/^Error: backup.installation_issuer_required$/);
 });

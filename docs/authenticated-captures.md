@@ -12,19 +12,33 @@ email, rate-limit and installation-issuer settings, plus these, named as for the
 backup worker: `CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
 `CLOUD_BACKUP_ACCESS_KEY`, `CLOUD_BACKUP_SECRET_KEY` and optional
 `CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`. The master key is the same for
-both. On Amazon the access key is not: the worker's cannot store copies, so give the server
-one with [its own rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage).
+both. On Amazon the storage key is not.
 
-Set `CLOUD_BACKUP_AUTHORITY` to a JSON object with `issuer`, `audience`, `keyId`,
-`privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`, `stream` and
-`restore` role names. Configure that issuer's public JWKS and matching scoped policies
+In Amazon's cluster leave out the access key, the secret key and the session token: at
+`https://s3.<region>.amazonaws.com` each program then uses the role it runs under, the server's with
+[its rights](aws-infrastructure.md#what-the-account-server-may-do-in-storage) and the worker's with
+[other ones](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage). On a machine without such roles give
+each program a key of its own: the worker's cannot store copies. Half a key, an empty
+access or secret key, an empty session token without a key, any other address under `amazonaws.com` or
+`amazonaws.com.cn`, or no key at any other storage stops the start. If the server finds no role, it starts and logs
+`Account server could not sign in to Amazon for backup storage`. Until it can sign in, every upload, download and
+restore fails.
+
+`CLOUD_BACKUP_AUTHORITY` says how the server gets a key for a restore. On Amazon it is only
+`{"restoreRole":"arn:aws:iam::<account>:role/waitron-es-<cell>-restore"}`. For any other storage, set it to a JSON
+object with `issuer`, `audience`, `keyId`, `privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`,
+`stream` and `restore` role names. The server refuses to start with the wrong form or with both.
+
+For imitation storage, configure that issuer's public JWKS and matching scoped policies
 in your local storage provider. Treat this setting as a secret. The executable
 [local proof](local-backups.md) creates the disposable issuer/provider configuration
 for you; this does not configure an AWS account.
 
 Run `pnpm account:serve`. With no backup settings, capture endpoints return 503.
-Partial settings fail startup. Cloud pins object access, upload signing and token
-exchange to the operator's configured storage endpoint and region.
+Partial settings fail startup. Cloud pins object access and upload signing to the
+operator's configured storage endpoint and region. It asks for restore keys at the same
+endpoint, but on Amazon at the region's own address for them, such as
+`sts.eu-south-2.amazonaws.com`.
 
 For a customer-shaped local rehearsal, run both the account server and
 `packages/backups/src/worker-cli.ts` with `NODE_ENV=production` and the existing
@@ -46,8 +60,9 @@ does not supply backup settings. Use the server’s own environment, including
 `DATABASE_URL` and the same backup master key.
 
 The [Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable)
-makes one shared pair of snapshot buckets, but Cloud needs a pair for each venue. A bucket you make by hand gets
-nothing from that set-up. Before a real venue uses one, check that:
+makes one pair of snapshot buckets, and all venues are to share it. For now Cloud's database refuses a bucket that
+another venue already has. A bucket you make by hand gets nothing from that set-up. Before a real venue uses one,
+check that:
 
 - the bucket in Spain and a matching one in Paris both keep versions, block public access, refuse
   insecure connections and other Amazon accounts, and are encrypted, with S3 Bucket Key off: the worker's right to
@@ -55,11 +70,11 @@ nothing from that set-up. Before a real venue uses one, check that:
   such a right does not work (`BucketKeyEnabled` must not be `true`);
 - one enabled rule copies all of `snapshots/` to Paris, files encrypted with a KMS key included
   (`SseKmsEncryptedObjects`), and its metrics are on;
-- an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the shared pair;
+- an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the pair it makes;
 - no rule in either bucket deletes a finished file because of its age;
-- the backup worker's key has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both;
-- the account server's key has [its rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage) in
-  Spain. The set-up does not make them.
+- the backup worker has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both;
+- the account server and its restore role have [theirs](aws-infrastructure.md#what-the-account-server-may-do-in-storage)
+  in Spain. The set-up gives all of these rights only for the pair it makes.
 
 These `aws s3api` commands show a bucket's settings, each with `--bucket` and `--region`: `get-bucket-versioning`,
 `get-public-access-block`, `get-bucket-policy`, `get-bucket-encryption`, `get-bucket-lifecycle-configuration` and, in
@@ -101,9 +116,9 @@ could destroy every venue's Cloud copies.
 
 Give the worker the second place's address with `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
 Amazon's own copy rule on the first storage says which storage there holds the copies: one enabled rule for
-all of `snapshots/`. The worker uses the same key in both places. If a setting or the rule is missing, or the
+all of `snapshots/`. The worker uses the same key, or the same role, in both places. If a setting or the rule is missing, or the
 rule is off or covers only some copies, the worker still checks copies but deletes none of them. A rule that names
-the wrong storage does not stop it: see below. If the key may delete versions only in the second place,
+the wrong storage does not stop it: see below. If that key or role may delete versions only in the second place,
 one copy per venue loses its second file and waits, half deleted. Storage in the region `local` has one place. A
 worker with only the ordinary delete right deletes nothing.
 
@@ -143,8 +158,8 @@ The daily email gives the reason when copies wait:
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
-| `storage_refused` | The worker's key lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
-| `operation_failed` | A storage place or the database did not answer, or failed. |
+| `storage_refused` | Amazon refused to sign the worker in under its role, or the worker's key or role lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
+| `operation_failed` | A storage place or the database did not answer, or failed, or the worker has no key in its settings and found no role to sign in with. |
 | empty, or no such job | No clean-up has finished for a day. Check that the worker is running. |
 
 ```sh
@@ -211,8 +226,8 @@ These rules are proved locally with imitation storage (`packages/backups/test/or
 
 This is a live step that nobody has run: the owner approves it first. Keep this order.
 
-1. Give the backup worker [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) on each venue's own
-   pair of buckets, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
+1. Give the backup worker [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) on every pair of
+   buckets in use, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
 2. If the release also brings migration 135, first
    [stop the account server and the email worker](test-cloud.md#upgrade-the-shared-test-cloud-image): step 4 runs both
    migrations. Then [back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
@@ -337,7 +352,11 @@ archive and treat HTTP 412 as an existing upload to check through publication.
 Keep the URL in memory and out of logs. Cloud rechecks the installation's
 permission and storage destination before it returns the URL. The URL uses
 Cloud's existing storage identity, so the reserve does not need to mint a
-temporary storage session.
+temporary storage session. When Cloud signs in to Amazon under a role, the URL can end before its
+usual 15 minutes, with the role's key, but Cloud replaces a key with less than five minutes left before it signs.
+`expiresAt` gives the true end. Cloud cannot know the end of a key set with `CLOUD_BACKUP_SESSION_TOKEN`.
+
+On Amazon this is the only way to upload: a `{}` reserve returns HTTP 400 `invalid_metadata`.
 
 Older Cloud releases and the HTTPS upload proxy return HTTP 400
 `invalid_metadata` for this opt-in. A box can retry with `{}` on that response.

@@ -8,11 +8,15 @@ import { Readable } from "node:stream";
 import { S3Client } from "@aws-sdk/client-s3";
 import { bufferObject } from "../src/object-transfer.ts";
 import { workerObjects } from "../src/worker-config.ts";
+import { CleanupObjects } from "../src/destroy.ts";
 import {
   BackupObjects,
+  RestoreRole,
   StorageAuthority,
   validateLocation,
+  type StorageCredentials,
 } from "../src/storage.ts";
+import { amazon, arn, attempts, everythingRefused, storageKey, upload, withAwsSettings } from "./fixtures/amazon.ts";
 
 const location = {
     endpoint: "https://storage.test",
@@ -442,4 +446,158 @@ test("SSE-C staged writes still require provider encryption confirmation", async
       objects.close();
     }
   });
+});
+
+const bucket = "waitron-es-snapshot-test",
+  one = "snapshots/one",
+  serverKey = { accessKeyId: "SERVER", secretAccessKey: "secret" };
+/** As the worker settings make it: the sign-in of the role the program runs under. */
+const ownSignIn = () => new S3Client({ region: "eu-south-2" }).config.credentials;
+async function onAmazon(
+  t: { after(run: () => Promise<void>): void },
+) {
+  const fake = await amazon();
+  t.after(() => fake.close());
+  const rights = [
+    { Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: `arn:aws:s3:::${bucket}/*` },
+    { Effect: "Allow", Action: ["s3:ListBucket"], Resource: `arn:aws:s3:::${bucket}*` },
+    { Effect: "Allow", Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: storageKey },
+  ];
+  fake.roles.set("server", { trust: { subject: "system:serviceaccount:cloud:api" }, rights });
+  // As wide as the server's own, so that only the rule sent with each request can narrow the key.
+  fake.roles.set("restore", { trust: { principal: arn("server") }, rights });
+  fake.keys.set("SERVER", { role: "server", ends: Infinity });
+  for (const key of [one, "snapshots/two"]) fake.files.set(`${bucket}/${key}`, Buffer.from(`copy ${key}`));
+  const place = { endpoint: fake.endpoint, region: "eu-south-2", bucket };
+  return {
+    fake,
+    place,
+    ownRole: fake.signInAs("server", "system:serviceaccount:cloud:api"),
+    restore: (credentials: StorageCredentials | undefined, settings: Record<string, string> = {}) =>
+      withAwsSettings({ AWS_ENDPOINT_URL_STS: fake.endpoint, ...settings }, () =>
+        new RestoreRole(arn("restore"), credentials ?? ownSignIn()).grant(place, { kind: "restore", bucket, scope: one }, fake.ca)),
+  };
+}
+const onlyTheNamedFile = { ...everythingRefused, "read copy one": "yes" };
+
+test("a restore key on Amazon lasts 15 minutes and reads the one file it names", async (t) => {
+  const { fake, restore } = await onAmazon(t);
+  const { credentials, expiresAt } = await restore(serverKey);
+  assert.deepEqual(await attempts(fake, credentials, bucket), onlyTheNamedFile);
+  assert(Math.abs(Date.parse(expiresAt) - Date.now() - 900_000) < 5000);
+  assert.deepEqual(fake.asked.map(({ action, role, seconds }) => ({ action, role, seconds })), [{ action: "AssumeRole", role: "restore", seconds: 900 }]);
+  const file = `arn:aws:s3:::${bucket}/${one}`;
+  assert.deepEqual(JSON.parse(fake.asked[0]!.policy!).Statement, [
+    { Effect: "Allow", Action: "s3:GetObject", Resource: file },
+    { Effect: "Allow", Action: "kms:Decrypt", Resource: "*", Condition: { StringEquals: { "kms:EncryptionContext:aws:s3:arn": file } } },
+  ]);
+  // The same role without that rule reaches everything: the refusals above come from the rule.
+  fake.keys.set("WIDE", { role: "restore", ends: Infinity });
+  assert.equal((await attempts(fake, { accessKeyId: "WIDE", secretAccessKey: "s" }, bucket))["read copy two"], "yes");
+});
+
+test("a restore key on Amazon is for finished copies in the named place only", async () => {
+  const role = new RestoreRole(arn("restore"), serverKey);
+  for (const scope of [
+    { kind: "capture", bucket: location.bucket, scope: "incoming/a" },
+    { kind: "stream", bucket: location.bucket, scope: "streams/a/" },
+    { kind: "restore", bucket: "venue-two", scope: one },
+    { kind: "restore", bucket: location.bucket, scope: "snapshots/*" },
+  ] as const)
+    await assert.rejects(role.grant(location, scope), { message: "backup.storage_scope" });
+});
+
+test("a restore key passes with Amazon's clock 5 seconds ahead and is refused at 2 minutes", async (t) => {
+  const { fake, restore } = await onAmazon(t);
+  fake.ahead = 5000;
+  await restore(serverKey);
+  for (const wrong of [120_000, -901_000]) {
+    fake.ahead = wrong;
+    await assert.rejects(restore(serverKey), { message: "backup.storage_grant" });
+  }
+});
+
+test("with no key in the settings the role the program runs under signs every request", async (t) => {
+  const { fake, place, ownRole, restore } = await onAmazon(t);
+  await withAwsSettings(ownRole, async () => {
+    const own = ownSignIn();
+    const objects = new BackupObjects(place, own, fake.ca);
+    const cleanup = new CleanupObjects(place, "none", own, fake.ca);
+    try {
+      assert.equal((await objects.read(one)).toString(), `copy ${one}`);
+      await cleanup.look(one).catch(() => {});
+    } finally {
+      objects.close();
+      cleanup.close();
+    }
+  });
+  assert.deepEqual(fake.asked.map(({ action, role }) => `${action} ${role}`), ["AssumeRoleWithWebIdentity server"]);
+  assert(fake.calls.length > 1 && fake.calls.every((call) => call.startsWith("server ")));
+  assert.deepEqual(await attempts(fake, (await restore(undefined, ownRole)).credentials, bucket), onlyTheNamedFile);
+});
+
+test("an upload link names its true end, and a key about to end is replaced first", async (t) => {
+  const { fake, place, ownRole } = await onAmazon(t);
+  const bytes = Buffer.from("hi");
+  const seconds = (link: { expiresAt: string }) => (Date.parse(link.expiresAt) - Date.now()) / 1000;
+  const signedWith = (link: { uploadUrl: string }) => new URL(link.uploadUrl).searchParams.get("X-Amz-Credential")!.split("/")[0];
+  /** Storage whose role key, already fetched, lasts this long. */
+  const holding = async (life: number) => {
+    fake.life = life;
+    fake.asked.length = 0;
+    const credentials = ownSignIn();
+    await credentials();
+    const objects = new BackupObjects(place, credentials, fake.ca);
+    t.after(async () => objects.close());
+    return { sign: () => objects.signCaptureUpload("incoming/a") };
+  };
+  await withAwsSettings(ownRole, async () => {
+    const whole = seconds(await (await holding(3600)).sign());
+    assert(whole > 890 && whole <= 900);
+    const { sign } = await holding(420);
+    await sign();
+    const short = await sign();
+    assert(seconds(short) > 410 && seconds(short) <= 420);
+    assert.equal(fake.asked.length, 1);
+    assert.equal(await upload(short.uploadUrl, bytes, fake.ca), 200);
+    const endKeys = () => { for (const key of fake.keys.values()) key.ends = Date.now() - 1; };
+    // Storage judges the link when the upload begins, however long the bytes then take.
+    fake.files.clear();
+    fake.onArrival = endKeys;
+    assert.equal(await upload(short.uploadUrl, bytes, fake.ca), 200);
+    fake.onArrival = undefined;
+    assert.equal(await upload(short.uploadUrl, bytes, fake.ca), 400);
+
+    const ending = await holding(240);
+    const old = [...fake.keys.keys()].at(-1);
+    fake.life = 3600;
+    const links = await Promise.all([ending.sign(), ending.sign(), ending.sign()]);
+    for (const link of links) {
+      assert(seconds(link) > 890 && seconds(link) <= 900);
+      assert.notEqual(signedWith(link), old);
+    }
+    // The first key, the library's own replacement in the background, and one that all three links wait for.
+    assert.equal(fake.asked.length, 3);
+
+    const stranded = await holding(240);
+    fake.roles.delete("server");
+    await assert.rejects(stranded.sign(), { name: "AccessDenied" });
+  });
+});
+
+test("a fixed key from the settings signs links without asking for another", async (t) => {
+  const { fake, place } = await onAmazon(t);
+  const objects = new BackupObjects(place, { ...serverKey, sessionToken: "token" }, fake.ca);
+  t.after(async () => objects.close());
+  await withAwsSettings({ AWS_ENDPOINT_URL_STS: fake.endpoint }, async () => {
+    const { uploadUrl } = await objects.signCaptureUpload("incoming/a");
+    assert.match(uploadUrl, /X-Amz-Credential=SERVER%2F/);
+  });
+  assert.deepEqual(fake.asked, []);
+});
+
+test("an ended key is refused a restore key", async (t) => {
+  const { fake, restore } = await onAmazon(t);
+  fake.keys.set("SERVER", { role: "server", ends: Date.now() - 1 });
+  await assert.rejects(restore(serverKey), { name: "ExpiredToken" });
 });
