@@ -96,7 +96,20 @@ waiting ten seconds each make at most 518,400 such waits in 30 days
 Work outside the checkout with `umask 077`. Use the Paris file's exact topic and
 reserved queue names. Use [the document template](../../packages/registration/test/fixtures/ses-feedback-policy.ts)
 for `documents.json`, the normalized bundle in the [offline check](../../docs/ses-feedback-qualification.md).
-Replace all sample values with your private bindings. Keep the pilot sending restrictions.
+From the checkout, set `PRIVATE` to an absolute private folder outside it, then run
+
+```sh
+umask 077
+node --input-type=module -e '
+  import {feedbackPolicyFixture} from "./packages/registration/test/fixtures/ses-feedback-policy.ts";
+  console.log(JSON.stringify(feedbackPolicyFixture("eu-west-3").documents, null, 2));
+' > "$PRIVATE/documents.json"
+cd "$PRIVATE"
+```
+
+Replace all sample values with your private bindings, including revision, identities,
+resource names and account numbers throughout. For a future venue release include
+the venue identity in the sender resources too. Keep the pilot sending restrictions.
 The template describes future permissions. Do not apply its sending policy to the pilot.
 
 Choose a new reader role without a path. Set `HOST_ROLE` to the machine role's full
@@ -113,10 +126,15 @@ jq -n --arg host "$HOST_ROLE" '{Version:"2012-10-17",Statement:[{Effect:"Allow",
   Principal:{AWS:$host},Action:"sts:AssumeRole"}]}' > trust.json
 jq '.key.Policy' documents.json > key.json
 aws iam create-role --role-name "$READER" --assume-role-policy-document file://trust.json
+```
+
+Switch to the key administrator in the same account and region for this command.
+
+```sh
 aws kms create-key --policy file://key.json --query KeyMetadata.Arn --output text
 ```
 
-Put the returned key name in `key.Arn`, both `KmsMasterKeyId` fields and the reader's
+Switch back to the provisioning role. Put the returned key name in `key.Arn`, both `KmsMasterKeyId` fields and the reader's
 decrypt statement. Our proposal is five receives before moving a message aside
 (`queue.RedrivePolicy.maxReceiveCount`). From the repository root check your private
 files offline with Node 26. Set `SETTINGS` and `BUNDLE` to their absolute paths.
@@ -149,11 +167,22 @@ aws sns subscribe --topic-arn "$(jq -r .subscription.TopicArn documents.json)" -
   --notification-endpoint "$(jq -r .subscription.Endpoint documents.json)" --attributes RawMessageDelivery=false
 ```
 
+Five failed receives at [60 seconds each](../../packages/registration/src/ses-feedback-queue.ts)
+can sideline a valid notice in about five minutes during a database outage. Monitor
+both queues continuously. The [default retention](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html)
+is four days [from the original enqueue time](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html)
+for these standard queues. On any failure queue entry, investigate immediately and
+fix the cause before a separately authorised replay. The reader has no permission to
+move messages. Qualify recovery before relying on it.
+
 ### Start and check the reader
 
 Mount this private [role profile](https://docs.aws.amazon.com/sdkref/latest/guide/feature-assume-role-credentials.html)
-read-only. Check from the container that it can obtain and renew short-lived credentials
-from the machine role. Keep the sending password out of the file.
+read-only. An empty file can leave the reader using the machine role directly.
+Keep direct queue and decryption permissions off the machine role. A metadata
+[hop limit of one](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html)
+can prevent a container reaching credentials. Before changing it, assess which other
+containers could then use the machine role. Keep the sending password out of the file.
 
 ```ini
 [profile feedback]
@@ -166,6 +195,9 @@ Set `CLOUD_SES_READER_PROFILE_FILE` to its absolute host path. Keep the sender's
 `CLOUD_SES_SETTINGS_FILE` and recipient keys. For restaurant mail set
 `CLOUD_OPERATOR_ACCOUNT_ID` to the verified operator account and
 `CLOUD_PAID_MAIL_COMPLAINT_MINIMUM=2` (two complaints is our proposal).
+The [pause and both notices](../../docs/transactional-email-relay-contract.md#handle-a-paid-venue-pause)
+apply only to practice restaurants, with a floor of two complaints even if you set one.
+Live addresses can be blocked and failed sends listed without pausing the restaurant.
 Keep **all** active profiles in `COMPOSE_PROFILES=email,feedback` (add `,menu` if used).
 Omit explicit profile flags on later commands, including updates and shutdown.
 Stop the reader alongside the worker before a database upgrade.
@@ -173,12 +205,21 @@ Stop the reader alongside the worker before a database upgrade.
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 compose config --quiet
+compose run --rm --no-deps -T -w /app/packages/backups feedback node --input-type=module -e '
+  import {STSClient, GetCallerIdentityCommand} from "@aws-sdk/client-sts";
+  const client = new STSClient({region:"eu-west-3"});
+  console.log((await client.send(new GetCallerIdentityCommand({}))).Arn);'
+```
+
+Check the assumed role privately. Stop if it differs from the reader role. Then run
+
+```sh
 compose up -d email-worker feedback
 compose logs --tail 5 feedback
 aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names All
 ```
 
-Check repeated polls (`lastPollAgeMs` below 35000 and no failure), a new commit
+Check continued polling beyond the first role session. Check repeated polls (`lastPollAgeMs` below 35000 and no failure), a new commit
 after an authorised account delivery and an empty failure queue. Without a trusted
 health sample the reader reports `stale` even while polling. Keep the mailbox until
 you have independently qualified delivery, blocking, replay and alerts and the owner
@@ -376,6 +417,12 @@ Update every email worker, and check that no old one still runs, before you set 
 update the account service. `docker ps --filter label=com.docker.compose.service=email-worker` lists the
 ones on this machine, including those of another Compose project.
 A worker left from the previous version can give up on a report or an email to the operator after about 45 minutes, with no alert.
+
+If feedback is enabled, use `compose stop feedback account email-worker` and
+`compose up -d --wait --wait-timeout 90 email-worker feedback` in place of the two
+email-only commands below. Keep all profiles in the settings file. When changing
+the operator account recreate all three services together with
+`compose up -d account email-worker feedback`.
 
 Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker`, then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 

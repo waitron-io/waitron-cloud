@@ -34,10 +34,11 @@ Keep the retained email, rate, factor, pairing, issuer and mail recipient keys i
 PostgreSQL does not recreate those keys from the dump. If both projects use the
 same host and one-host network, take the source project down before starting the
 replacement. Run `source_cloud down` to release the port and network and keep
-the source volume for investigation. If the source runs the email worker or the
-guest menu, use `source_cloud --profile email --profile menu down`, because a plain
-`down` can leave them and the network running. Delete `COMPOSE_PROFILES` from
-`TARGET_ENV` and leave both profiles off the replacement until it takes live
+the source volume for investigation. If the source runs the email worker, feedback
+reader or guest menu, use `source_cloud --profile email --profile menu --profile feedback down`
+so no reader keeps consuming notices against the old database. Stop the old reader
+even when the replacement uses another host. Delete `COMPOSE_PROFILES` from
+`TARGET_ENV` and leave all optional profiles off the replacement until it takes live
 traffic. The email worker would send any unexpired email still waiting in the
 restored queue, including email the source sent after the backup. The menu worker
 would write live DNS records.

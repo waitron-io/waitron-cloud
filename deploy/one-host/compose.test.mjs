@@ -277,6 +277,8 @@ test('feedback opts in separately and shares recipient settings without the send
   assert.ok(reader);
   assert.deepEqual(reader.command, ['node', 'deploy/local-stack/schema-consumer.mjs', 'packages/registration/src/ses-feedback-cli.ts']);
   const env = reader.environment;
+  assert.equal(env.AWS_PROFILE, 'feedback');
+  assert.equal(reader.stop_grace_period, '25s');
   assert.equal(env.CLOUD_SES_FEEDBACK_CONSUMER, 'enabled');
   assert.equal(env.CLOUD_OPERATOR_ACCOUNT_ID, 'operator');
   assert.equal(env.CLOUD_PAID_MAIL_COMPLAINT_MINIMUM, '3');

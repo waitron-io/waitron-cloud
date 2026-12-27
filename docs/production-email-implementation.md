@@ -313,7 +313,7 @@ Task 6's standalone consumer uses qualified configuration, commits before queue
 deletion and retains exact replays of stored binding conflicts for redrive.
 Its opt-in command and bounded shutdown are described in the
 [registration guide](../packages/registration/README.md#apply-parsed-feedback-without-changing-sending-state).
-Normal services do not start it, and its default policy, `spainCountryPolicy`, refuses these flows.
+The optional reader checks the Paris fingerprint through `spainAccountMailPolicy`.
 
 Late feedback keeps its original recipient across later policy and configuration
 revisions when country, provider account, region, purpose and configuration set
