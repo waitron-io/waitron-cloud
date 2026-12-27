@@ -444,18 +444,19 @@ When separately enabled for the Stockholm trial, the scoped `--test-venue`
 feedback reader saves the test venue’s pause in the same database transaction
 as the feedback, before it acknowledges the queue message.
 
-The standard feedback reader needs an encrypted outbox and an operator account to read restaurant
-mail. A pause then queues notices for the venue owner and that operator. The email worker sends
-them to the local test inbox or through Amazon, but refuses both in the one-mailbox Amazon trial.
-It checks that the notice describes the latest pause and the recipient still qualifies.
+When its settings file includes restaurant mail, the standard feedback reader needs an encrypted
+outbox and an operator account. A pause then queues notices for the venue owner and that operator,
+if their accounts are active and their addresses verified. The email worker sends them through the
+mail service it uses: the local test inbox, an ordinary relay or Amazon. In the one-mailbox Amazon
+trial it sends neither. Just before sending, it checks that the notice describes the latest pause and the recipient still qualifies.
 If the pause has already been lifted, the notice still tells the recipient it occurred.
 
 In the test operator console, open the venue and choose **Resume paid mail**.
 Verify your sign-in if prompted. The request names the exact pause and
 returns HTTP 409 if that pause has changed. Production refuses that page, so there the operator
 ends a pause with [one command](../deploy/one-host/README.md#end-a-restaurants-pause).
-Both box and operator resumes record the actor, venue and pause ID in the security audit. The Waitron
-controls, live Amazon qualification and a notice sent through real Amazon remain open.
+Both box and operator resumes record the actor, venue and pause ID in the security audit. Using
+Waitron's pause controls on a live box, live Amazon qualification and a notice sent through real Amazon remain open.
 
 <a id="full-reports-and-invoices"></a>
 
@@ -999,6 +1000,8 @@ restaurant's box hears `grant: null`. Its new emails, exact retries, status and 
 requests get `403 grant_unavailable`, and the worker cancels a waiting email when it reaches
 it. The stop waits for a submission or handoff in progress. It outlives a replaced box and
 going live, and resuming does not bring a cancelled email back. An unknown venue ID fails.
+`--resume-venue` ends only this stop. To end a [pause after returned mail](#handle-a-paid-venue-pause),
+use [`--resume-paused`](../deploy/one-host/README.md#end-a-restaurants-pause).
 
 The rest of this section describes the main switch.
 

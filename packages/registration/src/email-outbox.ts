@@ -384,7 +384,7 @@ export class EmailWorker {
     const pilot=this.#sesRecipient;
     const signingNotice=claim.kind==='venue_signing_lost',pauseNotice=claim.kind==='paid_mail_pause';
     const trialReminder=claim.kind==='billing_trial_reminder';
-    // The one-mailbox trial sends neither notice. The reminder never leaves through Amazon.
+    // The one-mailbox trial sends no pause notice. The trial reminder never leaves through Amazon.
     if((pauseNotice&&(pilot||!this.#mailer.sendPaidMailPause))
       ||(trialReminder&&(this.#ses||!this.#mailer.sendBillingTrialReminder))){
       await this.#fail(claim,'delivery_configuration',false);

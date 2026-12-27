@@ -60,9 +60,10 @@ export class RelayControl {
     return transaction(this.#pool, async client => {
       await lockPaidMailPause(client, venueId);
       const pause = await readPaidMailPause(client, venueId);
-      if (!pause) return messageError('relay_unavailable');
-      const {rows: [venue]} = await client.query<{organisation_id: string}>('SELECT organisation_id FROM venues WHERE id=$1', [venueId]);
-      await resumePaidMail(client, venueId, pause.pauseId, {organisationId: venue!.organisation_id, kind: 'platform_account', id: operatorAccountId});
+      const {rows: [venue]} = await client.query<{organisation_id: string}>(`SELECT v.organisation_id FROM venues v
+        JOIN cloud_accounts a ON a.id=$2 AND a.disabled_at IS NULL WHERE v.id=$1`, [venueId, operatorAccountId]);
+      if (!pause || !venue || !await resumePaidMail(client, venueId, pause.pauseId,
+        {organisationId: venue.organisation_id, kind: 'platform_account', id: operatorAccountId})) messageError('relay_unavailable');
       return {venueId, paused: false};
     });
   }

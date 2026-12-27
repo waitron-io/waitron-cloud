@@ -18,7 +18,8 @@ requirements separately.
 - customer replacement approvals
 - temporary support grant approvals and early revocations
 - successful database actions protected by a temporary support grant
-- venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
+- venue views, address suggestion changes and moderation in the LAN action demo
+- the end of a restaurant's email pause, by its box, the test console or the operator's command
 - verified owner email displays and staff report listings in the LAN action demo
 - staff report and diagnostic reads through the report command
 - refusals for venue views and the protected changes listed below

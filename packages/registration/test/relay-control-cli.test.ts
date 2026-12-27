@@ -229,28 +229,51 @@ test('an unknown restaurant is refused without a change', async () => {
   assert.deepEqual((await f.pool.query('SELECT * FROM venues ORDER BY id')).rows, before);
 });
 test('only the operator’s command ends a second pause', async () => {
-  const operator = randomUUID(), withNumber = {CLOUD_OPERATOR_ACCOUNT_ID: operator};
-  const [box, other, free] = [await f.venue(undefined, true), await f.venue(undefined, true), await f.venue(undefined, true)];
+  // Each starts with a letter, so its uppercase form is always different text.
+  const operator = `a${randomUUID().slice(1)}`, other = `b${randomUUID().slice(1)}`, withNumber = {CLOUD_OPERATOR_ACCOUNT_ID: operator};
+  const [box, free] = [await f.venue(undefined, true), await f.venue(undefined, true)];
+  await f.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [operator]);
+  await f.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1', [free.account]);
+  await f.pool.query(`INSERT INTO venues(id,organisation_id,legal_business_id,environment)
+    SELECT $1,organisation_id,legal_business_id,environment FROM venues WHERE id=$2`, [other, free.grant.venueId]);
   const pauseId = randomUUID(), {venueId} = box.grant;
   await f.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
-    VALUES($1,$2,clock_timestamp(),'complaint',true),($3,$4,clock_timestamp(),'complaint',true)`, [venueId, pauseId, other.grant.venueId, randomUUID()]);
+    VALUES($1,$2,clock_timestamp(),'complaint',true),($3,$4,clock_timestamp(),'complaint',true)`, [venueId, pauseId, other, randomUUID()]);
   const open = async () => (await f.pool.query('SELECT venue_id FROM paid_mail_pauses WHERE resumed_at IS NULL ORDER BY venue_id')).rows.map(row => row.venue_id);
-  const both = [venueId, other.grant.venueId].sort();
+  const both = [venueId, other].sort();
   const store = new InstallationStore(f.pool, f.issuer, 'http://localhost', undefined, 'existing', true);
   const ask = async (change = {}) => (await store.execute('configuration', box.proof('configuration', {servicesVersion: 2, ...change}))).emailRelay;
   assert.deepEqual((await ask())?.paidPause, {pauseId, operatorRequired: true});
   await assert.rejects(ask({resumePaidMail: pauseId}), {code: 'permission_denied'});
 
-  for (const CLOUD_OPERATOR_ACCOUNT_ID of [undefined, '', 'not-a-number']) await failure(command(['--resume-paused', venueId], {CLOUD_OPERATOR_ACCOUNT_ID}));
-  for (const args of [[], [free.grant.venueId], [randomUUID()]]) await failure(command(['--resume-paused', ...args], withNumber));
+  for (const args of [[], [free.grant.venueId], [randomUUID()], [other.toUpperCase()]]) await failure(command(['--resume-paused', ...args], withNumber));
+  for (const CLOUD_OPERATOR_ACCOUNT_ID of [undefined, '', 'not-a-number', operator.toUpperCase(), randomUUID(), free.account]) {
+    await failure(command(['--resume-paused', venueId], {CLOUD_OPERATOR_ACCOUNT_ID}));
+  }
   assert.deepEqual(await open(), both, 'a refusal changes nothing');
 
   const child = command(['--resume-paused', venueId], withNumber);
   assert.deepEqual(await child.done, {code: 0, signal: null}, child.error());
   assert.equal(child.output(), `{"venueId":"${venueId}","paused":false}\n`);
-  assert.deepEqual(await open(), [other.grant.venueId]);
+  assert.deepEqual(await open(), [other]);
   assert.equal((await ask())?.paidPause, undefined);
   assert.deepEqual((await f.pool.query(`SELECT venue_id,actor_kind,actor_id,source_id FROM security_audit_events WHERE event_type='venue.paid_mail_resumed'`)).rows,
     [{venue_id: venueId, actor_kind: 'platform_account', actor_id: operator, source_id: pauseId}]);
   await failure(command(['--resume-paused', venueId], withNumber));
+
+  // The box is ending its own pause: uppercase text names the same row but would take a different lock.
+  const ending = await f.pool.connect();
+  try {
+    await ending.query('BEGIN');
+    const {pid} = (await ending.query('SELECT pg_backend_pid() AS pid')).rows[0];
+    await ending.query('UPDATE paid_mail_pauses SET resumed_at=clock_timestamp() WHERE venue_id=$1', [other]);
+    const refused = command(['--resume-paused', other.toUpperCase()], withNumber);
+    await Promise.race([refused.done, waiting('UPDATE paid_mail_pauses', 'transactionid', pid)]);
+    assert.notEqual(refused.process.exitCode, null, 'refused without reaching the pause');
+    await failure(refused);
+    const racing = command(['--resume-paused', other], withNumber);
+    await waiting('UPDATE paid_mail_pauses', 'transactionid', pid);
+    await ending.query('COMMIT');
+    await failure(racing);
+  } finally {await ending.query('ROLLBACK'); ending.release();}
 });

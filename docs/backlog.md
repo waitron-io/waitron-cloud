@@ -405,7 +405,7 @@ implementation or production evidence.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   a real snapshot upload and restore across go-live, the menu switch and a public guest check, and
-  switching on the nightly backup with one real restore from Paris. Once backups and staff email both
+  switching on the nightly backup with one real restore from Paris. Once backups and restaurant email both
   work for a practice box, Waitron's setup can use the sentence "Waitron Cloud can keep backups off the
   box and send the restaurant's emails." **The live portal certificate
   ends on 7 March 2027** unless automatic renewal is switched on. [Every open step](backlog/spain-pilot.md).
