@@ -31,7 +31,7 @@ const scenarios=[
   en:/open until 20 Nov 2099 22:41\..*original link.*close it sooner.*start a new request on the replacement box.*keep the old box stopped/i,
   es:/abierta hasta 20 nov 2099 22:41\..*enlace original.*cerrarla antes.*inicia otra solicitud en el servidor de sustitución.*mantén detenido el servidor anterior/i},
  {action:'approve',status:409,code:'conflict',key:'recoveryConflict',en:/request status.*authorised source/i,es:/estado.*origen autorizado/i},
- {action:'replace',status:400,code:'confirmation_required',key:'recoveryReplacementConfirmation',en:/installation.*old box/i,es:/instalación.*servidor anterior/i},
+ {action:'replace',status:400,code:'confirmation_required',key:'recoveryReplacementConfirmation',en:/Confirm that the old box is switched off for good/i,es:/Confirma que el servidor anterior está apagado para siempre/i},
  {action:'replace',status:409,code:'conflict',key:'recoveryReplacementConflict',en:/replacement details.*request status.*complete.*connection/i,es:/datos.*sustitución.*estado.*completado.*conexión/i},
  {action:'close',status:409,code:'approval_required',key:'recoveryApprovalRequired',en:/not been authorised.*request status.*expire/i,es:/no.*autorizada.*estado.*caduque/i},
 ] as const;
