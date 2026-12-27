@@ -65,12 +65,33 @@ function select(c: RecoveryController, action: Action) {
   if (action === 'replace') c.confirmReplacement = true;
 }
 
+test('Live snapshot reconnection accepts the proposal and recovers a lost completion reply', async t => {
+  const {c, replies, calls} = harness(t);
+  const proposal = {...ready, replacement: {...ready.replacement!, environment: 'production'}};
+  const result = {...completed, replacement: {...completed.replacement!, environment: 'production'}};
+  replies.inspect = {body: proposal};
+  await c.inspect();
+  assert.deepEqual(c.view, proposal);
+  c.confirmReplacement = true;
+  replies.replace = {network: true};
+  replies.inspect = {body: result};
+  await c.replace();
+  assert.deepEqual(c.view, result);
+  assert.equal(c.uncertain, false);
+  assert.equal(c.confirmReplacement, false);
+  assert.deepEqual(calls.map(call => call.action), ['inspect', 'replace', 'inspect']);
+});
+
+const stream = {kind: 'continuous', recoverableAt: '2026-10-28T11:59:00.000Z', sourceNodeId: otherId};
 const malformed = [
   {name: 'unexpected private fields', body: {...ready, secret: 'must-not-be-published'}},
   {name: 'noncanonical expiry', body: {...ready, expiresAt: '2026-10-28'}},
   {name: 'mismatched operation', body: {...ready, operation: {...approved.operation!, id: otherId}}},
   {name: 'mismatched snapshot source', body: {...ready, operation: {...approved.operation!, pointId: otherId}}},
-  {name: 'production replacement', body: {...ready, replacement: {...ready.replacement!, environment: 'production'}}},
+  {name: 'unknown environment', body: {...ready, replacement: {...ready.replacement!, environment: 'staging'}}},
+  {name: 'production continuous replacement', body: {...ready,
+    operation: {...ready.operation!, pointId: null, source: stream},
+    replacement: {...ready.replacement!, pointId: null, source: stream, environment: 'production'}}},
   {name: 'mismatched replacement venue', body: {...ready, replacement: {...ready.replacement!, venueId: otherId}}},
   {name: 'invalid replacement key', body: {...ready, replacement: {...ready.replacement!, publicKey: 'not-a-key'}}},
   {name: 'registration for another venue', body: {...completed, replacement: {...completed.replacement!,
