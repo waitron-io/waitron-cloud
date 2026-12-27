@@ -1,3 +1,4 @@
+import {streamLocation} from './managed-streams.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 export {readRecoveryMachineEnvelope,type RecoveryAction} from './recovery-v2.ts';
 import { createHash, createPublicKey, verify } from "node:crypto";
@@ -508,7 +509,7 @@ export class BackupRecovery {
       // Fix the check used for this copy under the venue lock before a caller can issue storage credentials.
       if(row.selection_open===true)await client.query('UPDATE backup_recoveries SET selection_open=false WHERE id=$1',[id]);
       const operationExpiresAt=row.expires_at.toISOString() as string;
-      if(continuous)return {source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:location(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,recoveryKey:keys.recoveryKey,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
+      if(continuous)return {source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:streamLocation(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,recoveryKey:keys.recoveryKey,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
       return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:location(l),keys,operationExpiresAt};
     });
   }

@@ -79,3 +79,34 @@ test('one sign-in serves the start, every storage place and every restore',async
   assert.deepEqual(fake.asked.map(({action,role})=>`${action} ${role}`),['AssumeRoleWithWebIdentity api','AssumeRole restore','AssumeRole restore']);
  }finally{await fake.close();}
 });
+
+test('only an explicitly configured stream role grants temporary writer and recovery credentials',async()=>{
+ const fake=await imitationAmazon(),streamRole=arn('waitron-es-a-stream');
+ const env={...amazon,...key,CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_CA_FILE:fake.caFile};
+ const open=(authority:object)=>captureRuntime({...env,CLOUD_BACKUP_AUTHORITY:JSON.stringify(authority)})!;
+ try{
+  const off=open({restoreRole});
+  assert.equal(off.options.managedStreams,undefined);
+  off.close();
+  fake.keys.set('operator',{role:'api',ends:Infinity});
+  fake.roles.set('waitron-es-a-stream',{trust:{principal:arn('api')},rights:[]});
+  const runtime=open({restoreRole,streamRole});
+  try{
+   const streams=runtime.options.managedStreams!;
+   const venueId='11111111-2222-3333-4444-555555555555',prefix='streams/'+venueId+'/';
+   const location={endpoint:amazon.CLOUD_BACKUP_ENDPOINT,region:'eu-south-2',bucket:'waitron-es-stream-333333333333-eu-south-2'};
+   await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},async()=>{
+    const writer=await streams.provision({venueId,location,prefix});
+    assert.equal(writer.writerCredentials.sessionToken,'t');
+    const read=streams.reader!;
+    const reader=await read({venueId,location,prefix,reference:writer.readerReference});
+    assert.equal(reader.sessionToken,'t');
+    assert.notEqual(writer.writerCredentials.accessKeyId,reader.accessKeyId);
+    await assert.rejects(streams.provision({venueId,location:{...location,endpoint:'https://other.invalid'},prefix}),/storage_scope/);
+    await assert.rejects(read({venueId,location,prefix:'streams/',reference:writer.readerReference}),/storage_scope/);
+    await assert.rejects(streams.read(writer.readerReference,location,prefix+'base'),/storage_scope/);
+    assert.equal(fake.asked.length,2);
+   });
+  }finally{runtime.close();}
+ }finally{await fake.close();}
+});

@@ -374,3 +374,35 @@ test('fresh signed stream health and ready configuration cannot qualify an archi
  assert.equal((await transaction(db.pool,c=>venuePoints(c,item.venueId)))[0]?.verification,'pending');
  assert.equal((await db.pool.query('SELECT count(*) FROM backup_verification_attempts WHERE point_id=$1',[point])).rows[0].count,'0');
 });
+
+test("renewal returns fresh temporary credentials for the same live copy and checks revocation", async () => {
+  const item = await installed("Temporary"), key = signer(), desired = input(item, key.publicKey);
+  const bucket = "waitron-es-stream-333333333333-eu-south-2";
+  await db.pool.query("UPDATE backup_locations SET bucket=$2,region='eu-south-2',endpoint='https://s3.eu-south-2.amazonaws.com' WHERE venue_id=$1",
+    [item.venueId, bucket.replace("-stream-", "-snapshot-")]);
+  let calls = 0;
+  const streams = new ManagedStreams(db.pool, vault, {
+    ...authority,
+    async provision(request) {
+      assert.equal(request.location.bucket, bucket);
+      const issued = await authority.provision(request);
+      return {...issued, writerCredentials: {...issued.writerCredentials,
+        sessionToken: "session-" + ++calls, expiresAt: new Date(Date.now()+900000).toISOString()}};
+    },
+  });
+  const first = await streams.configure(item.installationId, item.revision, desired);
+  assert.equal(first.bucket.bucket, bucket);
+  assert.equal(first.bucket.sessionToken, "session-1");
+  assert.ok(Date.parse(first.bucket.expiresAt!) > Date.now());
+  const renewed = await streams.configure(item.installationId, item.revision, desired);
+  assert.equal(renewed.bucket.sessionToken, "session-2");
+  assert.equal(renewed.configurationRevision, first.configurationRevision);
+  storePointer(renewed, pointer(item.venueId, desired.sourceNodeId, key.privateKey));
+  assert.equal((await streams.observe(item.installationId, renewed.configurationRevision)).location.bucket, bucket);
+  await db.pool.query("UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1", [item.installationId]);
+  await assert.rejects(streams.configure(item.installationId, item.revision, desired), /backup.conflict/);
+  assert.equal(calls, 2, "stale configuration must not issue another session");
+  await db.pool.query("UPDATE installations SET revoked_at=now() WHERE id=$1", [item.installationId]);
+  await assert.rejects(streams.configure(item.installationId, item.revision, desired), /backup.revoked/);
+  assert.equal(calls, 2);
+});

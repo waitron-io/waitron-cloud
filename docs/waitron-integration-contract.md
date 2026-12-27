@@ -1459,6 +1459,11 @@ Cloud must never choose, hold or hand over a box's own backup key: whoever has i
 and key versions that this contract says Cloud holds or delivers are Cloud's own.
 
 The `backup-stream-configure` reply supplies storage credentials and omits `recoveryKey`.
+For a temporary session the bucket also carries `sessionToken` and `expiresAt` (UTC).
+Repeat the signed configuration request with the original revision, node and signer
+to renew without changing the configured revision. The recovery kit carries its own
+read-only session in the bucket. The local fixed-key client omits both fields.
+
 The box signs the live copy’s pointer with its node key. When the pointer includes
 `recovery`, Cloud checks its signer against the registered public key and checks the
 format of the key number and master key ID. It still accepts older signed pointers

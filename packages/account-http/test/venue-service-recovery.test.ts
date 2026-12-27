@@ -17,7 +17,7 @@ before(async()=>{template=await createVenueServiceTemplate();});
 after(async()=>{await template?.close();});
 
 type Source='snapshot'|'continuous';
-async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='connected'){
+async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='connected',temporary?:{sessionToken:string;expiresAt:string}){
  const db=await database(template.name);
  try{
   const f=await recoveryFixture(db),venueId=f.installed.venueId;
@@ -37,7 +37,7 @@ async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='co
   const authority:ManagedStreamAuthority={
    async provision(){return {writerReference:'writer-one',readerReference:'reader-one',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-writer-secret'}};},
    async read(){return Buffer.from(JSON.stringify({body:pointer,signature:sign(null,Buffer.from(message),pointerKey.privateKey).toString('base64')}));},
-   async reader(input){assert.deepEqual(input,{reference:'reader-one',venueId,location,prefix:`streams/${venueId}/`});calls.reader++;await wait?.();return {accessKeyId:'synthetic-reader',secretAccessKey:'synthetic-reader-secret'};},
+   async reader(input){assert.deepEqual(input,{reference:'reader-one',venueId,location,prefix:`streams/${venueId}/`});calls.reader++;await wait?.();return {accessKeyId:'synthetic-reader',secretAccessKey:'synthetic-reader-secret',...temporary};},
   };
   if(source==='continuous'){
    const streams=new ManagedStreams(db.pool,f.vault,authority,'test-venue-levels');
@@ -137,5 +137,20 @@ for(const source of ['snapshot','continuous'] as const)test(`venue ${source} rec
   assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:'proof_required'});
   assert.deepEqual(f.calls,{grant:source==='snapshot'?1:0,reader:source==='continuous'?1:0});
   assert.deepEqual(await f.state(),f.stateAfterRead(before));
+ }finally{await f.close();}
+});
+
+test('continuous recovery includes temporary reader credentials and refuses expired ones',async()=>{
+ const temporary={sessionToken:'reader-only',expiresAt:new Date(Date.now()+900000).toISOString()};
+ const f=await fixture('continuous',false,'connected',temporary);
+ try{
+  const response=await f.read();
+  assert.equal(response.status,200);
+  const {recoveryKit}=await response.json();
+  const kit=JSON.parse(Buffer.from(recoveryKit.slice('WAITRON-RECOVERY-KIT-2:'.length),'base64url').toString());
+  assert.equal(kit.bucket.sessionToken,temporary.sessionToken);
+  assert.equal(kit.bucket.expiresAt,temporary.expiresAt);
+  temporary.expiresAt=new Date(0).toISOString();
+  assert.equal((await f.read()).status,503);
  }finally{await f.close();}
 });
