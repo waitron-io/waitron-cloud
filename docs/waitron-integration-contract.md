@@ -4510,7 +4510,7 @@ unless its row says who settled it, and the load test settles the rest.
 | --- | --- | --- | --- |
 | Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages, for the read after each press and for asking each second around a payment, about nine more reads each time. If all 60 did that once in the same minute it would make about 1,260 before any page is opened. Past the limit, every read and page from that address gets a 429 until its minute is up, so a guest can wait that long to see that a payment went through |
 | Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each of 60 phones in the same minute. Guests choosing at a table could need about seven each (an estimate), so 240 carries about thirty of them in one minute |
-| Cloud | Collection attempts from one address per gateway | 20 in ten minutes by default (watcher, 23 December 2026) | Limits the unpaid orders one address can place |
+| Cloud | Collection attempts from one address per gateway | 60 in ten minutes by default (watcher, 27 December 2026) | Limits the unpaid orders one address can place |
 | Cloud | Collection price checks from one address | 60 a minute (watcher, 24 December 2026) | The box takes 300 collection checks a minute from everyone together. Without this limit, one address could send 240, or use all 300 with two bursts in one box minute. A guest collecting needs one at most: **Pay** sends the order, which makes the same check. Checks at a table are not counted here: the page sends one when the order is opened and after each change there, and thirty guests choosing at once could need about 210 `POST`s a minute (an estimate) |
 | Cloud | Menu pages, photos and files, from one address | 1,200 a minute (D746) | The ordering page loads the same photos. At 24 requests a guest, about fifty can open it in one minute, so 60 phones opening it in the same minute would go over |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
@@ -4548,13 +4548,17 @@ taken twice, if the new box's copy of the data lacks it. Not tried. Settle it be
 **Known limit:** if an order is refused and the guest never orders again, the waiter does not hear of an allergy typed with it. Accepted for the first venue.
 
 For `POST /_order/api/orders`, the gateway counts orders at dispatch to the box. It exempts a JSON object with a top-level `table` and no
-`collection`. The first dispatch starts the ten minutes. For each address the gateway remembers the first 20 distinct
+`collection`. The first dispatch starts the ten minutes. For each address the gateway remembers the first 60 distinct
 pairs of venue and valid `submissionId` in that window. Repeating one costs nothing against this limit, even when full.
-Missing or invalid IDs count every time, as do retries beyond the 20 remembered pairs if the setting is higher.
+Missing or invalid IDs count every time, as do retries beyond the 60 remembered pairs if the setting is higher.
 All attempts still count towards the 240 sends per minute.
 The gateway logs `gateway.collection_limit_reached` on the first refusal for that address in that period. It tracks
-up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits. Several addresses
-or two bursts either side of a reset can still fill collection slots.
+up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits.
+The gateway cannot tell one person from 60 colleagues sharing an address. One person can send 60 attempts
+every ten minutes and repeat when the count resets. Where the box has room, that can keep about 60 places
+occupied by unpaid orders. Each order holds its place until `payBy` (ten minutes) unless given up earlier,
+and longer if a payment still has no final answer (see [Paying](#paying)). Several addresses or two bursts
+either side of a reset can fill more. **Open risk for the pilot.**
 
 For `POST /_order/api/check`, the gateway counts, also at dispatch, every JSON object with a top-level `collection`, even `null` or beside a
 `table`. Repeats count, and so do malformed ones that the box refuses with a 400 without counting them. Every check

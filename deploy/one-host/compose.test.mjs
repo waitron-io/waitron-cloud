@@ -225,7 +225,7 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   assert.equal(worker.ports, undefined);
   assert.equal(gateway.networks.private.ipv4_address, '10.79.0.4');
   assert.deepEqual(gateway.environment, {NODE_ENV: 'production', GATEWAY_PRODUCTION_GUEST_MENU: '1',
-    GATEWAY_COLLECTION_LIMIT: '20', GATEWAY_CELL_ID: settings.CLOUD_GATEWAY_CELL_ID, GATEWAY_SUBNET: '7',
+    GATEWAY_COLLECTION_LIMIT: '60', GATEWAY_CELL_ID: settings.CLOUD_GATEWAY_CELL_ID, GATEWAY_SUBNET: '7',
     GATEWAY_PROXY_SOURCE: proxy.networks.private.ipv4_address, GATEWAY_TRUST_KEY: '/keys/issuer.pem',
     GATEWAY_BOT_KEY: '/keys/bot.key', GATEWAY_WIREGUARD_KEY: '/keys/wireguard.key'});
   const override = deployment({...settings, COMPOSE_PROFILES: 'menu', CLOUD_GATEWAY_COLLECTION_LIMIT: '7'}).services;

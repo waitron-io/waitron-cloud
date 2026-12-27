@@ -126,7 +126,7 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
-const collectionChecksPerMinute=60,defaultCollectionLimit=20,rememberedSubmissions=20;
+const collectionChecksPerMinute=60,defaultCollectionLimit=60,rememberedSubmissions=defaultCollectionLimit;
 export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
  const production=env.NODE_ENV==='production';
  if(production&&metered)throw new Error('guest_menu_metering_incompatible');
