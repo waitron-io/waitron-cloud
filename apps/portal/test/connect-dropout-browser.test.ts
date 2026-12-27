@@ -157,7 +157,7 @@ for (const where of ['password page of a waiting box', 'password page after an e
     if (unproved) { await openLink(page); await toPassword(page, c); }
     await page.locator(unproved ? 'input[name=email]' : '.connect-email').waitFor();
     await reloadWithoutSession(page);
-    if (unproved) await page.locator('input[name=email]').fill(email);
+    if (unproved) await page.getByLabel(c.email).fill(email);
     const password = page.locator('input[name=password]');
     await password.fill(fixturePassword);
     let send!: () => void;
