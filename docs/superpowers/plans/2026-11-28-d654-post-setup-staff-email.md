@@ -1,6 +1,9 @@
 # D654 Turn on Cloud staff email after setup
 
-On a paired test box, open **System → Email → Enable Cloud staff email**. Approve setup’s staff email consent in your own Cloud session. Back on the box, choose **Check Cloud staff email**. Waitron uses Cloud when the grant is active and your own mail server is blank. [Relay contract](../../transactional-email-relay-contract.md#choose-staff-email-in-test-setup)
+**Update, 26 December 2026.** Every connected box may send email. No level, agreement or
+allowance decides. [The rule](../../transactional-email-relay-contract.md#a-connected-box-may-send)
+
+On a paired test box, open **System → Email → Enable Cloud staff email**. Approve setup’s staff email consent in your own Cloud session. Back on the box, choose **Check Cloud staff email**. Waitron uses Cloud when the grant is active and your own mail server is blank. [Relay contract](../../transactional-email-relay-contract.md#a-connected-box-may-send)
 
 ## Waitron box work in Lane K (A1652)
 

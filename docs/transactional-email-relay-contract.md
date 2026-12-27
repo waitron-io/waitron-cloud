@@ -62,12 +62,17 @@ questions still answer. Each record keeps the account that owned the restaurant 
 took the email. A transfer clears the saved sending and reply addresses.
 
 Going live retires the practice box and creates a live one, so waiting practice emails are
-cancelled. One already handed to the mail server can still arrive.
+cancelled. As with [the main stop](#stop-and-resume-the-local-relay), an email whose handover
+to the mail server has begun can still arrive afterwards. The live box starts without
+practice's [pause](#handle-a-paid-venue-pause) or
+[failure list](#read-paid-delivery-failures-in-test-cloud), and practice emails do not count
+towards a later pause.
 
 Limits:
 
-- A box at a public address, or without HTTPS, hears that email is on, but Cloud refuses its
-  emails until it states an address Cloud can use. So does a box that has stated none.
+- A box hears that email is on even when Cloud holds no usable address for it, but its emails
+  are refused until it states one. An unusable address, such as a public one or one without
+  HTTPS, never replaces [the last usable one](#what-the-box-is-told).
 - A development box connected to Test Cloud sends through it, to the test inbox.
 - A box still being set up may send once it has a pass and has stated its address.
 - The read-only, purging and purged states in `data_lifecycles` do not stop a restaurant's
@@ -323,7 +328,9 @@ On test Cloud, apply migrations 081 and 082, upgrade the email workers, then
 upgrade the HTTP API before the box starts sending these classes. A new alert
 code such as `backup.overdue` or `backup.resumed` needs no migration of its own.
 Apply any that the release brings, then use the same order before a box sends the
-code. The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
+code. A release that brings migration 135 is the exception:
+[stop both first](test-cloud.md#upgrade-the-shared-test-cloud-image).
+The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
 Before rolling workers back, stop sending classes, codes or fields the old workers cannot
 read and let their queued messages finish or cancel them. An older worker can fail
 such a message as `payload_unavailable` after Cloud has accepted it. An
@@ -369,7 +376,8 @@ feedback in the last 31 days, newest first. Each entry contains `messageId`,
 `class`, UTC `failedAt` and `reason` (`hard_bounce`, `complaint` or `provider_suppressed`).
 For several failures with the same message ID in the venue, Cloud returns the latest one.
 `olderCount` counts the additional messages in the window. Replaying a signed request reads
-the current list. A replacement box can read the venue’s recent history.
+the current list. A replacement box can read the venue’s recent history, except across
+[going live](#a-connected-box-may-send).
 Read message status for terminal handoff refusals. The state is `failed` and the
 reason is `recipient_refused` when the reply to the SMTP recipient command
 identifies a permanent problem with that address. Other terminal handoff
@@ -701,7 +709,9 @@ No monthly allowance limits email. With each new email, Cloud writes one row in
 `relay_reservations` and one spent unit for that restaurant and month in
 `billing_allowance_reservations` (`recordMail`), in the same transaction as the queue row.
 A refused email writes neither, and an exact retry adds nothing. Both rows stay whatever
-happens to the email. They recognise a retry and count what was sent.
+happens to the email. They recognise a retry and count what was sent. If the monthly row is
+missing or does not match, Cloud refuses the retry, the status question, the cancel and the
+handoff. Only a staff email accepted before migration 135 may lack it.
 
 What limits email is [counted by the hour](#exercise-shared-admission-bounds): for each
 restaurant, so a replaced box gets no new allowance, and for each recipient across all

@@ -128,7 +128,8 @@ password-reset mail is part of this relay and stops with it.
 To stop, resume or list single restaurants, use `relay:control` with `--stop-venue <venue-id>`,
 `--resume-venue <venue-id>` or `--list`. The
 [relay contract](transactional-email-relay-contract.md#stop-and-resume-the-local-relay) says
-what each does. These need `DATABASE_URL` and are not commands of this input.
+what each does. These need `DATABASE_URL` and are not commands of this input. There is no
+tested way to run these on Amazon Test Cloud yet.
 
 A connected box sends with [nothing to approve](transactional-email-relay-contract.md#a-connected-box-may-send).
 Put input in mode-0600 files or pipe it privately over SSH. A failure prints a fixed error and

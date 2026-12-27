@@ -8,7 +8,7 @@ The cleanup step stopped at a 404 before sending a removal request. The disposab
 
 ## Rehearsal plan
 
-Cloud already supports what Waitron #3965 sends. Cloud #1343 and #1350–#1353 supply installed-box pairing, early registration, same-tab signup and signed staff-email consent. Waitron #3953, #3957, #3960 and #3965 provide the setup screens. The box renews its provisional installation lease and sends `requestId`, `consent: true` and `consentVersion: local-v1` to signed `POST /api/pairing/email-grant` before filing the venue. [Sign-in contract](../../waitron-integration-contract.md#test-box-sign-in-before-the-venue-form) · [Staff email contract](../../transactional-email-relay-contract.md#choose-staff-email-in-test-setup)
+Cloud already supports what Waitron #3965 sends. Cloud #1343 and #1350–#1353 supply installed-box pairing, early registration, same-tab signup and signed staff-email consent. Waitron #3953, #3957, #3960 and #3965 provide the setup screens. The box renews its provisional installation lease and sends `requestId`, `consent: true` and `consentVersion: local-v1` to signed `POST /api/pairing/email-grant` before filing the venue. [Sign-in contract](../../waitron-integration-contract.md#test-box-sign-in-before-the-venue-form) · [Staff email contract](../../transactional-email-relay-contract.md#a-connected-box-may-send)
 
 The owner asked for sign-in or Skip after the administrator and before the venue form on 20 November at 13:49 and 13:54, and confirmed that order on 21 November at 18:01. The watcher recorded the original-tab route on 20 November at 14:16. Waitron #3978 puts Cloud sign-in after Admin in Prepare, and #3969 lets you finish Prepare with Cloud email and the local mail server left blank. Both are on Waitron main.
 

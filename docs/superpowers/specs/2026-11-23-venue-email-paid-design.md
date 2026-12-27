@@ -1,5 +1,8 @@
 # Paid venue email: Cloud sends every email as the venue's own domain
 
+**Update, 26 December 2026.** Every connected box may send email. No level, agreement or
+allowance decides. [The rule](../../transactional-email-relay-contract.md#a-connected-box-may-send)
+
 Design agreed with the owner in the watcher's window on 23 November 2026, building on the direction
 of 21 and 22 November in [venue-email.md](../../backlog/venue-email.md). The owner's words are quoted
 where they decided something; everything else is marked as the designer's call.
