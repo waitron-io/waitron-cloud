@@ -1,6 +1,6 @@
-import {boxEmailMessage, mailLanguage, renderNotice} from '@waitron-io/ui-core/email';
+import {BACKUP_STOPPED_EMAIL_WORDS, boxEmailMessage, mailLanguage, mailWords, renderNotice} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
-import {mailDay, mailDayTime} from './mail-dates.ts';
+import {mailDayTime} from './mail-dates.ts';
 import type {RelayStaffNotice} from './relay-payload.ts';
 
 export const securityChanges = {
@@ -20,14 +20,6 @@ export const builtInRoles = {
   supervisor: {en: 'Supervisor', es: 'Supervisor'},
   manager: {en: 'Manager', es: 'Encargado'},
   admin: {en: 'Admin', es: 'Administrador'},
-} as const;
-
-export const backupPlaces = {
-  folder: {en: 'Backup folder', es: 'Carpeta de copias'},
-  off_box: {en: 'Off-box storage', es: 'Almacenamiento fuera del servidor'},
-  cloud: {en: 'Waitron Cloud', es: 'Waitron Cloud'},
-  spare: {en: 'Copy on the spare box', es: 'Copia en el servidor de reserva'},
-  stream: {en: 'Continuous copy', es: 'Copia continua'},
 } as const;
 
 export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>): {subject: string; text: string; html?: string} {
@@ -79,72 +71,20 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
-type BoxAlertFacts = BoxNotice['facts'];
-type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
-function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
-  const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
-  const lastGood = (date: string) => `${spanish ? 'última copia correcta el' : 'last good backup'} ${day(date)}`;
-  if (facts.code === 'backup.resumed') {
-    const working = facts.working.map(entry => `${name(entry.place)}, ${lastGood(entry.day)}`).join('; ');
-    const failing = facts.failing.map(entry => name(entry.place)).join(', ');
-    return spanish ? [
-      'Una copia de seguridad vuelve a funcionar',
-      `${facts.working.length === 1 ? 'Vuelve' : 'Vuelven'} a funcionar: ${working}.`
-        + (failing && ` ${facts.failing.length === 1 ? 'Sigue' : 'Siguen'} fallando: ${failing}.`),
-    ] : [
-      'A backup is working again',
-      `Working again: ${working}.` + (failing && ` Still failing: ${failing}.`),
-    ];
+function relayBoxNotice({displayName: sender, locale: language, facts}: BoxNotice) {
+  const locale = mailLanguage(language === 'es' ? 'es-ES' : language);
+  if ('backupsUrl' in facts) {
+    const {backupsUrl, ...params} = facts;
+    const message = boxEmailMessage(facts.code, locale, sender, params);
+    const label = mailWords(BACKUP_STOPPED_EMAIL_WORDS, locale).link.slice(0, -1);
+    return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message, action: {label, url: backupsUrl}});
   }
-  const since = spanish ? 'falla al menos desde el' : 'failing since at least';
-  const refused = spanish ? ' Se rechazó el acceso.' : ' Access was refused.';
-  const lines = facts.failing.map(entry => `${name(entry.place)}: `
-    + ('lastGood' in entry ? `${lastGood(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
-    + (entry.refused ? refused : ''));
-  const others = facts.others.map(entry => `${name(entry.place)}, `
-    + ('lastGood' in entry ? lastGood(entry.lastGood) : spanish ? 'al día' : 'up to date')).join('; ');
-  if (others) lines.push(`${spanish ? 'Otras copias' : 'Other backups'}: ${others}.`);
-  const heading = !spanish ? 'Not working:' : facts.failing.length === 1 ? 'No funciona:' : 'No funcionan:';
-  return [
-    spanish ? 'Una copia de seguridad ha dejado de funcionar' : 'A backup has stopped working',
-    [heading, ...lines].join('\n\n'),
-  ];
-}
-
-function relayBoxNotice(body: BoxNotice) {
-  const spanish = body.locale.startsWith('es');
-  const day = (date: string) => mailDay(date, body.locale, 'UTC');
-  const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
-  switch (body.facts.code) {
-    case 'start.unplanned_stop':
-    case 'start.shutdown_upload_stalled':
-    case 'start.selling_unconfirmed':
-    case 'venue.bank_account_changed':
-    case 'storage.space_low':
-    case 'storage.disk_full':
-    case 'backup.archives_deleted':
-    case 'upgrade.rolled_back':
-    case 'backup.run_stopped':
-    case 'clock.corrected':
-    case 'backup.downloaded': {
-      const sender = body.displayName;
-      const language = body.locale;
-      const facts = body.facts;
-      const params = facts.code === 'clock.corrected'
-        ? {...facts, direction: facts.stepMs < 0 ? 'back' : 'forward'}
-        : facts.code === 'backup.archives_deleted'
-          ? {...facts, severalDays: facts.date !== facts.lastDate}
-          : facts;
-      const message = boxEmailMessage(facts.code, mailLanguage(language === 'es' ? 'es-ES' : language), sender, params);
-      return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message});
-    }
-    case 'backup.overdue':
-    case 'backup.resumed':
-      return render(...backupNotice(spanish, body.facts, day));
-    case 'start.shutdown_paused':
-      return spanish
-        ? render('Se pausó el apagado del servidor', `El servidor sigue encendido. Consulta Sistema → Estado del servidor (${body.facts.errorCode}).`)
-        : render('The box shutdown paused', `The box is still running. See System → Box status (${body.facts.errorCode}).`);
-  }
+  const params = facts.code === 'clock.corrected'
+    ? {...facts, direction: facts.stepMs < 0 ? 'back' : 'forward'}
+    : facts.code === 'backup.archives_deleted'
+      ? {...facts, severalDays: facts.date !== facts.lastDate}
+      : facts;
+  const message = boxEmailMessage(facts.code, locale, sender, params);
+  return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message});
 }

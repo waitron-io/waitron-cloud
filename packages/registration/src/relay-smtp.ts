@@ -40,7 +40,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return relayDailyReport(body,link);
  }
  if(body.version===2&&body.class!=='invoice'){
-  const link=relayNoticeLink(body,linkOrigin);
+  relayNoticeLink(body,linkOrigin);
   if(body.class==='attendance_question'||body.class==='monthly_hours_reminder')return relayHours(body);
   if(body.class==='certificate_reminder'){
    const language=body.locale;
@@ -53,10 +53,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   if(notice.html)return notice;
   const {subject,text}=notice;
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  if(!link)return {subject,text,html};
-  const spanish=body.locale.startsWith('es');
-  const label=spanish?'Abre Copias de seguridad':'Open Backups';
-  return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
+  return {subject,text,html};
  }
  if(body.version!==1)throw new Error('relay_unavailable');
  const spanish=body.locale.startsWith('es');

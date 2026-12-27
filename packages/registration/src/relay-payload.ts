@@ -2,7 +2,7 @@ import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {canonicalOrigin} from './management-origin.ts';
-import {backupPlaces, builtInRoles, securityChanges} from './relay-staff-notices.ts';
+import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
  readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';
  readonly retryAfter:number|undefined;
@@ -43,7 +43,8 @@ type ClockFacts = {
   person?: string;
   device?: string;
 };
-type BackupPlace = keyof typeof backupPlaces;
+const backupPlaces = ['folder', 'off_box', 'cloud', 'spare', 'stream'] as const;
+type BackupPlace = typeof backupPlaces[number];
 type BackupFacts = {backupsUrl: string} & (
   | {code: 'backup.overdue';
       failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
@@ -186,7 +187,7 @@ function maskedAccount(value: unknown): boolean {
 /** Each place can appear once in the whole message, so both lists share `seen`. */
 function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<string, unknown>) => boolean): value is unknown[] {
   return Array.isArray(value) && value.every(entry => {
-    if (!object(entry) || typeof entry.place !== 'string' || !Object.hasOwn(backupPlaces, entry.place)
+    if (!object(entry) || typeof entry.place !== 'string' || !backupPlaces.some(place => place === entry.place)
       || seen.has(entry.place)) return false;
     seen.add(entry.place);
     return valid(entry);
@@ -439,13 +440,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
         || value.class === 'certificate_reminder'
-        || value.class === 'box_alert' && object(value.facts)
-          && (value.facts.code === 'backup.downloaded' || value.facts.code === 'backup.run_stopped'
-            || value.facts.code === 'clock.corrected' || value.facts.code === 'storage.space_low'
-            || value.facts.code === 'storage.disk_full' || value.facts.code === 'backup.archives_deleted'
-            || value.facts.code === 'upgrade.rolled_back' || value.facts.code === 'start.unplanned_stop'
-            || value.facts.code === 'start.shutdown_upload_stalled' || value.facts.code === 'start.selling_unconfirmed'
-            || value.facts.code === 'venue.bank_account_changed')
+        || value.class === 'box_alert'
         ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {

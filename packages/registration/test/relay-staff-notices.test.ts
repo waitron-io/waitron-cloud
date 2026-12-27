@@ -497,11 +497,36 @@ for (const [name, facts, english, spanish] of [
       const body = relayBody(JSON.stringify(submitted), true);
       assert.deepEqual(body, submitted);
       assert.equal(paidRelayMessage(body), false);
-      assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
-        subject,
-        text: ['Cafe Norte', ...lines, `${label}: ${backupsUrl}`].join('\n\n') + '\n',
-        html: ['Cafe Norte', ...lines, `<a href="${backupsUrl}">${label}</a>`].map(line => `<p>${line}</p>`).join(''),
-      });
+      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+      assert.equal(mail.subject, 'Cafe Norte: ' + subject.charAt(0).toLowerCase() + subject.slice(1));
+      assert.equal(mail.text, [...lines, `${label}: ${backupsUrl}`].join('\n\n'));
+      assert.ok(mail.html);
+      assert.ok(mail.html.includes('>Cafe Norte</h2>'));
+      assert.ok(mail.html.includes('>' + subject + '</h3>'));
+      assert.ok(mail.html.includes('>' + lines.join('<br><br>') + '</div>'));
+      checkBackupLink(mail.html, backupsUrl, label);
+    }
+  });
+}
+
+function checkBackupLink(html: string | undefined, url: string, label: string) {
+  assert.ok(html);
+  assert.deepEqual(Array.from(html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g), m => [m[1], m[2]]), [[url, label]]);
+}
+
+for (const [locale, stopped, working, label] of [
+  ['ca-ES', 'No funciona:', 'Torna a funcionar:', 'Obre Còpies de seguretat'],
+  ['ca-ES-valencia', 'No funciona:', 'Torna a funcionar:', 'Obri Còpies de seguretat'],
+  ['gl-ES', 'Non funciona:', 'Volve funcionar:', 'Abre Copias de seguridade'],
+] as const) {
+  test('backup status and the verified link use ' + locale, () => {
+    for (const facts of [overdue, resumed]) {
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      const heading = facts === overdue ? stopped : working;
+      assert.ok(mail.text.startsWith(heading));
+      assert.ok(mail.text.endsWith(label + ': ' + backupsUrl));
+      assert.ok(mail.html?.includes(heading));
+      checkBackupLink(mail.html, backupsUrl, label);
     }
   });
 }
@@ -541,8 +566,8 @@ test('backup emails link to Backups at a verified .local address', () => {
   for (const facts of [overdue, resumed]) {
     const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: 'https://waitron.local/backup'}};
     const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
-    assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup\n'), text);
-    assert.ok(html?.endsWith('<p><a href="https://waitron.local/backup">Open Backups</a></p>'), html);
+    assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup'), text);
+    checkBackupLink(html, 'https://waitron.local/backup', 'Open Backups');
   }
 });
 
@@ -556,8 +581,8 @@ test('backup emails link to Backups at the longest verified address', () => {
   for (const facts of [overdue, resumed]) {
     const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: link}};
     const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
-    assert.ok(text.endsWith(`\n\nOpen Backups: ${link}\n`), text);
-    assert.ok(html?.endsWith(`<p><a href="${link}">Open Backups</a></p>`), html);
+    assert.ok(text.endsWith(`\n\nOpen Backups: ${link}`), text);
+    checkBackupLink(html, link, 'Open Backups');
   }
 });
 
@@ -591,7 +616,7 @@ const hours = {class: 'monthly_hours_reminder', facts: {
 const paidAlerts = [
   [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
     /last running at 02\/01\/2026 01:15.*power cut/s, /en marcha fue el 02\/01\/2026 01:15.*corte de luz/s],
-  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
+  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /could not finish checking the final backup.*Box status/s, /comprobación de la última copia de seguridad.*no terminó.*Estado del servidor/s],
   [{code: 'start.shutdown_upload_stalled'}, /final backup upload.*paused shutdown/i, /enviar la última copia.*pausó el apagado/i],
   [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
   [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
@@ -625,15 +650,15 @@ for (const [locale, missing, action] of [
   });
 }
 
-for (const [locale, stop, upload, start, bank] of [
-  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari'],
-  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari'],
-  ['gl-ES', 'detívose sen aviso', 'detívose o envío', 'arrancou sen confirmación', 'cambiouse a conta bancaria'],
+for (const [locale, stop, upload, start, bank, paused] of [
+  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'apagada en pausa'],
+  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'apagada en pausa'],
+  ['gl-ES', 'detívose sen aviso', 'detívose o envío', 'arrancou sen confirmación', 'cambiouse a conta bancaria', 'apagado en pausa'],
 ] as const) {
   test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
     for (const [facts] of paidAlerts) {
-      if (facts.code === 'start.shutdown_paused') continue;
       const phrase = {
+        'start.shutdown_paused': paused,
         'start.unplanned_stop': stop, 'start.shutdown_upload_stalled': upload,
         'start.selling_unconfirmed': start, 'venue.bank_account_changed': bank,
       }[facts.code];
@@ -655,6 +680,10 @@ test('paid notices render their declared facts in both languages', () => {
     for (const [facts, english, spanish] of paidAlerts) {
       const rendered = renderPaid({class: 'box_alert', facts}, locale);
       assert.match(rendered.text, en ? english : spanish);
+      if (facts.code === 'start.shutdown_paused') {
+        assert.match(rendered.html!, en ? english : spanish);
+        for (const part of [rendered.text, rendered.html!]) assert.ok(!part.includes(facts.errorCode));
+      }
       if (facts.code === 'venue.bank_account_changed') {
         assert.match(rendered.text, en ? /\n\nBefore: none\nNow: ES91/ : /\n\nAntes: ninguna\nAhora: ES91/);
         assert.match(rendered.html!, en ? />Now<\/th><td [^>]+>ES91/ : />Ahora<\/th><td [^>]+>ES91/);
