@@ -126,6 +126,7 @@ run "snapshot_worker_and_verifier_permissions" {
     error_message = "SNAPSHOT_ROLES: only the worker destroys named versions, in both snapshot stores, and it can neither store nor use the ordinary delete; the verifier is read-only under snapshots/"
   }
 }
+# packages/backups/test/amazon-rights.test.ts reads the two lists below as text.
 run "account_server_and_restore_role" {
   command = plan
   assert {

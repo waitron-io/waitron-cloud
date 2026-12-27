@@ -40,7 +40,7 @@ resource "aws_iam_role_policy" "runtime" {
       ]]), flatten([for enabled in(each.key == "backup-worker" ? [true] : []) : [
       { Sid = "ListStoredVersions", Effect = "Allow", Action = ["s3:ListBucketVersions"], Resource = [local.source_buckets[1], "arn:aws:s3:::${var.storage_refs.backup_buckets.snapshot}"], Condition = { StringLike = { "s3:prefix" = ["${var.prefixes.snapshot}*", "incoming/*"] } } },
       { Sid = "ReadCopyRule", Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = local.source_buckets[1] },
-      { Sid = "DestroyVersions", Effect = "Allow", Action = ["s3:DeleteObjectVersion"], Resource = [local.source_objects[1], "${local.source_buckets[1]}/incoming/*", local.backup_objects[1]] }
+      { Sid = "DestroyVersions", Effect = "Allow", Action = ["s3:DeleteObjectVersion"], Resource = concat(local.server_objects, [local.backup_objects[1]]) }
       ]]), flatten([for enabled in(each.key == "api" ? [true] : []) : [
       { Sid = "StoreNewFiles", Effect = "Allow", Action = ["s3:PutObject"], Resource = local.server_objects, Condition = { Null = { "s3:if-none-match" = "false" } } },
       { Sid = "ReadFiles", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.server_objects },

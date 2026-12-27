@@ -1,7 +1,7 @@
 import {createPrivateKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {BackupKeyVault} from './keys.ts';
-import {RestoreRole,StorageAuthority,validateLocation,type StorageCredentials} from './storage.ts';
+import {RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
 import {workerObjects} from './worker-config.ts';
 import type {CaptureOptions} from './captures.ts';
 export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;signIn():Promise<unknown>;close():void}|undefined{
@@ -10,18 +10,18 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
  const config=JSON.parse(env.CLOUD_BACKUP_AUTHORITY??'null');
  const ca=env.CLOUD_BACKUP_CA_FILE?readFileSync(env.CLOUD_BACKUP_CA_FILE,'utf8'):undefined;
  const objects=workerObjects(env,ca),clients=new Map<string,ReturnType<typeof objects.objects>>();
- const authority=new URL(env.CLOUD_BACKUP_ENDPOINT!).hostname.endsWith('.amazonaws.com')?roleAuthority(config,objects.credentials):tokenAuthority(config);
+ const authority=objects.amazon?roleAuthority(config,objects.credentials):tokenAuthority(config);
  function clientFor(location:Parameters<typeof objects.objects>[0]){
   const key=JSON.stringify(location);let client=clients.get(key);
   if(!client){client=objects.objects(location);clients.set(key,client);}
   return client;
  }
- return {options:{customerSnapshotsOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
+ return {options:{signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
   validateLocation(location);if(new URL(location.endpoint).href!==new URL(env.CLOUD_BACKUP_ENDPOINT!).href||location.region!==env.CLOUD_BACKUP_REGION)throw Error('backup.storage_configuration');
   return authority.grant(location,scope,ca);
- }},signIn(){return clientFor({endpoint:env.CLOUD_BACKUP_ENDPOINT!,region:env.CLOUD_BACKUP_REGION!,bucket:'configuration-check'}).signIn();},close(){clients.clear();objects.close();}};
+ }},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }
-function roleAuthority(config:any,credentials:StorageCredentials|undefined){
+function roleAuthority(config:any,credentials:StorageSignIn){
  if(!config||Object.keys(config).join()!=='restoreRole')throw Error('backup.storage_configuration');
  return new RestoreRole(config.restoreRole,credentials);
 }

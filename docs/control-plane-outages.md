@@ -7,8 +7,9 @@ a restart or from cached state.
 
 This distinction matters during an outage. An unavailable account API is not a
 revocation. A gateway keeps its last signed manifest for at most ten minutes. Cloud asks
-the provider for a fifteen-minute storage credential and rejects a returned expiry more
-than fifteen minutes plus one second ahead. An installation control lease lasts for at
+the provider for a fifteen-minute storage credential. It rejects one from imitation storage
+whose returned expiry is more than fifteen minutes plus one second ahead. For a restore key
+from Amazon the limit is sixteen minutes, because the two clocks can differ. An installation control lease lasts for at
 most one hour. Each verifier rejects authority at its exact signed expiry. There is no
 offline grace period.
 

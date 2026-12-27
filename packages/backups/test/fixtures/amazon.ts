@@ -1,14 +1,15 @@
 // Imitation Amazon: storage, the storage key as storage uses it, and the service that gives short-lived keys.
 // It applies the rights as Amazon's pages describe them. Agreeing with it proves nothing about Amazon itself.
-import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
-import {createServer} from 'node:https';
+import {rmSync,writeFileSync} from 'node:fs';
+import {Agent,createServer,request as httpsRequest} from 'node:https';
 import type {AddressInfo} from 'node:net';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import tls from 'node:tls';
+import {S3Client,DeleteObjectCommand,GetObjectCommand,ListObjectsV2Command,PutObjectCommand} from '@aws-sdk/client-s3';
+import type {StorageCredentials} from '../../src/storage.ts';
+import {localhostCertificate} from './localhost-certificate.ts';
 export type Right={Sid?:string;Effect:string;Action:string|string[];Resource:string|string[];Condition?:Record<string,Record<string,string|string[]>>};
 type Trust={principal:string}|{subject:string};
 export const account='333333333333',region='eu-south-2',arn=(role:string)=>`arn:aws:iam::${account}:role/${role}`;
@@ -25,28 +26,41 @@ function holds(right:Right,facts:Record<string,string>){
 }
 const allowed=(rights:Right[],action:string,resource:string,facts:Record<string,string>)=>rights.some(right=>right.Effect==='Allow'&&list(right.Action).includes(action)&&list(right.Resource).some(pattern=>like(pattern,resource))&&holds(right,facts));
 export async function amazon(){
- const dir=mkdtempSync(join(tmpdir(),'cloud-amazon-'));
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',join(dir,'key.pem'),'-out',join(dir,'cert.pem')],{stdio:'ignore'});
- const ca=readFileSync(join(dir,'cert.pem'),'utf8');
+ const {directory,caFile,ca,key:serverKey}=localhostCertificate();
  // The library signs in as its own role through a connection that takes no certificate from us.
- tls.setDefaultCACertificates([...tls.getCACertificates('default'),ca]);
- const state={ca,dir,endpoint:'',
+ // Of two trusted certificates with one name only the first is tried, so close() takes this one away again.
+ const trusted=tls.getCACertificates('default');tls.setDefaultCACertificates([...trusted,ca]);
+ const state={ca,caFile,endpoint:'',
   files:new Map<string,Buffer>(),roles:new Map<string,{trust:Trust;rights:Right[]}>(),
   keys:new Map<string,{role:string;ends:number;narrowed?:Right[]}>(),
-  asked:[] as {action:string;role:string;seconds:number;policy:string|null}[],calls:[] as string[],
+  asked:[] as {action:string;role:string;seconds:number;policy:string|null}[],calls:[] as string[],answers:[] as string[],
   /** Seconds that the program's own key lasts, and how far Amazon's clock runs ahead of ours. */
   life:3600,ahead:0,
-  async close(){server.closeAllConnections();server.close();await once(server,'close');rmSync(dir,{recursive:true,force:true});}};
- const server=createServer({key:readFileSync(join(dir,'key.pem')),cert:ca},async(request,response)=>{
-  const chunks:Buffer[]=[];for await(const chunk of request)chunks.push(chunk as Buffer);let body=Buffer.concat(chunks);
+  /** While true, the service that gives keys takes every request and never answers. */
+  silent:false,
+  /** Runs once a request has arrived and before its body is read. */
+  onArrival:undefined as (()=>void)|undefined,
+  /** The settings under which a program signs in as this role, as the cluster gives them. */
+  signInAs(role:string,subject:string){
+   const token=join(directory,'token');writeFileSync(token,`h.${Buffer.from(JSON.stringify({sub:subject})).toString('base64url')}.s`);
+   return {AWS_ROLE_ARN:arn(role),AWS_WEB_IDENTITY_TOKEN_FILE:token,AWS_ENDPOINT_URL_STS:state.endpoint};
+  },
+  async close(){server.closeAllConnections();server.close();await once(server,'close');tls.setDefaultCACertificates(trusted);rmSync(directory,{recursive:true,force:true});}};
+ const server=createServer({key:serverKey,cert:ca},async(request,response)=>{
   const url=new URL(request.url!,'https://localhost'),query=url.searchParams;
   const signed=/Credential=([^/]+)\//.exec(request.headers.authorization??'')?.[1]??query.get('X-Amz-Credential')?.split('/')[0]??'';
-  const key=state.keys.get(signed),reply=(status:number,text='')=>{response.writeHead(status,{'content-type':'application/xml'}).end(request.method==='HEAD'?undefined:text);};
+  response.on('finish',()=>{if(request.url!=='/')state.answers.push(`${request.method} ${decodeURIComponent(url.pathname).slice(1)} ${response.statusCode}`);});
+  // Amazon judges a key when the request arrives, however long its body then takes.
+  const key=state.keys.get(signed),ended=!!key&&key.ends<=Date.now();state.onArrival?.();
+  const chunks:Buffer[]=[];for await(const chunk of request)chunks.push(chunk as Buffer);let body=Buffer.concat(chunks);
+  const reply=(status:number,text='')=>{response.writeHead(status,{'content-type':'application/xml'}).end(request.method==='HEAD'?undefined:text);};
   const refuse=(status:number,code:string,message=code)=>reply(status,`<Error><Code>${code}</Code><Message>${message}</Message></Error>`);
   if(url.pathname==='/'&&request.method==='POST'){
+   if(state.silent)return;
    const form=new URLSearchParams(body.toString()),action=form.get('Action')!,role=form.get('RoleArn')!.split('/').pop()!,policy=form.get('Policy'),trust=state.roles.get(role)?.trust;
-   const no=(why:string)=>reply(403,`<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>${why}</Message></Error></ErrorResponse>`);
+   const no=(why:string,code='AccessDenied')=>reply(403,`<ErrorResponse><Error><Type>Sender</Type><Code>${code}</Code><Message>${why}</Message></Error></ErrorResponse>`);
    state.asked.push({action,role,seconds:Number(form.get('DurationSeconds')??3600),policy});
+   if(action==='AssumeRole'&&ended)return no('the key has ended','ExpiredToken');
    const trusted=action==='AssumeRole'?trust&&'principal' in trust&&key&&trust.principal===arn(key.role)
     :trust&&'subject' in trust&&JSON.parse(Buffer.from(form.get('WebIdentityToken')!.split('.')[1]!,'base64url').toString()).sub===trust.subject;
    if(!trusted)return no('not trusted');
@@ -56,13 +70,14 @@ export async function amazon(){
    return reply(200,`<${action}Response xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><${action}Result><Credentials><AccessKeyId>${id}</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken><Expiration>${new Date(ends).toISOString()}</Expiration></Credentials></${action}Result></${action}Response>`);
   }
   if(!key)return refuse(403,'InvalidAccessKeyId');
-  if(key.ends<=Date.now())return refuse(400,'ExpiredToken');
+  if(ended)return refuse(400,'ExpiredToken');
   const path=decodeURIComponent(url.pathname).slice(1),object='arn:aws:s3:::'+path,version=query.has('versionId')?'Version':'',method=request.method!;
   const facts:Record<string,string>={'kms:ViaService':`s3.${region}.amazonaws.com`,'kms:EncryptionContext:aws:s3:arn':object};
   if(request.headers['if-none-match'])facts['s3:if-none-match']=String(request.headers['if-none-match']);
   const needs=!path.includes('/')||path.endsWith('/')?['s3:ListBucket']:({GET:['s3:GetObject'+version,'kms:Decrypt'],PUT:['s3:PutObject','kms:GenerateDataKey'],DELETE:['s3:DeleteObject'+version]} as Record<string,string[]>)[method];
   if(!needs)throw Error('not imitated: '+method);
-  const missing=needs.filter(action=>[state.roles.get(key.role)!.rights,key.narrowed].some(rights=>rights&&!allowed(rights,action,action.startsWith('kms:')?storageKey:object,facts)));
+  const may=(action:string,resource:string)=>[state.roles.get(key.role)!.rights,key.narrowed].every(rights=>!rights||allowed(rights,action,resource,facts));
+  const missing=needs.filter(action=>!may(action,action.startsWith('kms:')?storageKey:object));
   state.calls.push(`${key.role} ${method} ${path} ${missing.length?'refused':'allowed'}`);
   if(missing.length)return refuse(403,'AccessDenied','not authorized to perform '+missing);
   const file=state.files.get(path);
@@ -72,7 +87,8 @@ export async function amazon(){
    state.files.set(path,body);response.setHeader('etag',`"${createHash('md5').update(body).digest('hex')}"`);return reply(200);
   }
   if(method==='DELETE'){state.files.delete(path);return reply(204);}
-  if(!file)return refuse(404,'NoSuchKey');
+  // Only somebody who may list the bucket is told that a file is not there.
+  if(!file)return may('s3:ListBucket','arn:aws:s3:::'+path.split('/')[0])?refuse(404,'NoSuchKey'):refuse(403,'AccessDenied');
   response.writeHead(200,{'content-length':file.length}).end(file);
  });
  server.listen(0,'127.0.0.1');await once(server,'listening');state.endpoint='https://localhost:'+(server.address() as AddressInfo).port;
@@ -82,10 +98,40 @@ function unchunk(body:Buffer){
  const parts:Buffer[]=[];let at=0;
  for(;;){const end=body.indexOf('\r\n',at),size=parseInt(body.subarray(at,end).toString(),16);if(!size)return Buffer.concat(parts);parts.push(body.subarray(end+2,end+2+size));at=end+size+4;}
 }
-/** Runs with only these AWS settings, so nothing on the developer's own machine can sign anything. */
+/** Only these AWS settings: an undefined one is to be taken away, so nothing on the developer's own machine can sign anything. */
+export const onlyAwsSettings=(settings:Record<string,string>={}):Record<string,string|undefined>=>({...Object.fromEntries(Object.keys(process.env).filter(name=>name.startsWith('AWS_')).map(name=>[name,undefined])),
+ AWS_EC2_METADATA_DISABLED:'true',AWS_CONFIG_FILE:'/dev/null',AWS_SHARED_CREDENTIALS_FILE:'/dev/null',...settings});
 export async function withAwsSettings<T>(settings:Record<string,string>,run:()=>Promise<T>|T):Promise<T>{
- const saved=Object.fromEntries(Object.entries(process.env).filter(([name])=>name.startsWith('AWS_')));
- const clear=()=>{for(const name of Object.keys(process.env))if(name.startsWith('AWS_'))delete process.env[name];};
- clear();Object.assign(process.env,{AWS_EC2_METADATA_DISABLED:'true',AWS_CONFIG_FILE:'/dev/null',AWS_SHARED_CREDENTIALS_FILE:'/dev/null'},settings);
- try{return await run();}finally{clear();Object.assign(process.env,saved);}
+ const wanted=onlyAwsSettings(settings),saved=Object.fromEntries(Object.keys(wanted).map(name=>[name,process.env[name]]));
+ const apply=(values:Record<string,string|undefined>)=>{for(const [name,value] of Object.entries(values))if(value===undefined)delete process.env[name];else process.env[name]=value;};
+ apply(wanted);
+ try{return await run();}finally{apply(saved);}
 }
+/** Sends bytes to an upload link as a box does, and gives the answer's status. */
+export function upload(url:string,bytes:Buffer,ca:string){
+ return new Promise<number>((resolve,reject)=>{
+  const sending=httpsRequest(url,{method:'PUT',ca,headers:{'if-none-match':'*','content-length':bytes.length}},answer=>{answer.resume();resolve(answer.statusCode!);});
+  sending.on('error',reject);sending.end(bytes);
+ });
+}
+/** Tries ten uses of a stolen key on a bucket holding snapshots/one and snapshots/two. */
+export async function attempts(fake:{endpoint:string;ca:string},credentials:StorageCredentials,bucket:string){
+ const client=new S3Client({endpoint:fake.endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca:fake.ca})}});
+ const at=(Key:string)=>({Bucket:bucket,Key}),answers:Record<string,string>={};
+ try{
+  for(const [name,command] of Object.entries({
+   'read copy one':new GetObjectCommand(at('snapshots/one')),
+   'read copy two':new GetObjectCommand(at('snapshots/two')),
+   'replace a copy, asking for a free name':new PutObjectCommand({...at('snapshots/two'),Body:'bad',IfNoneMatch:'*'}),
+   'replace a copy, not asking':new PutObjectCommand({...at('snapshots/two'),Body:'bad'}),
+   'store a new file, asking for a free name':new PutObjectCommand({...at('snapshots/new'),Body:'new',IfNoneMatch:'*'}),
+   'store a new file, not asking':new PutObjectCommand({...at('snapshots/newer'),Body:'new'}),
+   'hide a copy':new DeleteObjectCommand(at('snapshots/two')),
+   'hide an upload':new DeleteObjectCommand(at('incoming/one')),
+   'destroy one version':new DeleteObjectCommand({...at('snapshots/two'),VersionId:'v1'}),
+   list:new ListObjectsV2Command({Bucket:bucket}),
+  }))answers[name]=await client.send(command as GetObjectCommand).then(()=>'yes',(error:Error)=>error.name);
+ }finally{client.destroy();}
+ return answers;
+}
+export const everythingRefused={'read copy one':'AccessDenied','read copy two':'AccessDenied','replace a copy, asking for a free name':'AccessDenied','replace a copy, not asking':'AccessDenied','store a new file, asking for a free name':'AccessDenied','store a new file, not asking':'AccessDenied','hide a copy':'AccessDenied','hide an upload':'AccessDenied','destroy one version':'AccessDenied',list:'AccessDenied'};

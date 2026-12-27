@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes} from 'node:crypto';
 import {captureRuntime} from '../src/capture-config.ts';
+import {amazon as imitationAmazon,arn,storageKey,withAwsSettings} from './fixtures/amazon.ts';
 test('capture configuration is opt-in and refuses partial settings',()=>{
  assert.equal(captureRuntime({}),undefined);
  assert.throws(()=>captureRuntime({CLOUD_BACKUP_MASTER_KEY:'broken'}));
@@ -50,6 +51,31 @@ test('each storage takes only its own form of CLOUD_BACKUP_AUTHORITY',()=>{
   ['an address beside the restore role',amazon,{restoreRole,address:'https://keys.test'}],
   ['a role that is not one',amazon,{restoreRole:'waitron-es-a-restore'}],
   ['a role that is not text',amazon,{restoreRole:1}],
+  ['a role inside a list',amazon,{restoreRole:[restoreRole]}],
   ['nothing at Amazon',amazon,null],
+  ['an empty key at Amazon',{...amazon,CLOUD_BACKUP_ACCESS_KEY:'',CLOUD_BACKUP_SECRET_KEY:''},{restoreRole}],
+  ...['s3.eu-south-2.amazonaws.com.','s3.amazonaws.com','s3.eu-south-2.amazonaws.com.cn'].flatMap(host=>[tokens(),{restoreRole}].map(authority=>[host+' with a key',{...amazon,...key,CLOUD_BACKUP_ENDPOINT:'https://'+host},authority] as const)),
  ] as const)assert.throws(()=>start(settings,authority),/^Error: backup.storage_configuration$/,name);
+});
+test('only Amazon refuses the old form of upload, which asks for keys',()=>{
+ for(const [settings,authority,signedOnly] of [[amazon,{restoreRole},true],[imitation,tokens(),false]] as const){
+  const runtime=captureRuntime({CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),...settings,CLOUD_BACKUP_AUTHORITY:JSON.stringify(authority)})!;
+  assert.equal(runtime.options.signedUploadsOnly,signedOnly);runtime.close();
+ }
+});
+test('one sign-in serves the start, every storage place and every restore',async()=>{
+ const fake=await imitationAmazon(),rights=[{Effect:'Allow',Action:['s3:GetObject','kms:Decrypt'],Resource:['arn:aws:s3:::*',storageKey]}];
+ fake.roles.set('api',{trust:{subject:'api'},rights});fake.roles.set('restore',{trust:{principal:arn('api')},rights});
+ try{
+  await withAwsSettings(fake.signInAs('api','api'),async()=>{
+   const runtime=captureRuntime({CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),...amazon,CLOUD_BACKUP_CA_FILE:fake.caFile,CLOUD_BACKUP_AUTHORITY:JSON.stringify({restoreRole:arn('restore')})})!;
+   const place=(bucket:string)=>({endpoint:amazon.CLOUD_BACKUP_ENDPOINT,region:amazon.CLOUD_BACKUP_REGION,bucket});
+   try{
+    await runtime.signIn();
+    for(const bucket of ['venue-one','venue-two'])await runtime.options.signUpload!(place(bucket),'incoming/a');
+    for(const name of ['one','two'])await runtime.options.grant(place('venue-one'),{kind:'restore',bucket:'venue-one',scope:'snapshots/'+name});
+   }finally{runtime.close();}
+  });
+  assert.deepEqual(fake.asked.map(({action,role})=>`${action} ${role}`),['AssumeRoleWithWebIdentity api','AssumeRole restore','AssumeRole restore']);
+ }finally{await fake.close();}
 });

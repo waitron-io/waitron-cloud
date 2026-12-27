@@ -1,7 +1,7 @@
 import {Agent} from 'node:https';
 import {S3Client,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
 import type {StageOptions} from './object-transfer.ts';
-import {BackupObjects,type StorageCredentials,type StorageLocation} from './storage.ts';
+import {BackupObjects,type StorageSignIn,type StorageLocation} from './storage.ts';
 export interface StoredVersion {id:string;marker:boolean;latest:boolean;size:number}
 export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
 /** The second place's address, from the worker's own settings; 'none' only for local stand-in storage. */
@@ -13,7 +13,7 @@ const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abort
 /** The clean-up worker's storage. Its remove destroys every version of one name in both places, for good. */
 export class CleanupObjects extends BackupObjects {
  readonly #main:Place;readonly #setting:SecondPlace;readonly #secondClient:S3Client|undefined;#second:Place|undefined;
- constructor(main:StorageLocation,second:SecondPlace,credentials:StorageCredentials|undefined,ca?:string,stageRoot?:string){
+ constructor(main:StorageLocation,second:SecondPlace,credentials:StorageSignIn,ca?:string,stageRoot?:string){
   super(main,credentials,ca,stageRoot);
   const client=({endpoint,region}:{endpoint:string;region:string})=>new S3Client({endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca})}});
   this.#main={bucket:main.bucket,client:client(main)};this.#setting=second;this.#secondClient=typeof second==='object'?client(second):undefined;

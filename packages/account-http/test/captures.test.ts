@@ -6,7 +6,7 @@ import type {HttpBindings} from '@hono/node-server';
 import {SignupStore,RegistrationStore,InstallationStore,createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '@waitron-cloud/registration';
 import {BackupKeyVault} from '../../backups/src/keys.ts';
 import {BackupCatalogue} from '../../backups/src/catalogue.ts';
-import {receipt,RestoreRole,type StorageLocation,type StorageScope} from '../../backups/src/storage.ts';
+import {receipt,type StorageLocation,type StorageScope} from '../../backups/src/storage.ts';
 import {createAccountApp} from '../src/app.ts';
 import {database} from './fixtures.ts';
 const origin='https://cloud.example.test',key=generateKeyPairSync('ed25519');
@@ -113,10 +113,11 @@ test('a signed publication timeout uses the account retry hint',async()=>{
  assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
 });
 test('an old-style upload request is refused by name where storage only signs links',async()=>{
- const role=new RestoreRole('arn:aws:iam::333333333333:role/waitron-es-a-restore');
- app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,grant:(location:StorageLocation,scope:StorageScope)=>role.grant(location,scope)}} as Parameters<typeof createAccountApp>[0]);
+ app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,signedUploadsOnly:true}} as Parameters<typeof createAccountApp>[0]);
+ const before=(await db.pool.query('SELECT count(*)::int n FROM backup_captures')).rows[0].n;
  const refused=await request('backup-reserve',proof('backup-reserve'));
  assert.equal(refused.status,400);assert.deepEqual(await refused.json(),{error:'invalid_metadata'});
+ assert.equal((await db.pool.query('SELECT count(*)::int n FROM backup_captures')).rows[0].n,before);
 });
 test('configured captures require an issuer at app creation',()=>{
  assert.throws(()=>createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),captures:captureOptions}),/^Error: backup.installation_issuer_required$/);

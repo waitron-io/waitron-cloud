@@ -18,9 +18,11 @@ In Amazon's cluster leave out the access key, the secret key and the session tok
 `https://s3.<region>.amazonaws.com` each program then uses the role it runs under, the server's with
 [its rights](aws-infrastructure.md#what-the-account-server-may-do-in-storage) and the worker's with
 [other ones](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage). On a machine without such roles give
-each program a key of its own: the worker's cannot store copies. Half a key, or none at any other storage, stops the
-start. If the server finds no role, it starts and logs
-`Account server could not sign in to Amazon for backup storage`. Every upload and restore then fails.
+each program a key of its own: the worker's cannot store copies. Half a key, an empty
+access or secret key, an empty session token without a key, any other address under `amazonaws.com` or
+`amazonaws.com.cn`, or no key at any other storage stops the start. If the server finds no role, it starts and logs
+`Account server could not sign in to Amazon for backup storage`. Until it can sign in, every upload, download and
+restore fails.
 
 `CLOUD_BACKUP_AUTHORITY` says how the server gets a key for a restore. On Amazon it is only
 `{"restoreRole":"arn:aws:iam::<account>:role/waitron-es-<cell>-restore"}`. For any other storage, set it to a JSON
@@ -114,9 +116,9 @@ could destroy every venue's Cloud copies.
 
 Give the worker the second place's address with `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
 Amazon's own copy rule on the first storage says which storage there holds the copies: one enabled rule for
-all of `snapshots/`. The worker uses the same key in both places. If a setting or the rule is missing, or the
+all of `snapshots/`. The worker uses the same key, or the same role, in both places. If a setting or the rule is missing, or the
 rule is off or covers only some copies, the worker still checks copies but deletes none of them. A rule that names
-the wrong storage does not stop it: see below. If the key may delete versions only in the second place,
+the wrong storage does not stop it: see below. If that key or role may delete versions only in the second place,
 one copy per venue loses its second file and waits, half deleted. Storage in the region `local` has one place. A
 worker with only the ordinary delete right deletes nothing.
 
@@ -156,8 +158,8 @@ The daily email gives the reason when copies wait:
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
-| `storage_refused` | The worker's key lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
-| `operation_failed` | A storage place or the database did not answer, or failed. |
+| `storage_refused` | Amazon refused to sign the worker in under its role, or the worker's key or role lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
+| `operation_failed` | A storage place or the database did not answer, or failed, or the worker has no key in its settings and found no role to sign in with. |
 | empty, or no such job | No clean-up has finished for a day. Check that the worker is running. |
 
 ```sh
@@ -351,7 +353,8 @@ Keep the URL in memory and out of logs. Cloud rechecks the installation's
 permission and storage destination before it returns the URL. The URL uses
 Cloud's existing storage identity, so the reserve does not need to mint a
 temporary storage session. When Cloud signs in to Amazon under a role, the URL can end before its
-usual 15 minutes, with the role's key. `expiresAt` gives the true end.
+usual 15 minutes, with the role's key, but Cloud replaces a key with less than five minutes left before it signs.
+`expiresAt` gives the true end. Cloud cannot know the end of a key set with `CLOUD_BACKUP_SESSION_TOKEN`.
 
 On Amazon this is the only way to upload: a `{}` reserve returns HTTP 400 `invalid_metadata`.
 

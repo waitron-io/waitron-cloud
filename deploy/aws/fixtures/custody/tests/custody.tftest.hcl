@@ -45,6 +45,6 @@ run "two_cells_do_not_duplicate_scope_policies" {
   command = plan
   assert {
     condition     = length(module.permissions.attachment_refs) == 7 && length(module.permissions_extra.attachment_refs) == 7 && length(module.permissions.workload_roles) == 8 && length(module.permissions_extra.workload_roles) == 8
-    error_message = "PER_CELL_OWNERSHIP: each cell owns seven runtime policies and eight roles, without shared recovery or replication policies"
+    error_message = "PER_CELL_OWNERSHIP: each cell owns seven runtime policies and eight workload roles, besides its restore role, without shared recovery or replication policies"
   }
 }

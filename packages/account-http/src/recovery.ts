@@ -6,7 +6,7 @@ import {resolveSession,IdentityError} from '@waitron-cloud/identity';
 import {readVenuePermissions,transaction,type VenuePermission} from '@waitron-cloud/registration';
 import {RecoveryRequests,verifyRecoveryRequest} from '@waitron-cloud/backups/recovery-request';
 import {BackupRecovery,RecoveryActiveError,type RecoveryAccess,type RecoveryAction} from '@waitron-cloud/backups/recovery';
-import type {CaptureOptions} from '@waitron-cloud/backups/captures';
+import {MAX_RESTORE_KEY_MS,type CaptureOptions} from '@waitron-cloud/backups/captures';
 import {readSessionCookie} from './cookies.ts';
 import {readRecoveryMachineBody} from './recovery-machine-body.ts';
 import {readAccountBody} from './request.ts';
@@ -109,8 +109,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   const grant=await captures.grant(first.location,{kind:'restore',bucket:first.location.bucket,scope:first.point.objectKey});
   // Cancellation or another choice of copy can commit while the provider issues credentials. Recheck before disclosing keys.
   const current=await read(),expires=Date.parse(grant.expiresAt);
-  // 15 minutes, and a minute for a clock that runs behind storage's.
-  if(!Number.isFinite(expires)||expires<=Date.now()||expires>Date.now()+960000||!grant.credentials.accessKeyId||!grant.credentials.secretAccessKey||!grant.credentials.sessionToken)throw new AccountHttpError(503,'temporarily_unavailable');
+  if(!Number.isFinite(expires)||expires<=Date.now()||expires>Date.now()+MAX_RESTORE_KEY_MS||!grant.credentials.accessKeyId||!grant.credentials.secretAccessKey||!grant.credentials.sessionToken)throw new AccountHttpError(503,'temporarily_unavailable');
   if(!('point' in current))throw new AccountHttpError(503,'temporarily_unavailable');
   const released=machineJson({...('version' in current&&current.version===2?{version:2 as const,verification:current.verification}:{}),point:current.point,location:current.location,recoveryKey:current.keys.recoveryKey,operationExpiresAt:current.operationExpiresAt,...grant});
   console.info('Cloud recovery copy released',body.id,current.point.id);

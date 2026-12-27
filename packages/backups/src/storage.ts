@@ -31,6 +31,8 @@ export interface StorageLocation {
   bucket: string;
   region: string;
 }
+/** Fixed keys from the settings, or the sign-in of the role the program runs under. */
+export type StorageSignIn = NonNullable<S3ClientConfig["credentials"]>;
 export interface StorageScope {
   kind: "capture" | "stream" | "restore";
   bucket: string;
@@ -148,6 +150,8 @@ export class StorageAuthority {
     }
   }
 }
+/** 15 minutes, and a minute for a clock that runs behind storage's. */
+export const MAX_RESTORE_KEY_MS = 960_000;
 function issued(c: Credentials | undefined, longest: number) {
   if (
     !c?.AccessKeyId ||
@@ -170,24 +174,22 @@ function issued(c: Credentials | undefined, longest: number) {
 /** On Amazon the server's own sign-in asks for a key that reads one finished copy, and nothing else. */
 export class RestoreRole {
   readonly #role: string;
-  readonly #credentials: StorageCredentials | undefined;
-  constructor(role: string, credentials?: StorageCredentials) {
-    if (!/^arn:aws:iam::[0-9]{12}:role\/[a-zA-Z0-9-]{1,64}$/.test(role))
+  readonly #credentials: StorageSignIn;
+  constructor(role: string, credentials: StorageSignIn) {
+    if (typeof role !== "string" || !/^arn:aws:iam::[0-9]{12}:role\/[a-zA-Z0-9-]{1,64}$/.test(role))
       throw new Error("backup.storage_configuration");
     this.#role = role;
     this.#credentials = credentials;
   }
   async grant(location: StorageLocation, scope: StorageScope, ca?: string) {
     validateLocation(location);
-    // On Amazon a box uploads with a signed link; a request for upload keys is the older form.
-    if (scope.kind === "capture") throw new Error("backup.invalid_metadata");
     if (scope.kind !== "restore" || !scopeValid(scope) || scope.bucket !== location.bucket)
       throw new Error("backup.storage_scope");
     const file = `arn:aws:s3:::${scope.bucket}/${scope.scope}`;
     // Given no address, the library asks the region's own one, which Spain needs.
     const client = new STSClient({
       region: location.region,
-      ...(this.#credentials ? { credentials: this.#credentials } : {}),
+      credentials: this.#credentials,
       maxAttempts: 1,
       requestHandler: { httpsAgent: new Agent({ ca }) },
     });
@@ -212,8 +214,7 @@ export class RestoreRole {
         }),
         { abortSignal: AbortSignal.timeout(10000) },
       );
-      // 15 minutes, and a minute for a clock that runs behind Amazon's.
-      return issued(result.Credentials, 960000);
+      return issued(result.Credentials, MAX_RESTORE_KEY_MS);
     } finally {
       client.destroy();
     }
@@ -225,7 +226,7 @@ export class BackupObjects {
   readonly location: StorageLocation;
   constructor(
     location: StorageLocation,
-    credentials: StorageCredentials | undefined,
+    credentials: StorageSignIn,
     ca?: string,
     temporaryRoot?: string,
   ) {
@@ -235,7 +236,7 @@ export class BackupObjects {
     const options: S3ClientConfig = {
       endpoint: location.endpoint,
       region: location.region,
-      ...(credentials ? { credentials } : {}),
+      credentials,
       forcePathStyle: true,
       maxAttempts: 1,
       logger: streamingLogger,
@@ -243,15 +244,15 @@ export class BackupObjects {
     };
     this.#client = new S3Client(options);
   }
-  /** The key that signs the next request; without one in the settings, the program's role is asked for it. */
-  signIn() {
-    return this.#client.config.credentials();
-  }
   async signCaptureUpload(key: string) {
     const { endpoint, region, bucket } = this.location;
     if (!scopeValid({ kind: "capture", bucket, scope: key }))
       throw new Error("backup.storage_scope");
-    const credentials = await this.signIn();
+    const signIn = this.#client.config.credentials;
+    let credentials = await signIn();
+    // The library replaces a role's key in its last 5 minutes, but hands out the old one meanwhile.
+    if (credentials.expiration && credentials.expiration.getTime() < Date.now() + 300_000)
+      credentials = await signIn({ forceRefresh: true });
     const client = new S3Client({
       endpoint,
       region,

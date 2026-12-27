@@ -3,6 +3,7 @@ import {createLeaseTrust,InstallationStore,InstallationError,readMachineClaims,v
 import {BackupCatalogue,backupFail,snapshotVenueSql,type ObjectFactory,type PointMetadata} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
 import type {StorageLocation,StorageScope,StorageCredentials} from './storage.ts';
+export {MAX_RESTORE_KEY_MS} from './storage.ts';
 import type {ManagedStreamAuthority} from './managed-streams.ts';
 import {PUBLICATION_WORK_MS,PublicationDeadline,signedPublicationDeadline} from './publication-deadline.ts';
 export interface CaptureOptions {
@@ -13,6 +14,8 @@ export interface CaptureOptions {
  planMode?:PlanMode;
  customerSnapshotsOnly?:boolean;
  uploadOrigin?:string;
+ /** Storage that gives no upload keys: a box uploads with a signed link only. */
+ signedUploadsOnly?:boolean;
  managedStreams?:ManagedStreamAuthority;
 }
 export type CaptureAction='backup-reserve'|'backup-publish';
@@ -54,7 +57,7 @@ export class BackupCaptures {
   if(action==='backup-reserve'){
    const signed=routing.body==='{"upload":"presigned-put-v1"}';
    const signUpload=signed&&this.#options.uploadOrigin===undefined?this.#options.signUpload:undefined;
-   if(!signUpload&&routing.body!=='{}')backupFail('invalid_metadata');
+   if(!signUpload&&(this.#options.signedUploadsOnly||routing.body!=='{}'))backupFail('invalid_metadata');
    const capture=await this.#catalogue.reserveCapture(routing.installationId,routing.operationId,fence);
    const grant=signUpload
     ?await signUpload(capture.location,capture.incomingKey)
