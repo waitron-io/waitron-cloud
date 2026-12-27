@@ -290,14 +290,15 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(text, /Till <2>/);
     assert.ok(html?.includes('Ana &amp; Bea'));
     assert.ok(html?.includes('Till &lt;2&gt;'));
-    assert.match(text, english ? /moved back 2 minutes/ : /atrasó 2 minutos/);
-    assert.match(text, english ? /from 1 Jan 2026 23:00 to 2 Jan 2026 04:05\./ : /de 1 ene 2026 23:00 a 2 ene 2026 04:05\./);
+    assert.match(text, english ? /moved back 2 minutes/ : /atrasado 2 minutos/);
+    assert.match(text, english ? /from 01\/01\/2026 23:00 to 02\/01\/2026 04:05\./ : /de 01\/01\/2026 23:00 a 02\/01\/2026 04:05\./);
+    assert.match(render({...clock, stepMs: 0}).text, english ? /moved forward 0 seconds/ : /adelantado 0 segundos/);
     const {person, device, ...anonymous} = clock;
     assert.match(render({...anonymous, unverified: true}).text,
-      english ? /Check the box's clock/ : /Comprueba la hora/);
+      english ? /could not confirm the change/ : /no ha podido confirmar que el cambio/);
     assert.match(render({...anonymous, source: 'setup'}).text, english ? /setup or restore/ : /configuración o restauración/);
     assert.match(render({...anonymous, source: 'admin', person, stepMs: 60_000}).text,
-      english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantó 1 minuto/);
+      english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantado 1 minuto/);
   });
 }
 
@@ -306,20 +307,29 @@ const downloaded = {
 };
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'A backup was downloaded',
-    'Ana & Bea <admin> downloaded a backup on 2 Jan 2026 01:15. It holds your sales and staff data.'],
-  ['es-ES', 'Se ha descargado una copia de seguridad',
-    'Ana & Bea <admin> ha descargado una copia de seguridad el 2 ene 2026 01:15. Contiene los datos de ventas y personal.'],
+  ['en-GB', 'a backup was downloaded',
+    'Ana & Bea <admin> downloaded a backup on 02/01/2026 01:15. It holds your sales and staff data.'],
+  ['es-ES', 'se ha descargado una copia de seguridad',
+    'Ana & Bea <admin> ha descargado una copia de seguridad el 02/01/2026 01:15. Contiene los datos de ventas y personal.'],
+  ...['ca-ES', 'ca-ES-valencia'].map(locale => [locale, 's’ha descarregat una còpia de seguretat',
+    'Ana & Bea <admin> ha descarregat una còpia de seguretat el 02/01/2026 01:15. Conté les dades de vendes i personal.'] as const),
+  ['gl-ES', 'descargouse unha copia de seguridade',
+    'Ana & Bea <admin> descargou unha copia de seguridade o 02/01/2026 01:15. Contén datos das vendas e do persoal.'],
 ] as const) {
   test(`Cloud names who downloaded a backup in ${locale}`, () => {
     const submitted = {...common, locale, class: 'box_alert', facts: downloaded};
     const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
     assert.deepEqual(body, submitted);
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-    assert.equal(rendered.subject, subject);
-    assert.equal(rendered.text, `Cafe Norte\n\n${sentence}\n`);
-    assert.equal(rendered.html,
-      `<p>Cafe Norte</p><p>${sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')}</p>`);
+    assert.equal(rendered.subject, 'Cafe Norte: ' + subject);
+    assert.equal(rendered.text, sentence);
+    assert.ok(rendered.html?.includes('lang="' + locale + '"'));
+    assert.ok(rendered.html?.includes('>Cafe Norte</h2>'));
+    assert.ok(rendered.html?.includes(sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')));
+    const correction = renderPaid({class: 'box_alert', facts: clock}, locale);
+    assert.ok(correction.html?.includes('lang="' + locale + '"'));
+    assert.ok(correction.text.includes('01/01/2026 23:00'));
+    assert.ok(correction.text.includes('02/01/2026 04:05'));
   });
 }
 

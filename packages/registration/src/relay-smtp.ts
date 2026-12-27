@@ -49,7 +49,9 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
    const {html}=renderNotice(WAITRON_DEFAULTS,{sender,language,...reminder});
    return {subject:reminder.subject,html,text:sender+'\n\n'+reminder.text};
   }
-  const {subject,text}=relayStaffNotice(body);
+  const notice=relayStaffNotice(body);
+  if(notice.html)return notice;
+  const {subject,text}=notice;
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
   if(!link)return {subject,text,html};
   const spanish=body.locale.startsWith('es');

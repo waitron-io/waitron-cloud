@@ -1,3 +1,5 @@
+import {boxEmailMessage, mailLanguage, renderNotice} from '@waitron-io/ui-core/email';
+import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDay, mailDayTime} from './mail-dates.ts';
 import type {RelayStaffNotice} from './relay-payload.ts';
 
@@ -28,7 +30,7 @@ export const backupPlaces = {
   stream: {en: 'Continuous copy', es: 'Copia continua'},
 } as const;
 
-export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>) {
+export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>): {subject: string; text: string; html?: string} {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert') return relayBoxNotice(body);
   const at = mailDayTime(body.facts.at, body.locale, body.timeZone);
@@ -78,7 +80,6 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
 type BoxAlertFacts = BoxNotice['facts'];
-type ClockFacts = Extract<BoxAlertFacts, {code: 'clock.corrected'}>;
 type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
 function observedTime(locale: string, timestamp: string, offset: number): string {
@@ -88,58 +89,11 @@ function observedTime(locale: string, timestamp: string, offset: number): string
   return mailDayTime(timestamp, locale, `${offset < 0 ? '-' : '+'}${hours}:${remainder}`);
 }
 
-function duration(locale: string, milliseconds: number): string {
-  const units = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000], ['second', 1_000]] as const;
-  const parts: string[] = [];
-  let remaining = Math.abs(milliseconds);
-  for (const [unit, size] of units) {
-    const value = unit === 'second' && parts.length === 0 ? remaining / size : Math.floor(remaining / size);
-    remaining -= value * size;
-    if (value || parts.length === 0 && unit === 'second') {
-      parts.push(new Intl.NumberFormat(locale, {style: 'unit', unit, unitDisplay: 'long'}).format(value));
-    }
-    if (parts.length === 2) break;
-  }
-  return new Intl.ListFormat(locale).format(parts);
-}
-
 function bytes(locale: string, count: number): string {
   const gigabytes = Math.round(count / 1e6) >= 1000;
   return new Intl.NumberFormat(locale, {
     style: 'unit', unit: gigabytes ? 'gigabyte' : 'megabyte', maximumFractionDigits: gigabytes ? 1 : 0,
   }).format(count / (gigabytes ? 1e9 : 1e6));
-}
-
-function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [string, string] {
-  const before = observedTime(locale, facts.before, facts.beforeOffsetMinutes);
-  const after = observedTime(locale, facts.after, facts.afterOffsetMinutes);
-  const amount = duration(locale, facts.stepMs);
-  const step = spanish
-    ? `${facts.stepMs > 0 ? 'adelantó' : facts.stepMs < 0 ? 'atrasó' : 'cambió'} ${amount}`
-    : `${facts.stepMs > 0 ? 'moved forward' : facts.stepMs < 0 ? 'moved back' : 'moved'} ${amount}`;
-  if (facts.unverified) return spanish ? [
-    'El servidor no pudo confirmar el cambio de hora',
-    `El reloj marcaba ${before} antes y ${after} después. El servidor intentó corregirlo (${step}). Comprueba la hora en Sistema → Estado del servidor.`,
-  ] : [
-    'The box could not confirm the clock correction',
-    `The clock read ${before} before and ${after} after. The box tried to correct it (${step}). Check the box's clock under System → Box status.`,
-  ];
-
-  let source: string;
-  if (facts.source === 'staff') {
-    const device = facts.device ? (spanish ? `la caja ${facts.device}` : `till ${facts.device}`) : (spanish ? 'una caja' : 'a till');
-    const person = facts.person ?? (spanish ? 'un miembro del personal' : 'a staff member');
-    source = spanish ? `Hora de ${device}, confirmada por ${person}.` : `Time from ${device}, confirmed by ${person}.`;
-  } else if (facts.source === 'setup') {
-    const device = spanish ? 'Hora del dispositivo de configuración o restauración' : 'Time from the setup or restore device';
-    source = facts.person ? `${device} (${facts.person}).` : device + '.';
-  } else {
-    source = spanish ? `Hora del dispositivo de ${facts.person ?? 'un administrador'}.`
-      : (facts.person ? `Time from ${facts.person}'s device.` : 'Time from an administrator’s device.');
-  }
-  return spanish
-    ? ['Se corrigió el reloj del servidor', `${source} El reloj se ${step}, de ${before} a ${after}.`]
-    : ["The box's clock was set", `${source} The clock ${step}, from ${before} to ${after}.`];
 }
 
 function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
@@ -206,12 +160,16 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('No se hizo la copia por falta de espacio', `La copia necesita ${needed} libres y el disco tiene ${available}.`)
         : render('Backup skipped due to low disk space', `The backup needs ${needed} free and the disk has ${available}.`);
     }
+    case 'clock.corrected':
     case 'backup.downloaded': {
-      const {editorName, downloadedAt, downloadedAtOffset} = body.facts;
-      const at = observedTime(body.locale, downloadedAt, downloadedAtOffset);
-      return spanish
-        ? render('Se ha descargado una copia de seguridad', `${editorName} ha descargado una copia de seguridad el ${at}. Contiene los datos de ventas y personal.`)
-        : render('A backup was downloaded', `${editorName} downloaded a backup on ${at}. It holds your sales and staff data.`);
+      const sender = body.displayName;
+      const language = body.locale;
+      const facts = body.facts;
+      const params = facts.code === 'clock.corrected'
+        ? {...facts, direction: facts.stepMs < 0 ? 'back' : 'forward'}
+        : facts;
+      const message = boxEmailMessage(facts.code, mailLanguage(language === 'es' ? 'es-ES' : language), sender, params);
+      return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message});
     }
     case 'backup.overdue':
     case 'backup.resumed':
@@ -222,8 +180,6 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('El servidor revirtió una actualización', `La actualización a ${toVersion} no se completó. El servidor ha vuelto a la versión ${fromVersion}. Consulta Sistema → Estado del servidor.`)
         : render('The box rolled back an upgrade', `The upgrade to ${toVersion} did not complete. The box is back on ${fromVersion}. See System → Box status.`);
     }
-    case 'clock.corrected':
-      return render(...clockNotice(body.locale, spanish, body.facts));
     case 'start.unplanned_stop': {
       const at = observedTime(body.locale, body.facts.lastRunningAt, body.facts.lastRunningOffsetMinutes);
       return spanish

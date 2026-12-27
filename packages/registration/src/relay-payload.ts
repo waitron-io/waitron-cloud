@@ -439,6 +439,8 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
         || value.class === 'certificate_reminder'
+        || value.class === 'box_alert' && object(value.facts)
+          && (value.facts.code === 'backup.downloaded' || value.facts.code === 'clock.corrected')
         ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {
