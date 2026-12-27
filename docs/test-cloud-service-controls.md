@@ -123,60 +123,21 @@ Only `command` is needed. They return `{"stopped":true}` or `{"stopped":false}`.
 Stopping affects the entire test box-email relay and uses its existing sending
 control. Cloud’s own signup and password-reset mail use an independent queue and
 worker loop in the same email process. Box staff
-password-reset mail is part of this relay and stops with it. Resuming
-creates no grant.
+password-reset mail is part of this relay and stops with it.
 
-For a configured setup box, set `CLOUD_TEST_RELAY_SETUP_EXPIRES_AT` on the test
-account service to the pilot's end in UTC, for example `2026-12-01T12:00:00.000Z`.
-Restart that service to read the setting. A signed setup choice can create a
-staff email grant ending at that time. An unset or passed date makes setup
-issuance unavailable. A malformed value stops the account service from accepting
-new relay submissions, including for operator-approved grants. The account log
-names the setting. Correct it and restart the account service. Operator approval
-and revocation use their existing commands and grant dates.
+To stop, resume or list single restaurants, use `relay:control` with `--stop-venue <venue-id>`,
+`--resume-venue <venue-id>` or `--list`. The
+[relay contract](transactional-email-relay-contract.md#stop-and-resume-the-local-relay) says
+what each does. These need `DATABASE_URL` and are not commands of this input.
 
-The pilot end also controls [approval after setup](transactional-email-relay-contract.md#enable-staff-email-after-setup).
-Once your paired test box has the Waitron email control, have the owner
-sign in and approve in their own Cloud browser session.
-
-To rehearse operator approval with a synthetic paired box, pass one private
-JSON object with `command` set to
-`relay-approve` and these existing core inputs:
-
-- `session`: the owner's current `token` and `csrfToken`.
-- `approval`: `installationId`, `expectedRevision`, `consent:true`,
-  `consentVersion`, `managementOrigin` and `expiresAt`.
-- `statement`: the box's current signed configuration envelope, obtained through
-  the [private box handoff](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
-
-The fixed synthetic consent version is `local-v1`. Invented versions refuse.
-The shared fixture policy has three units per hour, version `local-v1` and
-epoch `2026-01-01T00:00:00.000Z`, refusing excess and retaining debits.
-Approval only validates this policy; it reserves no allowance and sends no mail.
-Test relay startup uses these same settings when reserving sends. You can send
-three box emails per hour per Cloud account, shared across its boxes and grants;
-Cloud account mail uses its own queue.
-You cannot choose a policy through this command.
-
-The statement must already have completed the signed configuration exchange.
-It expires after 60 seconds; obtain a fresh one rather than replaying stale
-private input. The test exception accepts a private network HTTPS address or a
-`.local` name under the current key-bound lease and owner consent; it performs no
-network challenge. Other origins remain refused. The response contains only the
-grant ID, installation ID, revision, expiry and enabled state. It contains no
-session token or management origin.
-
-To revoke, pass `{"command":"relay-revoke","session":{...},"grantId":"..."}`.
-The current owner session is required. A successful result is `{"revoked":true}`.
-Re-enabling requires fresh consent at the current revision. Put sessions and
-statements in mode-0600 input files or pipe them privately over SSH. Never put them
-in command arguments, repository files or logs. A failure prints a fixed error and
+A connected box sends with [nothing to approve](transactional-email-relay-contract.md#a-connected-box-may-send).
+Put input in mode-0600 files or pipe it privately over SSH. A failure prints a fixed error and
 exits unsuccessfully without echoing the input.
 
 The configured-HTTPS layout shown above starts the relay with the account and email
 processes. You can run that layout locally with synthetic certificates to rehearse
 the workflow; its Compose files create no Amazon resources. The ordinary home-network
-layout leaves the relay unavailable. After approval, the paired box submits to
+layout leaves the relay unavailable. The paired box submits to
 `POST /v1/installations/email/submit`, and the email process delivers to Mailpit.
 Read the private inbox as described in the [test Cloud guide](test-cloud.md).
 

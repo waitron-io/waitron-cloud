@@ -1,15 +1,13 @@
 # On-prem transactional email relay
 
-Version 1 was scoped on 2026-09-30. The internal local-proof grant, reservation,
-signed admission and encrypted queue are implemented.
-A separate local capture worker is implemented but is not wired into normal startup. Normal startup exposes no relay routes. Production remains disabled until the decisions and proofs
-below are complete. The [version 2 test pilot](#version-2-account-notices) adds
-three account notices, box alerts and certificate reminders.
+Version 1 was scoped on 2026-09-30. Signed admission, the encrypted queue, the worker
+and the operator's stops are built. Only Test Cloud starts them; its [service controls](test-cloud-service-controls.md)
+name the setup. Normal startup exposes no relay routes. Real sending stays off until the
+[decisions below](#decisions-before-production) are made and the owner switches it on.
 
-You should be able to send ordinary Waitron account emails after connecting a free
-Cloud account, without buying remote access or backups. The relay accepts a fixed
-set of staff messages from an authorised installation. Cloud owns delivery;
-Waitron still owns the account action and decides whether its token or code works.
+A connected restaurant needs no price plan to send email. The relay accepts a fixed
+set of messages from its box. Cloud owns delivery;
+Waitron still owns the account action and decides whether its code works.
 
 ## What exists today
 
@@ -30,46 +28,52 @@ enablement remain separate gates.
 | Usage | [`usage-metering.ts`](../packages/registration/src/usage-metering.ts) records organisation-scoped observations. It does not supply a free-service account balance. The [address scope](address-lookup-scope.md#the-cloud-account-owns-the-allowance-provider-calls-remain-separate) proposes a separate, explicit Cloud account attribution shared by installations. |
 
 Keep Cloud account recovery and service alerts separate from this new relay. They
-have different authority and liveness checks and must not consume an on-prem grant.
+have different authority and liveness checks.
 
 The [test Cloud free-service proof](test-cloud.md#check-free-services-locally)
 now exercises both free and pretend-paid organisations with PostgreSQL and Mailpit.
-It checks that account mail needs no venue relay grant, while local relay capture
-requires separate consent and fixture-bound HTTPS origin evidence. Revocation
-cancels queued relay mail before handoff. These local checks do not enable normal
-relay startup or provide a Waitron relay transport. Waitron's inspected commit
-`e2ca1ca487412a2bb7ef1277e48c6adad6068c85` still selects SMTP, local capture or
-unconfigured delivery in `apps/server/src/email-delivery.ts`.
+It checks that a box can send during setup and after it with nothing agreed. These
+local checks do not enable normal relay startup.
 
-## Authority belongs to an installation and a consenting account
+## A connected box may send
 
-Propose a versioned `transactional_email` grant issued through an authenticated Cloud
-session, with the normal Origin and CSRF protections. The consenting, verified,
-enabled Cloud account must currently own the installation's organisation in version
-1. This owner-only default needs approval before enablement; broader membership
-policy remains a separate decision. The grant binds account, organisation, venue,
-installation, environment, revision, permitted message classes, verified management
-origin and expiry. Cloud derives these identifiers from its records, not the request.
-A local staff ID or matching recipient email never substitutes for Cloud identity.
+The owner's rule, for live and practice restaurants (26 December 2026, 11:55): "either
+they provide their own smtp server or they use waitron cloud, simple."
 
-All grants charged to one account share its allowance, across venues and
-installations. Re-pairing, a second installation or changing the request's account ID
-cannot reset that balance. A new owner needs fresh consent; historical charges keep
-their original account attribution. Reject owner removal, account disablement,
-installation revocation/replacement, grant expiry and old grant revisions. Recheck
-these under the same database locks as admission and allowance reservation, and
-again before provider handoff. If authority cannot be read, defer within the message
-expiry; do not assume permission. Never grant email because a paid service is active.
+Nobody agrees to, ticks or approves anything in Cloud. Cloud takes an email while the box
+is connected ([`relay-connection.ts`](../packages/registration/src/relay-connection.ts)):
 
-A free email grant needs an independently verified management origin, including a
-customer-managed endpoint when the venue has no paid Cloud route. Domain control
-and an HTTPS endpoint check must be part of grant setup. Production has no private-LAN exception. On an explicitly test Cloud, the
-owner may instead approve the private origin stated by the paired box in its signed
-configuration request, under its current key-bound lease. Only RFC 1918 IPv4
-addresses or names ending in `.local` qualify; loopback, link-local and public
-addresses do not. This statement proves the paired box made the claim, not domain
-control or public reachability. Remote access is not a prerequisite, and delivery does not prove the recipient
-can reach the venue. The setup screen must explain that local access may be needed.
+- the box has not been removed or replaced, and its pass has not run out;
+- its restaurant is live or practice, not a Demo, and its email has not been
+  [stopped by the operator](#stop-and-resume-the-local-relay);
+- the organisation's owner has an enabled Cloud account with a verified email address.
+
+A new email also needs the address the box last [stated](#what-the-box-is-told).
+Cloud finds these facts in its own records, never in the email.
+
+Cloud checks the connection when an email arrives, again just before sending, and again
+after waiting for a lock. If the box is no longer connected just before sending, the worker
+cancels the email. Status, cancel and an exact retry from a box that is not connected are
+refused too. If Cloud cannot read the connection, it tries the email again until the email's
+own deadline.
+
+A new owner does not stop the email. Waiting emails leave, and their retries and status
+questions still answer. Each record keeps the account that owned the restaurant when Cloud
+took the email. A transfer clears the saved sending and reply addresses.
+
+Going live retires the practice box and creates a live one, so waiting practice emails are
+cancelled. One already handed to the mail server can still arrive.
+
+Limits:
+
+- A box at a public address, or without HTTPS, hears that email is on, but Cloud refuses its
+  emails until it states an address Cloud can use. So does a box that has stated none.
+- A development box connected to Test Cloud sends through it, to the test inbox.
+- A box still being set up may send once it has a pass and has stated its address.
+- The read-only, purging and purged states in `data_lifecycles` do not stop a restaurant's
+  email. Nothing in the product sets them today.
+- An email's link does not prove that its reader can reach the box: a private address opens
+  only on the restaurant's own network.
 
 ## Version 1 account actions
 
@@ -81,14 +85,12 @@ schemas for the five staff notices.
 
 Cloud controls the sender address and template revision, validates text lengths and
 escapes display names. It uses a verified Cloud sender domain. In the Connected and
-Hosted test setup, an owner can save a reply address. When sending existing staff
-mail, Cloud uses that address for Reply-To and uses the venue name as the display
-name when available. Clearing the address or accepting an ownership transfer
-restores the standard sender. The box supplies the template fields. Cloud reads the sender
-settings separately. For legacy invitation and password reset tokens, Cloud builds
-the `/manage/account` link on the grant's verified management origin, with the class
-as purpose and recipient in the fragment. The invitation code email shows the grant's
-verified Dashboard address as plain text. It labels the code as a temporary password and
+Hosted test setup, an owner can save a reply address. Test Cloud's venue-level mode then
+uses that address for Reply-To and the venue name as the display
+name when available, also after the venue drops to Registered. Clearing the address or
+accepting an ownership transfer restores the standard sender. The box supplies the template fields. Cloud reads the sender
+settings separately. The invitation code email shows the box's
+Dashboard address as plain text. It labels the code as a temporary password and
 tells you to enter the six digits on your till, or to sign in to the Dashboard with your
 email and the temporary password in the **Password** field. The Dashboard then asks you
 to choose your own password. You can ignore an unexpected invitation. The password reset
@@ -96,147 +98,71 @@ email also labels the six digits as a temporary password and names the Dashboard
 **Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till. Password reset and PIN recovery code emails
 contain no address. Email change carries a code and uses `/`
-on the same verified origin. Cloud refuses caller-provided
-action URLs. An optional privacy link must come from reviewed grant configuration.
-Cloud must not fetch message-supplied links.
+at the same address. Cloud refuses caller-provided
+action URLs. Cloud must not fetch message-supplied links.
+
+These links open the address the box last stated. When the grant has `remoteLinks: true`,
+an email may use the box's remote Dashboard name instead: put `https://` and that name in
+`dashboardOrigin` of an `invitation` or `email_change`, or use it for `salesUrl`,
+`hoursUrl` or `backupsUrl`. Cloud accepts only the staff name it gave this box, while the
+box's remote access is set up. Any other address returns `400 invalid_message`. An email keeps
+the link it was accepted with.
 
 Waitron checks the local actor, recipient and action before creating a request. It
 retains single-use, expiry and supersession checks when the action is consumed.
 Cloud cannot independently prove that an authenticated but compromised venue really
 requested a password reset. Fixed templates, narrow origins and bounded recipient
-traffic reduce that abuse; they do not eliminate it. Suspend the grant when detected.
+traffic reduce that abuse; they do not eliminate it. When you detect it,
+[stop that restaurant's email](#stop-and-resume-the-local-relay).
 
-## Discover the grant over the existing configuration request
+## What the box is told
 
-Send the existing signed `configuration` action to
+The box sends the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
-Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
-`id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
-`collectionMail: true` ([collection emails](#collection-order-emails)),
-`dailyReportStuckOrders: true` ([daily reports](#daily-reports-and-invoices)) and
-`invoiceBranding: true` ([invoice emails](#daily-reports-and-invoices)).
-The service array keeps its existing
-version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
-renewal keep their existing shapes.
-
-When the test venue-level paid capture is configured, the current installation
-with a matching grant also receives `emailRelay.consent` and `emailRelay.sender`.
-Read `consent: true` as the owner's saved choice. `consent: false` means no
-consent is saved. If these fields are missing, treat consent as unknown.
-A saved choice can survive a stop or downgrade.
-
-Use the paid capture only when the grant is enabled and has `paid: true`. Then
-`sender` gives the From `address`, display `name` and `replyTo`. A null
-`replyTo` means the email has no Reply-To header. When the enabled paid grant is
-unavailable, Cloud returns `sender: null`. The advertised sender reflects current
-signing at configuration time. Cloud checks again when it hands off the
-email. If you have saved your own mail server, use it first.
-
-For test-only private-origin approval, the box signs the canonical body
-`{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
-(keys in that order) on the same endpoint. Configuration authenticates the signed
-statement and returns the same version-2 reply; it does not turn email on. The box-side helper must submit that request and hand the same current statement and operation
-to the trusted owner tool through private standard input (for example over the
-owner’s SSH session); Cloud offers no endpoint to retrieve it. This handoff is
-part of the unbuilt box/tool integration. It must finish while the machine proof is fresh (within 60 seconds of signing);
-otherwise obtain a fresh proof. The trusted owner tool supplies the envelope as
-the fourth argument to `RelayGrantStore.approve`, with `testOrigin` configured
-with environment `test`, the Cloud origin and its trusted lease keys. The normal
-owner session, consent, installation authority, grant revision and expiry checks
-still apply. Approval requires the matching existing configuration operation digest and
-checks the current signature and lease again after lock waits. The action, body and operation ID must match; lease renewal and re-signing
-may retain that operation identity. An unrecorded statement is refused. The existing grant expiry is the owner-selected end of this test exception;
-no HTTPS challenge is claimed. No public approval route or normal-startup wiring
-is added. A box-side caller and the owner service command remain separate work.
-
-Read this hint before each submit. A live revoked grant or stopped relay returns
-`enabled: false`; a missing or expired grant or lost owner or account authority
-returns `grant: null`. A failed read is unavailable. Neither
-null nor a failed read means the owner explicitly switched email off. A hint-read
-failure fails the whole version-2 configuration reply and rolls back its
-acknowledgement. The configuration outcome is unknown; treat the relay as
-unavailable and do not submit until a fresh hint read succeeds. An enabled hint is not
-sending authority: consent, policy, allowance and queue checks still happen at submit.
-Configuration replay reads the current hint without changing the service revision
-or storing the hint in its durable operation result. These local capabilities do
-not install owner commands or SES startup.
-
-## Choose staff email in test setup
-
-Send your choice when you save the email step on a configured test box. Get the
-grant before sending signed complete to file the venue. Leave the box unticked
-to keep your mail server and skip the grant request. Version 1 covers
-staff invitations, password resets and email-change codes. For the version 2 test
-pilot, the updated setup choice names the old-address warning, security changes,
-role changes, box alerts and certificate reminders. Test with freshly opted-in
-synthetic venues that see the updated choice. The relay accepts both versions with a `local-v1` grant.
-Wider rollout needs a separate consent decision. Adding guest email would
-require another consent version.
-
-After [setup pairing version 5](waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
-returns a provisional installation, renew its lease if needed. A new account
-can get a provisional installation during setup. If you register the business
-with its tax number on **Account** first, use manual mail during setup.
-Use the shared
-`encodeMachine` from `@waitron-io/contract@0.2.42` and sign with the installation key.
-Name the Cloud origin, action `configuration`, installation ID, operation ID,
-current issue time and serialized lease. The signed body uses these keys in order.
+For a connected box, the reply includes:
 
 ```json
-{"purpose":"waitron-cloud-setup-email-consent-v1","requestId":"a826821a-36c3-4b94-b15c-b09ab11cf54d","consent":true,"consentVersion":"local-v1"}
+{"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true}}}
 ```
 
-Send the envelope `{payload,signature}` as JSON to `POST /api/pairing/email-grant`
-from the box backend, without browser Origin or cookies. On 200, the response is
-`{emailRelay:{version:1,grant:{id,revision,expiresAt,enabled:true}}}`. The grant
-uses the private HTTPS origin of the configured callback. A new grant ends on
-the pilot date. If Cloud returns a matching live grant, use the expiry in that
-reply. The grant can send after you sign out, subject to the usual relay checks.
+`grant` is an old name: it records no agreement. `id` is the box's own installation ID, and
+`revision` and `expiresAt` never change. Every new email carries that ID and revision 1.
+The flags name what this Cloud accepts: `paid` ([restaurant emails](#paid-venue-notices-in-test-cloud)),
+`collectionMail` ([collection emails](#collection-order-emails)), `dailyReportStuckOrders`
+and `invoiceBranding` ([reports and invoices](#daily-reports-and-invoices)), and `remoteLinks`
+([remote Dashboard links](#version-1-account-actions)).
 
-- With venue setup still open, `400 pairing_unavailable` means you need a fresh
-  setup sign-in. After you file the venue, use the Cloud approval once your
-  box has the Waitron email control.
-- `403 relay_disabled` or `403 grant_unavailable` means you can choose manual mail.
-  If the box's own lease has expired and Cloud returned `grant_unavailable`,
-  renew it and retry once with a fresh signature.
-- `409 grant_conflict` means a live grant already exists with a different owner,
-  box key, origin or consent version. The operator can inspect and change it
-  through the existing relay controls.
+| Answer | Meaning |
+| --- | --- |
+| `enabled: true` with all five flags | The box is connected. |
+| The same `id`, `revision` and `expiresAt` with `enabled: false`, and no flags | The operator has stopped all relay email. |
+| `grant: null` | The box is not connected, the operator has stopped this restaurant's email, the restaurant is a Demo, or this Cloud is not set up to send. |
 
-If the response is lost, read the grant through signed configuration before trying
-again. An exact consent retry can return the same live grant. The operator can
-revoke it. Changing the box's mail choice later does not revoke a grant in Cloud.
-
-### Enable staff email after setup
-
-The box controls for this flow are part of Waitron A1652. Once your paired
-test box has them, open **System → Email → Enable Cloud staff email**.
-Sign in to Cloud as the venue owner, then reopen the page from the box if
-Cloud asks you to. Check the venue, read what Cloud will send and approve.
-Back on the box, choose **Check Cloud staff email**. If you leave your mail
-server settings blank, Waitron uses Cloud for the covered staff messages.
-
-To open the page, your box sends this signed version 2 configuration body
-with the current lease and a fresh operation ID.
+The box states its address with this signed body, keys in this order. The answer is the same.
 
 ```json
 {"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}
 ```
 
-If the reply has top-level `"staffEmailApproval": true`, open
-`/account/staff-email#payload=<payload>&signature=<signature>` at the paired
-Cloud origin in a tab without an opener. Use the two base64url values from
-the configuration request. Cloud clears the fragment and holds the proof in
-memory. The proof expires after 60 seconds. After sign-in or expiry, reopen
-from the box for a fresh proof. After you approve or lose the approval reply,
-check the grant with fresh signed `{"servicesVersion":2}` configuration. The
-response reports it in `emailRelay.grant`.
+Cloud saves the address for the links in later emails. It must be an HTTPS origin at a
+`.local` name or a private IPv4 address (10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16).
+Any other address counts as none stated: the last usable one stays. State it again
+whenever it changes. An exact repeat of an earlier request does not bring its address back.
 
-The flag is present for an authenticated, completed test installation with a
-private HTTPS origin, a configured test relay and a pilot end date in the
-future. When the flag is absent, use your mail server. Cloud checks owner
-authority, the pilot end date and the relay stop switch when you preview and
-approve.
+The answer can be `enabled: true` before the box has stated an address; its emails are then
+refused with `403 grant_unavailable`.
+
+Read this answer before each submit. It is a hint: Cloud checks each email again. A failed
+read is unavailable and does not mean that email is off. It fails the whole configuration
+reply, so do not submit until a fresh read succeeds. Repeating a configuration request reads
+the current answer; `emailRelay` is outside the service array and is never stored with the
+operation's result. A body of `{}` and ordinary renewal keep their existing shapes.
+
+On a Cloud with a configured setup key, the box can also ask at
+`POST /api/pairing/email-grant`, during setup. It sends `{payload,signature}` for a `configuration` action,
+signed with that key, without browser Origin or cookies. Cloud answers
+`{"emailRelay":{…}}` in the shape above. It ignores the signed body and stores nothing, not
+even an address. An installation whose own key is not the setup key gets `400 pairing_unavailable`.
 
 ## Proposed wire exchange
 
@@ -272,7 +198,7 @@ This illustrative decoded body uses synthetic values, not a runnable request:
   "locale": "es-ES",
   "timeZone": "Europe/Madrid",
   "expiresAt": "2026-10-01T10:15:00.000Z",
-  "token": "synthetic-action-token"
+  "code": "012345"
 }
 ```
 
@@ -281,18 +207,21 @@ Every code is a string of six ASCII digits, including any leading zero.
 
 | Class | Exact additional fields |
 | --- | --- |
-| `invitation` | `code`, or the legacy `token` (32 bytes in canonical 43-character base64url). |
-| `password_reset` | `code`, `code` with `purpose: "pin_recovery"`, or the legacy `token` in the same format as an invitation. |
-| `email_change` | `code` and `codeExpiresAt`. The earlier code or action deadline controls delivery. |
+| `invitation` | `code` and optional [`dashboardOrigin`](#version-1-account-actions). |
+| `password_reset` | `code`, or `code` with `purpose: "pin_recovery"`. |
+| `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin`. The earlier code or action deadline controls delivery. |
+
+A new `invitation` or `password_reset` with the older link `token` returns
+`400 invalid_message`. One already waiting is still sent.
 
 Waitron issues and redeems the codes. Put the recipient's name in `displayName`
 and the code's deadline in `expiresAt` for invitation, password reset and PIN
 recovery codes. Cloud prints that deadline in the supplied language and time zone
-and uses it to stop delivery. These are free staff emails.
+and uses it to stop delivery.
 
 Proposed protocol bounds: at most 4,096 UTF-8 bytes for the serialized body within
 the current machine-envelope limit; one normalised email up to 254 bytes; display
-name up to 200 Unicode code points. Token and code lengths are fixed as above.
+name up to 200 Unicode code points. Code lengths are fixed as above.
 Reject controls in all header-relevant fields. Reject past expiries and
 expiries over 24 hours after the signed request time. That time must pass the
 existing 60-second proof window. The queue deadline is capped at 24 Cloud hours,
@@ -300,7 +229,7 @@ so a slightly fast venue clock can submit a 24-hour invitation without extending
 Cloud retention. The encrypted action keeps its original expiry for the template;
 the earlier queue or action deadline controls handoff. A shorter action deadline always wins.
 
-Commit the message, keyed body fingerprint and one allowance reservation together.
+Commit the message, keyed body fingerprint and its [two records](#limits-records-and-abuse) together.
 Use a separately keyed fingerprint because a plain hash of a six-digit code
 would permit guessing from a database copy. Bind encrypted content to the message,
 installation, grant revision and class. Return `202` only after durable commit:
@@ -320,7 +249,7 @@ Cancel moves only unstarted work to `cancelled`; otherwise return the observed s
 Refuse unauthorised reads before
 revealing whether the message exists. Proposed errors: `400 invalid_message`,
 `401 invalid_proof`, `403 relay_disabled` or `grant_unavailable`, `409 message_conflict`,
-`429 rate_limited` or `allowance_exhausted`, and `503 relay_unavailable`. Give bounded
+`429 rate_limited`, and `503 relay_unavailable`. Give bounded
 `Retry-After` guidance for status polling or a fresh action after definite refusal;
 it does not permit resubmitting the original mail claim. A missing status is not proof that a
 concurrent submit failed. Keep the result unknown and reconcile status; never
@@ -347,9 +276,9 @@ Editor and custom role labels must be nonblank, single-line strings of at most
 Cloud writes these labels literally in the plain-text part and escapes them in
 the HTML part. Cloud writes the subject and message in English or Spanish and
 shows account notice times in the venue's time zone. The old-address warning has no field
-for the new address, and Cloud adds no action link. The test pilot allows
-three messages per account per hour across both versions. A burst of notices
-can use the remaining allowance and delay a password reset until the next hour.
+for the new address, and Cloud adds no action link. All kinds share the
+[hourly limits](#limits-records-and-abuse), so a burst of notices can delay a password
+reset until the next hour.
 
 ### Box alerts and certificate reminders
 
@@ -376,17 +305,16 @@ The backup places are `folder`, `off_box`, `cloud`, `spare` (the copy on the spa
 box) and `stream` (the continuous copy). A place can appear once in the whole message. `lastGood`
 is the day of the last good backup. Send `failingSince`, the day of the first
 failure, when no good backup is known. `day` is the day of the backup that worked
-again. All three are days in the venue's time zone. Every class and code
-in this table is free.
+again. All three are days in the venue's time zone.
 
-`backup.overdue` and `backup.resumed` carry `backupsUrl`: the grant's verified
-management origin followed by exactly `/backup`. Any other address returns
+`backup.overdue` and `backup.resumed` carry `backupsUrl`: the box's stated address
+or its [remote Dashboard name](#version-1-account-actions), followed by exactly `/backup`. Any other address returns
 `400 invalid_message`.
 The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
 link. A box sends it whatever its address: a `.local` address opens only on the
 venue's own network.
 
-A free venue without a mail server gets no email when the box clock is unusable.
+A venue without a mail server gets no email when the box clock is unusable.
 A box with that clock cannot sign within Cloud's existing 60-second window.
 In this pilot, the box sends a full-disk warning only through its saved mail
 server. Cloud accepts the code so it shares the same wire shape as low space.
@@ -398,34 +326,27 @@ Apply any that the release brings, then use the same order before a box sends th
 code. The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
 Before rolling workers back, stop sending classes, codes or fields the old workers cannot
 read and let their queued messages finish or cancel them. An older worker can fail
-such a message as `payload_unavailable` after admission has charged for it. An
-older API returns `400 invalid_message` for classes, codes or fields it cannot read before
-charging allowance. Check each new class, code or field against the synthetic test inbox
+such a message as `payload_unavailable` after Cloud has accepted it. An
+older API returns `400 invalid_message` for classes, codes or fields it cannot read and
+records nothing. Check each new class, code or field against the synthetic test inbox
 before widening use.
 
 ### Paid venue notices in Test Cloud
 
-If you own a Connected or Hosted test venue, open **Remote access** and save
-the **Waitron sends venue email** choice. The choice works without DNS setup.
-Keep your own SMTP server in the box settings when you want it to send your
-venue mail. The existing staff relay consent is separate. A new owner must
-choose paid sending again after a transfer.
-If your venue drops to Registered, paid sending pauses. You can still turn off
-your saved choice in **Remote access**, including after you remove the last paired
-box. You can turn it on at Connected or Hosted with a paired box.
+"Paid" is the protocol's old name for a group of emails, not for a price plan: the notices
+below, `invoice`, `daily_report` and `collection_ready`. Every connected box may send them.
+The [failure list](#read-paid-delivery-failures-in-test-cloud) and the
+[pause](#handle-a-paid-venue-pause) cover this group alone.
 
-For the templates below, require an enabled grant with `paid: true` in the
-existing version 1 configuration response. Cloud includes that flag when the
-venue has consent, a current paid level or trial, local capture and a configured
-allowance. Use the version 2 signed submit with these exact facts.
-In a local Test Cloud process, set `CLOUD_TEST_ALLOWANCES=1` and
-`CLOUD_ALLOWANCE_CALENDAR=UTC` on the account and email workers, and publish
-the test allowance before sending paid mail.
+The **Waitron sends venue email** choice in **Remote access** changes nothing about sending.
+
+Require an enabled grant with `paid: true` in the [configuration answer](#what-the-box-is-told).
+Use the version 2 signed submit with these exact facts.
 
 | Class or alert code | Facts |
 | --- | --- |
 | `attendance_question` | `businessDay` as YYYY-MM-DD and `missing` as `in`, `out` or `both`. Cloud uses the envelope’s `displayName` for the venue. |
-| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the grant’s verified HTTPS origin followed by exactly `/hours`. |
+| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the box’s stated address or its remote Dashboard name, followed by exactly `/hours`. |
 | `box_alert` / `start.unplanned_stop` | `code`, `lastRunningAt` and `lastRunningOffsetMinutes`. |
 | `box_alert` / `start.shutdown_paused` | `code` and `errorCode`. |
 | `box_alert` / `start.shutdown_upload_stalled` or `start.selling_unconfirmed` | `code` alone. |
@@ -435,21 +356,13 @@ Use UTC timestamps with seconds or milliseconds for the three paid time fields.
 Both offsets are whole minutes from −840 to 840. The caller still has the
 4,096-byte signed-body limit.
 
-Cloud checks paid consent and authority at submit, including exact retries, and
-again before handoff. Each admitted paid message uses one unit from the venue's
-monthly mail allowance until the worker cancels it because of a paid-mail pause.
-Existing staff mail at the same paid venue shares that
-monthly allowance and can run out of units. The separate free account period
-cap still counts only free mail. You can still read status or cancel an existing message under the
-ordinary grant checks after you withdraw the paid choice. The worker cancels
-queued paid mail that loses authority and clears its encrypted payload. Deployed
-test workers send paid mail to loopback capture, including when a provider trial
+Deployed test workers send these emails to loopback capture, including when a provider trial
 is configured. The offline TLS qualification opts into the pinned provider path
 in the test worker. There is no deployment setting for that option.
 
 ### Read paid delivery failures in Test Cloud
 
-When paid capture is configured, the venue’s current box can sign the same
+When Cloud is set up to send, the box can sign the same
 configuration action with the exact body `{"servicesVersion":2,"paidMailFailures":true}`.
 Read `emailRelay.paidFailures.entries` for up to 100 paid messages with provider
 feedback in the last 31 days, newest first. Each entry contains `messageId`,
@@ -469,31 +382,30 @@ the signed read. The Waitron reader and live paid delivery need later releases.
 After [paid retention cleanup](history-cleanup.md#paid-venue-mail), a status or
 cancel request for a pruned message returns `grant_unavailable`. Replaying its
 original submit returns `relay_unavailable`. Keep the outcome unknown on the box
-and avoid resending that message. Cloud retains the original reservation and
-billing debit.
+and avoid resending that message. Cloud retains the email's
+[two records](#limits-records-and-abuse).
 
 ### Retry a typed address in the offline paid test
 
 When the same configuration request returns `emailRelay.paidFailures.typedRetry: true`,
 the box can send a new paid version 2 submit with `typedRetry: true` in the signed body.
 Have staff type the full address, regenerate the message and use a fresh message ID.
-An exact replay returns the stored status and spends no additional allowance.
+An exact replay returns the stored status and sends nothing more.
 
 Cloud can lift the venue’s own hard bounce for that venue’s paid messages. A bounce from a
 send made after the lift blocks the address again. If there is no remaining block, a typed
-request uses the usual paid allowance and records no new lift.
+request records no new lift.
 A surviving shared, legacy or complaint block returns `409 retry_blocked`. A recorded
 Amazon block returns `409 provider_suppressed`. The operator handles these blocks.
 If a new lift would be needed within 30 days of the last one, Cloud returns
 `429 retry_cooldown` with `Retry-After` in seconds.
-Cancellation keeps any lift and its cooldown. The allowance unit still counts
-except when the worker [cancels the message because of a pause](#handle-a-paid-venue-pause).
+Cancellation keeps any lift and its cooldown.
 The capability is enabled by constructor injection in offline tests. The Waitron
 screen and live Amazon checks still follow.
 
 ### Handle a paid venue pause
 
-The pause policy uses the venue's bound paid sends from the last seven days.
+The pause policy covers practice restaurants only and uses the venue's bound paid sends from the last seven days.
 It counts each hard bounce or complaint once per send. A hard bounce rate of
 2% with at least two bounces can pause the venue. A complaint rate of 0.05%
 with at least two complaints can also pause it. Late feedback can still block an address
@@ -501,18 +413,16 @@ after its send ages out of the pause rate.
 
 A fresh paid submit refused by this policy returns HTTP 403 with
 `{"error":"paid_mail_paused"}`. Keep the message on the box for staff to review.
-Cloud queues nothing and keeps no debit or typed-address lift from that submit.
+Cloud queues nothing and keeps no record or typed-address lift from that submit.
 Status, cancel and exact replays of already admitted messages follow the
-ordinary grant checks. Work already sending can settle. A paid message still
+ordinary connection checks. Work already sending can settle. A paid message still
 queued at handoff during the pause, or queued at or before the latest pause,
-returns `cancelled` with reason `paid_mail_paused`. This returns the unit to
-the month it was charged in. Keep the original message ID for status or exact
-replay. To resend after the pause is lifted, submit with a new message ID. The
-new submit uses one unit. Other cancellations still count, and any
-typed-address lift and cooldown continue to apply. Free relay and account mail
-keep working.
+returns `cancelled` with reason `paid_mail_paused`. Keep the original message ID for status or exact
+replay. To resend after the pause is lifted, submit with a new message ID. Any
+typed-address lift and cooldown continue to apply. Staff emails and Cloud's own account
+mail keep working.
 
-On signed version 2 configuration, an eligible box can read
+On signed version 2 configuration, a connected box can read
 `emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause
 is active. To resume, sign a configuration request with the exact body
 `{"servicesVersion":2,"resumePaidMail":"<pauseId>"}` using the active ID and
@@ -548,10 +458,10 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | Class | Signed body | Outer field |
 | --- | --- | --- |
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
-| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
+| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must be the box’s stated address or its remote Dashboard name, followed by `/sales/daily-report/<businessDay>`. | None. |
 
 Upgrade the workers before the API. An older API refuses `stuckOrders` with
-`400 invalid_message` before charging. Drain reports containing it before rolling
+`400 invalid_message`. Drain reports containing it before rolling
 workers back.
 
 When `emailRelay.grant.dailyReportStuckOrders` is true and the box could not close
@@ -591,7 +501,7 @@ bytes, including any issuer name and logo. Changing the body returns
 `409 message_conflict` even if the venue has since changed its logo.
 
 The daily email shows gross sales first, then the missing orders if any, bills closed (count and total),
-payments received, tips and deferred payments. It always includes the verified dated link.
+payments received, tips and deferred payments. It always includes the dated link.
 The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time
 someone opens it.
@@ -601,7 +511,7 @@ someone opens it.
 Read `emailRelay.grant.collectionMail` before each send. When it is `true`, this
 Cloud accepts the two additions below. An older Cloud never sends it: leave out
 `orderUrl` and do not send `collection_ready` there, because it refuses both with
-`400 invalid_message` and charges nothing.
+`400 invalid_message` and records nothing.
 
 | Class | Addition |
 | --- | --- |
@@ -631,10 +541,10 @@ Any privacy notice follows the link. Without a link, both versions omit the orde
 For `collection_ready`, the plain text repeats the subject followed by `displayName`.
 The HTML highlights the pickup number under the venue name and the ready message.
 
-Once an installation’s grant has used half of its hourly limit, rounded down, on any
+Once a restaurant has used half of its hourly limit, rounded down, on any
 mail, Cloud refuses new `collection_ready` messages with `429 rate_limited`, so
 invoices can use the rest. Both classes share the hourly limit per recipient, the
-queue’s size limit, the monthly allowance and the paid-mail pause, so
+queue’s size limit and the paid-mail pause, so
 `collection_ready` can still use up an invoice’s place there.
 
 ### Upgrade and check paid mail
@@ -721,12 +631,8 @@ COMMIT;
 Apply the same step after restoring a database with the old policy. Bring the
 services back through the [coordinated upgrade](test-cloud.md#configure-a-separate-https-test-name)
 with the new image and Compose settings. Recreating Mailpit clears the private inbox
-and restarts the email and monitor workers. If the authorised synthetic trial
-needs paid allowance, set `CLOUD_TEST_ALLOWANCES=1` and
-`CLOUD_ALLOWANCE_CALENDAR=UTC` in the Amazon host’s private
-`deploy/test-cloud/test.env`. Check the effective monthly allowance and the
-paired box’s paid grant before you send. The two settings go to the account and email services. Leave both settings
-unset to keep this option off.
+and restarts the email and monitor workers. Check that the paired box's
+[answer](#what-the-box-is-told) is enabled before you send.
 
 For rollback, stop the account service and let the email worker drain the relay
 queue. Check that `SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns
@@ -764,9 +670,9 @@ separate, authenticated delivery outcome, never an instruction to resend. The
 customer view may say “Accepted by mail service”, “Delivery could not be confirmed”,
 “Expired” or “Could not send”, with English and Spanish wording and a next action.
 Public password-reset responses stay generic and reveal neither account existence
-nor relay status. Owners see only their current authorised venue/grant summaries.
+nor relay status. Owners see only their current venues' summaries.
 
-Before handoff, recheck lease/claim ownership, grant authority, suppression and
+Before handoff, recheck lease/claim ownership, the connection, suppression and
 message deadline. Retry known pre-acceptance connection failures or temporary SMTP
 refusals using the existing bounded policy as a starting point: eight attempts,
 30-second exponential delays capped at 900 seconds, within expiry. Test the existing
@@ -789,46 +695,37 @@ eighth expired claim before SMTP handoff ends the message as `payload_unavailabl
 and frees its queue space. Cloud cannot synchronously revalidate a token on an offline venue. Expiry and a
 best-effort cancel suppress stale mail; Waitron's consume check remains decisive.
 
-## Allowances, abuse and status
+## Limits, records and abuse
 
-For production, recommend one customer unit per durably admitted message, retained for every later
-outcome, including uncertainty. This simple rule needs owner approval alongside the
-password-reset limit policy; it is not current pricing or an implemented entitlement.
-Rejected admissions cost zero customer units; exact duplicates cost zero extra units.
-Track provider attempts, acceptances, refusals and uncertainty separately for cost
-and reliability. Do not equate an organisation usage event with an account debit.
+No monthly allowance limits email. With each new email, Cloud writes one row in
+`relay_reservations` and one spent unit for that restaurant and month in
+`billing_allowance_reservations` (`recordMail`), in the same transaction as the queue row.
+A refused email writes neither, and an exact retry adds nothing. Both rows stay whatever
+happens to the email. They recognise a retry and count what was sent.
 
-Use `(accountId, service, allowancePeriod, installationId, messageId)` as the unique
-customer debit key and `(installationId, messageId, attemptNumber)` for operational
-attempts. Snapshot attribution and period at admission; retries after a period reset
-stay on the original debit. Never accept attribution from the payload. Serialize
-concurrent account reservations across all installations, with explicit UTC period
-boundaries and a shared policy version. The size and reset interval remain open.
+What limits email is [counted by the hour](#exercise-shared-admission-bounds): for each
+restaurant, so a replaced box gets no new allowance, and for each recipient across all
+restaurants. Test Cloud allows 100 of each. The queue's size, the request limits and four
+sends at once also apply. A person who reaches a limit waits for the next hour, also for a
+password reset. The production numbers are not decided.
 
-Admission also needs independent, shared limits for ingress, installation, grant,
-account and recipient; cap queued bytes, worker concurrency and provider expenditure.
 Use keyed recipient identities for short-lived abuse counters, never raw addresses
-or unkeyed address hashes in metrics. Replays consume ingress capacity but no new
-allowance. Apply pre-authentication limits without letting a forged installation ID
-spend that installation's budget. Authenticate bounce/complaint events, deduplicate
-them, suppress affected destinations and keep operator diagnostics free of message
-content. Metrics use fixed classes/outcomes, not recipient or message-ID labels.
-
-Do not choose password-reset excess behaviour implicitly. The owner must choose
-refusal with a recovery alternative, a separately bounded reset reserve, or another
-explicitly budgeted policy. No unlimited bypass. Show allowance use/remaining only
-when a real policy exists; keep Cloud account recovery independent so exhausting a
-venue's relay allowance cannot lock its owner out of Cloud.
+or unkeyed address hashes in metrics. Apply pre-authentication limits without letting a
+forged installation ID spend that installation's budget. Authenticate bounce/complaint
+events, deduplicate them, suppress affected destinations and keep operator diagnostics free
+of message content. Metrics use fixed classes/outcomes, not recipient or message-ID labels.
+Keep Cloud account recovery independent, so a venue at its limit cannot lock its owner out
+of Cloud.
 
 ## Ownership and bounded implementation slices
 
 | Slice | Owner and required proof before proceeding |
 | --- | --- |
-| 1. Grants and allowance core | Cloud: explicit account consent, origin verification, revocation and concurrent account reservations. PostgreSQL tests for two accounts, multiple installations, owner removal, period rollover and duplicate admission. No public send route yet. |
-| 2. Version 1 admission and status | Cloud: signed actions/routes, encrypted relay records, keyed replay checks and access-filtered status. Real HTTP tests for bad versions/keys/actions, stale leases/grants, foreign IDs, exact retry and lost response after commit. |
+| 1. Connection rule and records | Cloud: PostgreSQL tests for two owners, a new owner, a removed or replaced box, going live and duplicate admission. |
+| 2. Version 1 admission and status | Cloud: signed actions/routes, encrypted relay records, keyed replay checks and access-filtered status. Real HTTP tests for bad versions/keys/actions, stale leases, foreign IDs, exact retry and lost response after commit. |
 | 3. Relay worker | Cloud: bounded claims, expiry, suppression, accepted/uncertain outcomes and safe diagnostics. Local SMTP fixture tests for permanent/temporary refusal, post-DATA disconnect, process death, key rotation and two-worker fencing. No live delivery. |
 | 4. Durable caller and screens | Separate Waitron item: local action/outbox boundary, explicit Cloud transport, action-to-template mapping, cancellation, safe error handling, restart and bilingual status. Preserve existing local-capture and configured-SMTP choices. Test both management and profile callers, including an offline venue and expired action. |
-| 5. Joint local receipt | Both repositories: two installations/accounts, cross-tenant refusals, lost replies, quota contention, revocation racing handoff, link/code consumption and complete fixture cleanup. No activation of paid services. |
+| 5. Joint local receipt | Both repositories: two installations/accounts, cross-tenant refusals, lost replies, limit contention, revocation racing handoff, link/code consumption and complete fixture cleanup. No activation of paid services. |
 | 6. Production enablement | Owner and Cloud operations: resolve the decisions below and run a separately authorised provider proof, then a capped opt-in rollout with rollback. |
 
 For every slice, start with failing behaviour tests and preserve the existing account
@@ -836,7 +733,7 @@ mail tests. Adversarial cases must include header/HTML injection, a phishing ori
 reused operation ID with a new recipient, database-only guessing of a short code,
 forged account attribution, restored old installation credentials, payload-key loss,
 and abuse by a valid compromised installation. Delete critical guards in disposable
-checkouts to show those tests fail. Slice 1 tests the grant and reservation boundaries below. The remaining cases
+checkouts to show those tests fail. These cases
 are acceptance requirements for their owning slices, not completed relay proofs.
 
 The Waitron profile caller currently logs raw exception text in its email-send catch
@@ -845,99 +742,36 @@ wiring relay errors, replace that path with bounded diagnostics under a separate
 authorised Waitron change and test with a secret-bearing exception. This is a source
 finding; actual sensitive-log exposure has not been reproduced in this scope.
 
-## Use the disabled grant core locally
+## Check the connection rule locally
 
-An ordinary startup installs no usable relay capability. `new RelayGrantStore(pool)`
-refuses approvals and reservations, including reservations against existing grants.
-There is no production constructor mode, HTTP grant endpoint or delivery worker.
-The signed message routes require explicit local-proof constructor configuration. Cloud account emails and paid-service configuration remain independent.
-The core is in `packages/registration/src/relay-grants.ts`; importing it alone does
-not enable it. Migration 031 creates empty grant/reservation tables with grants disabled by default;
-migration 032 adds the separate encrypted message table.
+An ordinary startup installs no way to send. The signed routes exist only when relay
+settings are passed to the account server, and no command or environment variable does that
+outside Test Cloud.
 
-For a disposable proof, you must supply `mode: 'local-proof'`, a consent version,
-a trusted `verifyOrigin` adapter, and every allowance field. The allowance fields
-are `version`, positive `units`, `periodSeconds`, a canonical UTC `epoch`,
-`excess: 'refuse'` and `debit: 'retain'`. These choices are explicit test settings,
-not approved production policy. Only installations whose stored environment is
-`test` qualify. The approving Cloud session must pass CSRF validation and belong
-to a currently enabled, email-verified organisation owner. A future browser route
-must also enforce the normal HTTP Origin check before calling this core.
-
-The origin adapter receives an installation ID, canonical HTTPS management origin
-and a fresh challenge. It must independently prove domain control and the HTTPS
-endpoint, and return that exact binding with both checks successful and an expiry.
-The request cannot submit its own proof. The adapter is trusted operator code;
-no production adapter or private-LAN verification policy exists. Current tests
-supply synthetic evidence and prove refusal of wrong, missing or expired bindings.
-They do **not** prove public DNS/HTTPS verification. A production adapter must add
-bounded network calls, redirect/address restrictions and real domain-control tests
-before enablement. No hostname is fetched by this core.
-
-You approve an installation with explicit `consent: true`, the configured consent
-version, an expiry, management origin and `expectedRevision` (zero initially).
-The core derives account, organisation, venue, environment and installation key
-from stored authority. A successful local approval enables that grant and returns
-its revision. Reapproval requires the current revision and advances it, so changing
-the origin invalidates old submissions. Revocation disables the grant; it remains
-available even when the store's admission switch is off. A current owner can revoke
-a grant after its original owner or installation loses authority.
-
-Reservations require an open transaction and a separately authenticated installation
-ID and public key. An autocommit client receives `transaction_required` before any
-write, so a missing `BEGIN` cannot silently bypass the account lock or commit an
-orphan charge. The method takes only grant ID/revision, message ID and an opaque
-keyed replay binding. It does not authenticate machine signatures itself. The message store verifies
-the signed envelope and lease again while holding the reservation transaction's
-authority locks. A per-message lock comes first, followed by the existing
-account/membership/venue/installation/grant/account-allowance order. The local
-proof exercises admission alongside owner revocation and replacement. Never construct the
-authenticated identity from message fields.
-Insert the encrypted queue record in that transaction and roll back both on failure.
-The core returns derived account/period attribution and whether this is a replay.
-Only new reservations may create queue records.
-
-One account's installations share the configured period allowance. Exact retries
-retain their original period and consume no new unit, including after a restart or
-period boundary. A changed replay binding or grant revision conflicts. Revoked,
-expired, replaced or key-changed installations and grants, lost ownership, disabled
-accounts and lost email verification cannot reserve, even on replay. A new owner
-needs fresh consent; earlier reservations retain the original account attribution.
-Reservations are retained regardless of subsequent outcome. There is no cleanup or
-refund operation in this slice.
-
-Policy definitions are immutable by version. An account is bound to the first
-policy it uses, so a second process or new installation cannot reset its balance by
-changing the version, limit or period. Changing that binding needs a separately
-specified upgrade policy; do not edit the rows to reset an exhausted allowance.
-Deadlines and UTC periods are checked with database time after lock waits.
-The reservation records that checked admission instant in `created_at`, so a
-later insert cannot place its timestamp outside the admitted period.
-
-Run the focused proof from the repository root:
+`reserveRelay` needs an open transaction, or it refuses with `transaction_required`. The
+caller has already checked the box's signature and holds the message's lock. `reserveRelay`
+locks the owner's account, credential and membership, then the restaurant, then the box, and
+reads the connection again. If the owner changed meanwhile, it releases those locks and
+starts again with the new one. Take no stronger lock on the restaurant afterwards in that
+transaction. A changed body, grant ID or revision under the same message ID conflicts.
 
 ```sh
-node scripts/test-postgres.mjs exec pnpm --dir packages/registration exec node --test \
-  test/relay-grants.test.ts test/billing-allowance-relay.test.ts \
-  test/account-mail.test.ts test/email-outbox.test.ts \
-  test/schema-compatibility.test.ts test/registration.test.ts \
-  ../account-http/test/relay-disabled.test.ts
+node scripts/test-postgres.mjs exec pnpm --dir packages/registration exec node \
+  --test --test-concurrency=1 --test-timeout=120000 \
+  test/relay-connection.test.ts test/relay-connected-sends.test.ts \
+  test/relay-configuration.test.ts test/billing-allowance-relay.test.ts
 ```
 
-This exercises PostgreSQL concurrency, rollover, rollback, process restart,
-authority changes and expiry after contention, plus the unchanged Cloud account
-mail tests. The HTTP test starts the normal server and confirms that the proposed
-relay routes return 404 and queue no mail. It sends no relay message. The separate admission suite enables only local-proof
-routes over loopback HTTP and writes encrypted queue records.
+`packages/account-http/test/relay-disabled.test.ts` starts the normal server and checks
+that the relay routes return 404.
 
 ## Exercise signed admission locally
 
-You can inject `relay: {mode: 'local-proof', grants, payloadKeys, replayKeys, bounds}` into
-`startAccountServer`, with a lease issuer and the explicit grant configuration
-above. Both key rings use `{activeKeyId, keys}` with separately supplied 32-byte
-hex keys. There is no CLI/environment enablement switch. Production installations
-remain refused by the grant core. The test fixture in
-`packages/account-http/test/fixtures/relay.ts` supplies synthetic accounts, grants
+You can inject `relay: {mode: 'local-proof', payloadKeys, replayKeys, bounds}` into
+`startAccountServer`, with a lease issuer. Both key rings use `{activeKeyId, keys}` with
+separately supplied 32-byte
+hex keys. There is no CLI/environment enablement switch. The test fixture in
+`packages/account-http/test/fixtures/relay.ts` supplies synthetic accounts, boxes
 and keys; it is not production configuration.
 
 Run the real HTTP/PostgreSQL proof from the repository root:
@@ -951,11 +785,11 @@ Submit is `202` after commit and `200` for an exact replay. Each successful repl
 contains only version, message ID, state, status revision, effective expiry and a
 fixed reason (initially `null`). The status and cancel routes use the same shape.
 Missing and foreign IDs both return `403 grant_unavailable`. The tests exercise
-all three classes, authority loss, concurrent account allowance, rollback, a new
+all three classes, a lost connection, concurrent hourly limits, rollback, a new
 process, key rotation/loss and cancellation. No SMTP call is made.
 
-Recipients, names, tokens, codes and the verified management origin are encrypted
-with AES-256-GCM. Authentication binds ciphertext to installation, message, grant,
+Recipients, names, codes and the box's address are encrypted
+with AES-256-GCM. Authentication binds ciphertext to installation, message, grant ID,
 revision, class and encryption key ID. Replay fingerprints use HMAC with a separate
 key ring and include the complete signed body. Keep old payload and fingerprint
 keys until all corresponding records and retry tombstones can be retired. Missing
@@ -965,36 +799,36 @@ returns plaintext. Cancellation still clears unreadable queued content.
 Cancellation and observed expiry clear queued ciphertext and advance the status
 revision once. They keep the original reservation and replay tombstone. Cancellation
 cannot change `sending` or later states. Cloud provides an operator command for
-[paid retention](history-cleanup.md#paid-venue-mail). Set the free-relay retention
-policy before production and retain its tombstones throughout the accepted retry window. The local worker handles unattended expiry and delivery states when explicitly configured.
+[paid retention](history-cleanup.md#paid-venue-mail). Set the retention policy for the other
+emails before production and retain its tombstones throughout the accepted retry window. The local worker handles unattended expiry and delivery states when explicitly configured.
 
 The local routes share the existing machine counters: 60 requests/minute per source
 and 30/minute per authenticated installation across relay and lifecycle endpoints.
 Only the four [box contact actions](../packages/account-http/README.md) can continue
 after the source limit fills. Forged proofs cannot spend another installation's request limit.
-These fixture bounds and the explicitly configured account allowance are not an
-approved production abuse policy. Shared recipient/grant and retained-payload-byte
+These fixture bounds are not an
+approved production abuse policy. Shared recipient, restaurant and retained-payload-byte
 mechanisms are proved locally below; production budgets, authenticated suppression
 events and provider spending controls remain prerequisites.
 
 ## Exercise shared admission bounds
 
-Different accounts can target the same address, and delayed mail still occupies
+Different restaurants can target the same address, and delayed mail still occupies
 storage. Supply explicit `bounds` with `version`, `epoch`, `windowSeconds`,
 `recipientLimit`, `grantLimit`, `queuedPayloadBytes`, `maxCounterRows` and separate
 `recipientKeys: {activeKeyId, keys}`. The local fixtures supply synthetic keys and
 budgets; no production defaults exist.
 
-Recipient counts combine all message classes across accounts. Grant counts
-use the stable grant ID across revisions. `collection_ready` is refused once the
-grant count reaches half of `grantLimit`, rounded down. PostgreSQL serializes reservations within
+Recipient counts combine all message classes across restaurants. `grantLimit` counts by
+restaurant, across its boxes. `collection_ready` is refused once the
+restaurant's count reaches half of `grantLimit`, rounded down. PostgreSQL serializes reservations within
 fixed windows and pins one recipient key per live window, so changing the active
 key does not replenish a budget. Keep every live pinned key available with its
 original material. Missing keys or a mismatched policy return `503 relay_unavailable`.
 Changing the persisted policy is outside this mechanism.
 
 A new admission reserves both counts and actual ciphertext bytes in the same
-transaction as its account unit. Exhaustion returns `429 rate_limited` with
+transaction as its records. Exhaustion returns `429 rate_limited` with
 `Retry-After: 60`. The box may start a fresh action after this definite refusal;
 it does not resubmit that mail claim. Cloud defensively handles exact duplicates
 without reserving extra. Cancellation and delivery
@@ -1004,7 +838,7 @@ payloads count until cleared. The byte ceiling includes the encrypted JSON's
 
 Migration 034 backfills existing bytes while consumers are stopped. An existing
 queue above your cap can drain, but cannot grow. Admission checks its signed proof,
-lease, installation, grant and message deadlines after both the bounds-lock and
+lease, connection and message deadlines after both the bounds-lock and
 byte-tally waits. If its counter window ends during the final wait, the whole
 admission rolls back with `503 relay_unavailable` and `Retry-After: 1`. This is a
 definite refusal: the box ends that mail claim and may create a fresh action after
@@ -1054,9 +888,8 @@ post-DATA disconnect and a killed process. Existing account mail has separate te
 and retains its existing transport and retry policy.
 
 For an explicit local harness, construct `new RelayWorker(pool, config)` from
-`@waitron-cloud/registration`. Its configuration is `{mode: 'local-proof', grants,
-payloadKeys, suppressionKeys, smtpPort}`. Reuse the admission grant configuration and
-payload ring; supply a separate suppression key ring with `{activeKeyId, keys}`.
+`@waitron-cloud/registration`. Its configuration is `{mode: 'local-proof',
+payloadKeys, suppressionKeys, smtpPort}`. Reuse the admission payload ring; supply a separate suppression key ring with `{activeKeyId, keys}`.
 `runOnce()` handles at most one message and returns whether it handled work. You can
 use the existing `runWorkerLoop` with concurrency four to schedule it. Without a
 configuration, `runOnce()` returns false and leaves the queue unchanged. The
@@ -1065,16 +898,16 @@ capture worker only in test-venue-levels mode; production startup remains off.
 
 The default adapter connects only to `127.0.0.1` at the supplied disposable capture port.
 It uses `relay@example.test` as the sender address, no credentials and plain SMTP
-for that loopback fixture. For Connected and Hosted test venues, it applies the
-same owner-set reply address and venue display name as the TLS relay. It does not provide production TLS delivery. To select the existing SES adapter
+for that loopback fixture. In `test-venue-levels` mode it applies the
+same saved reply address and venue display name as the TLS relay. In mode `existing`
+the worker does not read them. It does not provide production TLS delivery. To select the existing SES adapter
 inside the worker, also supply `ses: {config, recipientKeys}` and
 `sesSmtp: {smtp, trust?}`. The worker constructs that sender from its own validated
 venue-email admission configuration, passes its committed attempt and saves the
 optional provider receipt after settling the queue outcome. Invalid SMTP settings
 refuse construction as `relay_unavailable`. These internal settings are not selected
 by the test email entrypoint yet. Version 1 templates are
-plain text in English or Spanish; their links use the verified management origin and
-Waitron's existing token/purpose query parameters and recipient email fragment.
+plain text in English or Spanish.
 The version 2 sections above describe the other emails.
 
 Claims last 60 seconds and at most four can be live across worker instances in one
@@ -1094,8 +927,9 @@ at timeout, so it trades automatic recovery for avoiding duplicate delivery.
 A leased queued row has not crossed handoff
 and can still be cancelled or reclaimed after a crash.
 
-The handoff transaction rechecks the original reservation, consenting account,
-owner membership, installation, grant revision/origin and deadlines. It serializes
+The handoff transaction rechecks the original reservation, the
+[connection](#a-connected-box-may-send) and deadlines. The link uses the address sealed in
+the email, not the box's present one. It serializes
 against cancel and the trusted local `suppress(recipient)` operation. Revocation or
 suppression committed before handoff prevents the send. Once `sending` commits,
 cancel returns that state and later revocation cannot recall the message. Authority
@@ -1109,8 +943,8 @@ ring before expecting progress. Payload-key loss terminates unreadable mail as
 `failed/payload_unavailable`. Expiry still clears ciphertext if a suppression key is
 missing. Terminal messages retain their reservation and replay fingerprint while
 clearing ciphertext. The [paid retention command](history-cleanup.md#paid-venue-mail)
-preserves the original reservation when it removes the terminal queue row. Free
-relay tombstones outlive the accepted retry window until you choose a policy.
+preserves the original reservation when it removes the terminal queue row. The other
+emails' tombstones outlive the accepted retry window until you choose a policy.
 
 `status()` returns fixed state counts and a total attempt count, with no recipients,
 tokens, account IDs or message IDs. Migration 033 checks state/reason pairs and claim
@@ -1136,6 +970,25 @@ pnpm --silent relay:control --resume
 # {"stopped":false}
 ```
 
+To stop one restaurant, pass its venue ID. Other restaurants keep sending:
+
+```sh
+pnpm --silent relay:control --stop-venue 11111111-1111-4111-8111-111111111111
+# {"venueId":"11111111-1111-4111-8111-111111111111","stopped":true}
+pnpm --silent relay:control --list
+# {"stopped":false,"venues":[{"venueId":"11111111-1111-4111-8111-111111111111","stoppedAt":"2026-12-26T14:35:00.000Z"}]}
+pnpm --silent relay:control --resume-venue 11111111-1111-4111-8111-111111111111
+# {"venueId":"11111111-1111-4111-8111-111111111111","stopped":false}
+```
+
+`--list` shows the main switch and the stopped restaurants, the longest stopped first. The
+restaurant's box hears `grant: null`. Its new emails, exact retries, status and cancel
+requests get `403 grant_unavailable`, and the worker cancels a waiting email when it reaches
+it. The stop waits for a submission or handoff in progress. It outlives a replaced box and
+going live, and resuming does not bring a cancelled email back. An unknown venue ID fails.
+
+The rest of this section describes the main switch.
+
 Supply your existing `DATABASE_URL`. The command checks every migration name and
 SQL digest before acting; it neither migrates nor starts delivery. A missing row,
 incompatible release or failed database operation exits with a fixed error and no
@@ -1147,9 +1000,9 @@ database write rolled back. You can repeat stop or resume without changing their
 
 Stop waits for admission and worker transactions already holding the control lock
 to commit or roll back. Its success line acknowledges the committed stop. From that
-point, new message IDs receive `403 relay_disabled` without relay spend, and queued
+point, new message IDs receive `403 relay_disabled` and record nothing, and queued
 work cannot acquire a claim or enter sending. Exact retries, status and cancellation
-still check current authority. A worker stopped between claim and handoff releases
+still check the connection. A worker stopped between claim and handoff releases
 only its own queued claim, preserving content, attempts and counts.
 
 The worker also leaves expired queued messages unchanged while stopped. An
@@ -1171,7 +1024,7 @@ See the [upgrade and recovery rehearsal](database-recovery.md#rehearse-the-relay
 
 ## Decisions before production
 
-Keep the relay disabled by default globally and per grant, including after upgrades
+Keep the relay disabled by default, including after upgrades
 and restores. Local proof mode may send only to disposable capture fixtures. An
 operator kill switch stops new admissions and unstarted work, preserves truthful
 in-flight outcomes and leaves Cloud account recovery independent. Enablement needs:
@@ -1181,10 +1034,8 @@ in-flight outcomes and leaves Cloud account recovery independent. Enablement nee
 - An approved processing and storage location, subprocessors, transit/recipient
   boundaries, queue/audit/deduplication retention and account-deletion handling.
   Spain is the stated preference, not a claim of legal sufficiency or provider choice.
-- The consenting-account/membership policy, free grant lifecycle and origin proof for
-  customers without paid remote access, including any private-LAN origin support.
-- Allowance amount, reset interval, debit/refund rule, recipient and provider budgets,
-  and explicit password-reset-limit behaviour with a usable recovery alternative.
+- The hourly limits for a restaurant and a recipient, provider budgets, and a usable
+  recovery alternative when a password reset meets a limit.
 - Key custody/rotation, tested rate and worker bounds, owner-visible status, abuse
   response, and the joint Cloud/Waitron compatibility receipt on pinned revisions.
 
@@ -1198,7 +1049,7 @@ certificate-verified, authenticated TLS with a 15-second total budget. It uses
 only qualified configuration and the committed opaque attempt for SES headers,
 and returns an outcome separately from optional provider acceptance metadata.
 `settleSesRelayReceipt` binds accepted metadata to the original attempt without
-changing the queue, grant, allowance or outcome. Lost post-DATA acknowledgements
+changing the queue, records or outcome. Lost post-DATA acknowledgements
 remain uncertain; malformed optional IDs do not turn acceptance into a retry.
 Authentication and certificate/TLS configuration faults before DATA are temporary,
 so you can repair settings within the existing retry window: the worker retains
@@ -1218,5 +1069,5 @@ relay. Stockholm is the configured default; Stockholm and Paris are both approve
 choices subject to explicit regional qualification. Account-only evidence cannot
 qualify venue mail, and a second country on the account remains refused pending
 approved isolation/sharing. Passing synthetic checks neither adds normal relay
-routes nor composes a production grant/worker path. The consent, recovery,
-allowance, abuse, key-custody and compatibility gates above remain open.
+routes nor composes a production worker path. The recovery, limit, abuse, key-custody and
+compatibility gates above remain open.

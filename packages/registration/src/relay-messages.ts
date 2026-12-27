@@ -45,13 +45,13 @@ export class RelayMessages {
   }else if(detached!==undefined)messageError('invalid_message');
   return transaction(this.#pool,async client=>{
    const control=action==='email-submit'?await new RelayControl(this.#pool).lock(client):undefined;
-   // Serialize the missing row as well as replays before taking authority/allowance locks.
+   // Serialize the missing row as well as replays before taking authority locks.
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",[claims.installationId,body.messageId]);
    let row=(await client.query<MessageRow>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2',[claims.installationId,body.messageId])).rows[0];
    if(control?.stopped&&!row)throw new RelayError('relay_disabled');
    if(action!=='email-submit'&&!row)messageError('grant_unavailable');
    const grantId=action==='email-submit'?submitted.grantId:row!.grant_id,revision=action==='email-submit'?submitted.grantRevision:row!.grant_revision;
-   // Status/cancel reuse the stored reservation and never mint an allowance unit.
+   // Status/cancel reuse the stored reservation and never write a new record.
    const replayKey=row?.replay_key_id??this.#replay.active;
    const binding=action==='email-submit'?this.#replay.fingerprint(replayKey,claims.installationId,body.messageId,claims.body):row!.binding;
    const intent=action!=='email-submit'?'status':paidRelayMessage(submitted)?'paid-submit':'free-submit';

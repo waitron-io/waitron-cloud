@@ -394,25 +394,20 @@ Signed status and completion keep their existing machine-proof and approval chec
 ## Venue-level relay checks in test fixtures
 
 Use the explicit `test-venue-levels` permission mode for venue-level billing fixtures.
-Pass it as the third argument to `RelayGrantStore` and `RelayWorker`, or the sixth
-argument to `RelayMessages`. Their default remains `existing`; the account HTTP
+Pass it as the third argument to `RelayWorker`, or the sixth argument to `RelayMessages`. Their default remains `existing`; the account HTTP
 app passes its selected mode to message admission.
 
-Mail remains available at registered, connected and hosted levels. Each approval,
-message admission and handoff reads the venue policy before locking its installation.
-You still need a verified owner, explicit consent, verified origin, a current grant
-and an available account allowance. A billing transition creates no mail grant and
-cannot bypass an operator stop. For private fixtures, worker commands select this
+Mail is available at registered, connected and hosted levels: the
+[connection](../../docs/transactional-email-relay-contract.md#a-connected-box-may-send)
+decides, never the level. For private fixtures, worker commands select this
 mode with `CLOUD_VENUE_SERVICE_LEVELS=test` and `CLOUD_TEST_SERVICE_PLANS=0`.
 Conflicting or invalid flags refuse startup before database work. The checked-in
 deployment keeps the mode dormant; production release qualification remains open.
 
 ## Monthly allowances in test fixtures
 
-Add `{mode:'test',calendar:'UTC'}` as the fourth argument to `RelayGrantStore` or
-`RelayWorker`, or the seventh argument to `RelayMessages`, to exercise monthly
-allowances with `test-venue-levels`. The account app and listener accept the same
-value as `allowances`. Publish your synthetic limits through `AllowanceConfigStore`
+The account app and listener accept `{mode:'test',calendar:'UTC'}` as `allowances`, to
+exercise monthly allowances with `test-venue-levels`. Publish your synthetic limits through `AllowanceConfigStore`
 before admitting work; there are no production size defaults.
 
 For account and translation worker commands, set `CLOUD_TEST_ALLOWANCES=1` and
@@ -422,11 +417,11 @@ variables absent to preserve the existing behavior. The dedicated test runtime
 forwards these options only to its existing service consumers and keeps translation
 and external provider credentials disabled.
 
-Relay admission commits one spent monthly unit with its original reservation and
-queue row. Delivery, cancellation, failure and expiry retain that unit. Replays and
-worker restarts check the original debit rather than spending from another month.
-The existing relay policy, owner, consent, origin, grant, lease and operator-stop
-checks still apply. Translation holds the requested items when queuing a job and
+Email has [no monthly limit](../../docs/transactional-email-relay-contract.md#limits-records-and-abuse).
+Each one is still recorded as one spent unit with its reservation and queue row. Delivery,
+cancellation, failure and expiry keep that record, and replays and worker restarts check it.
+`RelayWorker` (fourth argument) and `RelayMessages` (seventh) take the same options, for the
+offline provider and typed-retry fixtures. Translation holds the requested items when queuing a job and
 spends them under its current worker lease before a provider call; its separate
 money safety cap remains in force. These adapters do not enable production billing.
 

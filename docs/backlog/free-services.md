@@ -27,10 +27,10 @@ venue does not subscribe to remote access or backups.
   quotas, set production limits, publish the reviewed privacy wording and check the four
   Waitron forms on a connected box. Qualify venue-name selection on a paired box after the
   Waitron integration and fresh trial clearance.
-- **Transactional email.** The [test relay](../transactional-email-relay-contract.md)
-  covers staff invitations, password resets and email-change codes, plus old-address
-  warnings, security changes, role changes, box alerts and certificate reminders.
-  The latter two still need a joint inbox check. Cloud also accepts
+- **Transactional email.** Every connected box may send all its email through Cloud
+  ([the rule](../transactional-email-relay-contract.md#a-connected-box-may-send)); what is
+  left of that change is in [venue email](venue-email.md).
+  Box alerts and certificate reminders still need a joint inbox check. Cloud also accepts
   and words `backup.overdue` and `backup.resumed`, checked by package tests and a
   local test inbox only, and `backup.downloaded`, checked by package tests only.
   Waitron's `main` already sends all three (A2365, A2323). Upgrade the email workers
@@ -38,58 +38,32 @@ venue does not subscribe to remote access or backups.
   Download button, then check the three emails in the test inbox. Before that button,
   the box must also replace line breaks, tabs and text-direction characters in the names
   it sends: Cloud refuses a name with a line break or tab, so nobody would be warned, and
-  a direction character can show the rest of the sentence backwards. See the
-  [free email scope](venue-email.md#what-the-owner-decided-2026-11-21) for which
-  notices still need your own mail server. The owner chose “Tick box, as proposed” for
-  setup email (21 November 2026); its line names only what is sent, so adding guest mail
-  needs a new consent version. The relay uses installation/account
-  grants, fixed templates, encrypted admission,
-  retry versus uncertain acceptance, abuse limits, metering and customer status.
-  The grant, admission, worker and operator-stop core is built for explicit local use and
-  normal startup leaves it off ([stop command](../transactional-email-relay-contract.md#stop-and-resume-the-local-relay),
-  [admission bounds](../transactional-email-relay-contract.md#exercise-shared-admission-bounds)).
-  Open before enablement: production domain/HTTPS origin verification, retention policy,
-  authenticated provider suppression events, provider spending controls, production budgets and
+  a direction character can show the rest of the sentence backwards.
+  Normal startup leaves the relay off.
+  Open before enablement: retention policy,
+  authenticated provider suppression events, provider spending controls, production limits and
   recipient-key custody, policy replacement (the immutable local policy refuses mismatched limits
-  rather than resetting budgets) and admission-lock contention, which status, cancellation and
-  retries share.
+  rather than resetting budgets), admission-lock contention, which status, cancellation and
+  retries share, and what a person can do when a password reset meets a limit.
   The [test setup contract](../waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
-  covers registration at sign-in. The [Stockholm setup rehearsal](../superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
-  exercised the Waitron screen and delivered a staff password reset to Mailpit with the venue's
-  mail server blank. The [post-setup staff email plan](../superpowers/plans/2026-11-28-d654-post-setup-staff-email.md)
-  still needs the Waitron settings control and a joint inbox check. Separately queue Waitron's
-  durable caller and status work before its joint local proof.
-  Decide provider, processing location, account consent, allowance/debit policy and
-  password-reset-limit behaviour before production. The source trace also found
+  covers registration at sign-in. The source trace also found
   Waitron's profile-email catch logs raw exception text (`apps/server/src/me-api.ts`
-  at `0fbcde001`); actual secret exposure is unverified. The Waitron caller item must
-  use bounded diagnostics and test secret-bearing exceptions before integration.
+  at `0fbcde001`); actual secret exposure is unverified. The Waitron caller must
+  use bounded diagnostics and test secret-bearing exceptions.
 - **SMS codes (candidate).** The [SMS gateway design](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md)
   holds the owner-approved provider, venue-counted monthly figures and daily cap,
   and initial monthly enforcement exception (owner, 2026-11-09). Sender/privacy/delivery
   qualification and implementation remain open;
   booking messages are outside this revision. Push notifications need a separate decision.
-- **Per-user allowances.** Meter services against the Cloud user account, except SMS which counts
+- **Per-user allowances.** Meter services against the Cloud user account, except email, which has
+  only [hourly limits](../transactional-email-relay-contract.md#limits-records-and-abuse), and SMS, which counts
   per venue; enforce limits and show usage and remaining allowance. Define the allowance sizes, reset
-  periods and behaviour at the limit, including password-reset delivery. Settle how
+  periods and behaviour at the limit. Settle how
   venue-generated requests count against an account and prevent multiple installations
-  from bypassing its allowance. The relay contract proposes one unit per admitted
-  message. Shared account reservations now exist behind explicit local-only policy
-  configuration; no production allowance is approved. Policy-version changes require
-  a separately specified account upgrade path. Keep provider credentials in Cloud.
+  from bypassing its allowance. No production allowance is approved. Keep provider credentials in Cloud.
 
 Low operating cost is an assumption to validate against provider pricing and expected
 usage. Estimate costs and abuse exposure before setting allowances, and apply the
 existing Spain-first residency preference when selecting providers. Next: resolve the
 [address lookup scope note's](../address-lookup-scope.md) storage, quality, cost and
-account-allowance gates, then the authenticated email relay; evaluate mobile
-notifications separately.
-
-## Relay reservation admission timestamp (D530)
-
-A reservation now records the database time used for its admission checks. **Open:** a
-controlled probe still admits when a grant expires during the counter query, after its
-admission check; measuring time again at a later write needs its own authority and period
-design. Production-role behaviour, mixed-version deployment and the original CI interleaving
-(registration job [127430816673](https://github.com/waitron-io/waitron-cloud/actions/runs/42079861800/job/127430816673))
-are unqualified.
+account-allowance gates; evaluate mobile notifications separately.

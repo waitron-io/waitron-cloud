@@ -21,7 +21,7 @@ function failure(error:unknown):Error{
  return new RelaySmtpFailure(classifyRelaySmtpFailure(error));
 }
 
-/** Internal adapter only. Production relay grant and startup composition remain separately gated. */
+/** Internal adapter only. Production relay startup remains separately gated. */
 export function createSesRelaySender(config:SesFeedbackConfig,smtp:SmtpAccountMailConfig,trust:{ca?:string|Buffer}={}){
  const deliver=createSmtpDelivery(smtp,trust,config,'venue-email',failure),domain=smtp.from.split('@')[1]!;
  return async(content:RelayContent,admission:HandoffAdmission,signal:AbortSignal,sender?:RelaySender):Promise<RelaySesResult>=>{
