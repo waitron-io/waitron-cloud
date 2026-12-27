@@ -25,25 +25,23 @@ const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
-for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections, pinDirections] of [
-  ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
-    ['Temporary password', 'Temporary password', 'PIN recovery code'], 'Expires: 1 Jan 2026 20:15 (GMT-5)',
+for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections] of [
+  ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password'],
+    ['Temporary password', 'Temporary password'], 'Expires: 1 Jan 2026 20:15 (GMT-5)',
     '\nEnter these six digits on your till.\n\n' +
     'Dashboard: https://manage.example.test\n' +
     'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n\nIf you weren’t expecting this invitation, you can ignore it.\n',
-    '\nOn the Dashboard, enter these six digits in the “Password” field.\n',
-    "\nUse these six digits in 'Forgot PIN?' on your till.\n"],
-  ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
-    ['Contraseña temporal', 'Contraseña temporal', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026 20:15 (GMT-5)',
+    '\nOn the Dashboard, enter these six digits in the “Password” field.\n'],
+  ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron'],
+    ['Contraseña temporal', 'Contraseña temporal'], 'Caduca: 1 ene 2026 20:15 (GMT-5)',
     '\nIntroduce estos seis dígitos en tu caja.\n\n' +
     'Panel: https://manage.example.test\n' +
     'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n\nSi no esperabas esta invitación, puedes ignorarla.\n',
-    '\nEn el Panel, introduce estos seis dígitos en el campo «Contraseña».\n',
-    '\nUsa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.\n'],
+    '\nEn el Panel, introduce estos seis dígitos en el campo «Contraseña».\n'],
 ] as const) {
-  const directions = [invitationDirections, resetDirections, pinDirections];
-  for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
-    const action = payload === pinCode ? 'PIN recovery' : payload.class;
+  const directions = [invitationDirections, resetDirections];
+  for (const [i, payload] of [inviteCode, resetCode].entries()) {
+    const action = payload.class;
     test(`Cloud renders the free ${action} email in ${locale}`, () => {
       const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
       assert.equal(paidRelayMessage(body), false);
@@ -53,6 +51,30 @@ for (const [locale, subjects, labels, expiry, invitationDirections, resetDirecti
       assert.equal(html, undefined);
     });
   }
+}
+
+for (const [locale, subject, greeting, label, expiry, instruction] of [
+  ['en-GB', 'Reset your Waitron PIN', 'Hello Bea', 'PIN recovery code', 'Expires: 1 Jan',
+    "Use these six digits in 'Forgot PIN?' on your till."],
+  ['es-ES', 'Restablece tu PIN de Waitron', 'Hola, Bea', 'Código de recuperación del PIN', 'Caduca: 1 ene',
+    'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'],
+  ['ca-ES', 'Restableix el teu PIN de Waitron', 'Hola, Bea', 'Codi de recuperació del PIN', 'Caduca: 1 de gen.',
+    'Fes servir aquests sis dígits a «Has oblidat el PIN?» a la caixa.'],
+  ['ca-ES-valencia', 'Restablix el teu PIN de Waitron', 'Hola, Bea', 'Codi de recuperació del PIN', 'Caduca: 1 de gen.',
+    'Fes servir estos sis dígits a «Has oblidat el PIN?» a la caixa.'],
+  ['gl-ES', 'Restablece o teu PIN de Waitron', 'Ola, Bea', 'Código de recuperación do PIN', 'Caduca: 1 xan.',
+    'Usa estes seis díxitos en «Esqueciches o PIN?» no punto de venda.'],
+] as const) {
+  test(`free PIN recovery gives till instructions without a Dashboard link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...pinCode}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(mail.subject, subject);
+    assert.equal(mail.text, `${greeting}\n${label}: 014529\n${expiry} 2026 20:15 GMT-5\n\n${instruction}`);
+    assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
+    assert.ok(mail.html.includes('014529') && mail.html.includes('20:15 GMT-5'));
+    assert.doesNotMatch(mail.html, /href=|manage\.example\.test/);
+  });
 }
 
 for (const [locale, subject, sentence] of [

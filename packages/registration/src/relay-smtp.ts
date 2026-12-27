@@ -65,15 +65,14 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return {subject,...renderEmail(WAITRON_DEFAULTS,{sender,language,title:subject,body:copy.codeExpiry(date),
    action:{label:subject,url:link.href},...(invitation?{notice:[copy.ignore]}:{})})};
  }
- if(body.class==='password_reset'&&'dashboardOrigin' in body){
-  if(body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
-  return accountEmail(WAITRON_DEFAULTS,{purpose:body.class,locale:body.locale,displayName:body.displayName,
-   code:body.code,codeExpiresAt:body.expiresAt,actionUrl:managementOrigin},{timeZone:body.timeZone});
+ if(body.class==='password_reset'&&('dashboardOrigin' in body||'purpose' in body)){
+  if('dashboardOrigin' in body&&body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
+  const pin='purpose' in body;
+  return accountEmail(WAITRON_DEFAULTS,{purpose:pin?body.purpose:body.class,locale:body.locale,displayName:body.displayName,
+   code:body.code,codeExpiresAt:body.expiresAt,actionUrl:pin?'':managementOrigin},{timeZone:body.timeZone});
  }
  const spanish=body.locale.startsWith('es');
- const pinRecovery='purpose' in body && body.purpose==='pin_recovery';
- const subject=pinRecovery?(spanish?'Restablece tu PIN de Waitron':'Reset your Waitron PIN')
-  :body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')
+ const subject=body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')
   :body.class==='password_reset'?(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password')
   :(spanish?'Confirma tu correo en Waitron':'Confirm your Waitron email');
  const expiryDate=body.class==='email_change'?body.codeExpiresAt:body.expiresAt;
@@ -86,15 +85,11 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   ?(spanish?'\nSi no esperabas esta invitación, puedes ignorarla.\n':'\nIf you weren’t expecting this invitation, you can ignore it.\n'):'';
  const heading=`${body.displayName}\n\n${subject}\n`;
  if(body.class!=='email_change'){
-  const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code')
-   :(spanish?'Contraseña temporal':'Temporary password');
+  const label=spanish?'Contraseña temporal':'Temporary password';
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
   if(body.class==='password_reset'){
-   const directions=pinRecovery
-    ?(spanish?'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'
-     :"Use these six digits in 'Forgot PIN?' on your till.")
-    :(spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
-     :'On the Dashboard, enter these six digits in the “Password” field.');
+   const directions=spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
+     :'On the Dashboard, enter these six digits in the “Password” field.';
    return {subject,text:`${text}\n${directions}\n`};
   }
   const directions=spanish

@@ -438,7 +438,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
     || typeof value.locale !== 'string' || !(value.class === 'collection_ready'
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
-      : Object.hasOwn(value, 'token') || (value.class === 'password_reset' && Object.hasOwn(value, 'dashboardOrigin'))
+      : Object.hasOwn(value, 'token') || (value.class === 'password_reset' && (value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')))
         || value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
         || value.class === 'certificate_reminder' || value.class === 'role_membership_changed'
         || value.class === 'box_alert' || value.class === 'email_changed' || value.class === 'security_change'
