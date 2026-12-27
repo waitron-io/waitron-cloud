@@ -58,7 +58,7 @@ async function waitFor<T>(read:()=>Promise<T>,milliseconds=10_000):Promise<T>{
 }
 /** The real gateway program, with stand-ins for the network commands. No box or sharing check can be reached. */
 async function program(t:TestContext,saved?:string|'folder',busyPort?:number){
- const root=await mkdtemp(join(tmpdir(),'cloud-contacts-')),state=join(root,'state'),bin=join(root,'bin'),file=join(state,'contacts.json'),input=join(root,'manifest.json');
+ const root=await mkdtemp(join(tmpdir(),'cloud-contacts-')),state=join(root,busyPort?'guest.state':'state'),bin=join(root,'bin'),file=join(state,'contacts.json'),input=join(root,'manifest.json');
  for(const folder of [state,bin,...(saved==='folder'?[file]:[])])await mkdir(folder);
  if(saved!==undefined&&saved!=='folder')await writeFile(file,saved);
  const system=fileURLToPath(new URL('./fixtures/gateway-system.ts',import.meta.url));
@@ -132,7 +132,8 @@ test('the gateway program serves the busy port and reports the guest route on it
  const port=(free.address() as {port:number}).port;free.close();await once(free,'close');
  const gateway=await program(t,undefined,port);
  assert.match(await gateway.page(solRoute.publicHostname,'/',port),/^503.*Too many people/);
- await waitFor(async()=>assert.ok(gateway.output().includes('/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/')));
+ const prefix='/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/';
+ await waitFor(async()=>assert.ok(gateway.output().split('\n').some(line=>line.includes(prefix)&&line.endsWith('Z'))));
  await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/burst-7$/m));
  for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostname,'/_order/collect',undefined,'POST'),/^405/);
  assert.match(await gateway.page(solRoute.publicHostname),/^429/);

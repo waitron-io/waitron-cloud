@@ -103,7 +103,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  child.stderr?.resume();
  child.once('exit',(code,signal)=>{
   children.delete(child);
-  if(limitSocket)void unlink(limitSocket).catch(()=>console.error('gateway.guest_socket_cleanup_failed'));
+  if(limitSocket)void unlink(limitSocket).catch(error=>{if(error.code!=='ENOENT')console.error('gateway.guest_socket_cleanup_failed');});
   if(!child.killed&&(!draining.has(child)||signal==='SIGKILL'))console.error(`gateway.proxy_exit code=${code} signal=${signal}`);
  });
  await new Promise<void>((resolve,reject)=>{child.once('error',reject);const timer=setTimeout(resolve,200);child.once('exit',()=>{clearTimeout(timer);reject(new Error('gateway_start_failed'));});});
