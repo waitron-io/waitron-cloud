@@ -643,6 +643,24 @@ test('daily report names missing orders between gross and closed bills in both f
  }
 });
 
+test('daily report warns about missing orders in the selected staff language', () => {
+ for (const [locale, title, warning] of [
+  ['ca-ES', 'Vendes i cobraments', 'Pot ser que aquests totals no incloguin una part de la comanda o la comanda sencera.'],
+  ['ca-ES-valencia', 'Vendes i cobraments', 'Pot ser que estos totals no incloguen una part de la comanda o la comanda sencera.'],
+  ['gl-ES', 'Vendas e cobramentos', 'Pode que estes totais non inclúan unha parte do pedido ou o pedido enteiro.'],
+ ] as const) {
+  const body = dailyReportTotals({...common, locale, token: ''});
+  const facts = {...body.facts, stuckOrders: {numbers: [42], more: 0}};
+  const rendered = relayTemplate({...body, facts, managementOrigin: 'https://manage.example.test'});
+  assert.ok(rendered.subject.startsWith(title + ' · '));
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+  for (const output of [rendered.text, rendered.html!]) {
+   assert.ok(output.includes('42') && output.includes(warning));
+   assert.ok(output.includes(facts.salesUrl));
+  }
+ }
+});
+
 test('Spanish report requires the verified origin and business day', () => {
  const body = dailyReportTotals({...common, locale: 'es-ES', token: ''});
  const managementOrigin = 'https://manage.example.test';
