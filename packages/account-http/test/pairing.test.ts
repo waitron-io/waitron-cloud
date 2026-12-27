@@ -1,5 +1,6 @@
 import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
+import {emailOn} from '../../registration/test/fixtures/relay-connection.ts';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
 import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
@@ -482,9 +483,7 @@ test('setup’s email question is answered from the connection and stores nothin
   await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1", [foreign]);
 
   const before = await saved();
-  const grant = {id: installationId, revision: 1, expiresAt: '9999-12-31T23:59:59.999Z', enabled: true, paid: true,
-    collectionMail: true, dailyReportStuckOrders: true, invoiceBranding: true, remoteLinks: true};
-  assert.deepEqual(await ask(question()), {status: 200, body: {emailRelay: {version: 1, grant}}});
+  assert.deepEqual(await ask(question()), {status: 200, body: {emailRelay: emailOn(installationId)}});
   for (const named of [foreign, randomUUID()])
     assert.deepEqual(await ask(question(named)), {status: 400, body: {error: 'pairing_unavailable'}});
   assert.deepEqual(await ask({...question(), signature: question(foreign).signature}), {status: 401, body: {error: 'invalid_proof'}});

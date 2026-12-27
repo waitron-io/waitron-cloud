@@ -3,7 +3,7 @@ import {transaction} from './transaction.ts';
 import {venueServiceAuthorityInstalled} from './venue-service-schema.ts';
 
 export type OrganisationPlan = 'free' | 'paid';
-export type PlanService = 'address_lookup' | 'transactional_email' | 'content_translation'
+export type PlanService = 'address_lookup' | 'content_translation'
   | 'continuous_backup' | 'retained_snapshots' | 'remote_access';
 export type PlanMode = 'existing' | 'test-free-paid' | 'test-venue-levels';
 export interface OrganisationPlanView {
@@ -37,7 +37,7 @@ export function requireTestPlanVenue(environment: string, mode: PlanMode): void 
 }
 export function planAllows(plan: OrganisationPlan, service: PlanService): boolean {
   if (plan !== 'free' && plan !== 'paid') return false;
-  if (['address_lookup', 'transactional_email', 'content_translation'].includes(service)) return true;
+  if (['address_lookup', 'content_translation'].includes(service)) return true;
   return plan === 'paid' && ['continuous_backup', 'retained_snapshots', 'remote_access'].includes(service);
 }
 

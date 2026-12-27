@@ -210,7 +210,7 @@ test('a box removed while admission waits is rechecked under transaction locks',
  }finally{await block.query('ROLLBACK');block.release();await pending;}
  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_reservations WHERE installation_id=$1',[a.installationId])).rows[0].count,'0');
 });
-test('a lease expiring behind a grant lock is refused without charging allowance',async()=>{
+test('a lease expiring behind a box lock is refused without a record',async()=>{
  const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const lease=f.issuer.issue({...a.leaseInput,expiresAt:Date.now()+150});
  const pending=f.request('submit',a.proof('email-submit',a.body,{lease:JSON.stringify(lease)}));
@@ -284,12 +284,12 @@ test('a clock-ahead invitation is admitted but its queue deadline never exceeds 
  const beyond={...body,messageId:randomUUID(),expiresAt:new Date(issuedAt+86400001).toISOString()};
  assert.equal((await f.request('submit',a.proof('email-submit',beyond,{issuedAt}))).status,400);
 });
-test('the signed request age is rechecked after a grant lock wait even when its lease stays live',async()=>{
+test('the signed request age is rechecked after a box lock wait even when its lease stays live',async()=>{
  const a=await f.venue(),block=await f.db.pool.connect();await block.query('BEGIN');await block.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[a.installationId]);
  const issuedAt=Date.now()-55000,pending=f.request('submit',a.proof('email-submit',a.body,{issuedAt}));
  try{
   let blocked=false;for(let i=0;i<200;i++){const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM installations WHERE id=%'",[f.db.schema]);if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));}
-  assert.equal(blocked,true,'proof must authenticate before the grant wait');
+  assert.equal(blocked,true,'proof must authenticate before the box lock wait');
   await new Promise(r=>setTimeout(r,Math.max(0,issuedAt+60050-Date.now())));await block.query('COMMIT');
   const r=await pending;assert.equal(r.status,401,r.text);
  }finally{await block.query('ROLLBACK');block.release();await pending;}

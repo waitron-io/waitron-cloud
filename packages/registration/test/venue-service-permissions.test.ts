@@ -124,7 +124,7 @@ for(const enrolled of [false,true])test(`permission locks precede installations 
 test('service admission uses the enrolled level and fails closed in the wrong mode',async()=>{
  const f=await fixture();try{
   assert.equal(typeof f.api.requireVenueService,'function');
-  for(const service of ['address_lookup','transactional_email'])await transaction(f.pool,c=>f.api.requireVenueService(c,f.venues[0],service,'test-venue-levels'));
+  await transaction(f.pool,c=>f.api.requireVenueService(c,f.venues[0],'address_lookup','test-venue-levels'));
   for(const service of ['content_translation','continuous_backup','retained_snapshots','remote_access','rota_solver','hosting'])await assert.rejects(transaction(f.pool,c=>f.api.requireVenueService(c,f.venues[0],service,'test-venue-levels')),/permission_denied/);
   await set(f);await transaction(f.pool,c=>f.api.requireVenueService(c,f.venues[0],'content_translation','test-venue-levels'));
   await assert.rejects(transaction(f.pool,c=>f.api.requireVenueService(c,f.venues[0],'hosting','test-venue-levels')),/permission_denied/);

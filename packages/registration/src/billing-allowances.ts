@@ -20,7 +20,7 @@ function rowVersion(row:Record<string,unknown>):AllowanceVersion{
  return validateAllowanceVersion({revision:Number(row.revision),effectiveFrom:row.effective_from,limits,unpaidTrial:{content_translation:String(row.trial_content_translation),rota_solver:String(row.trial_rota_solver)}});
 }
 const versionSelect='SELECT *,effective_from::text FROM billing_allowance_versions';
-export async function readAllowanceVersion(client:PoolClient,month:CivilDate):Promise<AllowanceVersion>{
+async function readAllowanceVersion(client:PoolClient,month:CivilDate):Promise<AllowanceVersion>{
  if(allowanceMonth(month).from!==month)fail('invalid_allowance_input');
  const row=(await client.query(versionSelect+' WHERE effective_from<=$1::date ORDER BY revision DESC LIMIT 1',[month])).rows[0];
  if(!row)fail('allowance_unavailable');return rowVersion(row);
@@ -113,7 +113,7 @@ export async function reserveAllowance(client:PoolClient,input:Input&{service:Ex
 export async function recordMail(client:PoolClient,input:Omit<Input,'service'|'units'>&{organisationId:string;legalBusinessId:string}):Promise<void>{
  validateInput({...input,service:'transactional_email',units:1n});await requireAllowanceTransaction(client);
  await client.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,state)
-  VALUES($1,$2,$3,$4,$5,$6,'transactional_email',$7,$8,1,$9,'spent')`,[randomUUID(),input.accountId,input.organisationId,input.legalBusinessId,input.venueId,input.installationId,input.operationId,input.binding,allowanceMonth(await day(client)).from]);
+  VALUES($1,$2,$3,$4,$5,$6,'transactional_email',$7,$8,1,date_trunc('month',clock_timestamp() AT TIME ZONE 'UTC')::date,'spent')`,[randomUUID(),input.accountId,input.organisationId,input.legalBusinessId,input.venueId,input.installationId,input.operationId,input.binding]);
 }
 
 async function savedReservation(client:PoolClient,id:string):Promise<Saved>{

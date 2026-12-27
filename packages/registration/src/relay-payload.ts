@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
-import {canonicalOrigin} from './test-relay-origin.ts';
+import {canonicalOrigin} from './management-origin.ts';
 import {backupPlaces, builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
  readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';

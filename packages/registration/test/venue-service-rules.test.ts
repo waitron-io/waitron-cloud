@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {BillingLevel,TrialView} from '../src/billing-types.ts';
 
-type Service='address_lookup'|'transactional_email'|'content_translation'|'continuous_backup'
+type Service='address_lookup'|'content_translation'|'continuous_backup'
  |'retained_snapshots'|'remote_access'|'rota_solver'|'hosting';
 type Rules={
  levelAllows:(level:BillingLevel,service:Service)=>boolean;
@@ -24,11 +24,11 @@ const hosted:TrialView=Object.freeze({level:'hosted',startedOn:'2026-11-15',ends
 
 test('venue levels have exact service floors',()=>{
  const allows=rule('levelAllows');
- const services:Service[]=['address_lookup','transactional_email','content_translation','continuous_backup',
+ const services:Service[]=['address_lookup','content_translation','continuous_backup',
   'retained_snapshots','remote_access','rota_solver','hosting'];
- assert.deepEqual(services.map(service=>allows('registered',service)),[true,true,false,false,false,false,false,false]);
- assert.deepEqual(services.map(service=>allows('connected',service)),[true,true,true,true,true,true,true,false]);
- assert.deepEqual(services.map(service=>allows('hosted',service)),[true,true,true,true,true,true,true,true]);
+ assert.deepEqual(services.map(service=>allows('registered',service)),[true,false,false,false,false,false,false]);
+ assert.deepEqual(services.map(service=>allows('connected',service)),[true,true,true,true,true,true,false]);
+ assert.deepEqual(services.map(service=>allows('hosted',service)),[true,true,true,true,true,true,true]);
 });
 
 test('unknown levels and services never grant permission',()=>{

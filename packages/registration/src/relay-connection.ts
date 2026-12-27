@@ -18,9 +18,9 @@ const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
  AND v.relay_stopped_at IS NULL AND v.venue_kind IS DISTINCT FROM 'demo' AND v.environment IN ('test','production')`;
 interface Connection {account_id:string;organisation_id:string;legal_business_id:string;venue_id:string;management_origin:string|null}
 
-export interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
+interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
 type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
-export interface PaidRelayFailures {
+interface PaidRelayFailures {
  entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
  olderCount:number;
  typedRetry?:true;
@@ -28,7 +28,7 @@ export interface PaidRelayFailures {
 export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;paidFailures?:PaidRelayFailures;paidPause?:PaidMailPause}
 export interface RelayReservationInput {installationId:string;grantId:string;grantRevision:number;messageId:string;binding:string}
 export type RelayIntent='free-submit'|'paid-submit'|'status'|'handoff';
-export type RelayReservation={accountId:string;venueId:string;paid:boolean}&({replay:true}|{replay:false;managementOrigin:string});
+export type RelayReservation={venueId:string;paid:boolean}&({replay:true}|{replay:false;managementOrigin:string});
 
 /** Only a hint for the box, so it takes no locks; every email is judged again by reserveRelay. */
 export async function readRelayConfiguration(client:PoolClient,installationId:string,sending:boolean):Promise<RelayConfiguration>{
@@ -97,7 +97,7 @@ export async function reserveRelay(client:PoolClient,input:RelayReservationInput
   'SELECT grant_id,grant_revision,account_id,binding,paid FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',key)).rows[0];
  const monthly=(await client.query<{account_id:string;venue_id:string;binding:string;state:string}>(`SELECT account_id,venue_id,binding,state FROM billing_allowance_reservations
   WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2`,key)).rows[0];
- const known={accountId:connection.account_id,venueId:connection.venue_id};
+ const venueId=connection.venue_id;
  if(prior){
   // An owner may have changed since; the box, the restaurant and the content may not.
   if(prior.grant_id!==input.grantId||prior.grant_revision!==input.grantRevision||prior.binding!==input.binding
@@ -105,16 +105,16 @@ export async function reserveRelay(client:PoolClient,input:RelayReservationInput
   // A staff email from before connected boxes sent carries another number, and may have no monthly record.
   if(!monthly&&(prior.paid||prior.grant_id===input.installationId))throw new AllowanceError('allowance_unavailable');
   if(monthly&&(monthly.account_id!==prior.account_id||monthly.venue_id!==connection.venue_id||monthly.binding!==input.binding||monthly.state!=='spent'))throw new AllowanceError('allowance_conflict');
-  return {...known,paid:prior.paid,replay:true};
+  return {venueId,paid:prior.paid,replay:true};
  }
  const managementOrigin=connection.management_origin;
  if(intent==='status'||intent==='handoff'||input.grantId!==input.installationId||input.grantRevision!==1||managementOrigin===null)throw new RelayError('grant_unavailable');
  // A monthly record can outlive its email, whose number then stays used.
  if(monthly)throw new AllowanceError('allowance_conflict');
  const paid=intent==='paid-submit';
- await recordMail(client,{...known,organisationId:connection.organisation_id,legalBusinessId:connection.legal_business_id,
+ await recordMail(client,{accountId:connection.account_id,venueId,organisationId:connection.organisation_id,legalBusinessId:connection.legal_business_id,
   installationId:input.installationId,operationId:input.messageId,binding:input.binding});
  await client.query(`INSERT INTO relay_reservations(installation_id,message_id,grant_id,grant_revision,account_id,binding,paid)
   VALUES($1,$2,$3,$4,$5,$6,$7)`,[...key,input.grantId,input.grantRevision,connection.account_id,input.binding,paid]);
- return {...known,paid,replay:false,managementOrigin};
+ return {venueId,paid,replay:false,managementOrigin};
 }

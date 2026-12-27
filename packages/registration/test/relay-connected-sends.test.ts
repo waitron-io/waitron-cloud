@@ -3,6 +3,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout} from 'node:timers/promises';
 import {migrate} from '../src/migrate.ts';
+import {reserveRelay} from '../src/relay-connection.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {RelayMessages} from '../src/relay-messages.ts';
 import {legacySuppressionLock} from '../src/recipient-suppression.ts';
@@ -143,10 +144,12 @@ test('an email waiting in release 131 answers and is sent under its old number, 
  // The upgrade drops the agreement and its hourly period, and nothing else.
  const emails=async()=>(await f.pool.query(`SELECT to_jsonb(m) AS email,to_jsonb(r)-ARRAY['policy_version','period_start','period_end'] AS admitted
   FROM relay_messages m JOIN relay_reservations r USING(installation_id,message_id) ORDER BY m.created_at`)).rows;
- const before=await emails();
+ const before=await emails(),row=await f.row(waiting.messageId);
  assert.deepEqual(before.map(row=>row.email.state),['queued','cancelled']);
  await migrate(f.pool);
  assert.deepEqual(await emails(),before);
+ assert.deepEqual(await f.row(waiting.messageId),row);
+ assert.deepEqual((await f.pool.query('SELECT management_origin FROM installations')).rows,[{management_origin:'https://manage.example.test'}]);
  assert.deepEqual((await f.pool.query(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()
    AND table_name IN ('relay_grants','relay_policies','relay_account_policies')
   UNION ALL SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='relay_reservations'
@@ -156,6 +159,11 @@ test('an email waiting in release 131 answers and is sent under its old number, 
  assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations')).rowCount,0);
  assert.equal((await a.submit(box,waiting)).created,false);
  assert.equal((await a.status(box,waiting)).status.state,'queued');
+ const reserve=(intent:'free-submit'|'status'|'handoff')=>transaction(f.pool,client=>reserveRelay(client,{installationId:box.installation,grantId:waiting.grantId,
+  grantRevision:1,messageId:waiting.messageId,binding:row.binding},intent));
+ for(const intent of ['free-submit','status','handoff'] as const)assert.equal((await reserve(intent)).replay,true,intent);
+ assert.deepEqual((await f.pool.query(`SELECT (SELECT count(*)::int FROM relay_reservations WHERE message_id=$1) AS admitted,
+  (SELECT count(*)::int FROM billing_allowance_reservations WHERE operation_id=$1) AS monthly`,[waiting.messageId])).rows[0],{admitted:1,monthly:0});
  await assert.rejects(a.submit(box,a.mail(box,{grantId:waiting.grantId})),refused);
  assert.equal((await a.submit(box,a.mail(box))).created,true);
  assert.equal(await a.work(),true);

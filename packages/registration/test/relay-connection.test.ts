@@ -44,7 +44,7 @@ test('a connected practice box and a live box send with nothing agreed',async t=
   assert.deepEqual(await c.answer(box),emailOn(box.installation));
   assert.equal(await c.connected(box),true);
   for(const [intent,paid] of [['free-submit',false],['paid-submit',true]] as const){
-   const message=c.input(box),known={accountId:box.account,venueId:box.grant.venueId,paid};
+   const message=c.input(box),known={venueId:box.grant.venueId,paid};
    assert.deepEqual(await c.reserve(message,intent),{...known,replay:false,managementOrigin:address});
    assert.deepEqual(await c.records(message.messageId),once);
    for(const again of [intent,'status','handoff'] as const)assert.deepEqual(await c.reserve(message,again),{...known,replay:true},again);
@@ -116,7 +116,7 @@ test('a new owner agreed while a send waits on the account keeps the restaurant 
   const box=await c.box(),next=(await c.box()).account,message=c.input(box);
   if(intent==='handoff')await c.reserve(message,'free-submit');
   await whileOwnerLocked(c.f,box,()=>transaction(c.f.pool,async client=>{
-   const known={accountId:next,venueId:box.grant.venueId,paid:false};
+   const known={venueId:box.grant.venueId,paid:false};
    assert.deepEqual(await reserveRelay(client,message,intent),intent==='handoff'?{...known,replay:true}:{...known,replay:false,managementOrigin:address});
    // Accounts are locked first, so the owner found before must be free again.
    const free=(id:string)=>c.f.pool.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE SKIP LOCKED',[id]);
@@ -177,24 +177,6 @@ test('the answer is off while the switch is stopped, and empty where nothing is 
  assert.deepEqual(await c.answer(box,false),off);
  await control.resume();
  assert.equal((await c.answer(box)).grant?.enabled,true);
-});
-
-test('release 131 keeps each box’s address, and its waiting email under the number it was sent with',async t=>{
- const release=await migrationRelease(131);t.after(()=>release.close());
- const f=await fixture(release);t.after(()=>f.close());
- const c=calls(f),box=await f.venue();
- const {messageId}=await box.submit();
- const before=await f.row(messageId);
-
- await migrate(f.pool);
-
- assert.deepEqual(await f.row(messageId),before);
- assert.deepEqual((await f.pool.query('SELECT management_origin FROM installations')).rows,[{management_origin:'https://manage.example.test'}]);
- const waiting={installationId:box.installation,grantId:box.grant.id,grantRevision:1,messageId,binding:before.binding};
- for(const intent of ['free-submit','status','handoff'] as const)assert.equal((await c.reserve(waiting,intent)).replay,true,intent);
- assert.deepEqual(await c.records(messageId),{admitted:1,monthly:0});
- await assert.rejects(c.reserve(c.input(box,{grantId:box.grant.id}),'free-submit'),unavailable);
- assert.equal((await c.reserve(c.input(box),'free-submit')).replay,false);
 });
 
 test('the upgrade waits for an account write that then asks for the restaurant',async t=>{

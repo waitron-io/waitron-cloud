@@ -649,7 +649,7 @@ test('Ready names the order in the customer’s language and refuses anything el
  }
 });
 
-test('Ready stops at half of the box’s hourly limit and receipts use the rest', async t => {
+test('Ready stops at half of the restaurant’s hourly limit and receipts use the rest', async t => {
  const c = await collection(t, {grantLimit: 4, epoch: new Date(Date.now() - 60000).toISOString()});
  assert.equal(await c.submit(c.receipt('en')), 202);
  assert.equal(await c.submit(c.ready('en')), 202);
