@@ -137,3 +137,9 @@ test('bound controller journals the exact request and refuses foreign or uncerta
  try{await writeFile(join(directory,'identity.json'),'null',{mode:0o600});await assert.rejects(openVerifierController({directory,owner,image}),/test_cloud.verifier_ownership/);}
  finally{await writeFile(join(directory,'identity.json'),identity,{mode:0o600});}
 });
+
+test('a named but unavailable production disk has a specific refusal',async()=>{
+ const {openVerifierController}=await import('./verifier-controller.mjs');
+ await assert.rejects(openVerifierController({image:'sha256:'+'a'.repeat(64),owner:'worker-test',
+  scratchVolume:'absent-'+randomUUID(),minimumScratchMiB:9472}),/^Error: backup.private_volume_required$/);
+});

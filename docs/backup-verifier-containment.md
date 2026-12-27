@@ -199,7 +199,7 @@ and path. The worker must see that directory at the same absolute path.
 Set `CLOUD_BACKUP_STAGE_ROOT` to an absolute directory on a separate 5 GiB
 disk for downloads. You provide the separation.
 
-Backup checks and deletions wait until the disk is available. The worker
+At startup, backup checks and deletions wait until the disk is available. The worker
 prints a startup error and exits with code 1. Even a first start refused
 for low space can bind the controller to that volume.
 
