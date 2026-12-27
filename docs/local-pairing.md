@@ -63,7 +63,7 @@ with your passkey or password. Saving your first
 passkey returns you to Waitron. With an app, save the recovery codes and choose the button
 under them. You do not sign in again. If the account has a passkey that you cannot use here,
 choose **Use your password**. Cloud then asks for the app's code or a recovery code if the account
-has an app. Without an app it asks for the emailed code, and then for a recovery code if any is
+has an app. Without an app it asks for the emailed code, unless you already entered it, and then for a recovery code if any is
 unused. The request lasts one hour. When it
 ends, the page returns to the box by itself, or after you confirm that you saved your
 recovery codes if they are on screen. Then start again from Waitron.

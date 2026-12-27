@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
-import {translations} from '../src/locale.ts';
+import {translations, type Copy} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connect-box-fixture.ts';
 import {atKnownAccount, atNewPassword, count, heading, knownAccount, press, redLines, sendPassword} from './connect-password-fixture.ts';
 import {dropReturn, failedReturn, tooMany} from './connect-dropout-fixture.ts';
@@ -302,6 +302,16 @@ test('a press after the hour goes back to the box, and a request that was taken 
 
 const broughtBack = () => { dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); };
 const restore = (page: Page) => Promise.all([page.waitForResponse('**/api/account/session'), page.evaluate(broughtBack)]);
+/** "Use another email address", whose page does not arrive before the browser's Stop button. */
+async function stopLeaving(page: Page, c: Copy) {
+  await page.route('**/connect-box', () => { /* No answer. */ }, {times: 1});
+  const cdp = await page.context().newCDPSession(page), asked = page.waitForRequest('**/connect-box');
+  // The click itself waits for the page that it opens.
+  const pressed = press(page, c.changeEmail);
+  await asked;
+  await cdp.send('Page.stopLoading');
+  await pressed;
+}
 const mark = (page: Page) => page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
 const marked = (page: Page) => page.evaluate(() => 'same' in window);
 
@@ -393,9 +403,26 @@ test('a page of the box that the browser brings back loads again when the emaile
   await restore(page);
   await heading(page, c.connectKnownTitle);
   assert.equal(await marked(page), false);
+
+  await stopLeaving(page, c);
+  assert.equal((await readRecord(page))!.token, undefined);
+  await mark(page);
+  await page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})); });
+  await restore(page);
+  await heading(page, c.pairSetupSignIn);
+  assert.deepEqual([await marked(page), await emailField(page).inputValue()], [false, email]);
 });
 
-test('a page with a first method or recovery codes on it stays as it is when the browser brings it back', async t => {
+test('the page of a known account that is stopped on its way to another address still takes the password', async t => {
+  const {page, token, c} = await atKnownAccount(t);
+  await stopLeaving(page, c);
+  assert.deepEqual([(await readRecord(page))!.token, await page.locator('h1').textContent()], [undefined, c.connectKnownTitle]);
+  const [sent] = await Promise.all([page.waitForRequest('**/email-code/password', {timeout: 10_000}), sendPassword(page, c, password)]);
+  assert.equal(sent.postDataJSON().token, token);
+  await heading(page, c.connectTitle);
+});
+
+test('a page with a first method or recovery codes on it is not loaded again when the browser brings it back', async t => {
   const {page, token, c} = await atNewPassword(t);
   await sendPassword(page, c);
   await heading(page, c.connectTitle);

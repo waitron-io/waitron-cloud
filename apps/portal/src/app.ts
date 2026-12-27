@@ -275,7 +275,7 @@ export class PortalApp {
   }
   /** The address to fill in while a box waits. */
   get #setupEmail() { return this.setupPairing && ['/login', '/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
-  /** The box's other pages have changed the record since this page was drawn, which therefore has to load again. */
+  /** This page has to load again: /connect-box always, /login when the box's other pages have changed the record since. */
   get #recordMoved() {
     return this.path === '/connect-box' || this.path === '/login' && !!this.setupPairing && !this.#sentToBox
       && (!recordHolds(this.setupPairing) || this.connect.proofChanged);

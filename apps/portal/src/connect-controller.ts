@@ -184,9 +184,9 @@ export class ConnectController {
     app.draw();
     if (use) await this.#focusPassword(); else app.focusHeading();
   }
-  /** Leaves for the first page of a waiting box, where any address can be used. */
+  /** Leaves for the first page of a waiting box, where any address can be used. The page keeps its own token: it still works if the browser stops leaving, and differs from the record if the browser brings the page back. */
   signInAfresh() {
-    this.#forgetProof();
+    forgetEmailProof();
     this.#app.cross('/connect-box');
   }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */

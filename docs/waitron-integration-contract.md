@@ -164,8 +164,8 @@ must not activate trading or change fiscal identity.
 
 ### Installed test-box setup pairing
 
-Use pairing version 4 for a configured, installed and unpaired test box with
-an existing Cloud account. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
+Use pairing version 4 for a configured, installed and unpaired test box. You do not need an account
+first. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
 sets the signed request formats and the same-tab sign-in round trip. The one-hour life and
 `pairing_expired` described [below](#test-box-sign-in-before-the-venue-form) replace that plan's
 ten minutes. A first passkey or app made during the sign-in also counts as the proof that plan asks for, and so does
