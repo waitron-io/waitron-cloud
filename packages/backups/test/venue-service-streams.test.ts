@@ -192,3 +192,32 @@ test('venue stream policy wait rechecks installation scope before provisioning',
   assert.deepEqual(f.calls,{provision:[],read:[]});assert.deepEqual(await state(f),before);
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});holder.release();await f.close();}
 });
+
+test('overlapping refresh can retry at the resulting revision after losing the reply',async()=>{
+ const f=await fixture();try{
+  await ready(f);await set(f,'hosted');
+  const current=await f.revision();
+  f.blockProvision(async()=>{
+   f.blockProvision(async()=>{});
+   await f.configure();
+  });
+  await assert.rejects(f.configure(),/backup.conflict/);
+  const retry=await f.configure();
+  assert.equal(retry.configurationRevision,current+1);
+  assert.equal(await f.revision(),current+1);
+ }finally{await f.close();}
+});
+
+for(const change of ['revision','clear'])test('refresh waits recheck '+change+' before releasing credentials',async()=>{
+ const f=await fixture();try{
+  await ready(f);await set(f,'hosted');
+  const before=await state(f);
+  f.blockProvision(async()=>{
+   if(change==='revision')await f.peer.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[f.installation]);
+   else await f.peer.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE installation_id=$1 AND service='continuous_backup'",[f.installation]);
+  });
+  await assert.rejects(f.configure(),/backup.conflict/);
+  assert.equal(f.calls.provision.length,2);
+  assert.deepEqual(await state(f),before);
+ }finally{await f.close();}
+});

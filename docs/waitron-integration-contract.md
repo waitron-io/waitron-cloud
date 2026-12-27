@@ -1465,7 +1465,8 @@ to renew while the setup revision is unchanged. After a conflict, fetch the
 current setup revision and sign a new request with that revision. If another
 service changed the revision, Cloud refreshes the same managed live copy for
 the same installation, node and signer. It advances the setup and live copy
-revisions together. A stale revision cannot renew access.
+revisions together. If the reply was lost, signing with the resulting current
+revision renews access without advancing it again. A stale revision cannot renew access.
 
 The recovery kit carries its own
 read-only session in the bucket. The local fixed-key client omits both fields.

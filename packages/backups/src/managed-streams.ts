@@ -156,12 +156,14 @@ function validProvision(value: ManagedStreamProvision) {
     backupFail("storage_grant");
 }
 
-function sameInput(row: StreamRow, revision: number, input: ManagedStreamInput) {
-  return (
-    row.requested_revision === revision &&
-    row.source_node_id === input.sourceNodeId &&
-    row.pointer_signer_public_key === input.pointerSignerPublicKey
-  );
+function sameSource(row: StreamRow, installationId: string, input: ManagedStreamInput) {
+  return row.installation_id === installationId && row.source_node_id === input.sourceNodeId &&
+    row.pointer_signer_public_key === input.pointerSignerPublicKey;
+}
+
+function canRenew(row: StreamRow, install: { configuration_revision: number; managed: boolean }, revision: number) {
+  return row.configuration_revision === install.configuration_revision &&
+    (row.requested_revision === revision || (install.managed && row.configuration_revision === revision));
 }
 
 export function streamLocation(row: StorageLocation): StorageLocation {
@@ -343,10 +345,8 @@ export class ManagedStreams {
         (this.#planMode === "test-free-paid" || this.#planMode === "test-venue-levels");
       const refresh = existing && current && existing.configuration_revision < revision && install.managed;
       if (existing) {
-        if (existing.installation_id !== installationId || existing.source_node_id !== input.sourceNodeId ||
-            existing.pointer_signer_public_key !== input.pointerSignerPublicKey) backupFail("conflict");
-        if (!cleared && !refresh && (existing.configuration_revision !== install.configuration_revision ||
-            existing.requested_revision !== revision)) backupFail("conflict");
+        if (!sameSource(existing, installationId, input)) backupFail("conflict");
+        if (!cleared && !refresh && !canRenew(existing, install, revision)) backupFail("conflict");
       } else if (!current) backupFail("conflict");
       return { install, existing, cleared, refresh };
     });
@@ -365,9 +365,9 @@ export class ManagedStreams {
            install.bucket !== initial.install.bucket || install.region !== initial.install.region)) backupFail('conflict');
       let row = await streamRow(client, install.venue_id, true);
       if (initial.cleared || initial.refresh) {
-        if (!row || row.installation_id !== installationId || !sameInput(row, initial.existing!.requested_revision, input))
+        if (!row || !sameSource(row, installationId, input))
           backupFail("conflict");
-        if (initial.refresh && (!install.managed || row.writer_reference !== provision.writerReference ||
+        if (initial.refresh && (!install.managed ||
             row.reader_reference !== provision.readerReference)) backupFail("conflict");
         if(install.configuration_revision!==revision || row.configuration_revision!==initial.existing!.configuration_revision)backupFail('conflict');
         row=(await client.query<StreamRow>(`UPDATE backup_managed_streams SET requested_revision=$2,configuration_revision=$2+1,writer_reference=$3,reader_reference=$4
@@ -376,10 +376,10 @@ export class ManagedStreams {
         await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
       } else if (row) {
         if (
-          !sameInput(row, revision, input) ||
+          !sameSource(row, installationId, input) ||
+          !canRenew(row, install, revision) ||
           row.writer_reference !== provision.writerReference ||
-          row.reader_reference !== provision.readerReference ||
-          row.configuration_revision !== install.configuration_revision
+          row.reader_reference !== provision.readerReference
         )
           backupFail("conflict");
       } else {

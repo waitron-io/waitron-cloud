@@ -80,6 +80,12 @@ test('backup switch withdraws real writers and survives setup and restart while 
  await assert.rejects(executeTestServiceCommand(context,{command:'backups',installationId,enabled:'false'}),/test_cloud.service_command/);
  const retired=(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND superseded_by IS NOT NULL',[f.venues[0]])).rows[0].id;
  await assert.rejects(executeTestServiceCommand(context,{command:'backups',installationId:retired,enabled:false}),/test_cloud.service_target/);
+ await set(f,'hosted');
+ const hosted=await configure();
+ assert.notEqual(hosted.bucket.accessKeyId,next.bucket.accessKeyId);
+ await writer(hosted)('hosted');
+ await assert.rejects(writer(next)('old-plan'),error=>error?.$metadata?.httpStatusCode===403);
+ assert.deepEqual(await configure(),hosted);
  await f.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[installationId]);
  await assert.rejects(executeTestServiceCommand(context,{command:'backups',installationId,enabled:false}),/test_cloud.service_target/);
 });
