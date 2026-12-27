@@ -8,9 +8,10 @@ local behaviour below remain the implemented baseline; publication does not enab
 production monitoring.
 
 Use the account portal to see contact and snapshot problems without opening the venue's
-server. You can opt in to service emails and choose English or Spanish. Your preference
-covers the venues you currently own, across your organisations. It starts disabled and
-applies to future incident changes; enabling it does not resend older alerts.
+server. **Service alerts** start on in Spanish. You can switch them off or choose English
+in your account. Your choice covers every venue you own across your organisations.
+If you saved the form with alerts off, they stay off, even if you only changed the language.
+Turning alerts on does not resend older alerts.
 
 ## When a box stops calling Cloud
 
@@ -247,7 +248,7 @@ Both routes share it, so a staff TLS failure can hide **Copy link** and the QR c
 The monitor records failed routes, stale probes and custom DNS records that stop
 pointing to Cloud. It clears each incident on recovery and suppresses it when you remove
 the route or revoke the installation. The portal presents the public and staff routes
-separately. If you opt in to service alerts, Cloud sends the opening and recovery emails
+separately. With service alerts on, Cloud sends the opening and recovery emails
 in your saved language. When a DNS record has moved, the opening email gives you the
 address and its expected target. If you fix the record before the notice goes out,
 Cloud skips that notice. Open **Remote access** to check a corrected record.
@@ -340,7 +341,7 @@ neither an online upgrade nor recovery of writes made after a backup.
 ## Evidence and next deployment work
 
 PostgreSQL tests cover clock boundaries, concurrent monitors, rollback, restart,
-revocation, opt-in changes, permission changes during a queue wait and notification retries.
+revocation, preference changes, permission changes during a queue wait and notification retries.
 Real browser tests cover both languages, saved preferences, fresh, failed and stale remote
 checks, phone and desktop layouts, light and dark journeys, and accessibility. PostgreSQL
 API tests cover venue isolation. Mailpit captures incident and recovery messages in both
@@ -348,8 +349,8 @@ languages, and proves that opting out or revoking a route suppresses queued remo
 
 External remote-access probes now persist revision-bound evidence and the monitor records
 route, stale-probe, record-moved and recovery transitions without confusing a live
-control connection for a working route. The portal presents redacted evidence, and opted-in
-owners receive bilingual incident and recovery emails after delivery-time authority checks.
+control connection for a working route. The portal presents redacted evidence, and owners
+with service alerts on receive bilingual incident and recovery emails after delivery-time authority checks.
 The two-venue proof runs this whole path against real local gateway and TLS fixtures. It stops
 one venue peer while the other continues working, restores it, lets probe evidence become
 stale, verifies rejection with the wrong trust root, stops and replaces the gateway, and uses

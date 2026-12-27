@@ -20,7 +20,7 @@ export async function alertPreferencesResponse(c:Context,options:{pool:Pool;orig
   const session=await resolveSession(client,token,proof);
   if(body)await client.query(`INSERT INTO account_alert_preferences(account_id,enabled,locale) VALUES($1,$2,$3)
    ON CONFLICT(account_id) DO UPDATE SET enabled=EXCLUDED.enabled,locale=EXCLUDED.locale`,[session.accountId,body.enabled==='on',body.locale]);
-  const result=(await client.query('SELECT enabled,locale FROM account_alert_preferences WHERE account_id=$1',[session.accountId])).rows[0]??{enabled:false,locale:'en'};
+  const result=(await client.query('SELECT enabled,locale FROM account_alert_preferences WHERE account_id=$1',[session.accountId])).rows[0]??{enabled:true,locale:'es'};
   await resolveSession(client,token,proof);return result;
  }));
 }

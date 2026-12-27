@@ -20,12 +20,14 @@ beforeEach(async()=>{
  app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]}});await account('alerts@example.test');
 });
 function request(body?:unknown,headers:Record<string,string>={}){return app.request(origin+'/api/account/alerts',{method:body===undefined?'GET':'POST',headers:{origin,cookie,'x-csrf-token':csrf,'content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})},bindings);}
-test('preferences default off, persist per account and do not renew passive sessions',async()=>{
+test('preferences default on, persist per account and do not renew passive sessions',async()=>{
  const before=(await db.pool.query('SELECT last_seen_at FROM cloud_sessions')).rows;
+ assert.deepEqual(await(await request()).json(),{enabled:true,locale:'es'});
+ assert.equal((await request({enabled:'off',locale:'en'})).status,200);
  assert.deepEqual(await(await request()).json(),{enabled:false,locale:'en'});
- assert.equal((await request({enabled:'on',locale:'es'})).status,200);assert.deepEqual(await(await request()).json(),{enabled:true,locale:'es'});
+ assert.equal((await request({enabled:'on',locale:'en'})).status,200);assert.deepEqual(await(await request()).json(),{enabled:true,locale:'en'});
  assert.deepEqual((await db.pool.query('SELECT last_seen_at FROM cloud_sessions')).rows,before);
- await account('other@example.test');assert.deepEqual(await(await request()).json(),{enabled:false,locale:'en'});
+ await account('other@example.test');assert.deepEqual(await(await request()).json(),{enabled:true,locale:'es'});
 });
 test('preference writes enforce browser proof, live sessions and a strict body',async()=>{
  assert.equal((await request(undefined,{cookie:''})).status,401);

@@ -338,13 +338,13 @@ ${link.href}`};
         const box=message.venueName?'el servidor de '+message.venueName:'tu servidor';
         return {subject:'Sin contacto con '+box,text:[
           'Waitron Cloud tuvo contacto por última vez con '+box+' el '+when+'.',
-          'Puede que esté apagado o sin conexión a internet. Si solo falla internet, el restaurante puede seguir vendiendo.',
+          'Puede que esté apagado o sin conexión a internet.',
           'Estado del servidor: '+link.href].join('\n\n')};
       }
       const box=message.venueName?'the box at '+message.venueName:'your box';
       return {subject:'Lost contact with '+box,text:[
         'Waitron Cloud last heard from '+box+' on '+when+'.',
-        'The box may be off or its internet connection may be down. If only the internet is down, the restaurant can still sell.',
+        'The box may be off or its internet connection may be down.',
         'Box status: '+link.href].join('\n\n')};
     }
     const subjects=locale==='es'?{open:'Waitron Cloud: un local necesita atención',recovered:'Waitron Cloud: comprobación recuperada'}:{open:'Waitron Cloud: a venue needs attention',recovered:'Waitron Cloud: venue check recovered'};

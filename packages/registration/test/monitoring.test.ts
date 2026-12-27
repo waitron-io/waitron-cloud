@@ -1,3 +1,4 @@
+import {waitLock} from './fixtures/relay-stop-barrier.ts';
 import {monitorConfigFromEnv} from '../src/monitor-config.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
 import {captured} from './fixtures/captured-mail.ts';
@@ -359,6 +360,24 @@ test('an ownership change before handoff authority locks prevents transport disp
  finally{release();await pending;db.pool.connect=original;}
  assert.equal(sent.length,0);assert.equal((await alerts())[0].status,'cancelled');
 });
+test('a first opt-out while delivery waits for the incident cancels the alert',async()=>{
+ await db.pool.query('DELETE FROM account_alert_preferences');
+ await monitor.schedule();await contact(901);await monitor.runOnce();
+ let sending:Promise<void>|undefined;
+ try{
+  await transaction(db.secondPool,async gate=>{
+   const {pid}=(await gate.query('SELECT pg_backend_pid() AS pid')).rows[0];
+   await gate.query('SELECT id FROM venue_incidents FOR UPDATE');
+   sending=deliver();
+   await waitLock(db.pool,db.schema,'FROM venue_incidents WHERE id=',pid);
+   await transaction(db.pool,async client=>{
+    await client.query("SET LOCAL lock_timeout='1s'");
+    await client.query('INSERT INTO account_alert_preferences(account_id,enabled) VALUES($1,false)',[owner.accountId]);
+   });
+  });
+ }finally{await sending;}
+ assert.equal(sent.length,0);assert.equal((await alerts())[0].status,'cancelled');
+});
 test('a new owner receives no recovery for an opening sent to a former owner',async()=>{
  await monitor.schedule();await contact(901);await monitor.runOnce();await deliver();assert.equal(sent.length,1);
  const signup=new SignupStore(db.pool,db.outbox);await signup.request('new-owner@example.test');const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);assert('token' in mail);
@@ -689,7 +708,8 @@ for(const [gap,wait] of [[8,10],[34,36],[240,74],[336,74]] as const)test('live b
 for(const locale of ['en','es'])test('live box sends one '+locale+' email despite concurrent scans, restart and recovery',async()=>{
  const email=randomUUID()+'@example.test';
  await db.pool.query("UPDATE cloud_credentials SET email=$1",[email]);
- await db.pool.query('UPDATE account_alert_preferences SET locale=$1',[locale]);
+ if(locale==='es')await db.pool.query('DELETE FROM account_alert_preferences');
+ else await db.pool.query('UPDATE account_alert_preferences SET locale=$1',[locale]);
  await liveBox(7201);
  const other=new MonitorWorker(db.secondPool,db.outbox,liveOptions);
  await Promise.all([monitor.runOnce(),other.runOnce()]);
@@ -697,11 +717,12 @@ for(const locale of ['en','es'])test('live box sends one '+locale+' email despit
  const queued=db.outbox.open((await alerts())[0]);
  assert("lastContactAt" in queued&&queued.lastContactAt);
  assert.equal(queued.venueName,"Blue");
+ assert.equal(queued.locale,locale);
  await sendBoxMail();
  assert.equal((await alerts())[0].status,'sent');
  const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Lost contact with the box at Blue':'Sin contacto con el servidor de Blue',email);
  assert.match(mail.Text,locale==='en'?/^Waitron Cloud last heard from the box at Blue on .* at .* \(Central European Time\)\./:/^Waitron Cloud tuvo contacto por última vez con el servidor de Blue el .* a las .* \(hora de Europa central\)\./);
- assert(mail.Text.includes(locale==='en'?'If only the internet is down, the restaurant can still sell.':'Si solo falla internet, el restaurante puede seguir vendiendo.'));
+ assert(!mail.Text.includes(locale==='en'?'If only the internet is down, the restaurant can still sell.':'Si solo falla internet, el restaurante puede seguir vendiendo.'));
  assert(mail.Text.includes('/account/venues#lang='+locale));
  assert(!mail.Text.includes(venue.venueId));
  monitor=other;await scan();await contact(0);await scan();
