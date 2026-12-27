@@ -19,7 +19,7 @@ export function gatewayFull(pool:Pool,key:string,outbox:EmailOutbox,operator:str
   if(!claim.allowed)return 204;
   const connection=limit&&/^(open|burst|early)-/.test(limit);
   if(!operator||!recipient){
-   console.warn('Gateway limit without a verified operator',limit??'connections',cell,connection?undefined:venueId,at);
+   console.warn('Gateway limit without a verified operator',limit??'connections',cell,...(connection?[]:[venueId]),at);
    return 204;
   }
   await outbox.enqueue(client,'operator_notice',{email:recipient.email,locale:recipient.locale??'en',

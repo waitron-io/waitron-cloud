@@ -1,3 +1,4 @@
+import {guestConnections} from './config.ts';
 import {connect} from 'node:net';
 import {lstat,realpath} from 'node:fs/promises';
 import {isAbsolute,normalize} from 'node:path';
@@ -41,7 +42,7 @@ export function connectionWarnings(path:string,current:()=>boolean,warn:(limit:s
     const key=/\bkey=(open|burst|active)\b/.exec(line)?.[1];
     if(key==='active'){
      const active=Number(/\bconn_cur=(\d+)/.exec(line)?.[1]);
-     if(active>=320)warn('early-'+active);
+     if(active>=guestConnections*0.8)warn('early-'+active);
     }else if(key==='open'||key==='burst'){
      const count=Number(/\bconn_cnt=(\d+)/.exec(line)?.[1]);
      if(count>previous[key]){

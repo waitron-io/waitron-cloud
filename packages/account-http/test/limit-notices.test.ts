@@ -36,6 +36,8 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.equal(warn.mock.callCount(),1);
  assert.ok(warn.mock.calls[0]!.arguments.join(' ').includes('connections'));
  assert.deepEqual(await notices(),[]);
+ assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z/open-4'),204);
+ assert.deepEqual(warn.mock.calls[1]!.arguments.slice(1),['open-4',cell,'2026-12-26T23:59:59.000Z']);
  const fail=t.mock.method(db.outbox,'enqueue',async()=>{throw Error('mail unavailable');});
  assert.equal(await report(),503);fail.mock.restore();
  assert.deepEqual(await Promise.all([report(),report()]),[204,204]);

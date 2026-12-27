@@ -133,6 +133,7 @@ test('the gateway program serves the busy port and reports the guest route on it
  const gateway=await program(t,undefined,port);
  assert.match(await gateway.page(solRoute.publicHostname,'/',port),/^503.*Too many people/);
  await waitFor(async()=>assert.ok(gateway.output().includes('/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/')));
+ await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/burst-7$/m));
  for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostname,'/_order/collect',undefined,'POST'),/^405/);
  assert.match(await gateway.page(solRoute.publicHostname),/^429/);
  await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/ordering$/m));
