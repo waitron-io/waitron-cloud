@@ -11,7 +11,9 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   STSClient,
+  AssumeRoleCommand,
   AssumeRoleWithWebIdentityCommand,
+  type Credentials,
 } from "@aws-sdk/client-sts";
 import {
   MAX_LEGACY_BACKUP_BYTES,
@@ -140,24 +142,78 @@ export class StorageAuthority {
         }),
         { abortSignal: AbortSignal.timeout(10000) },
       );
-      const c = result.Credentials;
-      if (
-        !c?.AccessKeyId ||
-        !c.SecretAccessKey ||
-        !c.SessionToken ||
-        !c.Expiration ||
-        c.Expiration.getTime() <= Date.now() ||
-        c.Expiration.getTime() > Date.now() + 901000
-      )
-        throw new Error("backup.storage_grant");
-      return {
-        credentials: {
-          accessKeyId: c.AccessKeyId,
-          secretAccessKey: c.SecretAccessKey,
-          sessionToken: c.SessionToken,
-        },
-        expiresAt: c.Expiration.toISOString(),
-      };
+      return issued(result.Credentials, 901000);
+    } finally {
+      client.destroy();
+    }
+  }
+}
+function issued(c: Credentials | undefined, longest: number) {
+  if (
+    !c?.AccessKeyId ||
+    !c.SecretAccessKey ||
+    !c.SessionToken ||
+    !c.Expiration ||
+    c.Expiration.getTime() <= Date.now() ||
+    c.Expiration.getTime() > Date.now() + longest
+  )
+    throw new Error("backup.storage_grant");
+  return {
+    credentials: {
+      accessKeyId: c.AccessKeyId,
+      secretAccessKey: c.SecretAccessKey,
+      sessionToken: c.SessionToken,
+    },
+    expiresAt: c.Expiration.toISOString(),
+  };
+}
+/** On Amazon the server's own sign-in asks for a key that reads one finished copy, and nothing else. */
+export class RestoreRole {
+  readonly #role: string;
+  readonly #credentials: StorageCredentials | undefined;
+  constructor(role: string, credentials?: StorageCredentials) {
+    if (!/^arn:aws:iam::[0-9]{12}:role\/[a-zA-Z0-9-]{1,64}$/.test(role))
+      throw new Error("backup.storage_configuration");
+    this.#role = role;
+    this.#credentials = credentials;
+  }
+  async grant(location: StorageLocation, scope: StorageScope, ca?: string) {
+    validateLocation(location);
+    // On Amazon a box uploads with a signed link; a request for upload keys is the older form.
+    if (scope.kind === "capture") throw new Error("backup.invalid_metadata");
+    if (scope.kind !== "restore" || !scopeValid(scope) || scope.bucket !== location.bucket)
+      throw new Error("backup.storage_scope");
+    const file = `arn:aws:s3:::${scope.bucket}/${scope.scope}`;
+    // Given no address, the library asks the region's own one, which Spain needs.
+    const client = new STSClient({
+      region: location.region,
+      ...(this.#credentials ? { credentials: this.#credentials } : {}),
+      maxAttempts: 1,
+      requestHandler: { httpsAgent: new Agent({ ca }) },
+    });
+    try {
+      const result = await client.send(
+        new AssumeRoleCommand({
+          RoleArn: this.#role,
+          RoleSessionName: "waitron-restore",
+          DurationSeconds: 900,
+          Policy: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [
+              { Effect: "Allow", Action: "s3:GetObject", Resource: file },
+              {
+                Effect: "Allow",
+                Action: "kms:Decrypt",
+                Resource: "*",
+                Condition: { StringEquals: { "kms:EncryptionContext:aws:s3:arn": file } },
+              },
+            ],
+          }),
+        }),
+        { abortSignal: AbortSignal.timeout(10000) },
+      );
+      // 15 minutes, and a minute for a clock that runs behind Amazon's.
+      return issued(result.Credentials, 960000);
     } finally {
       client.destroy();
     }
@@ -169,7 +225,7 @@ export class BackupObjects {
   readonly location: StorageLocation;
   constructor(
     location: StorageLocation,
-    credentials: StorageCredentials,
+    credentials: StorageCredentials | undefined,
     ca?: string,
     temporaryRoot?: string,
   ) {
@@ -179,7 +235,7 @@ export class BackupObjects {
     const options: S3ClientConfig = {
       endpoint: location.endpoint,
       region: location.region,
-      credentials,
+      ...(credentials ? { credentials } : {}),
       forcePathStyle: true,
       maxAttempts: 1,
       logger: streamingLogger,
@@ -187,14 +243,19 @@ export class BackupObjects {
     };
     this.#client = new S3Client(options);
   }
+  /** The key that signs the next request; without one in the settings, the program's role is asked for it. */
+  signIn() {
+    return this.#client.config.credentials();
+  }
   async signCaptureUpload(key: string) {
     const { endpoint, region, bucket } = this.location;
     if (!scopeValid({ kind: "capture", bucket, scope: key }))
       throw new Error("backup.storage_scope");
+    const credentials = await this.signIn();
     const client = new S3Client({
       endpoint,
       region,
-      credentials: this.#client.config.credentials,
+      credentials,
       forcePathStyle: true,
       // The box streams bytes after signing, so the URL cannot carry an empty-body checksum.
       requestChecksumCalculation: "WHEN_REQUIRED",
@@ -207,7 +268,9 @@ export class BackupObjects {
         Key: key,
         IfNoneMatch: "*",
       }), { signingDate, expiresIn, signableHeaders: new Set(["if-none-match"]) });
-      return { uploadUrl, expiresAt: new Date(signingDate.getTime() + expiresIn * 1000).toISOString() };
+      // A link signed with a role's key ends when that key ends.
+      const ends = Math.min(signingDate.getTime() + expiresIn * 1000, credentials.expiration?.getTime() ?? Infinity);
+      return { uploadUrl, expiresAt: new Date(ends).toISOString() };
     } finally {
       client.destroy();
     }

@@ -13,7 +13,7 @@ const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abort
 /** The clean-up worker's storage. Its remove destroys every version of one name in both places, for good. */
 export class CleanupObjects extends BackupObjects {
  readonly #main:Place;readonly #setting:SecondPlace;readonly #secondClient:S3Client|undefined;#second:Place|undefined;
- constructor(main:StorageLocation,second:SecondPlace,credentials:StorageCredentials,ca?:string,stageRoot?:string){
+ constructor(main:StorageLocation,second:SecondPlace,credentials:StorageCredentials|undefined,ca?:string,stageRoot?:string){
   super(main,credentials,ca,stageRoot);
   const client=({endpoint,region}:{endpoint:string;region:string})=>new S3Client({endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca})}});
   this.#main={bucket:main.bucket,client:client(main)};this.#setting=second;this.#secondClient=typeof second==='object'?client(second):undefined;
