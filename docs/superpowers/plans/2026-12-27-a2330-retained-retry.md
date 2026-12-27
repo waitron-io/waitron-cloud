@@ -1,47 +1,52 @@
-# A2330 · Cloud step 2 addendum · Retry after a lost store reply
+# A2330 · Cloud step 2 · Retry after a lost store reply
 
 ## Reuse search
 
-`rg` found `#publishVenue` in `packages/backups/src/catalogue.ts:745–791`.
-Reuse `stageReadable` for bounded reads and SHA-256 (`object-transfer.ts:60–113`)
-and `putStaged` for create-only writes and conflict checks (`storage.ts:294–333`).
+Searching for `#publishVenue`, `stageReadable` and `putStaged` found the two admission
+checks (catalogue.ts:745–791), bounded read and digest (object-transfer.ts:60–113)
+and create-only write (storage.ts:294–333). Keep all three. Export storage.ts:377’s
+status reader. Model both missing and denied reads without adding rights
+(docs/aws-infrastructure.md:684–710). Watcher, Lane H questions.md, 27 Dec 03:59
+cleared planning only. Nightly copies stay. Rollout stays off.
 
-## Test first, then change venue-level publication only
+## One retained read on retry
 
-- [ ] In `deploy/test-cloud/backup-publication.test.mjs:43–111`, lose the first reply.
-  Watch the retry fail the new request count. Require one GET of `snapshots/<id>`,
-  no incoming read or PUT, one pending point, cleanup after commit and no staging files.
-- [ ] In `packages/backups/test/venue-service-backups.test.ts`, test streaming reads.
-  Wrong size, same-size wrong digest, interruption, timeout or revocation during
-  reading must leave both files untouched and no point. Test the fallback below.
-- [ ] In `catalogue.ts:760–769`, after admission and the saved-point return, read
-  the retained file first for streaming stores. Skip copying only if its bytes
-  match the signed size and digest. Dispose every stage. Preserve the capture lock,
-  all admission checks before and after storage, and the earlier of 45 seconds
-  from request or 55 from signing. Rerun both tests.
+- [ ] In backup-publication.test.mjs:43–111 lose the first reply. Watch the new
+  count fail. Require one retained read on retry, no incoming read or write,
+  exactly one point, incoming cleanup after commit and empty temporary storage.
+- [ ] Extend venue-service-backups.test.ts:20 with streaming methods using
+  `bufferObject` and HTTP errors with `$metadata.httpStatusCode`. Exercise both
+  fallback codes below. Interruption, timeout, revocation and wrong size or digest
+  leave both files untouched and no point. Check disposal and no second read.
+- [ ] In catalogue.ts:760–769 after the saved-point return, streaming stores read
+  `snapshots/<id>` first. Compare actual size and digest with signed values.
+  Mismatch immediately raises `backup.object_conflict` as at storage.ts:327.
+  Dispose on every path. Only an initial 403 or 404 falls back to checking the
+  upload and writing with `If-None-Match: *`. On 412 require matching readback,
+  even after 403. Keep both admission checks, lock and deadline. Rerun both files.
 
-Without `s3:ListBucket`, storage 403 can hide absence (`docs/aws-infrastructure.md:684–710`).
-Only initial retained GET 404 or 403 falls back to checking `incoming/<id>` then
-writing with `If-None-Match: *`. A 412 requires matching readback. Denied readback
-stops publication. Keep account-server read/decrypt rights unchanged.
+## Time and memory
 
-## Measure again before switch-on
+Linux one/two-year projections at 8a222e724 for five years, in seconds.
+First store 39.21 = read 21.03 (includes hashing 2.24) + send 17.54 + other 0.64.
+One download, one hash and one upload. Overlapping them would send unchecked
+bytes before local validation and depend on unproved storage checksum enforcement.
+Leave that out. Retry could replace 54.33 with one retained read (about 20.5 plus
+overhead), staging one file. Keep space for two on a write conflict (test:32).
 
-Lane H’s 03:59 figures project **39.21 s** for five years. Reading takes 21.03 s
-including 2.24 s hashing, sending 17.54 s. First store already checks once before
-sending. Retry (54.33 s) can skip the incoming read and resend.
-
-After D795 starts or a test server frees up, repeat the one- and two-year Linux
-runs (`docs/local-backups.md:123–132`) in fresh processes. Separate first, retry
-and readback timings and peak growth in resident memory, array buffers and private
-disk. Reproject five years against <45 s per attempt, <384 MiB resident growth
-and <128 MiB buffer growth (previous estimate 188 MB). Keep rollout off.
+Repeat both sizes on idle Linux (docs/local-backups.md:123–132, watcher 02:29).
+Measure time, resident memory, buffers and disk by phase in fresh processes.
+Collection timing may affect peaks. Reproject against 45 s, 384 MiB resident and
+128 MiB buffers (previously 188 MB estimated). Report the highest phase and stop
+for watcher review on excess or thin margin. Even 39.21 s fails with 15% slowdown.
+These estimates cannot clear rollout.
 
 Land-check:
 product: 10-120
 tests: 20-200
 files:
 - packages/backups/src/catalogue.ts
+- packages/backups/src/storage.ts
 - packages/backups/test/venue-service-backups.test.ts
 - deploy/test-cloud/backup-publication.test.mjs
 - docs/local-backups.md
