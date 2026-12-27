@@ -691,6 +691,44 @@ for (const [locale, verb] of [['en-GB', 'uses your name'], ['es-ES', 'trata su n
  });
 }
 
+test('a cancelled collection order explains the card refund before the correction', () => {
+ for (const [locale, title, sentence] of [
+  ['en-GB', 'Your order 42 was cancelled', '€2.00 refunded to your card.'],
+  ['es-ES', 'Tu pedido 42 se ha cancelado', 'Se han devuelto 2,00 € a tu tarjeta.'],
+  ['ca-ES', 'La teva comanda 42 s’ha cancel·lat', 'S’han retornat 2,00 € a la teva targeta.'],
+  ['ca-ES-valencia', 'La teua comanda 42 s’ha cancel·lat', 'S’han retornat 2,00 € a la teua targeta.'],
+  ['gl-ES', 'O teu pedido 42 foi cancelado', 'Devolvéronse 2,00 € á túa tarxeta.'],
+ ] as const) {
+  const {body, detached} = invoice({...common, locale, token: ''});
+  const facts = {...body.facts, invoiceType: 'R5' as const, total: '-2.00', cancellation: {number: 42, amount: '2.00'}};
+  const rendered = relayTemplate({...body, facts, detached, managementOrigin: 'https://manage.example.test'});
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+  for (const part of [rendered.text, rendered.html!]) {
+   const output = part.replaceAll('\u00a0', ' ');
+   assert.ok(output.includes(title) && output.indexOf(title) < output.indexOf(sentence), title);
+   assert.ok(output.indexOf(sentence) < output.indexOf('A/1'));
+  }
+ }
+});
+
+test('only corrections accept a collection number and refund, without extra wording', () => {
+ const {body} = invoice({...common, locale: 'en-GB', token: ''});
+ const valid = {number: 42, amount: '2.00'};
+ for (const cancellation of [valid, {...valid, number: 0}, {...valid, amount: '-1'}, {...valid, message: 'extra'}]) {
+  const facts = {...body.facts, invoiceType: cancellation === valid ? 'F1' : 'R5', cancellation};
+  assert.throws(() => relayBody(JSON.stringify({...body, facts}), true), RelayMessageError);
+ }
+});
+
+test('short and US English invoice requests retain English labels and their language tag', () => {
+ for (const locale of ['en', 'en-US']) {
+  const {body, detached} = invoice({...common, locale, token: ''});
+  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+  assert.equal(rendered.subject, 'Invoice A/1 · DUPLICATE');
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+ }
+});
+
 test('invoice admission rejects blank or invalid company names', () => {
  const {body} = invoice({...common, locale: 'en-GB', token: ''});
  for (const issuerName of ['   ', 'Company\nSL', 'a'.repeat(201), null]) {

@@ -1,61 +1,21 @@
-import {collectionReadyEmail, dailyReportEmail, renderEmail} from '@waitron-io/ui-core/email';
+import {collectionReadyEmail, dailyReportEmail, invoiceEmail, invoicePrivacyNotice, renderEmail} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay-payload.ts';
-
-function emailMoney(locale: string) {
- const format = new Intl.NumberFormat(locale, {style: 'currency', currency: 'EUR'});
- return (value: string) => format.format(value as `${number}`)
-  .replace('-€', '−\u2060€').replace('-', '−').replaceAll('\u00a0', ' ');
-}
 
 export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  const sender = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
  return dailyReportEmail(WAITRON_DEFAULTS, {...body.facts, sender, locale: body.locale, salesUrl});
 }
 
-const invoiceCopy = {
- en: {
-  full: 'Invoice', simplified: 'Simplified invoice', corrective: 'Corrective invoice', duplicate: 'DUPLICATE',
-  privacy: (venue: string) => `Data protection. ${venue} uses your name, tax number and address to issue this invoice and meet its tax duties`,
-  taxRecord: ', including sending the Tax Agency a record of it with your name and tax number',
-  addressSearch: 'If address suggestions were on, Waitron Cloud may have sent the street address staff typed, and any suggestion they chose, to Google Maps.',
-  contact: 'Your rights and more information', order: 'View order',
- },
- es: {
-  full: 'Factura', simplified: 'Factura simplificada', corrective: 'Factura rectificativa', duplicate: 'DUPLICADO',
-  privacy: (venue: string) => `Protección de datos. ${venue} trata su nombre, NIF y dirección para emitir esta factura y cumplir sus obligaciones fiscales`,
-  taxRecord: ', incluida la remisión a la Agencia Tributaria de un registro de la factura con su nombre y su NIF',
-  addressSearch: 'Si las sugerencias de dirección estaban activadas, Waitron Cloud pudo enviar a Google Maps la dirección que escribió el personal y la sugerencia que eligió, si eligió alguna.',
-  contact: 'Derechos y más información', order: 'Ver pedido',
- },
-};
-
 export function relayInvoice(body: RelayInvoice, orderUrl?: string, logo?: {width: number; height: number}) {
- const copy = body.locale.startsWith('es') ? invoiceCopy.es : invoiceCopy.en;
- const {invoiceNumber, invoiceType, total, duplicate, privacy} = body.facts;
- const title = invoiceType === 'F1' ? copy.full : invoiceType === 'F2' ? copy.simplified : copy.corrective;
- const caption = title + ' ' + invoiceNumber;
- const notice: (string | {label: string; url: string})[] = [];
- if (privacy && invoiceType !== 'F2' && invoiceType !== 'R5') {
-  const {privacyEmail, privacyNoticeUrl} = privacy;
-  if (privacyEmail || privacyNoticeUrl) {
-   notice.push(copy.privacy(privacy.issuerName ?? body.displayName) + (privacy.taxRecord ? copy.taxRecord : '') + '.\n',
-    copy.addressSearch, '\n' + copy.contact + ': ');
-   if (privacyEmail) notice.push({label: privacyEmail, url: 'mailto:' + encodeURIComponent(privacyEmail).replace('%40', '@')});
-   if (privacyEmail && privacyNoticeUrl) notice.push(', ');
-   if (privacyNoticeUrl) notice.push({label: privacyNoticeUrl, url: privacyNoticeUrl});
-  }
- }
- return {
-  subject: duplicate ? caption + ' · ' + copy.duplicate : caption,
-  ...renderEmail(WAITRON_DEFAULTS, {
-   sender: body.displayName, title: caption, language: body.locale, ...(logo && {logo}),
-   highlight: {label: 'Total', value: emailMoney(body.locale)(total)},
-   ...(duplicate && {badge: copy.duplicate}),
-   ...(orderUrl && {action: {label: copy.order, url: orderUrl}}),
-   ...(notice.length && {notice}),
-  }),
- };
+ const {invoiceNumber, invoiceType, total, duplicate, privacy, cancellation} = body.facts;
+ const locale = body.locale.startsWith('en') ? 'en-GB' : body.locale === 'es' ? 'es-ES' : body.locale;
+ const notice = privacy && invoiceType !== 'F2' && invoiceType !== 'R5'
+  ? invoicePrivacyNotice(locale, privacy.issuerName ?? body.displayName, privacy) : undefined;
+ return invoiceEmail(WAITRON_DEFAULTS, {
+  sender: body.displayName, language: body.locale, locale, invoiceNumber, invoiceType, total, duplicate,
+  ...(logo && {logo}), ...(orderUrl && {orderUrl}), ...(notice && {notice}), ...(cancellation && {cancellation}),
+ });
 }
 
 export function relayCollectionReady(body: RelayCollectionReady) {

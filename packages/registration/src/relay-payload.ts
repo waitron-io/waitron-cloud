@@ -79,6 +79,7 @@ interface ReportTotals {received: string; deferredPayments: string; billsClosed:
 const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
 export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean; orderUrl?: unknown;
+    cancellation?: {number: number; amount: string};
     privacy?: {issuerName?: string; privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
   logo?: ContentProof;
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
@@ -335,6 +336,13 @@ function invoiceFacts(value: unknown): boolean {
   const fields = ['invoiceNumber', 'invoiceType', 'total', 'duplicate'];
   // No link makes a receipt invalid; admission and the worker drop one they do not accept.
   if (Object.hasOwn(value, 'orderUrl')) fields.push('orderUrl');
+  if (Object.hasOwn(value, 'cancellation')) {
+    const refund = value.cancellation;
+    if (value.invoiceType === 'F1' || value.invoiceType === 'F2'
+      || !exact(refund, ['number', 'amount']) || !whole(refund.number, 1)
+      || !decimal(refund.amount) || Number(refund.amount) <= 0) return false;
+    fields.push('cancellation');
+  }
   const privacy = value.privacy;
   const privacyFields = ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'];
   if (object(privacy) && Object.hasOwn(privacy, 'issuerName')) {
@@ -429,7 +437,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
     || typeof value.locale !== 'string' || !(value.class === 'collection_ready'
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
-      : value.class === 'daily_report' ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
+      : value.class === 'daily_report' || value.class === 'invoice' ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {
     messageError('invalid_message');
