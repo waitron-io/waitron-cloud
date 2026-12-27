@@ -143,10 +143,14 @@ test('the gateway program serves the busy port and reports the guest route on it
 test('collection survives restart separately and a missing or invalid number clears it',()=>{
  const contacts=new VenueContacts();
  contacts.load(JSON.stringify(both));
- contacts.setTakesCollection(sol,true,'922 888 999');
+ contacts.setTakesCollection(sol,true,'922 123 456');
  const restored=new VenueContacts();
  restored.load(contacts.text);
+ assert.equal(restored.get(sol)?.collectionPhone,'922 123 456');
+ assert.equal(restored.get(sol)?.collectionName,'Casa Sol');
+ restored.setTakesCollection(sol,true,'922 888 999');
  assert.equal(restored.get(sol)?.collectionPhone,'922 888 999');
+ assert.equal(restored.get(sol)?.collectionName,undefined);
  assert.equal(restored.get(sol)?.phone,null);
  assert.deepEqual(restored.get(luna),both[luna]);
  for(const value of ['invalid',undefined]){

@@ -2424,7 +2424,7 @@ test('a front page alone supplies Call and table and collection live replies can
  for(const path of ['/?open','/bar','/pedir','/fil/order/deli','/ca-valencia/demanar/deli',...orderPages]){
   const body=await without(path);
   if(path.includes('/t/'))assert.match(body,/href="tel:922000111"/);
-  else assert.match(body,collectionLink,path);
+  else {assert.match(body,collectionLink,path);assert.doesNotMatch(body,/Other|Table/);}
  }
  for(const path of ['/en/unknown','/menu/pedir','/en/menu/order','/carta'])assert.match(await without(path),/Try again/);
 });
