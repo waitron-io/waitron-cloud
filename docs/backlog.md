@@ -161,8 +161,8 @@ practice backups for 30 days. In local English and Spanish browser tests, the se
 or database downloads when you confirm your sign-in (D769). If Cloud could not check your
 sign-in and you used **Try again**, press Download again after confirming.
 Before enabling [recovery by code](superpowers/plans/2026-12-27-d793-live-recovery.md),
-release a compatible box, configure storage and set `NODE_ENV=production`
-on the account server to enable customer snapshots. The local browser test
+release a compatible box and [configure storage, the verifier and recovery keys](authenticated-captures.md#enable-the-local-adapter).
+Set `NODE_ENV=production` on both the account server and the backup worker. The local browser test
 covers approval and reconnection after a lost reply. D795 checks the restore,
 sale, next backup and reconnection after expiry on a box.
 Deployment configuration and the joint restore

@@ -485,7 +485,7 @@ an owner's confirmation does not establish those conditions.
 
 The installation-authenticated capture/renewal adapter and Waitron client are implemented.
 Scheduled capture with durable local archive spooling is implemented for test installations.
-Customer recovery now has a matching-code account flow for verified test snapshots.
+In customer mode, the owner can approve checked Live or Preparation snapshots by code.
 The local worker schedules verification, retention
 and abandoned-upload cleanup; the customer catalogue is paginated. Define cancellation,
 production master-key custody and rewrapping, and deployment container/VM resource quotas for the
