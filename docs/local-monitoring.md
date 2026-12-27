@@ -12,6 +12,28 @@ server. You can opt in to service emails and choose English or Spanish. Your pre
 covers the venues you currently own, across your organisations. It starts disabled and
 applies to future incident changes; enabling it does not resend older alerts.
 
+## When a box stops calling Cloud
+
+A box without power cannot tell you it has stopped. In the local rehearsal, Cloud uses
+the last signed contact it received from the restaurant's current box. It waits two hours
+longer than the longest completed gap between contacts in the preceding 14 days, up to
+74 hours in total. An eight-hour nightly closure gives a ten-hour wait. A warning can
+arrive after opening time or during a holiday.
+
+Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than
+two contacts the wait is two hours. Removing old history can shorten the wait. The last
+contact itself stays on the installation. A box that has never called gets no warning.
+
+Only synthetic production restaurants in local tests should use this option. Leave
+`CLOUD_SILENT_BOX_ALERTS` unset elsewhere. Both the monitor and email worker require
+`1`. The verified owner must have **Service alerts** on when the warning becomes due
+and still qualify at delivery. This works without a paid service. Cloud queues one
+warning per silence, with the last contact in Madrid time. If contact returns before
+delivery, the warning is cancelled. There is no reminder, recovery email or portal
+incident. A lost mail server reply can still cause duplicate delivery.
+
+The checks and reminder settings below apply to test installations.
+
 ## What the monitor checks
 
 The local monitor checks configured services for preparation venues and engineer test installations once a minute. Demo venues receive account mail only.

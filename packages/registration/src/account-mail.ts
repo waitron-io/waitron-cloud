@@ -294,6 +294,14 @@ ${link.href}`};
   }
   if(kind==='service_alert'){
     if(!validServiceAlert(message))throw new Error('Invalid account email');
+    if(message.lastContactAt){
+      const when=mailZonedTime(message.lastContactAt,locale);
+      const subject=locale==='es'?'Waitron Cloud ha perdido el contacto con tu servidor':'Waitron Cloud has lost contact with your box';
+      const detail=locale==='es'
+        ? 'Tu servidor se conectó por última vez el '+when+'. Puede que esté apagado o sin conexión a internet.'
+        : 'We last heard from your box on '+when+'. The box may be off or the internet connection may be down.';
+      return {subject,text:[subject,'',...(message.venueName?[message.venueName]:[]),detail,'',new URL('/account',origin).href].join('\n')};
+    }
     const subjects=locale==='es'?{open:'Waitron Cloud: un local necesita atención',recovered:'Waitron Cloud: comprobación recuperada'}:{open:'Waitron Cloud: a venue needs attention',recovered:'Waitron Cloud: venue check recovered'};
     const recordMoved=locale==='es'
       ? `Tu registro DNS de ${message.hostname} ya no apunta a Waitron Cloud. Vuelve a dirigirlo a ${message.target}; si no, esta dirección dejará de funcionar cuando caduque su certificado.`
