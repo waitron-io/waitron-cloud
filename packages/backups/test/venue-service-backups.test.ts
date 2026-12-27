@@ -1,3 +1,5 @@
+import {bufferObject} from '../src/object-transfer.ts';
+import {PublicationDeadline} from '../src/publication-deadline.ts';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -294,3 +296,56 @@ test('venue failed snapshot publication releases its capture for another publish
   assert.equal((await f.pool.query('SELECT count(*) FROM backup_points WHERE id=$1',[c.reserved.id])).rows[0].count,'1');
  }finally{await f.close();}
 });
+
+for(const scenario of ['403','404','size','digest','interrupted','timeout','revoked'] as const){
+ test('retained snapshot lookup: '+scenario,async()=>{
+  const f=await fixture();
+  try{
+   await provision(f);
+   const {reserved,metadata,bytes}=await capture(f),key='snapshots/'+reserved.id;
+   const missing=scenario==='403'||scenario==='404';
+   if(!missing)f.objects.set(key,scenario==='digest'?Buffer.alloc(bytes.length):bytes);
+   if(scenario==='size')metadata.size++;
+   const before=new Map(f.objects),reads:string[]=[],disposed:string[]=[],writes:string[]=[];
+   const storage=f.storage();
+   const deadline=new PublicationDeadline(Date.now()+10_000);
+   const catalogue=new BackupCatalogue(f.pool,f.vault,()=>({
+    async stage(name,_streamKey,options){
+     reads.push(name);
+     if(name===key){
+      assert.equal(options?.signal,deadline.signal);
+      if(missing)throw Object.assign(Error('missing'),{$metadata:{httpStatusCode:Number(scenario)}});
+      if(scenario==='interrupted')throw Error('interrupted');
+      if(scenario==='timeout')throw Error('backup.cancelled');
+      if(scenario==='revoked')await set(f,'registered');
+     }
+     return {...bufferObject(await storage.read(name)),async dispose(){disposed.push(name);}};
+    },
+    async putStaged(name,source){
+     writes.push(name);
+     return storage.put(name,Buffer.concat(await source.open().toArray()));
+    },
+    remove:storage.remove,
+   }),mode);
+   const pending=catalogue.publish(f.installation,reserved.id,metadata,undefined,deadline);
+   if(missing){
+    assert.equal((await pending).id,reserved.id);
+    assert.deepEqual(reads,[key,reserved.incomingKey]);
+    assert.deepEqual(disposed,[reserved.incomingKey]);
+    assert.deepEqual(writes,[key]);
+    assert.deepEqual(f.objects.get(key),bytes);
+    assert.deepEqual(f.removed,[reserved.incomingKey]);
+   }else{
+    const message={size:'backup.object_conflict',digest:'backup.object_conflict',interrupted:'interrupted',
+     timeout:'backup.cancelled',revoked:'backup.permission_denied'}[scenario];
+    await assert.rejects(pending,{message});
+    assert.deepEqual(reads,[key]);
+    assert.deepEqual(disposed,scenario==='interrupted'||scenario==='timeout'?[]:[key]);
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(f.objects,before);
+    assert.deepEqual(f.removed,[]);
+    assert.deepEqual((await f.pool.query('SELECT id FROM backup_points')).rows,[]);
+   }
+  }finally{await f.close();}
+ });
+}

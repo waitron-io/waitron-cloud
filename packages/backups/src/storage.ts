@@ -374,7 +374,7 @@ function guardedUploadBody(
     })(),
   );
 }
-function status(error: unknown) {
+export function status(error: unknown) {
   return error && typeof error === "object" && "$metadata" in error
     ? (error.$metadata as { httpStatusCode?: number }).httpStatusCode
     : undefined;

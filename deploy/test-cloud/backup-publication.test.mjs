@@ -40,11 +40,33 @@ test('signed publication retries an interrupted retained copy through real TLS a
  await set(db);const installationId=(await db.pool.query('UPDATE installations SET public_key=$2 WHERE venue_id=$1 AND revoked_at IS NULL RETURNING id',[venueId,publicKey])).rows[0].id;
  await new BackupCatalogue(db.pool,vault,()=>objects,mode).provision(installationId,location);
 
+ const operations=[],phases={};
+ let phase='other';
+ async function measure(name,run){
+  phase=name;
+  const start=performance.now();
+  try{return await run();}
+  finally{
+   const current=phases[name]??={rssGrowth:0,bufferGrowth:0,stageBytes:0};
+   current.ms??=Math.round(performance.now()-start);
+   phase='other';
+  }
+ }
  let loseCopyReply=true, copied=false;
  const captures={vault,objects:()=>({
-  stage:objects.stage.bind(objects),remove:objects.remove.bind(objects),
+  async stage(...args){
+   const name=args[0].startsWith('incoming/')?'upload read':copied?'retry read':'first lookup';
+   operations.push('read '+args[0]);
+   return measure(name,()=>objects.stage(...args));
+  },
+  async remove(...args){
+   operations.push('remove '+args[0]);
+   assert.equal((await db.pool.query('SELECT id FROM backup_points WHERE id=$1',[args[0].split('/')[1]])).rowCount,1);
+   return objects.remove(...args);
+  },
   async putStaged(...args){
-   const result=await objects.putStaged(...args);
+   operations.push('write '+args[0]);
+   const result=await measure('retained write',()=>objects.putStaged(...args));
    if(loseCopyReply){loseCopyReply=false;copied=true;throw Error('fixture_lost_copy_reply');}
    return result;
   },
@@ -84,21 +106,33 @@ test('signed publication retries an interrupted retained copy through real TLS a
  const baseline=process.memoryUsage();let peakRss=baseline.rss,peakBuffers=baseline.arrayBuffers,peakStageBytes=0;
  async function sample(){
   const memory=process.memoryUsage();peakRss=Math.max(peakRss,memory.rss);peakBuffers=Math.max(peakBuffers,memory.arrayBuffers);
-  peakStageBytes=Math.max(peakStageBytes,(await diskUsage(stage)).bytes);
+  const current=phases[phase]??={rssGrowth:0,bufferGrowth:0,stageBytes:0};
+  current.rssGrowth=Math.max(current.rssGrowth,memory.rss-baseline.rss);
+  current.bufferGrowth=Math.max(current.bufferGrowth,memory.arrayBuffers-baseline.arrayBuffers);
+  current.stageBytes=Math.max(current.stageBytes,(await diskUsage(stage)).bytes);
+  peakStageBytes=Math.max(peakStageBytes,current.stageBytes);
  }
  let firstMs=null,retryMs=null;
- t.after(()=>t.diagnostic(JSON.stringify({bytes,digest:receipt.digest,firstMs,retryMs,
+ t.after(()=>t.diagnostic(JSON.stringify({bytes,digest:receipt.digest,firstMs,retryMs,phases,
   peakRssGrowth:peakRss-baseline.rss,peakArrayBufferGrowth:peakBuffers-baseline.arrayBuffers,peakStageBytes})));
  const sampling=setInterval(()=>void sample().catch(()=>{}),50);sampling.unref();t.after(()=>clearInterval(sampling));
  const started=performance.now(), interrupted=await submit('backup-publish',metadata);firstMs=Math.round(performance.now()-started);
  assert.equal(interrupted.status,503);assert.equal(copied,true,'the first request must complete the retained PUT before its reply is lost');
  assert.deepEqual((await db.pool.query('SELECT id FROM backup_points')).rows,[]);
+ if(bytes<=4*MiB){
+  const mismatch=await submit('backup-publish',{...metadata,digest:'0'.repeat(64)});
+  assert.equal(mismatch.status,409,JSON.stringify(mismatch.body));
+  assert.deepEqual(mismatch.body,{error:'object_mismatch'});
+ }
+ operations.length=0;
  const retryStarted=performance.now(), retried=await submit('backup-publish',metadata);retryMs=Math.round(performance.now()-retryStarted);
  assert.equal(retried.status,200,JSON.stringify(retried.body));
+ assert.deepEqual(operations,['read snapshots/'+id,'remove incoming/'+id]);
  assert.equal(retried.body.id,id);assert.equal(retried.body.digest,receipt.digest);assert.equal(retried.body.size,bytes);
  assert.deepEqual((await db.pool.query('SELECT id FROM backup_points')).rows,[{id}]);
  assert.deepEqual((await submit('backup-publish',metadata)).body,retried.body);
  assert.deepEqual(await readdir(stage),[]);
+ phase='readback';
  const readStarted=performance.now();
  const retained=await objects.stage('snapshots/'+id,undefined,{timeoutMs:downloadMs});
  try{assert.deepEqual(retained.receipt,receipt);}
