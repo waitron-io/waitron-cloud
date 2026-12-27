@@ -162,8 +162,8 @@ jq '.queue | {MessageRetentionPeriod:"604800",KmsMasterKeyId,Policy:(.Policy|toj
   RedriveAllowPolicy:(.RedriveAllowPolicy|tojson)}' documents.json > main.json
 DLQ_URL=$(aws sqs create-queue --queue-name "$(jq -r '.dlq.QueueArn|split(":")[-1]' documents.json)" \
   --attributes file://dead.json --query QueueUrl --output text)
-aws sqs create-queue --queue-name "$(jq -r '.queue.QueueArn|split(":")[-1]' documents.json)" \
-  --attributes file://main.json
+MAIN_URL=$(aws sqs create-queue --queue-name "$(jq -r '.queue.QueueArn|split(":")[-1]' documents.json)" \
+  --attributes file://main.json --query QueueUrl --output text)
 aws iam put-role-policy --role-name "$READER" --policy-name ReadFeedback --policy-document file://reader.json
 aws sns subscribe --topic-arn "$(jq -r .subscription.TopicArn documents.json)" --protocol sqs \
   --notification-endpoint "$(jq -r .subscription.Endpoint documents.json)" --attributes RawMessageDelivery=false
@@ -172,12 +172,19 @@ aws sns subscribe --topic-arn "$(jq -r .subscription.TopicArn documents.json)" -
 With [60 seconds between normal attempts](../../packages/registration/src/ses-feedback-queue.ts),
 120 failed receives allow roughly two hours of retries for a new notice. That covers
 an hour of database trouble under normal polling. A notice already near the limit
-can move sooner. Monitor both queues even when the database is down.
+can move sooner. A malformed notice can take about two hours to reach the failure
+queue, including after a retry. Monitor both queues even when the database is down.
 
 Amazon [gives the default](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html)
 as “345,600 (4 days)”. The commands set seven days on the main queue and fourteen
 on the failure queue. For standard queues [both clocks start at the original enqueue time](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html).
-The offline policy check excludes retention. Check the actual values separately.
+The offline policy check excludes retention. Check for 604800 seconds and 120 receives
+on the main queue and 1209600 seconds on the failure queue.
+
+```sh
+aws sqs get-queue-attributes --queue-url "$MAIN_URL" --attribute-names MessageRetentionPeriod RedrivePolicy
+aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names MessageRetentionPeriod
+```
 
 ### Recover notices before they expire
 
@@ -188,7 +195,19 @@ repeat failures. Never purge the queue or resend the original email.
 The reader cannot move messages. Only after separate approval and qualification,
 use a temporary recovery role with [Amazon’s move and list permissions](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-configure-dead-letter-queue-redrive.html)
 on these queues and the required key access. The setup above does not grant them.
-From the private folder in Paris, move back to the original queue at one message
+
+The key administrator must temporarily add the following statement to the queue
+key policy, replacing the placeholder with the recovery role’s full Amazon resource
+name. An identity policy alone cannot grant access under this key policy. Save the
+current policy first and stop if it differs from the checked policy. This temporary
+change falls outside the offline profile.
+
+```json
+{"Effect":"Allow","Principal":{"AWS":"<recovery role ARN>"},"Resource":"*",
+ "Action":["kms:Decrypt","kms:GenerateDataKey"]}
+```
+
+As the recovery role, from the private folder in Paris, move back to the original queue at one message
 per second. Check the task until it completes, then check both queues and the
 recorded results. Remove temporary access afterwards.
 
@@ -198,6 +217,10 @@ MAIN=$(jq -r .queue.QueueArn documents.json)
 aws sqs start-message-move-task --source-arn "$FAILURES" --destination-arn "$MAIN" --max-number-of-messages-per-second 1
 aws sqs list-message-move-tasks --source-arn "$FAILURES" --max-results 1
 ```
+
+Have the key administrator remove just the temporary statement even if the move
+fails. Read the policy back, compare it with the saved copy, put the returned policy
+in `documents.json` under `key.Policy` and repeat the offline check before closing recovery.
 
 ### Start and check the reader
 
@@ -224,7 +247,8 @@ apply only to practice restaurants, with a floor of two complaints even if you s
 Live addresses can be blocked and failed sends listed without pausing the restaurant.
 Keep **all** active profiles in `COMPOSE_PROFILES=email,feedback` (add `,menu` if used).
 Omit explicit profile flags on later commands, including updates and shutdown.
-Stop the reader alongside the worker before a database upgrade.
+Stop the reader alongside the worker before a database upgrade. The role check
+uses the identity client installed for backups with the queue client’s credentials.
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
@@ -451,7 +475,14 @@ with feedback enabled, recreate all three services with
 
 Before a release that brings migration 135 (`135_connection_sends_email.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before it cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
-Set `CLOUD_IMAGE` to the new image. With the reader on, run `compose up -d --wait --wait-timeout 90 email-worker feedback`. Otherwise run
+Set `CLOUD_IMAGE` to the new image. With the reader on, run
+
+```sh
+compose up -d --wait --wait-timeout 90 email-worker feedback
+```
+
+This waits for the reader to start. [Check its polls](#start-and-check-the-reader) afterwards.
+With only the email worker, run
 
 ```sh
 compose --profile email up -d --wait --wait-timeout 90 email-worker
