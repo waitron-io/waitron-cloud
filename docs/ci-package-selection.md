@@ -90,7 +90,7 @@ jobs 1 and 3 took 1.7 and 2.1 times as long there as in other runs of the same b
 so they weigh more here than they would in an even run.
 `email-code.test.ts` is newer than that run, so its time comes from
 [run 51803286958](https://github.com/waitron-io/waitron-cloud/actions/runs/51803286958), where every job passed.
-Account HTTP jobs stop after 12 minutes; other package jobs stop after eight.
+Account HTTP and portal jobs stop after 12 minutes. Other package jobs stop after eight.
 Test deadlines remain 120 seconds for portal and 30 for registration and account HTTP.
 
 Check discovery and packing with the focused runner tests.

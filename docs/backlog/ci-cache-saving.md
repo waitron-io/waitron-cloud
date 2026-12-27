@@ -35,7 +35,9 @@ check counted two commands instead of one. Keep both assertions.
 ## Portal shard job budget (D546 qualification)
 
 Open. Six complete file partitions reduce work per job. Keep every assertion,
-120-second case limit and eight-minute job cap. Earlier jobs passed every
+the 120-second case limit and the 12-minute job cap. With the new groups,
+[portal job 2](https://github.com/waitron-io/waitron-cloud/actions/runs/52082815647/job/161043538361)
+passed in 434 seconds including setup, above the seven-minute threshold for extending the cap. Earlier jobs passed every
 case and then timed out. Compare setup, tests and cleanup against the five-minute job target.
 On 27 December [portal job 2](https://github.com/waitron-io/waitron-cloud/actions/runs/52077960899)
 timed out twice after 2,085 passes. The [updated file times](../ci-package-selection.md)
