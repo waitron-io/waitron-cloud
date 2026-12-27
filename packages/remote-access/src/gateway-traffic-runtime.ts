@@ -55,7 +55,7 @@ export class GatewayTrafficRuntime {
  }
  start(input:Start):Promise<void>{
   const start=structuredClone(input),withdrawals=this.#withdrawals;
-  return this.#run(async()=>{
+  const started=this.#run(async()=>{
    if(!this.#ready||this.#stopping||withdrawals!==this.#withdrawals||!isUuid(start.processId)||this.#entries.has(start.processId)||this.#entries.size>=128)unavailable();await this.#root();
    const manifest=verifyManifest(start.manifest,this.#issuer,this.#options.mapping.cellId,this.#now());
    const home=join(this.#options.directory,start.processId);
@@ -74,16 +74,20 @@ export class GatewayTrafficRuntime {
    entry.expiresAt=manifest.expiresAt;
    this.#entries.set(start.processId,entry);
    try{await entry.child.start();}catch{await entry.child.stop();unavailable();}
-   // A tick can already be queued while the new proxy is still binding its socket.
+  });
+  // Queue the wait ahead of the first reading, but let the gateway take route withdrawals.
+  this.#pending=started.then(async()=>{
+   const child=this.#entries.get(start.processId)?.child;
    // The sampler owns the actual read and records a gap if the socket stays unavailable.
    const deadline=performance.now()+1000;
-   while(entry.child.running&&performance.now()<deadline){
+   while(child?.running&&!this.#stopping&&performance.now()<deadline){
     const file=await lstat(start.socket).catch(()=>undefined);
     if(file?.isSocket()&&file.uid===process.geteuid!()&&(file.mode&0o7777)===0o600)break;
     const remaining=deadline-performance.now();
     if(remaining>0)await delay(Math.min(10,remaining));
    }
-  });
+  }).catch(()=>{});
+  return started;
  }
  pid(processId:string):number|undefined{return this.#entries.get(processId)?.child?.pid;}
  /** Finish only a captured predecessor; failure still stops it, while retained bytes remain retryable. */

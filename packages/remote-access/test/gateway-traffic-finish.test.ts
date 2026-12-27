@@ -103,15 +103,15 @@ for(const listen of ['late','never'] as const)test('the first traffic reading wh
  const server=await serveTrafficLifetimes({socket:f.lifetimeSocket,mappings:[f.mapping],store:{async recordLifecycle(){}}});
  try{
   await r.recover();
-  const first=Promise.all([r.start(c.start),r.tick()]);
+  const started=r.start(c.start),first=r.tick();
   if(listen==='never'){
-   await assert.rejects(first,unavailable);
+   await Promise.all([started,assert.rejects(first,unavailable)]);
    assert.equal(await readFile(join(c.home,'spool','gap'),'utf8'),'incomplete\n');
    await assert.rejects(f.finish(r,c.processId),unavailable);
    assert.equal((await c.journal().restore())?.end,null);
    return;
   }
-  await first;
+  await Promise.all([started,first]);
   const report=JSON.parse(await readFile(join(f.reports,c.processId+'.1.json'),'utf8'));
   assert.equal(verifyTrafficReport(report,f.reporter.publicKey).complete,true);
   f.setNow(began+2000);
