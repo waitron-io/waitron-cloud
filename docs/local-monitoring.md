@@ -17,10 +17,20 @@ applies to future incident changes; enabling it does not resend older alerts.
 A box without power cannot tell you it has stopped. In the automated local tests, Cloud uses
 the last signed contact it received from the restaurant's current box. It waits two hours
 longer than the longest gap that ended in the 14 days up to and including that contact, capped at
-74 hours in total. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
+74 hours for the wait itself. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
 makes the wait 36 hours every day of the week, even after a failed overnight upgrade.
 A warning can arrive during a long holiday. When the box calls again after more than
 three days away, that gap can delay warnings to 74 hours for the next fortnight.
+
+The wait starts at the later of last contact and the start of uninterrupted Cloud
+checks. With warnings enabled, the monitor checks the public HTTPS address in
+`CLOUD_PORTAL_ORIGIN` at `/api/health/ready` each minute. A failed check or a break
+of more than ten minutes starts a fresh wait at the next successful check. This
+tests the public readiness page. It can miss a failure specific to box calls.
+
+The monitor still checks each restaurant every minute. After two hours it reads
+history on the first eligible check and when another quarter hour of silence has
+passed since the box's last contact. This can add about 15 minutes to the wait.
 
 Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than
 two contacts the wait is two hours. If you remove a previous closure, a normal night can trigger an email.

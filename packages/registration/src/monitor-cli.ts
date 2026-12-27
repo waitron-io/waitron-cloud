@@ -1,3 +1,4 @@
+import {CountryReadiness} from './countries.ts';
 import {Pool} from 'pg';
 import {EmailOutbox} from './email-outbox.ts';
 import {MonitorWorker,monitorStatus} from './monitoring.ts';
@@ -20,10 +21,12 @@ try{
   if(!process.env.CLOUD_EMAIL_KEYS||!process.env.CLOUD_EMAIL_ACTIVE_KEY_ID)throw Error();
   const outbox=new EmailOutbox({activeKeyId:process.env.CLOUD_EMAIL_ACTIVE_KEY_ID,keys:JSON.parse(process.env.CLOUD_EMAIL_KEYS)});
   const worker=new MonitorWorker(pool,outbox,monitorConfig);
+  const publicCheck=monitorConfig.silentBoxAlerts?new CountryReadiness({ES:process.env.CLOUD_PORTAL_ORIGIN??''}):null;
+  const schedule=async()=>worker.schedule(publicCheck!==null&&(await publicCheck.read())[0]?.status==='ready');
   if(mode==='--once'){
-   await worker.schedule();await worker.runOnce();console.log(JSON.stringify(await worker.status()));
+   await schedule();await worker.runOnce();console.log(JSON.stringify(await worker.status()));
   }else await runWorkerLoop({signal:stop.signal,concurrency:workerConcurrency,scheduleIntervalMs:60000,pollIntervalMs:1000,
-   schedule:()=>worker.schedule(),runOnce:()=>worker.runOnce(),onError:()=>{console.error('Monitor observation failed; retrying');}});
+   schedule,runOnce:()=>worker.runOnce(),onError:()=>{console.error('Monitor observation failed; retrying');}});
  }
 }catch(error){
  // Database and configuration errors may contain private values.
