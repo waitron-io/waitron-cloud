@@ -222,6 +222,25 @@ const clock = {
   source: 'staff', unverified: false, person: 'Ana & Bea', device: 'Till <2>',
 };
 
+for (const [locale, subject] of [
+  ['en-GB', 'AEAT certificate expires today (2 Jan 2026)'],
+  ['es-ES', 'El certificado de la AEAT caduca hoy (2 ene 2026)'],
+  ['ca-ES', 'El certificat de l’AEAT caduca avui (2 de gen. 2026)'],
+  ['ca-ES-valencia', 'El certificat de l’AEAT caduca hui (2 de gen. 2026)'],
+  ['gl-ES', 'O certificado da AEAT caduca hoxe (2 xan. 2026)'],
+] as const) {
+  test(`Cloud names the certificate deadline in ${locale}`, () => {
+    const mail = renderPaid({class: 'certificate_reminder', facts: {stage: 'due', date: '2026-01-02', daysLeft: 0}}, locale);
+    assert.equal(mail.subject, subject);
+    assert.ok(mail.text.includes(subject));
+    assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+    assert.ok(mail.html?.includes(`lang="${locale}"`));
+    assert.ok(mail.html?.includes('>Cafe Norte</h2>'));
+    assert.ok(mail.html?.includes('>' + subject + '</h3>'));
+    assert.doesNotMatch(mail.text, /https?:\/\//);
+  });
+}
+
 for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
   test(`Cloud renders box alerts and certificate reminders in ${locale}`, () => {
     const cases = [
@@ -239,8 +258,6 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
         /less free space than the backup needs \(about 2 GB\)/, /menos espacio libre del que necesita la copia \(unos 2 GB\)/],
       ['box_alert', {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0-rc.1'},
         /upgrade to 1\.3\.0-rc\.1.*back on 1\.2\.3/, /actualización a 1\.3\.0-rc\.1.*versión 1\.2\.3/],
-      ['certificate_reminder', {stage: 'due', date: '2026-01-02', daysLeft: 0},
-        /AEAT.*2 Jan 2026.*today/, /AEAT.*2 ene 2026.*hoy/],
       ['certificate_reminder', {stage: 'expired', date: '2026-01-02'},
         /AEAT.*2 Jan 2026.*Sales continue.*fiscal records wait/, /AEAT.*2 ene 2026.*Las ventas continúan.*registros fiscales esperan/],
     ] as const;
@@ -250,14 +267,16 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       assert.deepEqual(parsed, submitted);
       const {subject, text, html} = relayTemplate({...parsed, managementOrigin: 'https://manage.example.test'});
       assert.match(text, english ? en : es);
-      if (kind === 'certificate_reminder' && facts.stage === 'due') {
-        assert.match(subject, english ? /expires today/ : /Caduca hoy/);
-        const later = renderPaid({class: kind, facts: {...facts, daysLeft: 7}}, locale);
-        assert.match(later.subject, english ? /expires soon/ : /Caduca pronto/);
+      if (kind === 'certificate_reminder') {
+        assert.ok(html?.includes('>' + subject + '</h3>'));
+        const later = renderPaid({class: kind, facts: {stage: 'due', date: facts.date, daysLeft: 7}}, locale);
+        assert.equal(later.subject, english ? 'AEAT certificate expires on 2 Jan 2026' : 'El certificado de la AEAT caduca el 2 ene 2026');
+        assert.match(later.text, english ? /in 7 days/ : /dentro de 7 días/);
+      } else {
+        assert.ok(html?.includes('</p><p>'));
       }
       assert.ok(subject.length > 0);
       assert.doesNotMatch(text, /https?:\/\//);
-      assert.ok(html?.includes('</p><p>'));
     }
   });
 

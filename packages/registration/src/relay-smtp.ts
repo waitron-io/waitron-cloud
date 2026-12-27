@@ -1,6 +1,8 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
+import {certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
+import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
 import {relayCollectionReady,relayDailyReport,relayHours,relayInvoice} from './relay-paid-templates.ts';
@@ -40,6 +42,13 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.version===2&&body.class!=='invoice'){
   const link=relayNoticeLink(body,linkOrigin);
   if(body.class==='attendance_question'||body.class==='monthly_hours_reminder')return relayHours(body);
+  if(body.class==='certificate_reminder'){
+   const language=body.locale;
+   const reminder=certificateReminderEmail(mailLanguage(language==='es'?'es-ES':language),body.facts);
+   const sender=body.displayName;
+   const {html}=renderNotice(WAITRON_DEFAULTS,{sender,language,...reminder});
+   return {subject:reminder.subject,html,text:sender+'\n\n'+reminder.text};
+  }
   const {subject,text}=relayStaffNotice(body);
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
   if(!link)return {subject,text,html};

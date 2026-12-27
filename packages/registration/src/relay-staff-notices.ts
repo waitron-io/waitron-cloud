@@ -28,9 +28,9 @@ export const backupPlaces = {
   stream: {en: 'Continuous copy', es: 'Copia continua'},
 } as const;
 
-export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder'}>) {
+export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
-  if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
+  if (body.class === 'box_alert') return relayBoxNotice(body);
   const at = mailDayTime(body.facts.at, body.locale, body.timeZone);
   const venue = body.displayName;
   switch (body.class) {
@@ -76,8 +76,8 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
   }
 }
 
-type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert' | 'certificate_reminder'}>;
-type BoxAlertFacts = Extract<BoxNotice, {class: 'box_alert'}>['facts'];
+type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
+type BoxAlertFacts = BoxNotice['facts'];
 type ClockFacts = Extract<BoxAlertFacts, {code: 'clock.corrected'}>;
 type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
@@ -176,17 +176,6 @@ function relayBoxNotice(body: BoxNotice) {
   const spanish = body.locale.startsWith('es');
   const day = (date: string) => mailDay(date, body.locale, 'UTC');
   const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
-  if (body.class === 'certificate_reminder') {
-    const {facts} = body;
-    const date = day(facts.date);
-    if (facts.stage === 'expired') return spanish
-      ? render('Caducó el certificado de la AEAT', `El certificado de la AEAT caducó el ${date}. Las ventas continúan, pero los registros fiscales esperan hasta que instales uno nuevo en Ajustes del local.`)
-      : render('AEAT certificate expired', `The AEAT certificate expired on ${date}. Sales continue, but fiscal records wait until you install a new one in Venue settings.`);
-    const days = new Intl.NumberFormat(body.locale, {style: 'unit', unit: 'day', unitDisplay: 'long'}).format(facts.daysLeft);
-    return spanish
-      ? render(facts.daysLeft === 0 ? 'Caduca hoy el certificado de la AEAT' : 'Caduca pronto el certificado de la AEAT', `El certificado de la AEAT caduca el ${date} (${facts.daysLeft === 0 ? 'hoy' : `dentro de ${days}`}). Instala uno nuevo en Ajustes del local antes de que caduque para evitar que los registros fiscales queden en espera.`)
-      : render(facts.daysLeft === 0 ? 'AEAT certificate expires today' : 'AEAT certificate expires soon', `The AEAT certificate expires on ${date} (${facts.daysLeft === 0 ? 'today' : `in ${days}`}). Install a new certificate in Venue settings before it expires to keep fiscal records flowing.`);
-  }
   switch (body.facts.code) {
     case 'storage.space_low':
       return spanish
