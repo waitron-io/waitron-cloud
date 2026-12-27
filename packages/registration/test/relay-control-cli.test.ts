@@ -9,6 +9,7 @@ import {Pool} from 'pg';
 import {createTransport} from 'nodemailer';
 import {fixture} from './fixtures/relay-worker.ts';
 import {smtp} from './fixtures/relay-stop-barrier.ts';
+import {InstallationStore} from '../src/installations.ts';
 
 const diagnostic = 'Relay control failed; check configuration, database and migrations\n';
 const privateValue = 'private-cli-customer-password-sentinel';
@@ -226,4 +227,30 @@ test('an unknown restaurant is refused without a change', async () => {
   const before = (await f.pool.query('SELECT * FROM venues ORDER BY id')).rows;
   for (const mode of ['--stop-venue', '--resume-venue']) for (const id of [randomUUID(), 'not-a-restaurant']) await failure(command([mode, id]));
   assert.deepEqual((await f.pool.query('SELECT * FROM venues ORDER BY id')).rows, before);
+});
+test('only the operator’s command ends a second pause', async () => {
+  const operator = randomUUID(), withNumber = {CLOUD_OPERATOR_ACCOUNT_ID: operator};
+  const [box, other, free] = [await f.venue(undefined, true), await f.venue(undefined, true), await f.venue(undefined, true)];
+  const pauseId = randomUUID(), {venueId} = box.grant;
+  await f.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+    VALUES($1,$2,clock_timestamp(),'complaint',true),($3,$4,clock_timestamp(),'complaint',true)`, [venueId, pauseId, other.grant.venueId, randomUUID()]);
+  const open = async () => (await f.pool.query('SELECT venue_id FROM paid_mail_pauses WHERE resumed_at IS NULL ORDER BY venue_id')).rows.map(row => row.venue_id);
+  const both = [venueId, other.grant.venueId].sort();
+  const store = new InstallationStore(f.pool, f.issuer, 'http://localhost', undefined, 'existing', true);
+  const ask = async (change = {}) => (await store.execute('configuration', box.proof('configuration', {servicesVersion: 2, ...change}))).emailRelay;
+  assert.deepEqual((await ask())?.paidPause, {pauseId, operatorRequired: true});
+  await assert.rejects(ask({resumePaidMail: pauseId}), {code: 'permission_denied'});
+
+  for (const CLOUD_OPERATOR_ACCOUNT_ID of [undefined, '', 'not-a-number']) await failure(command(['--resume-paused', venueId], {CLOUD_OPERATOR_ACCOUNT_ID}));
+  for (const args of [[], [free.grant.venueId], [randomUUID()]]) await failure(command(['--resume-paused', ...args], withNumber));
+  assert.deepEqual(await open(), both, 'a refusal changes nothing');
+
+  const child = command(['--resume-paused', venueId], withNumber);
+  assert.deepEqual(await child.done, {code: 0, signal: null}, child.error());
+  assert.equal(child.output(), `{"venueId":"${venueId}","paused":false}\n`);
+  assert.deepEqual(await open(), [other.grant.venueId]);
+  assert.equal((await ask())?.paidPause, undefined);
+  assert.deepEqual((await f.pool.query(`SELECT venue_id,actor_kind,actor_id,source_id FROM security_audit_events WHERE event_type='venue.paid_mail_resumed'`)).rows,
+    [{venue_id: venueId, actor_kind: 'platform_account', actor_id: operator, source_id: pauseId}]);
+  await failure(command(['--resume-paused', venueId], withNumber));
 });

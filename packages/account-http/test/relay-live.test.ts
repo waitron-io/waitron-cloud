@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import test from 'node:test';
+import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
+import {transaction} from '../../registration/src/transaction.ts';
+import {keys} from '../../registration/test/fixtures/mail-attempt.ts';
+import {seedRelayProviderHistory} from '../../registration/test/fixtures/paid-history.ts';
 import {dailyReportTotals,invoice,invoiceLogo} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 
@@ -49,4 +53,38 @@ test('a live box and a practice box of one owner cannot use each other’s numbe
   assert.deepEqual(await c.rows(borrowed.messageId),{queued:0,admitted:0,recorded:0});
   assert.deepEqual(await c.submit(c.message({},from),{},from),[202,'queued']);
  }
+});
+
+test('a live restaurant is paused after two complaints, sees them and resumes, and nobody else is paused',async t=>{
+ const c=await restaurant(t,true),practice=await c.f.venue(c.box),other=await c.f.venue(undefined,true),{pool}=c.f.db;
+ const ask=async(change:object={},from:Venue=c.box)=>{
+  const reply=await c.f.request('/api/installations/configuration',from.proof('configuration',{servicesVersion:2,...change}));
+  return {status:reply.status,pause:reply.body.emailRelay?.paidPause,failed:reply.body.emailRelay?.paidFailures?.entries.map((entry:{messageId:string})=>entry.messageId).sort()};
+ };
+ const bill=(from=c.box)=>{const {body,detached}=invoice(c.message({},from));return c.submit(body,detached,from);};
+ const {accountId,organisationId,venueId,installationId}=c.box;
+ const {rows:[{legal_business_id:businessId}]}=await pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[venueId]);
+ const send=await seedRelayProviderHistory(pool,{accountId,organisationId,businessId,venueId,installationId},'2099-01-01T00:00:00.000Z');
+ const complained:string[]=[];
+ for(let i=0;i<2;i++){
+  assert.deepEqual(await bill(),[202,'queued'],`before complaint ${i+1}`);
+  const {message,queue,feedback:{config,event}}=await send(true,new Date().toISOString(),randomBytes(32).toString('base64url'));
+  await queue();complained.push(message);
+  assert.equal(await applySesFeedback(pool,config,keys,{...event,kind:'complaint',snsId:randomUUID(),eventId:randomUUID(),eventTime:new Date().toISOString()},
+   transaction,{paidMailComplaintMinimum:2}),'applied');
+ }
+ assert.deepEqual(await bill(),[403,'paid_mail_paused']);
+ for(const from of [practice,other]){
+  assert.deepEqual(await bill(from),[202,'queued']);
+  assert.equal((await ask({},from)).pause,undefined);
+ }
+ assert.deepEqual(await c.submit(c.message()),[202,'queued'],'a password reset still leaves');
+
+ const {pause,failed}=await ask({paidMailFailures:true});
+ assert.deepEqual(failed,complained.sort());
+ assert.deepEqual(pause,{pauseId:pause?.pauseId,operatorRequired:false});
+ assert.equal((await ask({resumePaidMail:pause.pauseId},practice)).status,400);
+ assert.deepEqual(await bill(),[403,'paid_mail_paused']);
+ assert.deepEqual(await ask({resumePaidMail:pause.pauseId}),{status:200,pause:undefined,failed:undefined});
+ assert.deepEqual(await bill(),[202,'queued']);
 });

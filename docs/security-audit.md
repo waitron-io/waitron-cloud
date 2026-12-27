@@ -58,9 +58,10 @@ history fails to commit, Cloud returns a temporary error without an address
 or report summaries. The two event types carry the operator and venue scope
 and omit email addresses and report contents.
 
-`venue.paid_mail_resumed` records a successful test-venue resume with subject
-kind `venue`. The actor is an `installation` for a signed box request or a
-`platform_account` for the country operator. The source identity is the pause
+`venue.paid_mail_resumed` records that a box or the operator ended a restaurant's
+email pause, live or practice, with subject kind `venue`. The actor is an `installation` for a signed box request or a
+`platform_account` for the operator, from the test console or the
+[command](../deploy/one-host/README.md#end-a-restaurants-pause). The source identity is the pause
 ID, which stays in the internal ledger.
 
 `feature_request.hidden` records the first hide in the test country feature

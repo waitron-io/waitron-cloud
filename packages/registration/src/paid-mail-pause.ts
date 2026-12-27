@@ -45,7 +45,7 @@ export async function resumePaidMail(client: PoolClient, venueId: string, pauseI
 export async function considerPaidMailPause(client: PoolClient, attemptTag: string, policy: PaidMailPausePolicy) {
   const {rows:[attempt]} = await client.query<{venue_id: string; organisation_id: string; display_name: string|null}>(`WITH ${paidMailAttemptCtes}
     SELECT a.venue_id,v.organisation_id,left(v.display_name,160) AS display_name FROM spent_attempts a JOIN venues v ON v.id=a.venue_id
-    WHERE a.attempt_tag=$1 AND v.environment='test' AND a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL
+    WHERE a.attempt_tag=$1 AND a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL
       AND a.admitted_at>statement_timestamp()-interval '168 hours'`, [attemptTag]);
   if (!attempt) return;
   await lockPaidMailPause(client, attempt.venue_id);

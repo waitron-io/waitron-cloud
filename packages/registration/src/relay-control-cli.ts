@@ -2,13 +2,14 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {Pool} from 'pg';
 import {migrationNames} from './migrate.ts';
-import {RelayControl, type RelayControlStatus, type RelayStops, type RelayVenueStatus} from './relay-control.ts';
+import {RelayControl, type RelayControlStatus, type RelayPauseStatus, type RelayStops, type RelayVenueStatus} from './relay-control.ts';
 
-let pool: Pool | undefined, result: RelayControlStatus | RelayStops | RelayVenueStatus | undefined, failed = false;
+let pool: Pool | undefined, result: RelayControlStatus | RelayPauseStatus | RelayStops | RelayVenueStatus | undefined, failed = false;
 try {
   const args = process.argv.slice(2), [mode, venueId] = args;
-  const forVenue = mode === '--stop-venue' || mode === '--resume-venue';
-  if (args.length !== (forVenue ? 2 : 1) || !forVenue && !['--stop', '--resume', '--status', '--list'].includes(mode!) || !process.env.DATABASE_URL) throw new Error();
+  const forVenue = ['--stop-venue', '--resume-venue', '--resume-paused'].includes(mode!), operator = process.env.CLOUD_OPERATOR_ACCOUNT_ID;
+  if (args.length !== (forVenue ? 2 : 1) || !forVenue && !['--stop', '--resume', '--status', '--list'].includes(mode!) || !process.env.DATABASE_URL
+    || mode === '--resume-paused' && !operator) throw new Error();
   const connection = new URL(process.env.DATABASE_URL);
   if (!['postgres:', 'postgresql:'].includes(connection.protocol) || !connection.hostname) throw new Error();
   // Bound cumulative transaction waits as well as each individual statement.
@@ -24,6 +25,7 @@ try {
   const control = new RelayControl(pool);
   result = await (mode === '--stop' ? control.stop() : mode === '--resume' ? control.resume()
     : mode === '--stop-venue' ? control.stopVenue(venueId!) : mode === '--resume-venue' ? control.resumeVenue(venueId!)
+    : mode === '--resume-paused' ? control.resumePaused(venueId!, operator!)
     : mode === '--list' ? control.list() : control.status());
 } catch {failed = true;}
 finally {try {await pool?.end();} catch {failed = true;}}

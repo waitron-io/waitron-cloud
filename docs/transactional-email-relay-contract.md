@@ -411,7 +411,8 @@ screen and live Amazon checks still follow.
 
 ### Handle a paid venue pause
 
-The pause policy covers practice restaurants only and uses the venue's bound paid sends from the last seven days.
+The pause policy covers live and practice restaurants. Each pause stops one venue.
+It uses the venue's bound paid sends from the last seven days.
 It counts each hard bounce or complaint once per send. A hard bounce rate of
 2% with at least two bounces can pause the venue. A complaint rate of 0.05%
 with at least two complaints can also pause it. Late feedback can still block an address
@@ -443,16 +444,18 @@ When separately enabled for the Stockholm trial, the scoped `--test-venue`
 feedback reader saves the test venue’s pause in the same database transaction
 as the feedback, before it acknowledges the queue message.
 
-The offline notice check supplies an encrypted outbox. With that setup, a pause
-queues notices for the venue owner and the configured operator. The Mailpit worker checks that the notice describes the latest pause
-and the recipient still qualifies. If the pause has already been lifted, the
-notice still tells the recipient it occurred.
+The standard feedback reader needs an encrypted outbox and an operator account to read restaurant
+mail. A pause then queues notices for the venue owner and that operator. The email worker sends
+them to the local test inbox or through Amazon, but refuses both in the one-mailbox Amazon trial.
+It checks that the notice describes the latest pause and the recipient still qualifies.
+If the pause has already been lifted, the notice still tells the recipient it occurred.
 
 In the test operator console, open the venue and choose **Resume paid mail**.
 Verify your sign-in if prompted. The request names the exact pause and
-returns HTTP 409 if that pause has changed. Both box and operator resumes
-record the actor, venue and pause ID in the security audit. The Waitron
-controls, live Amazon qualification and notice delivery remain open.
+returns HTTP 409 if that pause has changed. Production refuses that page, so there the operator
+ends a pause with [one command](../deploy/one-host/README.md#end-a-restaurants-pause).
+Both box and operator resumes record the actor, venue and pause ID in the security audit. The Waitron
+controls, live Amazon qualification and a notice sent through real Amazon remain open.
 
 <a id="full-reports-and-invoices"></a>
 

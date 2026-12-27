@@ -1,10 +1,12 @@
 import type {Pool, PoolClient} from 'pg';
 import {RelayError} from './relay-connection.ts';
+import {lockPaidMailPause, readPaidMailPause, resumePaidMail} from './paid-mail-pause.ts';
 import {messageError} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 
 export interface RelayControlStatus {stopped: boolean}
 export interface RelayVenueStatus {venueId: string; stopped: boolean}
+export interface RelayPauseStatus {venueId: string; paused: boolean}
 export interface RelayStops extends RelayControlStatus {venues: {venueId: string; stoppedAt: string}[]}
 
 export class RelayControl {
@@ -52,6 +54,18 @@ export class RelayControl {
 
   stopVenue(venueId: string): Promise<RelayVenueStatus> {return this.#setVenue(venueId, true);}
   resumeVenue(venueId: string): Promise<RelayVenueStatus> {return this.#setVenue(venueId, false);}
+
+  /** Ends the restaurant's pause after returned mail, including one its box may not end. */
+  resumePaused(venueId: string, operatorAccountId: string): Promise<RelayPauseStatus> {
+    return transaction(this.#pool, async client => {
+      await lockPaidMailPause(client, venueId);
+      const pause = await readPaidMailPause(client, venueId);
+      if (!pause) return messageError('relay_unavailable');
+      const {rows: [venue]} = await client.query<{organisation_id: string}>('SELECT organisation_id FROM venues WHERE id=$1', [venueId]);
+      await resumePaidMail(client, venueId, pause.pauseId, {organisationId: venue!.organisation_id, kind: 'platform_account', id: operatorAccountId});
+      return {venueId, paused: false};
+    });
+  }
 
   async list(): Promise<RelayStops> {
     const {stopped} = await this.status();
