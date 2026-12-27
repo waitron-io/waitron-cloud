@@ -282,7 +282,6 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
    const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
    await billing.execute(scope,event(),{type:'ensure_business'});
    await billing.transition(scope,event(),{type:'start_trial',venueId:id,level:'connected',on:new Date().toISOString().slice(0,10)});
-   await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[id]);
   }
   const limits={transactional_email:'10',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
   await new AllowanceConfigStore(f.pool).publish({revision:1,effectiveFrom:'2020-01-01',

@@ -266,8 +266,8 @@ password uses the token up, in the same transaction that makes the account (`Sig
 or signs in (`PasswordLoginStore.connectAfterEmailCode`). When you deploy it, run the
 migration first, then update the email worker, then the web server: an older worker cancels these
 emails, or stops with `schema_incompatible` when it opens a new database connection. If the release
-also brings migration 135, [stop both first](../../docs/test-cloud.md#upgrade-the-shared-test-cloud-image).
-Without migration 135, an older web
+also brings migration 135 or 138, [stop both first](../../docs/test-cloud.md#upgrade-the-shared-test-cloud-image).
+Without either, an older web
 server that is already running keeps working, but the older release's deployment will not start on
 this database: its migration job and the deployment's start check refuse. To go back, [recover the
 old release from its pre-upgrade backup](../../docs/database-recovery.md#recover-an-old-release-after-a-schema-upgrade).

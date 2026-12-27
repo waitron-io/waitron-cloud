@@ -34,7 +34,7 @@ venue does not subscribe to remote access or backups.
   and words `backup.overdue` and `backup.resumed`, checked by package tests and a
   local test inbox only, and `backup.downloaded`, checked by package tests only.
   Waitron's `main` already sends all three (A2365, A2323). Upgrade Cloud,
-  [stopping both programs first if the release brings migration 135](../test-cloud.md#upgrade-the-shared-test-cloud-image),
+  [stopping both programs first if the release brings migration 135 or 138](../test-cloud.md#upgrade-the-shared-test-cloud-image),
   before a box runs that version and before Waitron adds its
   Download button, then check the three emails in the test inbox. Before that button,
   the box must also replace line breaks, tabs and text-direction characters in the names

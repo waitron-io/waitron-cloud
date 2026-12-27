@@ -102,7 +102,7 @@ Each item needs the owner's approval first. The commands shown only read, except
    the first signup. If it is missing or the server refuses it, a correct password in a new
    browser gets a 503. The command below prints `accepted` or `missing or refused`. If it is not
    accepted, copy the line from the [sample settings](../deploy/one-host/.env.example). If you also
-   need an image built from this version of the code and it brings migration 135, first
+   need an image built from this version of the code and it brings migration 135 or 138, first
    [stop both programs and save a backup](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
    Then set `CLOUD_IMAGE` to it, run the one-host `up` command and check again.
 

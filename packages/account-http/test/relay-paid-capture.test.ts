@@ -226,12 +226,28 @@ test('signed typed retry requires the paid capability and replays its cancelled 
  assert.equal(changed.status, 409, changed.text);
  const debits = await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'");
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
- await f.db.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1', [venue.venueId]);
- assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, true);
  await new RelayControl(f.db.pool).stop();
  assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
 });
 
+
+test('the removed sending choice answers 404, and the reply address still saves', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const account = (action: string, fields: Record<string, string>) => f.request('/api/account/venue-email/' + action,
+  {installationId: venue.installationId, ...fields},
+  {origin: f.origin, cookie: 'cloud_session=' + venue.session.token, 'x-csrf-token': venue.session.csrfToken});
+ for (const paid of ['true', 'false']) {
+  const removed = await account('paid-consent', {paid});
+  assert.equal(removed.status, 404, removed.text);
+  assert.deepEqual(removed.body, {error: 'not_found'});
+ }
+ const saved = await account('save', {replyTo: 'office@example.test'});
+ assert.equal(saved.status, 200, saved.text);
+ assert.deepEqual(saved.body, {replyTo: 'office@example.test'});
+});
 
 test('signed typed retry exposes the refusal code and a cooldown in seconds', async t => {
  const f = await relayFixture();

@@ -92,7 +92,7 @@ compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f d
 ```
 
 **Update every email worker first, and check that no old one still runs.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
-update the account service and before you block a menu. If the new image brings migration 135,
+update the account service and before you block a menu. If the new image brings migration 135 or 138,
 [stop both programs first](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
 Set `CLOUD_IMAGE` to the new image, then run:
 

@@ -8,9 +8,6 @@ holds for the sending domain, the blocked addresses and the pause.
 
 **Open, in this order (D779):**
 
-- **The tick box goes.** "Waitron sends venue email" in **Remote access** changes nothing
-  about sending now. Remove it, its help line, the `paid-consent` route and
-  `venues.waitron_mail_paid`, in a migration numbered after 135.
 - **The box's side, in Waitron.** Remove the buttons that ask for approval in
   **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
   Cloud's `email-grant` setup route.
