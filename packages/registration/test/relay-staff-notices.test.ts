@@ -590,13 +590,13 @@ const hours = {class: 'monthly_hours_reminder', facts: {
 }};
 const paidAlerts = [
   [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
-    /unexpectedly.*2 Jan 2026 01:15/s, /inesperada.*2 ene 2026 01:15/s],
+    /last running at 02\/01\/2026 01:15.*power cut/s, /en marcha fue el 02\/01\/2026 01:15.*corte de luz/s],
   [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
-  [{code: 'start.shutdown_upload_stalled'}, /upload/i, /subida/i],
+  [{code: 'start.shutdown_upload_stalled'}, /final backup upload.*paused shutdown/i, /enviar la última copia.*pausó el apagado/i],
   [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
   [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
     newAccount: 'ES91 •••• •••• •••• •••• 1234 (A & B)', changedAt: '2026-01-02T00:15:00Z', changedAtOffset: -240},
-    /Ana <admin>.*1 Jan 2026 20:15.*ES91/s, /Ana <admin>.*1 ene 2026 20:15.*ES91/s],
+    /Ana <admin>.*01\/01\/2026 20:15.*ES91/s, /Ana <admin>.*01\/01\/2026 20:15.*ES91/s],
 ] as const;
 
 function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
@@ -625,6 +625,25 @@ for (const [locale, missing, action] of [
   });
 }
 
+for (const [locale, stop, upload, start, bank] of [
+  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari'],
+  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari'],
+  ['gl-ES', 'detívose sen aviso', 'detívose o envío', 'arrancou sen confirmación', 'cambiouse a conta bancaria'],
+] as const) {
+  test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
+    for (const [facts] of paidAlerts) {
+      if (facts.code === 'start.shutdown_paused') continue;
+      const phrase = {
+        'start.unplanned_stop': stop, 'start.shutdown_upload_stalled': upload,
+        'start.selling_unconfirmed': start, 'venue.bank_account_changed': bank,
+      }[facts.code];
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      assert.ok(mail.subject.includes(phrase), mail.subject);
+      assert.ok(mail.html?.includes('lang="' + locale + '"'));
+    }
+  });
+}
+
 test('paid notices render their declared facts in both languages', () => {
   for (const [locale, en] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(renderPaid(attendance, locale).text,
@@ -637,8 +656,8 @@ test('paid notices render their declared facts in both languages', () => {
       const rendered = renderPaid({class: 'box_alert', facts}, locale);
       assert.match(rendered.text, en ? english : spanish);
       if (facts.code === 'venue.bank_account_changed') {
-        assert.match(rendered.text, en ? /\n\nPrevious account: none\n\nNew account: ES91/ : /\n\nCuenta anterior: ninguna\n\nCuenta nueva: ES91/);
-        assert.match(rendered.html!, en ? /<p>New account: ES91/ : /<p>Cuenta nueva: ES91/);
+        assert.match(rendered.text, en ? /\n\nBefore: none\nNow: ES91/ : /\n\nAntes: ninguna\nAhora: ES91/);
+        assert.match(rendered.html!, en ? />Now<\/th><td [^>]+>ES91/ : />Ahora<\/th><td [^>]+>ES91/);
         assert.match(rendered.html!, /Ana &lt;admin&gt;.*A &amp; B/s);
       }
     }

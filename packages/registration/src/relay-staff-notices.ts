@@ -82,13 +82,6 @@ type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
 type BoxAlertFacts = BoxNotice['facts'];
 type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
-function observedTime(locale: string, timestamp: string, offset: number): string {
-  const minutes = Math.abs(offset);
-  const hours = String(Math.floor(minutes / 60)).padStart(2, '0');
-  const remainder = String(minutes % 60).padStart(2, '0');
-  return mailDayTime(timestamp, locale, `${offset < 0 ? '-' : '+'}${hours}:${remainder}`);
-}
-
 function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
   const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
   const lastGood = (date: string) => `${spanish ? 'última copia correcta el' : 'last good backup'} ${day(date)}`;
@@ -124,6 +117,10 @@ function relayBoxNotice(body: BoxNotice) {
   const day = (date: string) => mailDay(date, body.locale, 'UTC');
   const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
   switch (body.facts.code) {
+    case 'start.unplanned_stop':
+    case 'start.shutdown_upload_stalled':
+    case 'start.selling_unconfirmed':
+    case 'venue.bank_account_changed':
     case 'storage.space_low':
     case 'storage.disk_full':
     case 'backup.archives_deleted':
@@ -145,30 +142,9 @@ function relayBoxNotice(body: BoxNotice) {
     case 'backup.overdue':
     case 'backup.resumed':
       return render(...backupNotice(spanish, body.facts, day));
-    case 'start.unplanned_stop': {
-      const at = observedTime(body.locale, body.facts.lastRunningAt, body.facts.lastRunningOffsetMinutes);
-      return spanish
-        ? render('El servidor se detuvo de forma inesperada', `El servidor se detuvo de forma inesperada. Última hora en funcionamiento: ${at}.`)
-        : render('The box stopped unexpectedly', `The box stopped unexpectedly. It was last running at ${at}.`);
-    }
     case 'start.shutdown_paused':
       return spanish
         ? render('Se pausó el apagado del servidor', `El servidor sigue encendido. Consulta Sistema → Estado del servidor (${body.facts.errorCode}).`)
         : render('The box shutdown paused', `The box is still running. See System → Box status (${body.facts.errorCode}).`);
-    case 'start.shutdown_upload_stalled':
-      return spanish
-        ? render('La subida de la copia se ha detenido', 'El servidor sigue encendido porque la subida se ha detenido. Consulta Sistema → Estado del servidor.')
-        : render('The backup upload stalled', 'The box is still running because the upload stalled. See System → Box status.');
-    case 'start.selling_unconfirmed':
-      return spanish
-        ? render('El servidor arrancó sin confirmación de la copia', 'Al arrancar, el servidor no pudo confirmar que seguía siendo el principal. Seguirá comprobándolo. Si trasladaste el servicio a otro servidor, usa ese servidor y deja este apagado.')
-        : render('The box started without backup confirmation', 'At startup, the box could not confirm it was still the main box. It will keep checking. If you moved service to another box, use that box and leave this one switched off.');
-    case 'venue.bank_account_changed': {
-      const {editorName, previousAccount, newAccount, changedAt, changedAtOffset} = body.facts;
-      const at = observedTime(body.locale, changedAt, changedAtOffset);
-      return spanish
-        ? render('Cambió la cuenta bancaria del local', `${editorName ?? 'Un administrador'} cambió la cuenta bancaria el ${at}.\n\nCuenta anterior: ${previousAccount ?? 'ninguna'}\n\nCuenta nueva: ${newAccount ?? 'ninguna'}\n\nSi no esperabas este cambio, revisa los ajustes del local.`)
-        : render('The venue’s bank account changed', `${editorName ?? 'An administrator'} changed the bank account on ${at}.\n\nPrevious account: ${previousAccount ?? 'none'}\n\nNew account: ${newAccount ?? 'none'}\n\nIf you weren’t expecting this change, check the venue settings.`);
-    }
   }
 }
