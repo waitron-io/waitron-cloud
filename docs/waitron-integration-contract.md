@@ -4528,9 +4528,10 @@ All attempts still count towards the 240 sends per minute.
 The gateway logs `gateway.collection_limit_reached` on the first refusal for that address in that period. It tracks
 up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits.
 The gateway cannot tell one person from 60 colleagues sharing an address. One person can send 60 attempts
-every ten minutes and repeat when the count resets. The box limits places at each collection time, but
-unpaid orders can tie them up until payment expires (see [Paying](#paying)). Several addresses or two
-bursts either side of a reset can still fill more.
+every ten minutes and repeat when the count resets. Where the box has room, that can keep about 60 places
+occupied by unpaid orders. Each order holds its place until `payBy` (ten minutes) unless given up earlier,
+and longer if a payment still has no final answer (see [Paying](#paying)). Several addresses or two bursts
+either side of a reset can fill more. **Open risk for the pilot.**
 
 For `POST /_order/api/check`, the gateway counts, also at dispatch, every JSON object with a top-level `collection`, even `null` or beside a
 `table`. Repeats count, and so do malformed ones that the box refuses with a 400 without counting them. Every check
