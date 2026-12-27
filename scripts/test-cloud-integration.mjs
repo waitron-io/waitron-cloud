@@ -632,7 +632,7 @@ export async function runTestCloudClients(options = {}) {
   } finally {process.removeListener('SIGINT', shutdown); process.removeListener('SIGTERM', shutdown);}
 }
 
-async function runClients({image, waitronImage, revision, verificationTarget, protectedContainerIds = [], waitronCheckout = process.env.TEST_CLOUD_INTEGRATION_WAITRON_CHECKOUT, paidSnapshot = false, paidVerification = false, paidExitDownload = false, paidRecovery = false, paidAuthorisedRecovery = false, paidStream = false, paidContinuousRecovery = false, freeRemote = false, paidRemote = false, cloudRollback = false, measureCapacity = false, measureIntegration = false, schemaRollback = false, sourceProvenance = false, pairedExpiry = false, services = false, stockholmBaseline = false, stockholmGatewayMachineLoss = false, waitronTunnelImage, kubernetes}, fixedProject, waitronSource) {
+async function runClients({image, waitronImage, revision, verificationTarget, protectedContainerIds = [], waitronCheckout = process.env.TEST_CLOUD_INTEGRATION_WAITRON_CHECKOUT, paidSnapshot = false, paidVerification = false, paidExitDownload = false, ordinaryChecker = false, paidRecovery = false, paidAuthorisedRecovery = false, paidStream = false, paidContinuousRecovery = false, freeRemote = false, paidRemote = false, cloudRollback = false, measureCapacity = false, measureIntegration = false, schemaRollback = false, sourceProvenance = false, pairedExpiry = false, services = false, stockholmBaseline = false, stockholmGatewayMachineLoss = false, waitronTunnelImage, kubernetes}, fixedProject, waitronSource) {
   const origin = services ? servicesOrigin : composeOrigin;
   const {host: cloudHost, hostname: cloudHostname} = new URL(origin);
   measureCapacity ||= measureIntegration;
@@ -665,16 +665,26 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
   };
   const inventory = () => readIntegrationInventory({docker, protectedIds: protectedContainerIds});
   let exitScratch;
-  if (paidExitDownload) {
+  if (paidExitDownload || ordinaryChecker) {
     const volume = process.env.TEST_CLOUD_EXIT_VERIFIER_VOLUME ?? '', stage = process.env.TEST_CLOUD_EXIT_STAGE ?? '';
     const accountStage = process.env.TEST_CLOUD_EXIT_ACCOUNT_STAGE ?? '';
     assert.match(volume, /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$/, 'integration.exit_scratch_volume');
     const [info] = parseIntegrationJson(await docker(['volume', 'inspect', volume]));
     const path = info.Options?.device ?? '';
     assert.equal(info.Labels?.['cloud.backup-verifier.scratch'], 'waitron-cloud-test-backup', 'integration.exit_scratch_owner');
-    for (const directory of [path, stage, accountStage]) assert.match(directory, /^\/[\w./-]+$/, 'integration.exit_scratch_path');
+    for (const directory of ordinaryChecker ? [path, stage] : [path, stage, accountStage]) assert.match(directory, /^\/[\w./-]+$/, 'integration.exit_scratch_path');
     assert.equal(new Set([path, stage, accountStage]).size, 3, 'integration.exit_scratch_shared');
     exitScratch = {volume, path, stage, accountStage};
+    if (ordinaryChecker) {
+      assert.equal(revision, exitWaitronRevision);
+      const small = process.env.TEST_CLOUD_SMALL_VERIFIER_VOLUME;
+      assert.match(small ?? '', /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$/);
+      const [disk] = parseIntegrationJson(await docker(['volume', 'inspect', small]));
+      assert.equal(disk.Labels?.['cloud.backup-verifier.scratch'], 'waitron-cloud-test-backup');
+      assert.match(disk.Options.device, /^\/[\w./-]+$/);
+      exitScratch.control = ['--env', 'CLOUD_INTEGRATION_SMALL_VOLUME=' + small,
+        '--mount', `type=bind,src=${disk.Options.device},dst=${disk.Options.device}`];
+    }
   }
   // Initial inventory can refuse before owned cleanup begins, so allocate no host scratch yet.
   const before = await inventory();
@@ -777,7 +787,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
         own: id => {owned.push(id); record('container', id);}});
       baseTag = base.RepoTags?.[0]; assert.ok(baseTag, 'integration.waitron_tag');
       assert.equal(parseIntegrationJson(await docker(['image', 'inspect', baseTag]))[0].Id, waitronImage);
-      await docker(['build', '--pull=false', '--build-arg', 'WAITRON_IMAGE=' + baseTag, '--build-arg', 'WITH_STREAM=' + (paidStream ? '1' : '0'), '--label', 'cloud.integration.owner=' + runId,
+      await docker(['build', ...(ordinaryChecker ? ['--platform=linux/' + base.Architecture] : []), '--pull=false', '--build-arg', 'WAITRON_IMAGE=' + baseTag, '--build-arg', 'WITH_STREAM=' + (paidStream ? '1' : '0'), '--label', 'cloud.integration.owner=' + runId,
         '-f', 'deploy/test-cloud/test-fixtures/integration-venue.Dockerfile', '-t', clientTag, 'deploy/test-cloud/test-fixtures'], '', 'client-build');
       built = true;
       clientImage = parseIntegrationJson(await docker(['image', 'inspect', clientTag]))[0].Id;
@@ -905,7 +915,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
         '--env', 'CLOUD_TEST_ROOT=' + venueRoot, '--env', 'CLOUD_TEST_ORIGIN=' + origin,
         ...(revision !== historicalWaitronRevision ? ['--env', 'CLOUD_INTEGRATION_CURRENT_RECOVERY=1'] : []),
         ...(captureSnapshot ? ['--env', 'CLOUD_TEST_BACKUP_STATE=1'] : []),
-        ...(paidExitDownload && plan === 'paid' ? ['--env', 'CLOUD_INTEGRATION_LARGE_EXIT=1'] : []),
+        ...((paidExitDownload || ordinaryChecker) && plan === 'paid' ? ['--env', 'CLOUD_INTEGRATION_LARGE_EXIT=1'] : []),
         ...(paidStream && plan === 'paid' ? ['--env', 'CLOUD_TEST_STREAM=1', '--env', 'SSL_CERT_FILE=/proof/ca.pem'] : []),
         '--env', 'NODE_EXTRA_CA_CERTS=/proof/ca.pem', clientImage], '', 'client-create');
       owned.push(id); record('container', id);
@@ -955,7 +965,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
           JSON.stringify({phase, organisationId, installationId: evidence.registration.installationId, ...extra}), 'snapshot-' + phase);
         await accountPhase('provision-snapshot');
         await control(id, 'refresh');
-        const recoveryAuthority = paidAuthorisedRecovery || paidExitDownload ? await control(id, 'recovery-authority') : undefined;
+        const recoveryAuthority = paidAuthorisedRecovery || paidExitDownload || ordinaryChecker ? await control(id, 'recovery-authority') : undefined;
         if (paidVerification || paidRecovery) assert.deepEqual(await control(id, 'verification-state'), {testCertificateInstalled: true});
         let captured = await control(id, 'snapshot-publish');
         const refused = services ? await control(id, 'snapshot-altered') : undefined;
@@ -989,6 +999,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
             '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128',
             '--tmpfs', '/tmp:rw,nosuid,nodev,size=96m,mode=1777', '--env', 'CLOUD_TEST_SERVICE_PLANS=1', '--env', 'CLOUD_VERIFIER_IMAGE=' + waitronImage,
             '--env', 'CLOUD_INTEGRATION_POINT_ID=' + point.pointId, '--env', 'CLOUD_INTEGRATION_WAITRON_REVISION=' + revision,
+            ...(exitScratch?.control ?? []),
             ...(exitScratch ? ['--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--env', 'CLOUD_INTEGRATION_EXIT_SCRATCH=' + exitScratch.volume,
               '--mount', `type=bind,src=${exitScratch.path},dst=${exitScratch.path}`,
               '--mount', `type=bind,src=${exitScratch.stage},dst=/run/exit-backup-stage`] : []),

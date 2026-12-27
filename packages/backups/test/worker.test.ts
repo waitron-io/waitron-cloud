@@ -211,3 +211,20 @@ test('deployment wrapper serves ordinary-mode status without a module-loading cy
  const result=await promisify(execFile)(process.execPath,['deploy/test-cloud/backup-worker.mjs','--status'],{cwd:new URL('../../../',import.meta.url),timeout:10000,env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_TEST_SERVICE_PLANS:'0'}});
  assert.deepEqual(JSON.parse(result.stdout).counts,{pending:0,running:0,failed:0,completed:0});
 });
+
+test('production requires a private verifier volume and an absolute download directory before taking jobs',async()=>{
+ const url=new URL(process.env.TEST_DATABASE_URL!);url.searchParams.set('options','-c search_path='+db.schema);
+ const env={PATH:process.env.PATH,DATABASE_URL:url.href,NODE_ENV:'production',CLOUD_BACKUP_MASTER_KEY:'a'.repeat(64),
+  CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_ENDPOINT:'https://storage:8333',CLOUD_BACKUP_ACCESS_KEY:'test',CLOUD_BACKUP_SECRET_KEY:'test',
+  CLOUD_VERIFIER_IMAGE:'sha256:'+'b'.repeat(64),CLOUD_VERIFIER_OWNER:'worker-test'};
+ for(const [volume,stage,reason] of [[undefined,'/stage',/CLOUD_VERIFIER_SCRATCH_VOLUME/],['','/stage',/CLOUD_VERIFIER_SCRATCH_VOLUME/],
+  ['private',undefined,/CLOUD_BACKUP_STAGE_ROOT/],['private','relative',/CLOUD_BACKUP_STAGE_ROOT/]] as const){
+  await assert.rejects(promisify(execFile)(process.execPath,['src/worker-cli.ts','--once'],{
+   env:{...env,CLOUD_VERIFIER_SCRATCH_VOLUME:volume,CLOUD_BACKUP_STAGE_ROOT:stage}}), (error:Error & {code:number;stderr:string})=>{
+    assert.equal(error.code,1);
+    assert.match(error.stderr,reason);
+    assert.match(error.stderr,/backup checks and deletions wait/i);
+    return true;
+   });
+ }
+});

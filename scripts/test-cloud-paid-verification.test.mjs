@@ -45,3 +45,25 @@ test('the delivered worker verifies the paired paid archive without activation',
   for (const word of ['BEGIN PRIVATE', 'token=', 'password', 'privateKey', 'payload', 'signature', 'lease', 'csrf', 'cookie']) assert.equal(JSON.stringify(receipt).includes(word), false, word);
   console.log('PAID_VERIFICATION_RECEIPT=' + JSON.stringify(receipt));
 });
+
+test('ordinary worker checks a small compressed backup', {
+  skip: !process.env.TEST_CLOUD_SMALL_VERIFIER_VOLUME, timeout: 600000,
+}, async () => {
+  const receipt = await runTestCloudClients({
+    image: process.env.TEST_CLOUD_INTEGRATION_IMAGE,
+    waitronImage: process.env.TEST_CLOUD_INTEGRATION_WAITRON_IMAGE,
+    protectedContainerIds: JSON.parse(process.env.TEST_CLOUD_PROTECTED_CONTAINER_IDS ?? '[]'),
+    paidSnapshot: true, paidVerification: true, ordinaryChecker: true,
+  });
+  const {verification, pointId, sha256, bytes, workerVerification: result} = receipt.paidSnapshot;
+  assert.equal(verification, 'verified');
+  assert.equal(result.pointId, pointId);
+  assert.equal(result.sha256, sha256);
+  assert.equal(result.bytes, bytes);
+  assert.equal(result.status, 'passed');
+  assert.equal(result.modules, 8);
+  assert.equal(result.activation, 'not_attempted');
+  assert.ok(result.cleanupConfirmed && result.childAbsent && result.workerStoppedNaturally);
+  assert.deepEqual(receipt.cleanup.remaining, []);
+  assert.deepEqual(receipt.cleanup.created, receipt.cleanup.removed);
+});

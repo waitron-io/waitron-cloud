@@ -26,7 +26,7 @@ permission model alone is not the security boundary. Docker also denies external
 and image writes when a test deliberately bypasses the Node permissions.
 
 The default is 1024 MiB total memory, including scratch, with memory-plus-swap set to the
-same value. The one writable scratch tmpfs is 256 MiB. That cannot verify compressed backups from Waitron #4204 onward. Use disk-backed scratch wherever you verify those backups. Docker documents these controls in
+same value. Without a disk, the test worker has 256 MiB of temporary memory for files. That cannot verify compressed backups from Waitron #4204 onward. Use disk-backed scratch wherever you verify those backups. Docker documents these controls in
 [resource limits](https://docs.docker.com/engine/containers/resource_constraints/) and
 [tmpfs mounts](https://docs.docker.com/engine/storage/tmpfs/). The input and restored copy
 both count against scratch. The ceilings are independent: a tight memory setting may
@@ -186,6 +186,36 @@ scratch, both checkers stopped at `resource_limit` on that second copy. These ru
 upload and no Amazon host. The service rehearsals that read these files, through `integration-verification-target.mjs` or the
 [release rehearsal's](local-deployment.md) `--streamed` build, were not run with them. A later Waitron can need another rebuild even
 without a database change: [when to switch](#switch-to-the-checker-from-another-waitron-release).
+
+## Prepare a customer worker
+
+With `NODE_ENV=production`, give each worker its own 16 GiB ext4 disk.
+Use the [disk commands below](#use-a-private-disk-for-the-venue-level-trial)
+with a unique path and volume name. Replace the example label value with
+that worker’s unique `CLOUD_VERIFIER_OWNER`. Set `CLOUD_VERIFIER_SCRATCH_VOLUME`
+to the volume name. Run the worker as user 1000, group 1000, and keep the work directory private to that user.
+After a reboot, remount the same disk on the Docker host with the same flags
+and path. The worker must see that directory at the same absolute path.
+Set `CLOUD_BACKUP_STAGE_ROOT` to an absolute directory on a separate 5 GiB
+disk for downloads. You provide the separation.
+
+At startup, backup checks and deletions wait until the disk is available. The worker
+prints a startup error and exits with code 1. Even a first start refused
+for low space can bind the controller to that volume.
+
+Before adding the first disk or changing the volume or image, stop the worker, resolve unfinished
+checks and set aside its `LOCAL_STACK_CONFIG_DIR/verifier-controller`
+directory. [Match the checker to Waitron](#switch-to-the-checker-from-another-waitron-release).
+For a disk worker the default revision comes from `streamed-target.json`.
+
+At startup, after reclaiming old work, the production worker requires
+9,472 MiB free. That allows 512 MiB each for the encrypted and decrypted
+files, 4 GiB each for the expanded archive and database, and 256 MiB
+kept free. The worker runs one check at a time per database schema.
+Budget 1 GiB for the checker plus memory for the worker. The
+[local check](test-cloud.md#check-a-small-compressed-backup) caps the worker
+at 256 MiB. It does not measure a full-size backup or a production host.
+You can still inspect status and retry failed jobs without the disk.
 
 ## Use a private disk for the venue-level trial
 

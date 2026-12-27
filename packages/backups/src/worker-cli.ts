@@ -1,3 +1,4 @@
+import {isAbsolute} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {Pool} from 'pg';
 import {parsePlanMode,runWorkerLoop} from '@waitron-cloud/registration';
@@ -24,10 +25,14 @@ try{
   const master=process.env.CLOUD_BACKUP_MASTER_KEY??'';if(!/^[a-fA-F0-9]{64}$/.test(master))throw Error();
   ownership=await claimTestBackupWorker(pool,shutdown);
   const scratchVolume=process.env.CLOUD_VERIFIER_SCRATCH_VOLUME;
-  const {verify,controllerScope}=await openTestBackupVerifier({directory:process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack',image:process.env.CLOUD_VERIFIER_IMAGE,owner:process.env.CLOUD_VERIFIER_OWNER??'',expectedRevision:process.env.CLOUD_VERIFIER_WAITRON_REVISION,memoryMiB:process.env.CLOUD_VERIFIER_MEMORY_MIB===undefined?undefined:Number(process.env.CLOUD_VERIFIER_MEMORY_MIB),scratchMiB:process.env.CLOUD_VERIFIER_SCRATCH_MIB===undefined?undefined:Number(process.env.CLOUD_VERIFIER_SCRATCH_MIB),scratchVolume});
+  const customerSnapshotsOnly=process.env.NODE_ENV==='production';
+  if(customerSnapshotsOnly&&!scratchVolume)throw Error('backup.private_volume_required');
+  if(customerSnapshotsOnly&&!isAbsolute(process.env.CLOUD_BACKUP_STAGE_ROOT??''))throw Error('backup.stage_required');
+  // Two encrypted-size files, two expanded copies and Waitron's free-space reserve.
+  const minimumScratchMiB=2*512+2*4096+256;
+  const {verify,controllerScope}=await openTestBackupVerifier({directory:process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack',image:process.env.CLOUD_VERIFIER_IMAGE,owner:process.env.CLOUD_VERIFIER_OWNER??'',expectedRevision:process.env.CLOUD_VERIFIER_WAITRON_REVISION,memoryMiB:process.env.CLOUD_VERIFIER_MEMORY_MIB===undefined?undefined:Number(process.env.CLOUD_VERIFIER_MEMORY_MIB),scratchMiB:process.env.CLOUD_VERIFIER_SCRATCH_MIB===undefined?undefined:Number(process.env.CLOUD_VERIFIER_SCRATCH_MIB),scratchVolume,minimumScratchMiB:customerSnapshotsOnly?minimumScratchMiB:undefined});
   const ca=process.env.CLOUD_BACKUP_CA_FILE?await readFile(process.env.CLOUD_BACKUP_CA_FILE,'utf8'):undefined;
   storage=cleanupObjects(process.env,ca);
-  const customerSnapshotsOnly=process.env.NODE_ENV==='production';
   const worker=new BackupWorker(pool,new BackupCatalogue(pool,new BackupKeyVault(Buffer.from(master,'hex')),storage.objects,planMode,undefined,customerSnapshotsOnly),verify,controllerScope,{
    diskBackedVerification:scratchVolume!==undefined,customerSnapshotsOnly:customerSnapshotsOnly,
   });
@@ -37,9 +42,14 @@ try{
   }else await runWorkerLoop({signal:stop.signal,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:1000,
    schedule:()=>worker.schedule(),runOnce:async signal=>{try{return await worker.runOnce(signal);}finally{storage?.close();}}});
  }
-}catch{
+}catch(error){
  // Provider and database errors can contain credentials; emit only a fixed diagnostic.
- console.error('Backup worker failed; check database, storage, key and Waitron verifier configuration');process.exitCode=1;
+ const reason=error instanceof Error?error.message:'';
+ if(reason==='backup.private_volume_required')console.error('Backup checks and deletions wait until CLOUD_VERIFIER_SCRATCH_VOLUME names an available private disk.');
+ else if(reason==='backup.stage_required')console.error('Backup checks and deletions wait until CLOUD_BACKUP_STAGE_ROOT names an absolute download directory.');
+ else if(reason==='backup.insufficient_scratch')console.error('Backup checks and deletions wait until the private verifier disk has 9472 MiB free.');
+ else console.error('Backup worker failed; check database, storage, key and Waitron verifier configuration');
+ process.exitCode=1;
 }finally{
  storage?.close();try{try{await ownership?.release();}finally{await pool?.end();}}catch{process.exitCode=1;}
  process.removeListener('SIGINT',shutdown);process.removeListener('SIGTERM',shutdown);
