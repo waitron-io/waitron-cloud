@@ -146,13 +146,35 @@ for (const [locale, address, removed, pin] of [
   });
 }
 
+for (const [locale, invitation, reset] of [
+  ['en-GB', 'Set up your Waitron account', 'Reset your Waitron password'],
+  ['es-ES', 'Configura tu cuenta de Waitron', 'Restablece tu contraseña de Waitron'],
+  ['ca-ES', 'Configura el teu compte de Waitron', 'Restableix la teva contrasenya de Waitron'],
+  ['ca-ES-valencia', 'Configura el teu compte de Waitron', 'Restablix la teua contrasenya de Waitron'],
+  ['gl-ES', 'Configura a túa conta de Waitron', 'Restablece o teu contrasinal de Waitron'],
+] as const) {
+  test(`queued account links keep the verified address, action and deadline in ${locale}`, () => {
+    const token = 'A'.repeat(43);
+    for (const [kind, title] of [['invitation', invitation], ['password_reset', reset]] as const) {
+      const body = relayBody(JSON.stringify({...common, locale, version: 1, class: kind, token}), true);
+      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test', linkOrigin: 'https://box.example.test'});
+      const url = `https://box.example.test/manage/account?token=${token}&purpose=${kind}#email=old%40example.test`;
+      assert.equal(mail.subject, title);
+      assert.ok(mail.text.includes(url));
+      assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
+      assert.ok(mail.html.includes(`href="${url.replace('&', '&amp;')}"`));
+      for (const part of [mail.text, mail.html]) assert.match(part, /2026 20:15 [(]GMT-5[)]/);
+    }
+  });
+}
+
 test('link invitations show the zone at the deadline and can be ignored', () => {
   for (const [month, zone] of [['01', 'CET'], ['07', 'CEST']]) {
     const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, timeZone: 'Europe/Madrid',
       class: 'invitation', token: 'A'.repeat(43), expiresAt: '2026-'+month+'-02T01:15:00.000Z'}), true);
     const {text} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.ok(text.includes('(' + zone + ')'));
-    assert.match(text, /puedes ignorarla/);
+    assert.match(text, /puedes ignorarlo/);
   }
 });
 

@@ -1,7 +1,7 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
+import {ACCOUNT_EMAIL_WORDS,certificateReminderEmail,mailLanguage,mailWords,renderEmail,renderNotice} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
@@ -51,6 +51,20 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return relayStaffNotice(body);
  }
  if(body.version!==1)throw new Error('relay_unavailable');
+ if('token' in body){
+  const {locale:language,timeZone,displayName:sender}=body;
+  const copy=mailWords(ACCOUNT_EMAIL_WORDS,mailLanguage(language==='es'?'es-ES':language));
+  const invitation=body.class==='invitation';
+  const subject=invitation?copy.invitationSubject:copy.resetSubject;
+  const link=new URL('/manage/account',origin);
+  link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();
+  link.hash=new URLSearchParams({email:body.recipient}).toString();
+  const date=new Intl.DateTimeFormat(language,{
+   timeZone,day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short',
+  }).formatToParts(new Date(body.expiresAt)).map(part=>part.type==='timeZoneName'?'('+part.value+')':part.value).join('').replaceAll(',', '');
+  return {subject,...renderEmail(WAITRON_DEFAULTS,{sender,language,title:subject,body:copy.codeExpiry(date),
+   action:{label:subject,url:link.href},...(invitation?{notice:[copy.ignore]}:{})})};
+ }
  const spanish=body.locale.startsWith('es');
  const pinRecovery='purpose' in body && body.purpose==='pin_recovery';
  const subject=pinRecovery?(spanish?'Restablece tu PIN de Waitron':'Reset your Waitron PIN')
@@ -66,7 +80,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const invitationNote=body.class==='invitation'
   ?(spanish?'\nSi no esperabas esta invitación, puedes ignorarla.\n':'\nIf you weren’t expecting this invitation, you can ignore it.\n'):'';
  const heading=`${body.displayName}\n\n${subject}\n`;
- if(body.class!=='email_change'&&'code' in body){
+ if(body.class!=='email_change'){
   const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code')
    :(spanish?'Contraseña temporal':'Temporary password');
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
@@ -85,9 +99,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
     `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
   return {subject,text:`${text}\n${directions}\n${invitationNote}`};
  }
- const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
- if(body.class!=='email_change'){link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();link.hash=new URLSearchParams({email:body.recipient}).toString();}
- const codeLine=body.class==='email_change'?`${codeLabel}: ${body.code}\n`:'';
+ const link=new URL('/',origin);
+ const codeLine=`${codeLabel}: ${body.code}\n`;
  return {subject,text:`${heading}${link.href}\n${codeLine}${expiryLine}${invitationNote}`};
 }
 
