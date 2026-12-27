@@ -1529,8 +1529,8 @@ On a test venue with temporary writer access, a replacement can sign
 `backup-stream-configure` with its current revision once it owns the backup
 location. It must keep the original node ID and pointer signing key. During
 the 16 minutes after the last writer's installation was retired, Cloud replies
-503 `temporarily_unavailable` with `Retry-After: 60`. Both writer references must
-match the temporary issuer’s `writer:<venueId>` and the new grant must include
+503 `temporarily_unavailable` with `Retry-After: 60`. The saved writer and the new grant must
+both come from the temporary issuer (`writer:<venueId>`). The grant must include
 a session token. A persistent writer or a different node or signer returns
 409 `conflict`. Until configuration succeeds, new sales on the replacement
 have no live upload and the old live copy is unavailable for recovery.
@@ -1538,7 +1538,8 @@ Afterwards the last signed copy can be offered with its upload time, even
 if a scheduled copy is newer. Configuration preserves the last confirmed copy
 and advances the replacement's revision once, even for simultaneous retries.
 See the [local replacement tests](../packages/backups/test/venue-service-replacement.test.ts).
-They use simulated temporary access. Test Cloud's persistent keys do not qualify.
+They use simulated temporary access and check the saved copy and the next
+observation. They do not check the ordering of copies offered for recovery. Test Cloud's persistent keys do not qualify.
 
 The live copy uses the box’s master key. Neither configuration nor live recovery opens the snapshot key.
 The live recovery kit carries its own

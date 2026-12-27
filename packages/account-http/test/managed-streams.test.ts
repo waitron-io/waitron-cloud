@@ -117,5 +117,9 @@ test('signed configure distinguishes a retired writer still within its lifetime 
  grant.writerCredentials={accessKeyId:'fixed',secretAccessKey:'test'};
  assert.equal((await configure()).status,409);
  grant.writerCredentials=credentials;
+ grant.writerReference="other-writer";
+ assert.equal((await configure()).status,409);
+ assert.equal((await db.pool.query("SELECT installation_id FROM backup_managed_streams WHERE venue_id=$1",[venueId])).rows[0].installation_id,retired);
+ grant.writerReference="writer:"+venueId;
  assert.equal((await configure()).status,200);
 });
