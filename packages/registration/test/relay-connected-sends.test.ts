@@ -51,7 +51,7 @@ for(const live of [false,true])test(`a connected ${live?'live':'practice'} box s
  assert.equal((await a.submit(box,body)).created,true);
  assert.equal(await a.work(),true);
  assert.equal((await a.status(box,body)).status.state,'accepted');
- assert.match((await inbox(body,'Confirma tu correo en Waitron')).Text,/https:\/\/caja\.local\//);
+ assert.match((await inbox(body,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/caja\.local\//);
 });
 
 for(const name of ['going live','removal','replacement','becoming a Demo','a disabled owner account','an ended pass'])
@@ -107,8 +107,8 @@ test('an address changed while an email waits leaves that email its own link',as
  await f.pool.query("UPDATE installations SET management_origin='https://nueva.local' WHERE id=$1",[box.installation]);
  await a.submit(box,after);
  assert.equal(await a.work(),true);assert.equal(await a.work(),true);
- assert.match((await inbox(before,'Confirma tu correo en Waitron')).Text,/https:\/\/manage\.example\.test\//);
- assert.match((await inbox(after,'Confirma tu correo en Waitron')).Text,/https:\/\/nueva\.local\//);
+ assert.match((await inbox(before,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/manage\.example\.test\//);
+ assert.match((await inbox(after,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/nueva\.local\//);
 });
 
 test('a pass that ends while the handoff waits for a lock cancels the email',async t=>{
@@ -139,7 +139,7 @@ test('a replaced box gets no new hourly allowance, and another restaurant keeps 
  assert.equal((await a.submit(other,a.mail(other))).created,true);
 });
 
-test('an email waiting in release 134 answers and is sent under its old number, with no monthly record',async t=>{
+test('a link waiting in release 134 answers under its old number but is refused, with no monthly record',async t=>{
  const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
  await box.cancel((await box.submit()).messageId);
@@ -169,8 +169,12 @@ test('an email waiting in release 134 answers and is sent under its old number, 
  await assert.rejects(a.submit(box,a.mail(box,{grantId:waiting.grantId})),refused);
  assert.equal((await a.submit(box,a.mail(box))).created,true);
  assert.equal(await a.work(),true);
- assert.equal((await f.row(waiting.messageId)).state,'accepted');
- assert.ok((await inbox(waiting)).Text.includes(waiting.token));
+ const response=await fetch(process.env.MAILPIT_TEST_URL+'/api/v1/search?query='+encodeURIComponent('to:'+waiting.recipient));
+ assert.equal(response.status,200);
+ assert.equal((await response.json() as {messages_count:number}).messages_count,0);
+ const stopped=await f.row(waiting.messageId);
+ assert.equal(stopped.state,'failed');
+ assert.equal(stopped.reason,'refused');
 });
 
 test('a restaurant at its hourly limit in release 134 is still refused after the upgrade, its boxes counted together',async t=>{

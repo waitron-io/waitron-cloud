@@ -25,39 +25,47 @@ const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
-for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections, pinDirections] of [
-  ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
-    ['Temporary password', 'Temporary password', 'PIN recovery code'], 'Expires: 1 Jan 2026 20:15 (GMT-5)',
-    '\nEnter these six digits on your till.\n\n' +
-    'Dashboard: https://manage.example.test\n' +
-    'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n\nIf you weren’t expecting this invitation, you can ignore it.\n',
-    '\nOn the Dashboard, enter these six digits in the “Password” field.\n',
-    "\nUse these six digits in 'Forgot PIN?' on your till.\n"],
-  ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
-    ['Contraseña temporal', 'Contraseña temporal', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026 20:15 (GMT-5)',
-    '\nIntroduce estos seis dígitos en tu caja.\n\n' +
-    'Panel: https://manage.example.test\n' +
-    'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n\nSi no esperabas esta invitación, puedes ignorarla.\n',
-    '\nEn el Panel, introduce estos seis dígitos en el campo «Contraseña».\n',
-    '\nUsa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.\n'],
+for (const [locale, subject, label, expiry, directions] of [
+  ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)',
+    'On the Dashboard, enter these six digits in the “Password” field.'],
+  ['es-ES', 'Restablece tu contraseña de Waitron', 'Contraseña temporal', 'Caduca: 1 ene 2026 20:15 (GMT-5)',
+    'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'],
 ] as const) {
-  const directions = [invitationDirections, resetDirections, pinDirections];
-  for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
-    const action = payload === pinCode ? 'PIN recovery' : payload.class;
-    test(`Cloud renders the free ${action} email in ${locale}`, () => {
-      const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
-      assert.equal(paidRelayMessage(body), false);
-      const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-      assert.equal(subject, subjects[i]);
-      assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n${directions[i]}`);
-      assert.equal(html, undefined);
-    });
-  }
+  test(`Cloud renders the free password reset without a link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...resetCode}), true);
+    assert.equal(paidRelayMessage(body), false);
+    assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}),
+      {subject, text: `Bea\n\n${subject}\n${label}: 014529\n${expiry}\n\n${directions}\n`});
+  });
+}
+
+for (const [locale, subject, greeting, label, expiry, instruction] of [
+  ['en-GB', 'Reset your Waitron PIN', 'Hello Bea', 'PIN recovery code', 'Expires: 1 Jan',
+    "Use these six digits in 'Forgot PIN?' on your till."],
+  ['es-ES', 'Restablece tu PIN de Waitron', 'Hola, Bea', 'Código de recuperación del PIN', 'Caduca: 1 ene',
+    'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'],
+  ['ca-ES', 'Restableix el teu PIN de Waitron', 'Hola, Bea', 'Codi de recuperació del PIN', 'Caduca: 1 de gen.',
+    'Fes servir aquests sis dígits a «Has oblidat el PIN?» a la caixa.'],
+  ['ca-ES-valencia', 'Restablix el teu PIN de Waitron', 'Hola, Bea', 'Codi de recuperació del PIN', 'Caduca: 1 de gen.',
+    'Fes servir estos sis dígits a «Has oblidat el PIN?» a la caixa.'],
+  ['gl-ES', 'Restablece o teu PIN de Waitron', 'Ola, Bea', 'Código de recuperación do PIN', 'Caduca: 1 xan.',
+    'Usa estes seis díxitos en «Esqueciches o PIN?» no punto de venda.'],
+] as const) {
+  test(`free PIN recovery gives till instructions without a Dashboard link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...pinCode}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(mail.subject, subject);
+    assert.equal(mail.text, `${greeting}\n${label}: 014529\n${expiry} 2026 20:15 GMT-5\n\n${instruction}`);
+    assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
+    assert.ok(mail.html.includes('014529') && mail.html.includes('20:15 GMT-5'));
+    assert.doesNotMatch(mail.html, /href=|manage\.example\.test/);
+  });
 }
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026 19:15.'],
-  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026 19:15.'],
+  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026 19:15 GMT-5.'],
+  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026 19:15 GMT-5.'],
 ] as const) {
   test(`Cloud names the manager in the free PIN change notice in ${locale}`, () => {
     const body = relayBody(JSON.stringify({...common, locale, ...managerPin}), true);
@@ -65,7 +73,8 @@ for (const [locale, subject, sentence] of [
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.equal(rendered.subject, subject);
     assert.equal(rendered.text.trimEnd(), sentence);
-    assert.equal(rendered.html, '<p>' + sentence.replace('<admin>', '&lt;admin&gt;') + '</p>');
+    assert.ok(rendered.html?.includes(sentence.replace('<admin>', '&lt;admin&gt;')));
+    assert.doesNotMatch(rendered.html!, /<admin>/);
   });
 }
 
@@ -82,6 +91,9 @@ test('account codes and the manager notice refuse additional content and misshap
       Object.entries(extraFields).map(([field, value]) => ({...payload, [field]: value}))),
     ...[inviteCode, resetCode, pinCode].flatMap(payload =>
       [undefined, 14529, '14529', '0145290', '０１４５２９', '014529\n'].map(code => ({...payload, code}))),
+    ...[['owner'], ['toString'], ['staff', 'My role'], ['manager', 'manager'], 'admin'].map(roles => ({...inviteCode, roles})),
+    {...resetCode, roles: ['staff']},
+    ...['', 'a'.repeat(81), 'Mar\nBcc: extra', '<b>Mar</b>'].map(greetingName => ({...inviteCode, greetingName})),
     {...inviteCode, purpose: 'pin_recovery'},
     {...resetCode, purpose: 'other'},
     {...resetCode, purpose: null},
@@ -127,22 +139,132 @@ for (const [locale, emailSubject, securityText, roleText, date] of [
   });
 }
 
-test('link invitations show the zone at the deadline and can be ignored', () => {
-  for (const [month, zone] of [['01', 'CET'], ['07', 'CEST']]) {
-    const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, timeZone: 'Europe/Madrid',
-      class: 'invitation', token: 'A'.repeat(43), expiresAt: '2026-'+month+'-02T01:15:00.000Z'}), true);
-    const {text} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-    assert.ok(text.includes('(' + zone + ')'));
-    assert.match(text, /puedes ignorarla/);
+for (const [locale, address, removed, pin] of [
+  ['ca-ES', 'amb què accedeixes', 'S’ha eliminat una clau', 'ha canviat el teu PIN'],
+  ['ca-ES-valencia', 'amb què accedixes', 'S’ha eliminat una clau', 'ha canviat el teu PIN'],
+  ['gl-ES', 'correo co que accedes', 'Eliminouse unha clave', 'cambiou o teu PIN'],
+] as const) {
+  test(`account changes retain the selected language and venue time in ${locale}`, () => {
+    for (const [notice, phrase] of [[warning, address], [security, removed], [managerPin, pin]] as const) {
+      const body = relayBody(JSON.stringify({...common, locale, ...notice}), true);
+      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+      assert.ok(mail.html?.includes(`lang="${locale}"`));
+      for (const part of [mail.text, mail.html]) {
+        assert.ok(part?.includes(phrase));
+        assert.ok(part?.includes('19:15 GMT-5'));
+      }
+    }
+  });
+}
+
+const dashboardOrigin = 'https://manage.example.test';
+for (const message of [{...resetCode, dashboardOrigin}, pinCode,
+  {version: 1, class: 'email_change', code: '014529', codeExpiresAt: at}]) {
+  test(`venue and greeting stay separate for ${'purpose' in message ? message.purpose : message.class}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', ...message, greetingName: 'Mar & Bo'}), true);
+    const mail = relayTemplate({...body, managementOrigin: dashboardOrigin});
+    assert.match(mail.text, /^Cafe Norte\n\nHola, Mar & Bo\n/);
+    assert.match(mail.html!, /Cafe Norte.*Hola, Mar &amp; Bo/s);
+  });
+}
+
+for (const [locale, invitation, reset] of [
+  ['en-GB', 'Set up your Waitron account', 'Reset your Waitron password'],
+  ['es-ES', 'Configura tu cuenta de Waitron', 'Restablece tu contraseña de Waitron'],
+  ['ca-ES', 'Configura el teu compte de Waitron', 'Restableix la teva contrasenya de Waitron'],
+  ['ca-ES-valencia', 'Configura el teu compte de Waitron', 'Restablix la teua contrasenya de Waitron'],
+  ['gl-ES', 'Configura a túa conta de Waitron', 'Restablece o teu contrasinal de Waitron'],
+] as const) {
+  test(`a free invitation greets the person and translates the assigned roles in ${locale}`, () => {
+    const managementOrigin = 'https://manage.example.test';
+    const body = relayBody(JSON.stringify({...common, locale, ...inviteCode, greetingName: 'Mar & Bo', roles: ['manager']}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const mail = relayTemplate({...body, managementOrigin});
+    const manager = locale === 'en-GB' ? 'Manager' : locale === 'es-ES' ? 'Encargado' : 'Responsable';
+    assert.equal(mail.subject, invitation);
+    assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+    assert.ok(mail.text.includes(`Mar & Bo\n`) && mail.text.includes(`${manager}.\n`));
+    assert.match(mail.text, /: 014529\n.*2026 20:15 GMT-5/);
+    assert.ok(mail.text.includes(managementOrigin));
+    if (locale === 'en-GB') assert.equal(mail.text, 'Cafe Norte\n\nHello Mar & Bo\nYour roles: Manager.\n' +
+      'Temporary password: 014529\nExpires: 1 Jan 2026 20:15 GMT-5\n\n' +
+      `Enter it in Password at ${managementOrigin} or enter these six digits on your till.\n\n` +
+      'If you did not expect this email, you can ignore it.');
+    if (locale === 'es-ES') assert.equal(mail.text, 'Cafe Norte\n\nHola, Mar & Bo\nTus roles: Encargado.\n' +
+      'Contraseña temporal: 014529\nCaduca: 1 ene 2026 20:15 GMT-5\n\n' +
+      `Introdúcela en el campo Contraseña en ${managementOrigin} o introduce estos seis dígitos en tu caja.\n\n` +
+      'Si no esperabas este correo, puedes ignorarlo.');
+    for (const part of [`lang="${locale}"`, 'Mar &amp; Bo', manager, '014529', `href="${managementOrigin}"`]) {
+      assert.ok(mail.html?.includes(part), part);
+    }
+  });
+  test(`a reset code names the verified Dashboard in ${locale}`, () => {
+    const managementOrigin = 'https://manage.example.test';
+    const body = relayBody(JSON.stringify({...common, locale, ...resetCode, dashboardOrigin: managementOrigin}), true);
+    const mail = relayTemplate({...body, managementOrigin});
+    assert.equal(mail.subject, reset);
+    assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
+    assert.ok(mail.html.includes(`href="${managementOrigin}"`));
+    for (const part of [mail.text, mail.html]) {
+      assert.ok(part.includes(managementOrigin) && part.includes('014529'));
+      assert.match(part, /2026 20:15 GMT-5/);
+    }
+    assert.throws(() => relayTemplate({...body, managementOrigin: 'https://other.example.test'}));
+  });
+}
+
+test('the renderer refuses queued invitation and reset links', () => {
+  for (const kind of ['invitation', 'password_reset']) {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, class: kind, token: 'A'.repeat(43)}), true);
+    assert.throws(() => relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), /relay_unavailable/);
   }
 });
 
-test('email change prints the code deadline when it differs from the message deadline', () => {
-  const body = relayBody(JSON.stringify({...common, locale: 'en-GB', version: 1,
-    class: 'email_change', code: '014529', codeExpiresAt: at}), true);
-  const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-  assert.match(rendered.text, /Expires: 1 Jan 2026 19:15 \(GMT-5\)\n$/);
-});
+for (const [locale, title] of [
+  ['en-GB', 'Confirm your new Waitron email'],
+  ['es-ES', 'Confirma tu nuevo correo de Waitron'],
+  ['ca-ES', 'Confirma el teu nou correu de Waitron'],
+  ['ca-ES-valencia', 'Confirma el teu nou correu de Waitron'],
+  ['gl-ES', 'Confirma o teu novo correo de Waitron'],
+] as const) {
+  test(`email change shows the code deadline and Account settings link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, version: 1,
+      class: 'email_change', code: '014529', codeExpiresAt: at}), true);
+    const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(subject, title);
+    assert.ok(html?.includes(`lang="${locale}"`));
+    assert.deepEqual(html?.match(/href="[^"]*"/g), ['href="https://manage.example.test/profile"']);
+    for (const part of [text, html!]) {
+      assert.ok(part.includes('014529') && part.includes('19:15'));
+      if (locale === 'en-GB') assert.ok(part.includes('1 Jan 2026 19:15 GMT-5'));
+    }
+    assert.ok(text.includes('\nhttps://manage.example.test/profile\n'));
+  });
+}
+
+for (const [locale, added, removed, manager] of [
+  ['en-GB', 'Role added', 'Role removed', 'Manager'],
+  ['es-ES', 'Rol añadido', 'Rol quitado', 'Encargado'],
+  ['ca-ES', 'Rol afegit', 'Rol retirat', 'Responsable'],
+  ['ca-ES-valencia', 'Rol afegit', 'Rol retirat', 'Responsable'],
+  ['gl-ES', 'Rol engadido', 'Rol retirado', 'Responsable'],
+] as const) {
+  test(`only built-in role names appear in subjects in ${locale}`, () => {
+    for (const [change, title] of [['added', added], ['removed', removed]] as const) {
+      for (const label of [{builtInKey: 'manager'}, {roleName: 'Night <service>'}]) {
+        const facts = {...role.facts, change, ...label};
+        const body = relayBody(JSON.stringify({...common, locale, ...role, facts}), true);
+        const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+        assert.equal(mail.subject, label.roleName ? title : title + ': ' + manager);
+        assert.ok(mail.html?.includes(`lang="${locale}"`));
+        assert.ok(mail.html?.includes(label.roleName ? 'Night &lt;service&gt;' : manager));
+        assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+        assert.ok(mail.text.includes(label.roleName ?? manager));
+        assert.ok(mail.text.includes('19:15 GMT-5'));
+      }
+    }
+  });
+}
 
 test('a custom role is named in the body of a removal, with a fixed subject', () => {
   const submitted = {...common, locale: 'en-GB', ...role, facts: {...role.facts, change: 'removed', roleName: 'Stock Lead'}};
@@ -222,6 +344,31 @@ const clock = {
   source: 'staff', unverified: false, person: 'Ana & Bea', device: 'Till <2>',
 };
 
+for (const [locale, subject] of [
+  ['en-GB', 'AEAT certificate expires today (2 Jan 2026)'],
+  ['es-ES', 'El certificado de la AEAT caduca hoy (2 ene 2026)'],
+  ['ca-ES', 'El certificat de l’AEAT caduca avui (2 de gen. 2026)'],
+  ['ca-ES-valencia', 'El certificat de l’AEAT caduca hui (2 de gen. 2026)'],
+  ['gl-ES', 'O certificado da AEAT caduca hoxe (2 xan. 2026)'],
+] as const) {
+  test(`Cloud names the certificate deadline in ${locale}`, () => {
+    const mail = renderPaid({class: 'certificate_reminder', facts: {stage: 'due', date: '2026-01-02', daysLeft: 0}}, locale);
+    assert.equal(mail.subject, subject);
+    assert.ok(mail.text.includes(subject));
+    assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+    assert.ok(mail.html?.includes(`lang="${locale}"`));
+    assert.ok(mail.html?.includes('>Cafe Norte</h2>'));
+    assert.ok(mail.html?.includes('>' + subject + '</h3>'));
+    assert.doesNotMatch(mail.text, /https?:\/\//);
+  });
+}
+
+function alertBody(text: string) {
+  const name = 'Cafe Norte\n\n';
+  assert.ok(text.startsWith(name), text);
+  return text.slice(name.length);
+}
+
 for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
   test(`Cloud renders box alerts and certificate reminders in ${locale}`, () => {
     const cases = [
@@ -236,11 +383,9 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       ['box_alert', {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 0},
         /needs 2 GB.*has 0 MB/, /necesita 2 GB.*tiene 0 MB/],
       ['box_alert', {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 1_960_000_000},
-        /less free space than the backup needs \(about 2 GB\)/, /menos espacio libre del que necesita la copia \(unos 2 GB\)/],
+        /less free space than the backup needs \(about 2 GB\)/, /menos espacio libre del que necesita la copia \(alrededor de 2 GB\)/],
       ['box_alert', {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0-rc.1'},
         /upgrade to 1\.3\.0-rc\.1.*back on 1\.2\.3/, /actualización a 1\.3\.0-rc\.1.*versión 1\.2\.3/],
-      ['certificate_reminder', {stage: 'due', date: '2026-01-02', daysLeft: 0},
-        /AEAT.*2 Jan 2026.*today/, /AEAT.*2 ene 2026.*hoy/],
       ['certificate_reminder', {stage: 'expired', date: '2026-01-02'},
         /AEAT.*2 Jan 2026.*Sales continue.*fiscal records wait/, /AEAT.*2 ene 2026.*Las ventas continúan.*registros fiscales esperan/],
     ] as const;
@@ -250,14 +395,23 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       assert.deepEqual(parsed, submitted);
       const {subject, text, html} = relayTemplate({...parsed, managementOrigin: 'https://manage.example.test'});
       assert.match(text, english ? en : es);
-      if (kind === 'certificate_reminder' && facts.stage === 'due') {
-        assert.match(subject, english ? /expires today/ : /Caduca hoy/);
-        const later = renderPaid({class: kind, facts: {...facts, daysLeft: 7}}, locale);
-        assert.match(later.subject, english ? /expires soon/ : /Caduca pronto/);
+      if (kind === 'certificate_reminder') {
+        assert.ok(html?.includes('>' + subject + '</h3>'));
+        const later = renderPaid({class: kind, facts: {stage: 'due', date: facts.date, daysLeft: 7}}, locale);
+        assert.equal(later.subject, english ? 'AEAT certificate expires on 2 Jan 2026' : 'El certificado de la AEAT caduca el 2 ene 2026');
+        assert.match(later.text, english ? /in 7 days/ : /dentro de 7 días/);
+      } else if (facts.code === 'backup.run_stopped') {
+        const heading = english ? 'Backup not made: low disk space' : 'Copia no hecha: poco espacio en disco';
+        assert.equal(subject, heading);
+        assert.ok(html?.includes('>' + heading + '</h3>'));
+        assert.ok(html?.includes(alertBody(text)));
+      } else {
+        assert.ok(html?.includes('>Cafe Norte</h2>'));
+        assert.ok(html?.includes('>' + subject + '</h3>'));
+        assert.ok(html?.includes(alertBody(text)));
       }
       assert.ok(subject.length > 0);
       assert.doesNotMatch(text, /https?:\/\//);
-      assert.ok(html?.includes('</p><p>'));
     }
   });
 
@@ -267,18 +421,53 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       return relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     };
     const {text, html} = render(clock);
-    assert.match(text, /Ana & Bea/);
+    assert.match(alertBody(text), /Ana & Bea/);
     assert.match(text, /Till <2>/);
     assert.ok(html?.includes('Ana &amp; Bea'));
     assert.ok(html?.includes('Till &lt;2&gt;'));
-    assert.match(text, english ? /moved back 2 minutes/ : /atrasó 2 minutos/);
-    assert.match(text, english ? /from 1 Jan 2026 23:00 to 2 Jan 2026 04:05\./ : /de 1 ene 2026 23:00 a 2 ene 2026 04:05\./);
+    assert.match(text, english ? /moved back 2 minutes/ : /atrasado 2 minutos/);
+    assert.match(text, english ? /from 01\/01\/2026 23:00 to 02\/01\/2026 04:05\./ : /de 01\/01\/2026 23:00 a 02\/01\/2026 04:05\./);
+    assert.match(render({...clock, stepMs: 0}).text, english ? /moved forward 0 seconds/ : /adelantado 0 segundos/);
     const {person, device, ...anonymous} = clock;
     assert.match(render({...anonymous, unverified: true}).text,
-      english ? /Check the box's clock/ : /Comprueba la hora/);
+      english ? /could not confirm the change/ : /no ha podido confirmar que el cambio/);
     assert.match(render({...anonymous, source: 'setup'}).text, english ? /setup or restore/ : /configuración o restauración/);
     assert.match(render({...anonymous, source: 'admin', person, stepMs: 60_000}).text,
-      english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantó 1 minuto/);
+      english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantado 1 minuto/);
+  });
+}
+
+for (const [locale, low, full, deleted, rollback] of [
+  ['ca-ES', 'no es podrà desar res', 'No es poden desar comandes', '3 còpies més antigues', 'ha tornat a la versió'],
+  ['ca-ES-valencia', 'no es podrà guardar res', 'No es poden guardar comandes', '3 còpies més antigues', 'ha tornat a la versió'],
+  ['gl-ES', 'non se poderá gardar nada', 'Non se poden gardar pedidos', '3 copias de seguridade máis antigas', 'volveu á versión'],
+] as const) {
+  test(`Cloud reports disk space, deleted backups and a rolled-back upgrade in ${locale}`, () => {
+    for (const [facts, phrase] of [
+      [{code: 'storage.space_low'}, low],
+      [{code: 'storage.disk_full'}, full],
+      [{code: 'backup.archives_deleted', count: 3, date: '2026-01-02', lastDate: '2026-01-04'}, deleted],
+      [{code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, rollback + ' 1.2.3'],
+    ] as const) {
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      assert.ok(mail.text.includes(phrase), mail.text);
+      assert.ok(mail.html?.includes('lang="' + locale + '"'));
+      assert.ok(mail.html?.includes(alertBody(mail.text)));
+    }
+  });
+}
+
+for (const [locale, phrase] of [
+  ['ca-ES', 'al voltant de 2 GB'],
+  ['ca-ES-valencia', 'al voltant de 2 GB'],
+  ['gl-ES', 'arredor de 2 GB'],
+] as const) {
+  test(`Cloud explains a skipped backup when both sizes read 2 GB in ${locale}`, () => {
+    const facts = {code: 'backup.run_stopped', neededBytes: 2_000_000_000, availableBytes: 1_960_000_000};
+    const mail = renderPaid({class: 'box_alert', facts}, locale);
+    assert.ok(mail.text.includes(phrase));
+    assert.ok(mail.html?.includes('lang="' + locale + '"'));
+    assert.ok(mail.html?.includes(alertBody(mail.text)));
   });
 }
 
@@ -288,9 +477,13 @@ const downloaded = {
 
 for (const [locale, subject, sentence] of [
   ['en-GB', 'A backup was downloaded',
-    'Ana & Bea <admin> downloaded a backup on 2 Jan 2026 01:15. It holds your sales and staff data.'],
+    'Ana & Bea <admin> downloaded a backup on 02/01/2026 01:15. It holds your sales and staff data.'],
   ['es-ES', 'Se ha descargado una copia de seguridad',
-    'Ana & Bea <admin> ha descargado una copia de seguridad el 2 ene 2026 01:15. Contiene los datos de ventas y personal.'],
+    'Ana & Bea <admin> ha descargado una copia de seguridad el 02/01/2026 01:15. Contiene los datos de ventas y personal.'],
+  ...['ca-ES', 'ca-ES-valencia'].map(locale => [locale, 'S’ha descarregat una còpia de seguretat',
+    'Ana & Bea <admin> ha descarregat una còpia de seguretat el 02/01/2026 01:15. Conté les dades de vendes i personal.'] as const),
+  ['gl-ES', 'Descargouse unha copia de seguridade',
+    'Ana & Bea <admin> descargou unha copia de seguridade o 02/01/2026 01:15. Contén datos das vendas e do persoal.'],
 ] as const) {
   test(`Cloud names who downloaded a backup in ${locale}`, () => {
     const submitted = {...common, locale, class: 'box_alert', facts: downloaded};
@@ -298,9 +491,14 @@ for (const [locale, subject, sentence] of [
     assert.deepEqual(body, submitted);
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.equal(rendered.subject, subject);
-    assert.equal(rendered.text, `Cafe Norte\n\n${sentence}\n`);
-    assert.equal(rendered.html,
-      `<p>Cafe Norte</p><p>${sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')}</p>`);
+    assert.equal(alertBody(rendered.text), sentence);
+    assert.ok(rendered.html?.includes('lang="' + locale + '"'));
+    assert.ok(rendered.html?.includes('>Cafe Norte</h2>'));
+    assert.ok(rendered.html?.includes(sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')));
+    const correction = renderPaid({class: 'box_alert', facts: clock}, locale);
+    assert.ok(correction.html?.includes('lang="' + locale + '"'));
+    assert.ok(correction.text.includes('01/01/2026 23:00'));
+    assert.ok(correction.text.includes('02/01/2026 04:05'));
   });
 }
 
@@ -426,11 +624,36 @@ for (const [name, facts, english, spanish] of [
       const body = relayBody(JSON.stringify(submitted), true);
       assert.deepEqual(body, submitted);
       assert.equal(paidRelayMessage(body), false);
-      assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
-        subject,
-        text: ['Cafe Norte', ...lines, `${label}: ${backupsUrl}`].join('\n\n') + '\n',
-        html: ['Cafe Norte', ...lines, `<a href="${backupsUrl}">${label}</a>`].map(line => `<p>${line}</p>`).join(''),
-      });
+      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+      assert.equal(mail.subject, subject);
+      assert.equal(alertBody(mail.text), [...lines, `${label}: ${backupsUrl}`].join('\n\n'));
+      assert.ok(mail.html);
+      assert.ok(mail.html.includes('>Cafe Norte</h2>'));
+      assert.ok(mail.html.includes('>' + subject + '</h3>'));
+      assert.ok(mail.html.includes('>' + lines.join('<br><br>') + '</div>'));
+      checkBackupLink(mail.html, backupsUrl, label);
+    }
+  });
+}
+
+function checkBackupLink(html: string | undefined, url: string, label: string) {
+  assert.ok(html);
+  assert.deepEqual(Array.from(html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g), m => [m[1], m[2]]), [[url, label]]);
+}
+
+for (const [locale, stopped, working, label] of [
+  ['ca-ES', 'No funciona:', 'Torna a funcionar:', 'Obre Còpies de seguretat'],
+  ['ca-ES-valencia', 'No funciona:', 'Torna a funcionar:', 'Obri Còpies de seguretat'],
+  ['gl-ES', 'Non funciona:', 'Volve funcionar:', 'Abre Copias de seguridade'],
+] as const) {
+  test('backup status and the verified link use ' + locale, () => {
+    for (const facts of [overdue, resumed]) {
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      const heading = facts === overdue ? stopped : working;
+      assert.ok(alertBody(mail.text).startsWith(heading));
+      assert.ok(mail.text.endsWith(label + ': ' + backupsUrl));
+      assert.ok(mail.html?.includes(heading));
+      checkBackupLink(mail.html, backupsUrl, label);
     }
   });
 }
@@ -470,8 +693,8 @@ test('backup emails link to Backups at a verified .local address', () => {
   for (const facts of [overdue, resumed]) {
     const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: 'https://waitron.local/backup'}};
     const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
-    assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup\n'), text);
-    assert.ok(html?.endsWith('<p><a href="https://waitron.local/backup">Open Backups</a></p>'), html);
+    assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup'), text);
+    checkBackupLink(html, 'https://waitron.local/backup', 'Open Backups');
   }
 });
 
@@ -485,8 +708,8 @@ test('backup emails link to Backups at the longest verified address', () => {
   for (const facts of [overdue, resumed]) {
     const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: link}};
     const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
-    assert.ok(text.endsWith(`\n\nOpen Backups: ${link}\n`), text);
-    assert.ok(html?.endsWith(`<p><a href="${link}">Open Backups</a></p>`), html);
+    assert.ok(text.endsWith(`\n\nOpen Backups: ${link}`), text);
+    checkBackupLink(html, link, 'Open Backups');
   }
 });
 
@@ -519,13 +742,13 @@ const hours = {class: 'monthly_hours_reminder', facts: {
 }};
 const paidAlerts = [
   [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
-    /unexpectedly.*2 Jan 2026 01:15/s, /inesperada.*2 ene 2026 01:15/s],
-  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
-  [{code: 'start.shutdown_upload_stalled'}, /upload/i, /subida/i],
+    /last running at 02\/01\/2026 01:15.*power cut/s, /en marcha fue el 02\/01\/2026 01:15.*corte de luz/s],
+  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /could not finish checking the final backup.*Box status/s, /comprobación de la última copia de seguridad.*no terminó.*Estado del servidor/s],
+  [{code: 'start.shutdown_upload_stalled'}, /final backup upload.*paused shutdown/i, /enviar la última copia.*pausó el apagado/i],
   [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
   [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
     newAccount: 'ES91 •••• •••• •••• •••• 1234 (A & B)', changedAt: '2026-01-02T00:15:00Z', changedAtOffset: -240},
-    /Ana <admin>.*1 Jan 2026 20:15.*ES91/s, /Ana <admin>.*1 ene 2026 20:15.*ES91/s],
+    /Ana <admin>.*01\/01\/2026 20:15.*ES91/s, /Ana <admin>.*01\/01\/2026 20:15.*ES91/s],
 ] as const;
 
 function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
@@ -535,20 +758,64 @@ function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
   return relayTemplate({...body, managementOrigin: hoursOrigin});
 }
 
+for (const [locale, missing, action] of [
+  ['ca-ES', 'ni l’entrada ni la sortida', 'Obre Hores'],
+  ['ca-ES-valencia', 'ni l’entrada ni l’eixida', 'Obri Hores'],
+  ['gl-ES', 'a entrada e a saída', 'Abre Horas'],
+  ['es-ES', 'la entrada y la salida', 'Abre Horas'],
+  ['en-GB', 'clock in or out', 'Open Hours'],
+] as const) {
+  test(`attendance and hours use the venue templates in ${locale}`, () => {
+    const question = renderPaid(attendance, locale);
+    const reminder = renderPaid(hours, locale);
+    for (const [mail, words] of [[question, missing], [reminder, action]] as const) {
+      assert.ok(mail.html?.includes(`lang="${locale}"`));
+      assert.ok(mail.html?.includes(words));
+      assert.ok(mail.text.includes(words));
+    }
+    assert.ok(reminder.text.startsWith('Cafe Norte\n\n'));
+    assert.ok(reminder.text.endsWith(`\n\n${action}\n${hoursOrigin}/hours`));
+  });
+}
+
+for (const [locale, stop, upload, start, bank, paused] of [
+  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'Apagada en pausa'],
+  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'Apagada en pausa'],
+  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmación', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
+] as const) {
+  test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
+    for (const [facts] of paidAlerts) {
+      const phrase = {
+        'start.shutdown_paused': paused,
+        'start.unplanned_stop': stop, 'start.shutdown_upload_stalled': upload,
+        'start.selling_unconfirmed': start, 'venue.bank_account_changed': bank,
+      }[facts.code];
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      assert.ok(mail.subject.includes(phrase), mail.subject);
+      assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+      assert.ok(mail.html?.includes('lang="' + locale + '"'));
+    }
+  });
+}
+
 test('paid notices render their declared facts in both languages', () => {
   for (const [locale, en] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(renderPaid(attendance, locale).text,
-      en ? /Cafe Norte.*2 Jan 2026.*clock-in.*clock-out/s : /Cafe Norte.*2 ene 2026.*entrada.*salida/s);
+      en ? /2 Jan 2026 at Cafe Norte, you did not clock in or out/s : /2 ene 2026, en Cafe Norte, faltó fichar la entrada y la salida/s);
     const renderedHours = renderPaid(hours, locale);
-    assert.match(renderedHours.text, en ? /2.*1 Jan 2026/s : /2.*1 ene 2026/s);
-    assert.match(renderedHours.text, en ? /due to close on 1 Jan 2026 19:15\./ : /previsto para el 1 ene 2026 19:15\./);
+    assert.match(renderedHours.text, en ? /2 issues are open. Hours for January 2026/s : /2 asuntos pendientes. Las horas de enero de 2026/s);
+    assert.match(renderedHours.text, en ? /close on 1 Jan 2026 19:15 GMT-5\./ : /se cierran el 1 ene 2026 19:15 GMT-5\./);
     assert.ok(renderedHours.html?.includes('href="https://manage.example.test/hours"'));
     for (const [facts, english, spanish] of paidAlerts) {
       const rendered = renderPaid({class: 'box_alert', facts}, locale);
       assert.match(rendered.text, en ? english : spanish);
+      if (facts.code === 'start.shutdown_paused') {
+        assert.match(rendered.html!, en ? english : spanish);
+        for (const part of [rendered.text, rendered.html!]) assert.ok(!part.includes(facts.errorCode));
+      }
       if (facts.code === 'venue.bank_account_changed') {
-        assert.match(rendered.text, en ? /\n\nPrevious account: none\n\nNew account: ES91/ : /\n\nCuenta anterior: ninguna\n\nCuenta nueva: ES91/);
-        assert.match(rendered.html!, en ? /<p>New account: ES91/ : /<p>Cuenta nueva: ES91/);
+        assert.match(rendered.text, en ? /\n\nBefore: none\nNow: ES91/ : /\n\nAntes: ninguna\nAhora: ES91/);
+        assert.match(rendered.html!, en ? />Now<\/th><td [^>]+>ES91/ : />Ahora<\/th><td [^>]+>ES91/);
         assert.match(rendered.html!, /Ana &lt;admin&gt;.*A &amp; B/s);
       }
     }
@@ -626,6 +893,7 @@ test('daily report names missing orders between gross and closed bills in both f
  const managementOrigin = 'https://manage.example.test';
  for (const [locale, gross, closed, single, multiple, seven] of [
   ['en-GB', '€12.10', 'Bills closed', 'order 42', 'orders 2 and 4', 'orders 2, 4, 6, 8 and 3 more'],
+  ['es', '12,10 €', 'Cuentas cerradas', 'el pedido 42', 'los pedidos 2 y 4', 'los pedidos 2, 4, 6, 8 y 3 más'],
   ['es-ES', '12,10 €', 'Cuentas cerradas', 'el pedido 42', 'los pedidos 2 y 4', 'los pedidos 2, 4, 6, 8 y 3 más'],
  ] as const) {
   const body = dailyReportTotals({...common, locale, token: ''});
@@ -639,6 +907,24 @@ test('daily report names missing orders between gross and closed bills in both f
     assert.ok(output.includes(gross) && output.indexOf(gross) < output.indexOf(line), line);
     assert.ok(output.indexOf(line) < output.indexOf(closed));
    }
+  }
+ }
+});
+
+test('daily report warns about missing orders in the selected staff language', () => {
+ for (const [locale, title, warning] of [
+  ['ca-ES', 'Vendes i cobraments', 'Pot ser que aquests totals no incloguin una part de la comanda o la comanda sencera.'],
+  ['ca-ES-valencia', 'Vendes i cobraments', 'Pot ser que estos totals no incloguen una part de la comanda o la comanda sencera.'],
+  ['gl-ES', 'Vendas e cobramentos', 'Pode que estes totais non inclúan unha parte do pedido ou o pedido enteiro.'],
+ ] as const) {
+  const body = dailyReportTotals({...common, locale, token: ''});
+  const facts = {...body.facts, stuckOrders: {numbers: [42], more: 0}};
+  const rendered = relayTemplate({...body, facts, managementOrigin: 'https://manage.example.test'});
+  assert.ok(rendered.subject.startsWith(title + ' · '));
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+  for (const output of [rendered.text, rendered.html!]) {
+   assert.ok(output.includes('42') && output.includes(warning));
+   assert.ok(output.includes(facts.salesUrl));
   }
  }
 });
@@ -672,6 +958,44 @@ for (const [locale, verb] of [['en-GB', 'uses your name'], ['es-ES', 'trata su n
   for (const part of [rendered.text, rendered.html!]) assert.ok(part.includes('Charcutería La Buena SL ' + verb));
  });
 }
+
+test('a cancelled collection order explains the card refund before the correction', () => {
+ for (const [locale, title, sentence] of [
+  ['en-GB', 'Your order 42 was cancelled', '€2.00 refunded to your card.'],
+  ['es-ES', 'Tu pedido 42 se ha cancelado', 'Se han devuelto 2,00 € a tu tarjeta.'],
+  ['ca-ES', 'La teva comanda 42 s’ha cancel·lat', 'S’han retornat 2,00 € a la teva targeta.'],
+  ['ca-ES-valencia', 'La teua comanda 42 s’ha cancel·lat', 'S’han retornat 2,00 € a la teua targeta.'],
+  ['gl-ES', 'O teu pedido 42 foi cancelado', 'Devolvéronse 2,00 € á túa tarxeta.'],
+ ] as const) {
+  const {body, detached} = invoice({...common, locale, token: ''});
+  const facts = {...body.facts, invoiceType: 'R5' as const, total: '-2.00', cancellation: {number: 42, amount: '2.00'}};
+  const rendered = relayTemplate({...body, facts, detached, managementOrigin: 'https://manage.example.test'});
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+  for (const part of [rendered.text, rendered.html!]) {
+   const output = part.replaceAll('\u00a0', ' ');
+   assert.ok(output.includes(title) && output.indexOf(title) < output.indexOf(sentence), title);
+   assert.ok(output.indexOf(sentence) < output.indexOf('A/1'));
+  }
+ }
+});
+
+test('only corrections accept a collection number and refund, without extra wording', () => {
+ const {body} = invoice({...common, locale: 'en-GB', token: ''});
+ const valid = {number: 42, amount: '2.00'};
+ for (const cancellation of [valid, {...valid, number: 0}, {...valid, amount: '-1'}, {...valid, message: 'extra'}]) {
+  const facts = {...body.facts, invoiceType: cancellation === valid ? 'F1' : 'R5', cancellation};
+  assert.throws(() => relayBody(JSON.stringify({...body, facts}), true), RelayMessageError);
+ }
+});
+
+test('short and US English invoice requests retain English labels and their language tag', () => {
+ for (const locale of ['en', 'en-US']) {
+  const {body, detached} = invoice({...common, locale, token: ''});
+  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+  assert.equal(rendered.subject, 'Invoice A/1 · DUPLICATE');
+  assert.ok(rendered.html!.includes('lang="' + locale + '"'));
+ }
+});
 
 test('invoice admission rejects blank or invalid company names', () => {
  const {body} = invoice({...common, locale: 'en-GB', token: ''});
@@ -751,7 +1075,12 @@ test('a stored order link is formatted only in the exact order address shape', (
 });
 
 test('Spanish security notices translate passkeys', () => {
-  for (const change of Object.values(securityChanges)) assert.doesNotMatch(change.es, /\bpasskeys?\b/i);
+  for (const change of Object.keys(securityChanges)) {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', ...security, facts: {change, at}}), true);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(mail.subject, 'Cambió la seguridad de tu cuenta');
+    assert.doesNotMatch(mail.text, /\bpasskeys?\b/i);
+  }
 });
 
 test('the original simplified invoice omits the copy badge and personal details', () => {
@@ -767,6 +1096,9 @@ test('Ready highlights the pickup number in the guest language', () => {
  for (const [locale, label, title] of [
   ['en', 'Your number', 'Your order is ready'], ['es', 'Tu número', 'Tu pedido está listo'],
   ['ca', 'El teu número', 'La teva comanda està a punt'], ['gl', 'O teu número', 'O teu pedido está listo'],
+  ['en-GB', 'Your number', 'Your order is ready'], ['es-ES', 'Tu número', 'Tu pedido está listo'],
+  ['ca-ES', 'El teu número', 'La teva comanda està a punt'], ['gl-ES', 'O teu número', 'O teu pedido está listo'],
+  ['ca-ES-valencia', 'El teu número', 'La teua comanda està a punt'],
  ] as const) {
   const ready = relayTemplate({...common, version: 2, class: 'collection_ready', locale,
    facts: {orderNumber: 42}, managementOrigin: 'https://manage.example.test'});

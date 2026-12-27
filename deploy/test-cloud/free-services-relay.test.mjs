@@ -157,7 +157,7 @@ test('a completed classic pairing delivers an invitation to Mailpit with nothing
     expiresAt: new Date(Date.now() + 300_000).toISOString(), code: '123456'};
   await post('/v1/installations/email/submit', box.proof('email-submit', invitation, messageId, box.lease), 202);
   assert.equal(await worker.runOnce(), true);
-  await capturedMail(process.env.MAILPIT_TEST_URL, 'Your Waitron invitation', recipient);
+  await capturedMail(process.env.MAILPIT_TEST_URL, 'Set up your Waitron account', recipient);
 });
 
 test('Mailpit gets the venue sender and reply address, also after a downgrade', async t => {

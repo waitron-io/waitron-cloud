@@ -1,9 +1,11 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
+import {accountEmail,certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
+import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
-import {relayCollectionReady,relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
+import {relayCollectionReady,relayDailyReport,relayHours,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
 export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
@@ -21,70 +23,67 @@ export interface RelayTemplate {
 export function relayTemplate(content:RelayContent):RelayTemplate{
  const {managementOrigin,linkOrigin=managementOrigin,detached,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
+ const language=body.locale;
+ if(language==='es')body.locale='es-ES';
+ if(language==='en'||language==='en-US')body.locale='en-GB';
  const parts=relayDetachedContent(body,detached);
  const origin=new URL(linkOrigin);
  if(origin.protocol!=='https:'||origin.origin!==linkOrigin)throw new Error('relay_unavailable');
- const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  if(body.class==='invoice'&&parts?.attachment){
   const link=body.facts.orderUrl;
   const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
   const attachments=parts.logo?[parts.attachment,parts.logo.inline]:[parts.attachment];
-  return {...relayInvoice(body,orderUrl,parts.logo?.size),attachments};
+  return {...relayInvoice(body,language,orderUrl,parts.logo?.size),attachments};
  }
- if(body.class==='collection_ready')return relayCollectionReady(body);
+ if(body.class==='collection_ready')return relayCollectionReady(body,language);
  if(body.class==='daily_report'){
   const link=relayDailyReportLink(body,origin);
   if(!link)throw new Error('relay_unavailable');
   return relayDailyReport(body,link);
  }
  if(body.version===2&&body.class!=='invoice'){
-  const {subject,text}=relayStaffNotice(body);
-  const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  const link=relayNoticeLink(body,linkOrigin);
-  if(!link)return {subject,text,html};
-  const spanish=body.locale.startsWith('es');
-  const label=body.class==='box_alert'?(spanish?'Abre Copias de seguridad':'Open Backups'):spanish?'Revisar horas':'Review hours';
-  return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
+  relayNoticeLink(body,linkOrigin);
+  if(body.class==='attendance_question'||body.class==='monthly_hours_reminder')return relayHours(body);
+  if(body.class==='certificate_reminder'){
+   const language=body.locale;
+   const reminder=certificateReminderEmail(mailLanguage(language),body.facts);
+   const sender=body.displayName;
+   const {html}=renderNotice(WAITRON_DEFAULTS,{sender,language,...reminder});
+   return {subject:reminder.subject,html,text:sender+'\n\n'+reminder.text};
+  }
+  return relayStaffNotice(body);
  }
- if(body.version!==1)throw new Error('relay_unavailable');
+ if(body.version!==1||'token' in body)throw new Error('relay_unavailable');
+ const options={timeZone:body.timeZone,...(body.greetingName&&{sender:body.displayName})};
+ const account={locale:body.locale,displayName:body.greetingName??body.displayName,code:body.code};
+ if(body.class==='password_reset'&&('dashboardOrigin' in body||'purpose' in body)){
+  if('dashboardOrigin' in body&&body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
+  const pin='purpose' in body;
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:pin?body.purpose:body.class,
+   codeExpiresAt:body.expiresAt,actionUrl:pin?'':managementOrigin},options);
+ }
+ if(body.class==='email_change'){
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:body.class,
+   codeExpiresAt:body.codeExpiresAt,actionUrl:new URL('/profile',origin).href},options);
+ }
+ if(body.class==='invitation'){
+  return accountEmail(WAITRON_DEFAULTS,{...account,purpose:body.class,
+   codeExpiresAt:body.expiresAt,actionUrl:origin.origin,
+   roles:body.roles?.map(builtInKey=>({builtInKey,name:null}))},options);
+ }
  const spanish=body.locale.startsWith('es');
- const pinRecovery='purpose' in body && body.purpose==='pin_recovery';
- const subject=pinRecovery?(spanish?'Restablece tu PIN de Waitron':'Reset your Waitron PIN')
-  :body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')
-  :body.class==='password_reset'?(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password')
-  :(spanish?'Confirma tu correo en Waitron':'Confirm your Waitron email');
- const expiryDate=body.class==='email_change'?body.codeExpiresAt:body.expiresAt;
+ const subject=spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password';
+ const expiryDate=body.expiresAt;
  const expiry=mailDayTime(expiryDate,body.locale,body.timeZone);
  const zone=new Intl.DateTimeFormat(spanish?'es-ES':'en-GB',{timeZone:body.timeZone,timeZoneName:'short'})
   .formatToParts(new Date(expiryDate)).find(part=>part.type==='timeZoneName')!.value;
  const expiryLine=`${spanish?'Caduca':'Expires'}: ${expiry} (${zone})\n`;
- const codeLabel=spanish?'Código':'Code';
- const invitationNote=body.class==='invitation'
-  ?(spanish?'\nSi no esperabas esta invitación, puedes ignorarla.\n':'\nIf you weren’t expecting this invitation, you can ignore it.\n'):'';
  const heading=`${body.displayName}\n\n${subject}\n`;
- if(body.class!=='email_change'&&'code' in body){
-  const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code')
-   :(spanish?'Contraseña temporal':'Temporary password');
-  const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
-  if(body.class==='password_reset'){
-   const directions=pinRecovery
-    ?(spanish?'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'
-     :"Use these six digits in 'Forgot PIN?' on your till.")
-    :(spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
-     :'On the Dashboard, enter these six digits in the “Password” field.');
-   return {subject,text:`${text}\n${directions}\n`};
-  }
-  const directions=spanish
-   ?'Introduce estos seis dígitos en tu caja.\n\n'+
-    `Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
-   :'Enter these six digits on your till.\n\n'+
-    `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
-  return {subject,text:`${text}\n${directions}\n${invitationNote}`};
- }
- const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
- if(body.class!=='email_change'){link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();link.hash=new URLSearchParams({email:body.recipient}).toString();}
- const codeLine=body.class==='email_change'?`${codeLabel}: ${body.code}\n`:'';
- return {subject,text:`${heading}${link.href}\n${codeLine}${expiryLine}${invitationNote}`};
+ const label=spanish?'Contraseña temporal':'Temporary password';
+ const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
+ const directions=spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
+    :'On the Dashboard, enter these six digits in the “Password” field.';
+ return {subject,text:`${text}\n${directions}\n`};
 }
 
 /** The disposable loopback capture uses the sender supplied by the relay worker. */

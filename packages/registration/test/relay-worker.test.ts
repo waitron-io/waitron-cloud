@@ -40,9 +40,27 @@ test('all three templates use the box’s address, fixed sender and bounded stru
   const body=await v.submit({class:kind,locale:kind==='invitation'?'en':'es'});await worker.runOnce();const raw=readable(s.captured.at(-1)!);
   assert.match(raw,/From: Waitron <relay@example.test>/);assert.ok(raw.includes(body.recipient));
   assert.ok(raw.includes(body.code));
-  assert.deepEqual(raw.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/']}[kind]);
-  assert.ok(!raw.includes('Content-Type: text/html'));
+  if(kind!=='password_reset'){
+   assert.match(raw,/Content-Type: text\/html/);
+   assert.deepEqual(raw.match(/href="[^"]*"/g),[kind==='invitation'?'href="https://manage.example.test"':'href="https://manage.example.test/profile"']);
+  }else assert.ok(!raw.includes('Content-Type: text/html'));
+  assert.deepEqual(raw.split('Content-Type: text/html')[0]!.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/profile']}[kind]);
  }
+});
+test('password codes accept only the verified Dashboard and refuse a Dashboard for PIN recovery',async t=>{
+ const f=await setup(t),s=await smtp(t),v=await f.venue(),worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ const dashboardOrigin='https://manage.example.test';
+ await f.pool.query(`INSERT INTO installation_services(installation_id,service,state,configuration)
+  VALUES($1,'remote_access','ready',$2)`,[v.installation,{staffHostname:'other.example.test'}]);
+ for(const bad of ['',dashboardOrigin+'/profile','https://other.example.test'])
+  await assert.rejects(v.submit({dashboardOrigin:bad}),{code:'invalid_message'});
+ await assert.rejects(v.submit({purpose:'pin_recovery',dashboardOrigin}),{code:'invalid_message'});
+ const body=await v.submit({dashboardOrigin,locale:'en-GB'});
+ assert.equal(await worker.runOnce(),true);
+ const raw=readable(s.captured[0]!);
+ assert.ok(raw.includes(body.code));
+ assert.ok(raw.includes('Enter it in Password at '+dashboardOrigin));
+ assert.ok(raw.includes('href="'+dashboardOrigin+'"'));
 });
 test('the relay delivers signed PIN recovery mail within the box deadline', async t => {
  const f = await setup(t), s = await smtp(t), v = await f.venue();
@@ -355,7 +373,7 @@ test('the worker sends version 2 account, box and certificate notices through lo
  assert.equal(s.captured.length,3);
 });
 
-test('migrations 081 and 082 preserve and deliver a version 1 message already queued on schema 080',async t=>{
+test('migrations 081 and 082 preserve a link queued on schema 080 but the worker refuses delivery',async t=>{
  const release=await migrationRelease(80);t.after(()=>release.close());
  const f=await fixture(release);t.after(()=>f.close());
  const s=await smtp(t),v=await f.venue(),body=await v.submit();
@@ -375,10 +393,10 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  assert.equal(replay.created,false);assert.equal(replay.status.state,'queued');
  assert.deepEqual((await f.pool.query('SELECT paid FROM relay_reservations')).rows,[{paid:false}]);
  assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);
- assert.equal((await f.row(body.messageId)).state,'accepted');
- assert.equal(s.captured.length,1);
- const raw=readable(s.captured[0]!);
- for(const part of ['https://manage.example.test/manage/account?',body.token,'purpose=password_reset'])assert.ok(raw.includes(part),part);
+ assert.equal(s.captured.length,0);
+ const stopped=await f.row(body.messageId);
+ assert.equal(stopped.state,'failed');
+ assert.equal(stopped.reason,'refused');
 });
 
 test('the paid relay migration reserves invoice and report kinds while signed submit refuses incomplete facts',async t=>{
