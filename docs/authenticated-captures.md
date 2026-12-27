@@ -59,29 +59,20 @@ Configure the account server first. The [one-host stack](../deploy/one-host/READ
 does not supply backup settings. Use the server’s own environment, including
 `DATABASE_URL` and the same backup master key.
 
-The [Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable)
-makes one pair of snapshot buckets, and all venues are to share it. For now Cloud's database refuses a bucket that
-another venue already has. A bucket you make by hand gets nothing from that set-up. Before a real venue uses one,
-check that:
+All venues share the one pair of snapshot buckets that the
+[Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) makes, in Spain and
+in Paris. Give each venue the name of the bucket in Spain. The set-up gives the pair its protections, its copy rule, an
+alarm for a failed copy, and the rights of the [backup worker](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage)
+and the [account server](aws-infrastructure.md#what-the-account-server-may-do-in-storage). Each file has its own random name,
+and each venue's files are locked with its own key.
 
-- the bucket in Spain and a matching one in Paris both keep versions, block public access, refuse
-  insecure connections and other Amazon accounts, and are encrypted, with S3 Bucket Key off: the worker's right to
-  decrypt is tied to the names of the files, and [with Bucket Key on](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html)
-  such a right does not work (`BucketKeyEnabled` must not be `true`);
-- one enabled rule copies all of `snapshots/` to Paris, files encrypted with a KMS key included
-  (`SseKmsEncryptedObjects`), and its metrics are on;
-- an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the pair it makes;
-- no rule in either bucket deletes a finished file because of its age;
-- the backup worker has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both;
-- the account server and its restore role have [theirs](aws-infrastructure.md#what-the-account-server-may-do-in-storage)
-  in Spain. The set-up gives all of these rights only for the pair it makes.
+**A wrong setting on the shared pair hurts every venue at once.**
 
-These `aws s3api` commands show a bucket's settings, each with `--bucket` and `--region`: `get-bucket-versioning`,
-`get-public-access-block`, `get-bucket-policy`, `get-bucket-encryption`, `get-bucket-lifecycle-configuration` and, in
-Spain, `get-bucket-replication`.
+The command also takes a bucket for one venue alone. Nothing here sets up such a bucket: it needs its own copy in Paris and
+all of the above, made by hand.
 
 Check the first assignment carefully. Confirm the venue ID, check that the bucket
-exists and belongs to this venue alone, and verify the endpoint and region. The
+exists, and verify the endpoint and region. The
 command cannot detect a mistyped bucket or a different master key on first use.
 It cannot change the bucket later. Run this from the Cloud checkout with the
 venue ID and bucket name.
@@ -124,7 +115,8 @@ worker with only the ordinary delete right deletes nothing.
 
 The worker looks only in the storage named today. After a change it would record a copy as deleted while its old
 file remains. To change that rule, the two settings or a venue's backup location, stop the worker, make the change,
-remove the venue's files from the old storage by hand, then start the worker.
+remove the venue's files from the old storage by hand, then start the worker. Other venues keep files there too: take
+the names from `backup_captures` for this venue, never everything in the bucket.
 
 A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for

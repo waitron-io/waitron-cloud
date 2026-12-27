@@ -638,11 +638,7 @@ export class BackupCatalogue {
         [installationId],
       );
     };
-    return (client ? provision(client) : transaction(this.#pool, provision)).catch((error) => {
-      if (uniqueViolation(error, "backup_locations_endpoint_bucket_key"))
-        backupFail("conflict");
-      throw error;
-    });
+    return client ? provision(client) : transaction(this.#pool, provision);
   }
   async rotate(installationId: string) {
     return transaction(this.#pool, async (client) => {

@@ -30,8 +30,6 @@ activation.
   Amazon for a 15-minute key to one file for each restore. The code and
   [the declared rights](../aws-infrastructure.md#what-the-account-server-may-do-in-storage) are proved only against
   imitation storage on one computer. Open:
-  - Every venue is to use the one declared pair of buckets (watcher, 27 December 2026). The database still refuses a
-    second venue there (`UNIQUE(endpoint,bucket)`).
   - For the owner, before anything is switched on: whoever takes over this server can read every restaurant's backups;
     where backups run first, since these roles work only in the cluster; and a try in Staging with two throwaway
     roles, one bucket and one key.

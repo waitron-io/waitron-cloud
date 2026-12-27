@@ -12,7 +12,7 @@ import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { SignupStore, RegistrationStore } from "@waitron-cloud/registration";
 import { database } from "../../account-http/test/fixtures.ts";
 import { BackupKeyVault } from "../src/keys.ts";
-import { BackupCatalogue } from "../src/catalogue.ts";
+import { BackupCatalogue, venuePoints } from "../src/catalogue.ts";
 import { receipt } from "../src/storage.ts";
 import {
   bufferObject,
@@ -413,21 +413,44 @@ test("publication removes incoming data and retries interrupted removal after co
   assert.equal(objects.has("venue-a/" + pending.incomingKey), false);
 });
 
-test("provisioning translates an occupied storage location to a stable conflict", async () => {
-  await db.pool.query("DELETE FROM backup_key_versions WHERE venue_id=$1", [
-    b.venueId,
-  ]);
-  await db.pool.query("DELETE FROM backup_locations WHERE venue_id=$1", [
-    b.venueId,
-  ]);
-  await assert.rejects(
-    store.provision(b.installationId, {
-      endpoint: "https://store.test",
-      bucket: "venue-a",
-      region: "local",
-    }),
-    /^Error: backup.conflict$/,
-  );
+test("two restaurants share one storage place and never read, replace or clean up each other's copies", async () => {
+  await db.pool.query("DELETE FROM backup_key_versions WHERE venue_id=$1", [b.venueId]);
+  await db.pool.query("DELETE FROM backup_locations WHERE venue_id=$1", [b.venueId]);
+  const shared = {endpoint: "https://store.test", bucket: "venue-a", region: "local"};
+  await store.provision(b.installationId, shared);
+  await store.provision(b.installationId, shared);
+  await assert.rejects(store.provision(b.installationId, {...shared, bucket: "venue-b"}), /^Error: backup.conflict$/);
+
+  const expired = await capture(a, 60), theirs = await capture(b, 60), kept = await capture(a, 50), theirKept = await capture(b, 50);
+  const items = [expired, theirs, kept, theirKept], stored = (item: typeof expired) => objects.get("venue-a/" + item.point.objectKey);
+  for (const item of items) {
+    assert.deepEqual(item.reservation.location, shared);
+    assert.deepEqual(stored(item), item.bytes);
+  }
+  assert.equal(new Set(items.map(item => item.point.objectKey)).size, 4);
+  assert.notEqual(theirs.reservation.keys.recoveryKey, expired.reservation.keys.recoveryKey);
+  await assert.rejects(store.reserveCapture(b.installationId, expired.point.id), /^Error: backup.conflict$/);
+  await assert.rejects(store.publish(b.installationId, expired.point.id, expired.metadata), /^Error: backup.unavailable$/);
+  for (const [venue, own] of [[a, [kept, expired]], [b, [theirKept, theirs]]] as const) {
+    const client = await db.pool.connect();
+    try { assert.deepEqual((await venuePoints(client, venue.venueId)).map(point => point.id), own.map(item => item.point.id)); }
+    finally { client.release(); }
+  }
+
+  const read: unknown[] = [];
+  await verifyPointFixture(db.pool, store, kept.point.id, async (source, key, request) => {
+    read.push(await bytes(source as ReplayableObject), key.secret);
+    return verificationOutput(request);
+  });
+  assert.deepEqual(read, [kept.bytes, kept.reservation.keys.recoveryKey]);
+  await assert.rejects(store.cleanupOne(b.venueId), /no_checked_copy/);
+  assert.equal(await store.cleanupOne(a.venueId), expired.point.id);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  assert.equal(stored(expired), undefined);
+  for (const item of [theirs, kept, theirKept]) assert.deepEqual(stored(item), item.bytes);
+  await verifyPointFixture(db.pool, store, theirKept.point.id);
+  assert.equal(await store.cleanupOne(b.venueId), theirs.point.id);
+  for (const item of [kept, theirKept]) assert.deepEqual(stored(item), item.bytes);
 });
 
 test("test-only storage refuses verification and retention after a venue becomes production", async () => {

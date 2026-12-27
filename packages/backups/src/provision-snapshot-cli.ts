@@ -24,9 +24,7 @@ try {
     reason='no active real box';
     if(!box)throw Error();
     reason='check storage assignment';
-    const {rows}=await client.query('SELECT venue_id,endpoint,active_key_version FROM backup_locations WHERE bucket=$1',[bucket]);
-    const prior=rows.find(row=>row.venue_id===box.venue_id);
-    if(rows.some(row=>row.venue_id!==box.venue_id&&new URL(row.endpoint).origin===address))throw Error();
+    const {rows:[prior]}=await client.query('SELECT endpoint,active_key_version FROM backup_locations WHERE venue_id=$1 AND bucket=$2',[box.venue_id,bucket]);
     if(prior){
       if(new URL(prior.endpoint).origin!==address)throw Error();
       reason='check backup master key';
