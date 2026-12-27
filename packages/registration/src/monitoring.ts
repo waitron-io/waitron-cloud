@@ -104,9 +104,12 @@ export class MonitorWorker {
   if(!enabled||now.getTime()-last.getTime()<7200000)return;
   const {due}=(await client.query(`SELECT $3::timestamptz >= $2::timestamptz + interval '2 hours'
     + LEAST(coalesce(max(gap),interval '0'),interval '72 hours') AS due
-   FROM (SELECT created_at,created_at-lag(created_at) OVER (ORDER BY created_at) AS gap
-    FROM installation_operations WHERE installation_id=$1 AND created_at <= $3::timestamptz) history
-   WHERE created_at >= $2::timestamptz-interval '336 hours'`,[box.id,last,now])).rows[0];
+   FROM (SELECT created_at-lag(created_at,1,(
+      SELECT max(created_at) FROM installation_operations
+      WHERE installation_id=$1 AND created_at < $2::timestamptz-interval '336 hours'
+    )) OVER (ORDER BY created_at) AS gap
+    FROM installation_operations WHERE installation_id=$1
+    AND created_at BETWEEN $2::timestamptz-interval '336 hours' AND $3::timestamptz) history`,[box.id,last,now])).rows[0];
   if(!due)return;
   const venueName=box.display_name?.trim().replace(/[\r\n]+/g,' ');
   await this.#transition(client,box.id,box.venue_id,'disconnected',true,true,now,

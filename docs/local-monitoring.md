@@ -19,6 +19,8 @@ the last signed contact it received from the restaurant's current box. It waits 
 longer than the longest gap that ended in the 14 days up to and including that contact, capped at
 74 hours in total. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
 makes the wait 36 hours every day of the week, even after a failed overnight upgrade.
+A warning can arrive during a long holiday. When the box calls again after more than
+three days away, that gap can delay warnings to 74 hours for the next fortnight.
 
 Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than
 two contacts the wait is two hours. If you remove a previous closure, a normal night can trigger an email.
@@ -28,7 +30,7 @@ contact itself stays on the installation. A box that has never called gets no wa
 
 Use only synthetic production restaurants in local tests. The local stack does
 not pass this setting to the workers. The tests use the workers directly. Leave
-`CLOUD_SILENT_BOX_ALERTS` unset elsewhere. Both the monitor and email worker require
+`CLOUD_SILENT_BOX_ALERTS` unset elsewhere, including in `.env`. Both the monitor and email worker require
 `1`. The verified owner must have **Service alerts** on when the warning becomes due
 and still qualify at delivery. This works without a paid service. Cloud queues one
 warning per silence, with the last contact in Madrid time. If contact returns before
