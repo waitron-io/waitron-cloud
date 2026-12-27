@@ -124,6 +124,11 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
         const { policy_version, period_start, period_end, ...kept } = value;
         return { value: { ...kept, paid: false } };
       });
+    // Migration 135 counts the hour by restaurant, no longer by agreement.
+    const grants = before.relay_grants as { value: { id: string; venue_id: string } }[];
+    const expectedCounters = (before.relay_bounds_counters as { value: Record<string, unknown> }[])
+      .map(({ value }) => ({ value: value.kind === 'grant'
+        ? { ...value, subject: grants.find(grant => grant.value.id === value.subject)!.value.venue_id } : value }));
     // Migration 135 drops the agreement; the email admitted under it stays.
     for (const name of ['relay_account_policies', 'relay_grants', 'relay_policies']) {
       assert.equal((before[name] as unknown[]).length, 1, name);
@@ -131,7 +136,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       assert.equal(name in after, false, name);
     }
     assert.deepEqual({ ...retained, schema_migrations: before.schema_migrations }, {...before,cloud_accounts:(before.cloud_accounts as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,billing_address:null,tax_number:null}})),venues:expectedVenues,installations:expectedInstallations,cloud_sessions:expectedSessions,
-      pairing_requests:connectionDefaults(before.pairing_requests as typeof expectedSessions),relay_messages:expectedRelayMessages,relay_reservations:expectedRelayReservations});
+      pairing_requests:connectionDefaults(before.pairing_requests as typeof expectedSessions),relay_bounds_counters:expectedCounters,relay_messages:expectedRelayMessages,relay_reservations:expectedRelayReservations});
     assert.deepEqual(backup_verification_attempts, []);
     assert.deepEqual(remote_forward_observations, []);
     assert.deepEqual(remote_forward_reporters, []);
