@@ -34,7 +34,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner manages service a
   const receive=locale==='en'?'Receive service alerts by email':'Recibir alertas de servicio por correo',language=locale==='en'?'Email language':'Idioma del correo',save=locale==='en'?'Save alert preferences':'Guardar preferencias de alertas',saved=locale==='en'?'Alert preferences saved.':'Preferencias de alertas guardadas.';
   const checkbox=page.getByRole('checkbox',{name:receive});await checkbox.waitFor();assert.equal(await checkbox.isChecked(),true);
   const emailLanguage=async(value:string)=>{await page.getByLabel(language,{exact:true}).selectOption(value);await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();};
-  if(locale==='es')await emailLanguage(locale);
+  if(locale==='en')await emailLanguage(locale);
   await page.reload();await checkbox.waitFor();await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('#service-alerts-enabled')?.checked===true);assert.equal(await page.getByLabel(language,{exact:true}).inputValue(),locale);
   const venues=await context.newPage();await venues.goto(f.origin+'/account/venues/'+v.venueId+'/details');
   const issue=locale==='en'?'Cloud has not heard from this venue for at least 15 minutes. Check its internet connection and Waitron server.':'Cloud no recibe contacto de este local desde hace al menos 15 minutos. Comprueba su conexión a internet y el servidor Waitron.';

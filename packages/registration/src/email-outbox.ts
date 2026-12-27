@@ -501,8 +501,7 @@ export class EmailWorker {
           FROM service_alert_deliveries d JOIN venue_incidents i ON i.id=d.incident_id JOIN venues v ON v.id=i.venue_id
           WHERE d.outbox_id=$1`,[row.id])).rows[0];
         if(authority){
-          // A first opt-out has no preference row to lock. Its foreign key checks the account.
-          await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[authority.account_id]);
+          await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR SHARE',[authority.account_id]);
           await client.query('SELECT account_id FROM cloud_credentials WHERE account_id=$1 FOR SHARE',[authority.account_id]);
           await client.query('SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 FOR SHARE',[authority.account_id,authority.organisation_id]);
           await client.query('SELECT account_id FROM account_alert_preferences WHERE account_id=$1 FOR SHARE',[authority.account_id]);
@@ -628,7 +627,7 @@ export class EmailWorker {
                 OR (h.hostname=$10 AND h.record_moved_at IS NOT NULL))))))))`,
         [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null,this.#silentBoxAlerts,message.lastContactAt??null])).rows[0];
       if(!live)return false;
-      message.locale=live.locale??'en';return true;
+      message.locale=live.locale??'es';return true;
     }
     if(row.kind==='email_change'){
       const pending=(await client.query(`SELECT p.*,c.password_hash,c.email AS current_email,s.ended_at,s.absolute_expires_at AS session_expires,
