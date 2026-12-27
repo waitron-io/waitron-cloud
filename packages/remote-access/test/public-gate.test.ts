@@ -2182,7 +2182,7 @@ test('collection attempts share ten minutes per address without blocking table o
  t.after(()=>f.close());
  const ip={'x-waitron-client-ip':'2001:db8::1'};
  const body='{"collection":{}}';
- for(let i=0;i<20;i++)assert.equal((await post(f,ip,body)).status,200);
+ for(let i=0;i<60;i++)assert.equal((await post(f,ip,body)).status,200);
  const same={'x-waitron-client-ip':'2001:db8::2'};
  const refused=await post(f,{...same,authorization:'Bearer bogus'},body,ordersPath+'?again');
  await assertOrderRefusal(refused,429,'limit.reached');
@@ -2191,7 +2191,7 @@ test('collection attempts share ten minutes per address without blocking table o
  const last=await post(f,{...ip,authorization:''},body);
  await assertOrderRefusal(last,429,'limit.reached');
  assert.equal(last.headers.get('retry-after'),'1');
- assert.equal(f.count(),20);
+ assert.equal(f.count(),60);
  assert.deepEqual(logs.mock.calls.map(call=>call.arguments),[['gateway.collection_limit_reached']]);
  assert.equal((await post(f,ip,'{"table":{}}')).status,200);
  for(const name of ['check','payments',`orders/${orderId}/withdraw`])assert.equal((await post(f,ip,body,'/_order/api/'+name)).status,200);
@@ -2268,15 +2268,15 @@ test('only a valid collection retry for the same venue gets through a full allow
  await assertOrderRefusal(await post(f,{},body),429,'limit.reached');
 });
 
-test('a higher setting remembers the first twenty valid IDs even after a missing ID',async t=>{
- const f=await fixture(undefined,{collectionLimit:22,respond:(_req,res)=>answer(res)});
+test('a higher setting remembers the first sixty valid IDs even after a missing ID',async t=>{
+ const f=await fixture(undefined,{collectionLimit:62,respond:(_req,res)=>answer(res)});
  t.after(()=>f.close());
  const send=(i:number)=>post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+String(i).padStart(2,'0')}));
  assert.equal((await post(f)).status,200);
  assert.equal((await send(1)).status,200);
- for(let i=1;i<=21;i++)assert.equal((await send(i)).status,200);
- assert.equal((await send(20)).status,200);
- await assertOrderRefusal(await send(21),429,'limit.reached');
+ for(let i=1;i<=61;i++)assert.equal((await send(i)).status,200);
+ assert.equal((await send(60)).status,200);
+ await assertOrderRefusal(await send(61),429,'limit.reached');
 });
 
 test('guest pages and order replies keep the route installation ID private',async t=>{

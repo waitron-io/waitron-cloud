@@ -137,7 +137,7 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
 **Online orders (D761).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
-the gateway refused the 21st collection attempt without an ID from one address and still passed table orders and valid retries.
+the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. Several addresses can still fill slots or use up the box's collection price checks. No production trial yet.
 
