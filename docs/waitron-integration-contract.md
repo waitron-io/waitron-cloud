@@ -96,7 +96,9 @@ An absent proposal is created; a pending proposal can receive fresh keys without
 changing the recovery ID, venue/source bindings, creation time or original expiry.
 The box must set the unreadable replacement file aside and durably save new keys
 before sending; retry a lost reply with those keys. Identical keys replay a saved
-proposal or completed result; different keys after completion conflict. The existing
+proposal or completed result, including the original choice of signed list. To add,
+remove or replace the list on a pending proposal, reissue with fresh keys.
+Different keys after completion conflict. The existing
 owner confirmation still controls activation. Customer snapshot recovery admits
 preparation and real venues in their own environments. Creating or changing a proposal
 requires a restored recovery that has yet to expire. Reissue uses
@@ -551,7 +553,8 @@ When the owner confirms a Live backup replacement with a signed list of boxes,
 Cloud adds `replacementChart` to that refusal. It returns the list unchanged to the
 registration replaced, even after recovery history cleanup. The old box must verify
 the list itself. Pairing a key, taking a practice venue live and replacing a box
-without a list leave the field absent. See the successive restores in
+without a list leave the field absent. A box that stopped asking after an earlier revocation
+will miss the list. See the successive restores in
 `packages/backups/test/replacement.test.ts` and the pairing case in
 `packages/account-http/test/installations.test.ts`.
 

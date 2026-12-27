@@ -83,7 +83,14 @@ test('Live snapshot reconnection accepts the proposal and recovers a lost comple
 });
 
 const stream = {kind: 'continuous', recoverableAt: '2026-10-28T11:59:00.000Z', sourceNodeId: otherId};
+const notices = {recentContact: true, hasReplacementChart: true};
+const live = {...ready.replacement!, environment: 'production'};
 const malformed = [
+  {name: 'partial notices', body: {...ready, replacement: {...live, recentContact: true}}},
+  {name: 'non-boolean contact', body: {...ready, replacement: {...live, ...notices, recentContact: 'false'}}},
+  {name: 'non-boolean chart flag', body: {...ready, replacement: {...live, ...notices, hasReplacementChart: 1}}},
+  {name: 'practice notices', body: {...ready, replacement: {...ready.replacement!, ...notices}}},
+  {name: 'completed notices', body: {...completed, replacement: {...completed.replacement!, environment: 'production', ...notices}}},
   {name: 'unexpected private fields', body: {...ready, secret: 'must-not-be-published'}},
   {name: 'noncanonical expiry', body: {...ready, expiresAt: '2026-10-28'}},
   {name: 'mismatched operation', body: {...ready, operation: {...approved.operation!, id: otherId}}},
