@@ -41,7 +41,8 @@ test('backup switch withdraws real writers and survives setup and restart while 
  const streams=new ManagedStreamMachines(f.pool,issuer,origin,vault,authority,undefined,mode);
  const input={sourceNodeId:randomUUID(),pointerSignerPublicKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64')};
  const configure=async(target=streams)=>target.execute('backup-stream-configure',proof('backup-stream-configure',{revision:await revision(),...input}));
- const first=await configure();
+ const keyVersion=async()=>(await f.pool.query('SELECT key_version FROM backup_managed_streams WHERE venue_id=$1',[f.venues[0]])).rows[0].key_version;
+ const first=await configure(),initialKey=await keyVersion();
  const clients=[];t.after(()=>clients.forEach(client=>client.destroy()));
  function writer(config){const client=new S3Client({endpoint:storage.endpoint,region:'local',credentials:{accessKeyId:config.bucket.accessKeyId,secretAccessKey:config.bucket.secretAccessKey},forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca:storage.ca})}});clients.push(client);return suffix=>client.send(new PutObjectCommand({Bucket:location.bucket,Key:config.bucket.prefix+suffix,Body:'retained backup'}));}
  const old=writer(first);await old('before');
@@ -71,7 +72,7 @@ test('backup switch withdraws real writers and survives setup and restart while 
  assert.deepEqual(await executeTestServiceCommand(context,{command:'backups',installationId,enabled:true}),{enabled:true});
  assert.equal(await revision(),status.revision+1,'on must notify the box to configure again');
  await catalogue.provision(installationId,location);const next=await configure();
- assert.notEqual(next.bucket.accessKeyId,first.bucket.accessKeyId);assert.equal(next.recoveryKey,first.recoveryKey);
+ assert.notEqual(next.bucket.accessKeyId,first.bucket.accessKeyId);assert(!('recoveryKey' in first));assert(!('recoveryKey' in next));assert.equal(await keyVersion(),initialKey);
  await writer(next)('enabled');await assert.rejects(old('never-revived'),error=>error?.$metadata?.httpStatusCode===403);
  assert.deepEqual((await remote.manifest(cellId)).routes.map(route=>route.installationId),[installationId]);
  const production=(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND superseded_by IS NULL',[f.production])).rows[0].id;

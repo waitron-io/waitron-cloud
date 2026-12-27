@@ -24,8 +24,13 @@ access or secret key, an empty session token without a key, any other address un
 `Account server could not sign in to Amazon for backup storage`. Until it can sign in, every upload, download and
 restore fails.
 
-`CLOUD_BACKUP_AUTHORITY` says how the server gets a key for a restore. On Amazon it is only
-`{"restoreRole":"arn:aws:iam::<account>:role/waitron-es-<cell>-restore"}`. For any other storage, set it to a JSON
+`CLOUD_BACKUP_AUTHORITY` says how the server gets a key for a restore. On Amazon use
+`{"restoreRole":"arn:aws:iam::<account>:role/waitron-es-<cell>-restore"}`.
+The server also accepts `streamRole` alongside `restoreRole`, with the full name
+`arn:aws:iam::<account>:role/waitron-es-<cell>-stream`. Leave it out until the
+box can renew its permissions and the paid restart check passes.
+
+For any other storage, set it to a JSON
 object with `issuer`, `audience`, `keyId`, `privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`,
 `stream` and `restore` role names. The server refuses to start with the wrong form or with both.
 

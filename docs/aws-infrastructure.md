@@ -647,7 +647,8 @@ roles and runtime policies. Instantiate `scope-permissions` once per scope for
 recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
 runtime policies and eight roles in each country cell, plus two shared policies. Each country cell with
-storage also has a ninth role, for [restores](#what-the-account-server-may-do-in-storage), with a policy of its own.
+storage also has two roles with their own policies, one for
+[restores](#what-the-account-server-may-do-in-storage) and one for live copies.
 The policy tests check actions, resource references and encryption contexts for
 both sets. Global outputs an empty policy attachment map.
 
@@ -670,7 +671,10 @@ can renew its session and the paid restart has passed. With that role alongside
 The writer can list, read, put and delete current objects. The observer reads
 only `current.json`. Recovery can list and read. The account server supplies
 these limits on each request. The role itself covers all venues in the stream
-bucket, so a compromised account server could omit those limits.
+bucket, so a compromised account server could omit those limits. Once you apply
+the roles, this risk exists even if you leave `streamRole` unset. A deletion can
+become permanent when the old version expires under the one-day rule. Paris
+receives no live copy.
 RDS manages its separate administrator secret; P7 must restore or reissue
 credentials during recovery instead of assuming that secret is replicated.
 
@@ -730,7 +734,7 @@ may take it. If the `api` role is ever deleted and made again, apply the set-up 
 [Amazon does not recognise the new one](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html).
 Put the restore role's full name in [`CLOUD_BACKUP_AUTHORITY`](authenticated-captures.md#enable-the-local-adapter).
 
-**To stop a thief, take the rights off both roles.** Stopping the server is not enough. The cluster gives it a sign-in
+**To stop a thief, remove permissions from all three roles**, `api`, `restore` and `stream`. Stopping the server is not enough. The cluster gives it a sign-in
 file that lasts [24 hours by default](https://github.com/aws/amazon-eks-pod-identity-webhook). Whoever copied the file can
 go on for about 26 hours: until it ends, then an hour for each role (read, not tried). Amazon's "Revoke active sessions" is
 not enough either: it [does not touch](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html)

@@ -37,7 +37,7 @@ function tokenAuthority(config:any){
 
 function streamAuthority(role:StreamRole,endpoint:string,ca?:string):ManagedStreamAuthority{
  async function issue(location:StorageLocation,venueId:string,prefix:string,access:'writer'|'recovery'|'pointer'){
-  if(location.endpoint!==endpoint||prefix!=='streams/'+venueId+'/')throw Error('backup.storage_scope');
+  if(new URL(location.endpoint).href!==new URL(endpoint).href||prefix!=='streams/'+venueId+'/')throw Error('backup.storage_scope');
   const {credentials,expiresAt}=await role.grant(location,venueId,access,ca);
   return {...credentials,expiresAt};
  }
