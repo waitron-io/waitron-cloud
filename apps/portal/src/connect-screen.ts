@@ -7,6 +7,13 @@ import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 import {appStoreLinks, confirmationField, factorQrCode} from './authenticator-screen.ts';
 
+/** A sentence whose {placeholder} is bold. */
+export const naming = (sentence: string, value: string) => {
+  const [before, after] = sentence.split(/\{\w+\}/);
+  return html`${before}<strong>${value}</strong>${after}`;
+};
+export const boxName = ({copy: c, connectEmail: {box}}: PortalApp) => box ? html`<p class="connect-box-name">${naming(c.connectBox, box)}</p>` : nothing;
+
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
@@ -37,6 +44,14 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
     ${password()}${known || app.errors.password === 'passwordHelp' ? nothing : html`<p class="help">${c.passwordHelp}</p>`}
     <wt-form-actions class="in-place" .error=${redLine()}>${flow.offersPasskey ? html`<wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(false); }}>${c.connectAppBack}</wt-button>` : nothing}<wt-button id="submit" variant="primary" .disabled=${limited} .loading=${app.pending && !app.cancelling}
       @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>${ways}`;
+}
+/** Nothing says here whether the address has an account. */
+export function boxPasswordScreen(app: PortalApp, redLine: () => string, email: () => TemplateResult, password: () => TemplateResult) {
+  const c = app.copy, busy = app.pending || app.authenticator.pending;
+  return html`${boxName(app)}${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${email()}${password()}
+    <wt-form-actions class="in-place" .error=${redLine()}><wt-button variant="secondary" .disabled=${busy} @click=${() => app.cross('/connect-box')}>${c.connectAppBack}</wt-button>
+      <wt-button id="submit" variant="primary" .disabled=${busy || !!app.waiting} .loading=${busy && !app.cancelling} @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>
+    <nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.forgot}</a></nav>`;
 }
 /** What the row of a waiting box's passkey button says, also about the return to the box that follows it. */
 export function boxPasskeyRefusal(app: PortalApp): string {

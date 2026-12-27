@@ -36,18 +36,23 @@ export class ConnectEmailController {
   get waiting() { return secondsTo(this.sentTo ? this.#checkFrom : this.#askFrom); }
   get resendWaiting() { return this.sentTo ? secondsTo(Math.max(this.#resendFrom, this.#askFrom)) : 0; }
   open() {
-    const app = this.#app, record = app.path === '/connect-box' && app.setupPairing ? setupRecord() : undefined;
+    const app = this.#app, kept = app.setupPairing ? setupRecord() : undefined, record = app.path === '/connect-box' ? kept : undefined;
     this.#opened++;
     this.asking = this.checking = false;
     this.#emptyCode();
-    this.box = record?.box;
+    this.box = kept?.box;
     this.#token = record?.token;
     this.sentTo = record?.token && record.step && record.email || '';
     this.#resendFrom = performance.now() + (record?.resendAt ?? 0) - Date.now();
   }
   #emptyCode() { this.code = ''; this.codeError = undefined; this.resending = this.sentAgain = false; }
   /** A valid address in the field is there again after a reload, and on the box's other pages. */
-  keepAddress() { if (this.#app.path === '/connect-box') changeSetupRecord({email: this.#app.fields.email}); }
+  keepAddress() {
+    const {path, connect, fields: {email}} = this.#app;
+    if (path === '/connect-box') changeSetupRecord({email});
+    // Whoever goes on with a password has left the page of the code, which was for the address before.
+    else if (connect.passwordPage) changeSetupRecord({email, step: undefined});
+  }
   async ask() {
     const app = this.#app, again = !!this.sentTo, email = this.sentTo || app.fields.email, {locale, setupPairing} = app, opened = this.#opened;
     if (app.requiresTurnstile && !app.turnstileToken) { app.draw(); return; }
@@ -140,7 +145,8 @@ export class ConnectEmailController {
   #focusField(name: string) { return focusControl(this.#app.root, `wt-input[name=${name}]`); }
   /** The first empty field, otherwise the heading. */
   async focus() {
-    const {fields, root} = this.#app, name = this.sentTo ? 'emailedCode' : 'email', value = this.sentTo ? this.code : fields.email;
+    const {fields, root, connect} = this.#app, name = this.sentTo ? 'emailedCode' : connect.passwordPage && fields.email ? 'password' : 'email';
+    const value = this.sentTo ? this.code : fields[name as keyof typeof fields];
     if (!value && root.querySelector(`wt-input[name=${name}]`)) await this.#focusField(name); else this.#app.focusHeading();
   }
 }

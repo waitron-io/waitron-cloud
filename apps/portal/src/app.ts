@@ -244,7 +244,7 @@ export class PortalApp {
     this.installations.showRecovery(this.path==='/recover');
     this.draw(); void this.session.check();
     // The new card shows its heading only after its first update.
-    if (this.path === '/connect-box') setTimeout(() => { void this.connectEmail.focus(); });
+    if (this.path === '/connect-box' || this.connect.passwordPage && !this.connect.enrolling) setTimeout(() => { void this.connectEmail.focus(); });
   }
   #capture() {
     const url = new URL(location.href);
@@ -276,7 +276,7 @@ export class PortalApp {
     return link;
   }
   /** The address to fill in while a box waits. */
-  get #setupEmail() { return this.setupPairing && ['/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
+  get #setupEmail() { return this.setupPairing && ['/login', '/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     const typed = this.#typing;
@@ -368,7 +368,7 @@ export class PortalApp {
       void this.businesses.request('/businesses');
   }
   #offerPasskeys() {
-    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.connect.stage) return;
+    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.setupPairing) return;
     // Offering one starts a new sign-in, which would drop the password one that somebody already sent.
     if (this.authenticator.pending || this.authenticator.challenge) return;
     this.#passkeyOffered = true;
@@ -920,7 +920,7 @@ export class PortalApp {
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
       if (this.path === '/connect-box') { markSetupTaken(); this.#leaving(true); location.replace('/login'); return false; }
-      if (this.connect.active || this.connect.stage) this.error = 'connectTakenBefore';
+      if (this.connect.active || this.connect.stage || this.connect.passwordPage) this.error = 'connectTakenBefore';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
     } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
@@ -954,11 +954,11 @@ export class PortalApp {
   }
   /** A reload forgets a failed return, and without the session nothing else says that an earlier sign-in is there. */
   get #mayBeTied() { return !!this.setupPairing && (this.#tieUnsure || this.session.state.kind === 'unavailable'); }
-  /** The wait of today's passkey button, and of a step after the password that would first repeat the return. */
+  /** The wait of the passkey button of a waiting box, and of a step after the password that would first repeat the return. */
   get tieWaiting() {
     const {challenge} = this.authenticator;
     if (this.path === '/connect-box') return this.connect.active || this.connectEmail.sentTo ? 0 : Math.max(this.connect.authorizeWaiting, this.passkeys.waiting);
-    return this.path === '/login' && this.setupPairing && !this.connect.stage && (!challenge || challenge === this.#tieStep) ? this.connect.authorizeWaiting : 0;
+    return this.path === '/login' && this.setupPairing && challenge && challenge === this.#tieStep ? this.connect.authorizeWaiting : 0;
   }
   /** An earlier sign-in may still hold the request when the return to the box failed, and Cloud then refuses every new one. True when a new one may go ahead; a return refused only for the moment is said in the caller's row instead.
    * Awaited only when the request may be held: any other wait before the caller is pending lets a second press through. */

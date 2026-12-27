@@ -39,10 +39,13 @@ export async function setup(t: {after(fn: () => Promise<void>): void}, {requireE
     await page.route('https://box.example.test/**', route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
     return {context, page, calls};
   }
+  /** With the password, from the box's link or from the password page. */
   async function signIn(page: Page) {
-    await page.getByLabel(c.email).fill(email);
+    await page.locator('input[name=email]').waitFor();
+    if (new URL(page.url()).pathname === '/connect-box') await page.getByRole('button', {name: c.connectUsePassword, exact: true}).click();
     await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await page.locator('input[name=email]').fill(email);
+    await page.getByRole('button', {name: c.continue, exact: true}).click();
     await completeBrowserEmail(f, page, email, locale);
   }
   return {f, email, start, expire, open, signIn};

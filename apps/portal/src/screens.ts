@@ -11,7 +11,7 @@ import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {connectEmailScreen} from './connect-email-screen.ts';
-import {codeFirstScreen, connectScreen} from './connect-screen.ts';
+import {boxPasswordScreen, codeFirstScreen, connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
 import {alertScreen} from './alert-screen.ts';
 import {accountSecurityScreen} from './account-security-screen.ts';
@@ -54,10 +54,9 @@ export function screen(app: PortalApp) {
     ?? (app.path === '/reset-password' && !app.ownerRecovery.passwordError ? app.ownerRecovery.error : undefined)
     ?? (app.path === '/connect' && !app.pairing.codeError && !app.pairing.businessError ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
-  const passkeyRefusal = returnRow === 'passkey' ? c[app.connect.returnError === 'limited' ? 'limited' : 'pairUnavailable']
-    : signingIn && !returnRow && !refusal ? app.passkeys.error ? c[app.passkeys.error] as string : app.tieWaiting ? c[app.connect.returnError] : '' : '';
+  const passkeyRefusal = signingIn && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
   // These pages have no code from the box to check, so a refused return says only what happened. setupPairing is not asked: a request that somebody else took is already forgotten when its page says so.
-  const boxPage = !!app.authenticator.challenge || !!app.connect.stage || app.path === '/connect-box';
+  const boxPage = !!app.authenticator.challenge || !!app.connect.stage || app.connect.passwordPage || app.path === '/connect-box';
   const returnRefusal = c[boxPage ? app.connect.returnError : 'pairUnavailable'];
   const refusalText = refusal === 'pairUnavailable' ? returnRefusal : refusal ? c[refusal] as string : '';
   let refusalShown = false;
@@ -135,6 +134,8 @@ export function screen(app: PortalApp) {
       ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}` : nothing}${check()}${action(c.resend)}
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
+  } else if (app.connect.passwordPage) {
+    content = boxPasswordScreen(app, redLine, () => field('email', 'email', 'email', 'username'), password);
   } else if (app.path === '/login') {
     content = html`${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${app.passkeyFirst ? passkeySignInScreen(app, passkeyRefusal) : nothing}${field('email', 'email', 'email', 'username webauthn')}${password()}
       ${app.passkeys.notice && app.passkeys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[app.passkeys.notice]}</p>` : nothing}
