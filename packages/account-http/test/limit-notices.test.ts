@@ -54,6 +54,7 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
   assert.equal(await report(second,at+'/'+limit),204);
  }
  assert.equal(await report(second,at+'/orders-60'),204);
+ await db.pool.query("INSERT INTO account_alert_preferences(account_id,locale) VALUES($1,'es') ON CONFLICT(account_id) DO UPDATE SET locale='es'",[owner.accountId]);
  assert.equal(await report(second,'2026-12-28T00:00:00.000Z/checks'),204);
  const rates=(await notices()).flatMap(m=>'limit' in m&&'venueId' in m?[[m.limit,m.venueId]]:[]);
  assert.deepEqual(rates,[['orders-72',venueId],['checks',venueId],['menus',venueId],['ordering',venueId],['checks',other.venueId]]);
@@ -67,6 +68,11 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  const body=await (await fetch(inbox+'/api/v1/message/'+order.ID)).json() as {Text:string};
  assert.match(body.Text,/gateway.*UTC/);
  assert.match(body.Text,/72 collection orders in 10 minutes/);assert.match(body.Text,/Cafe Sun/);assert.match(body.Text,/Central European Time/);
+ const price=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: límite de consultas de precios');
+ assert.ok(price);
+ const spanish=await (await fetch(inbox+'/api/v1/message/'+price.ID)).json() as {Text:string};
+ assert.match(spanish.Text,/60 consultas de precios para recogida por minuto/);
+ assert.match(spanish.Text,/todos los restaurantes de esta pasarela durante el día UTC/);
  assert.ok(mail,JSON.stringify(messages.map(m=>m.Subject)));
  const {Text}=await (await fetch(inbox+'/api/v1/message/'+mail.ID)).json() as {Text:string};
  assert.match(Text,/Cafe Sun/);assert.match(Text,/400/);assert.match(Text,/Central European Time/);

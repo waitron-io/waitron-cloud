@@ -135,5 +135,5 @@ test('the gateway program serves the busy port and reports the guest route on it
  await waitFor(async()=>assert.ok(gateway.output().includes('/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/')));
  for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostname,'/_order/collect',undefined,'POST'),/^405/);
  assert.match(await gateway.page(solRoute.publicHostname),/^429/);
- await waitFor(async()=>assert.match(gateway.output(),/\/ordering/));
+ await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/ordering$/m));
 });
