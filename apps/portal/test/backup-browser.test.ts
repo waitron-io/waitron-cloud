@@ -153,7 +153,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await refreshed;
   await code.fill('123');
   await confirm.click();
-  await page.locator('.action-proof [role=alert]').filter({hasText:c.factorCodeInvalid}).waitFor();
+  await page.locator('.action-proof wt-input[name=actionProofCode]').getByText(c.factorCodeInvalid,{exact:true}).waitFor();
   assert.equal(exportsStarted,0);
   await verified.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
   await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();

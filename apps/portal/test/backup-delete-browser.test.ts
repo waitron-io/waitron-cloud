@@ -39,7 +39,7 @@ after(() => browser.close());
 async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: string | null; points?: Point[]; orders?: Reply[]; factors?: Reply[]; passkeys?: Reply[]} = {}) {
   const locale = options.locale ?? 'en', c = translations[locale];
   const {orders = [done], factors = [done], passkeys = [done]} = options;
-  const cloud = {methods: options.methods ?? ['app', 'recovery'] as Method[], fresh: options.fresh === undefined ? late : options.fresh, points: options.points ?? four};
+  const cloud = {methods: options.methods ?? ['app', 'recovery'] as Method[], fresh: options.fresh === undefined ? late : options.fresh, points: options.points ?? four, down: false, ended: undefined as Promise<void> | undefined};
   const calls: {path: string; body: any}[] = [];
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}});
   page.setDefaultTimeout(4000);
@@ -67,6 +67,9 @@ async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: 
       if (proves && status === 204) cloud.fresh = late;
       return route.fulfill(json === undefined ? {status} : {status, json});
     };
+    if (cloud.ended && path.startsWith('/action-proof')) return route.fulfill({status: 401, json: {error: 'session_expired'}});
+    if (cloud.ended && path === '/session') { await cloud.ended; return route.fulfill({status: 401, json: {error: 'session_expired'}}); }
+    if (cloud.down && path === '/backups/list') return route.fulfill({status: 503, json: {error: 'unavailable'}});
     if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: late}});
     if (path === '/action-proof') return route.fulfill({json: {methods: cloud.methods, freshUntil: cloud.fresh}});
     if (path === '/action-proof/passkey/options') return route.fulfill({json: {ceremonyId: venue, options: {challenge: 'YWJj', rpId: 'portal.test', userVerification: 'required'}}});
@@ -120,8 +123,10 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window names wh
 
 test('two backups of the same minute are told apart by their seconds', async () => {
   const twins = [point(1, {capturedAt: '2026-12-24T02:50:41.000Z'}), {...point(2), capturedAt: '2026-12-24T02:50:07.000Z'}];
-  const {page, ask, said} = await open({points: twins});
+  const {page, cloud, ask, said, del, dialog} = await open({points: twins, orders: [no(409, 'backup_in_use')]});
   await ask(1); assert.match(await said(), /Delete the backup from 24 Dec 03:50:41\?/);
+  cloud.points = [{...twins[0]!, protection: 'recovery'}, twins[1]!]; await del.click();
+  await dialog.locator('.form-message').getByText('The backup from 24 Dec 03:50:41 is protected by an active recovery.', {exact: true}).waitFor();
   await page.close();
 });
 
@@ -167,7 +172,8 @@ test('a cancelled passkey is an ordinary line, nothing is ordered, and Delete as
   const {page, c, ask, del, box, dialog, sent, cancelNext, focused, never} = await open({fresh: null, methods: ['passkey']});
   await ask(1); await cancelNext();
   await del.click();
-  await dialog.getByRole('status').filter({hasText: c.passkeyCancelled}).waitFor();
+  const line = dialog.getByRole('status').filter({hasText: c.passkeyCancelled}); await line.waitFor();
+  assert.equal(await line.evaluate(e => getComputedStyle(e).margin), '0px 0px 12px', 'like the window’s other sentences');
   assert.equal(await dialog.getByRole('alert').filter({hasText: /\S/}).count(), 0);
   assert.equal(await box.count(), 0, 'there is no app or recovery code to ask for');
   assert.deepEqual(sent(), []);
@@ -219,7 +225,9 @@ test('with an app only the code box is there from the start, and Enter presses D
   const idle = () => page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
   const field = dialog.locator('wt-input[name=actionProofCode]');
   await del.click(); await field.getByText(c.factorCodeRequired, {exact: true}).waitFor(); await idle();
-  assert.equal(await focused(), 'actionProofCode');
+  await dialog.locator('[data-test=delete-confirm][disabled]').waitFor(); await page.waitForTimeout(100);
+  assert.equal(await focused(), 'actionProofCode', 'the cursor stays in the box when Delete goes off');
+  await box.press('Enter'); await box.press('1'); assert.equal(await del.isEnabled(), true);
   await box.fill('12345'); await del.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
   assert.equal(calls.filter(call => call.path === '/action-proof/factor').length, 0);
   await box.fill('123456');
@@ -242,11 +250,11 @@ test('with an app only the code box is there from the start, and Enter presses D
 });
 
 test('with no passkey or app the window says so, links to Account security and cannot delete', async () => {
-  const {page, c, ask, del, box, dialog, sent} = await open({fresh: null, methods: ['email']});
+  const {page, c, ask, del, box, dialog, sent, said, focused} = await open({fresh: null, methods: ['email']});
   await ask(1);
   await dialog.getByRole('alert').filter({hasText: c.pairEnrollment}).waitFor();
   assert.equal(await box.count(), 0);
-  assert.equal(await del.isDisabled(), true);
+  assert.deepEqual([await del.isDisabled(), await focused(), (await said()).includes(c.deleteForGood)], [true, c.billingBackupCancel, false]);
   await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click();
   await dialog.waitFor({state: 'detached'});
   assert.equal(new URL(page.url()).pathname, '/account');
@@ -290,21 +298,27 @@ test('each refusal of the order has its sentence, and Delete can be pressed agai
   await page.close();
 });
 
-test('a backup in use is dropped and the window asks again; with none left there is only Cancel', async () => {
-  const {page, c, cloud, ask, del, cancel, dialog, said, sent, focused} = await open({orders: [no(409, 'backup_in_use'), no(409, 'backup_in_use')]});
-  await ask(0, 1); assert.match(await said(), /Delete 2 backups\?\s+This deletes the newest verified backup/);
-  cloud.points = [point(0, {protection: 'recovery'}), ...four.slice(1)];
-  await del.click();
-  await dialog.getByRole('alert').filter({hasText: c.snapshotRecoveryHold}).waitFor();
-  assert.match(await said(), /^Delete the backup from 24 Dec 03:50\?\s+This can’t be undone\./);
-  await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
-  cloud.points = [point(0), point(1, {protection: 'recovery'}), ...four.slice(2)];
-  await del.click(); await del.waitFor({state: 'detached'});
-  assert.equal(await dialog.getByRole('alert').filter({hasText: c.snapshotRecoveryHold}).count(), 1);
-  await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
-  assert.equal(await focused(), 'Cancel');
+for (const locale of ['en', 'es'] as const) test(`${locale}: a backup in use is named and dropped, and with none left Delete is off`, async () => {
+  const words = locale === 'en' ? {one: 'The backup from 25 Dec 03:50 is protected by an active recovery.', two: '2 backups are protected by an active recovery.', some: 'A selected backup is protected by an active recovery.'}
+    : {one: 'La copia del 25 dic 03:50 está protegida por una recuperación activa.', two: '2 copias están protegidas por una recuperación activa.', some: 'Una de las copias seleccionadas está protegida por una recuperación activa.'};
+  const {page, c, cloud, ask, del, cancel, dialog, said, sent, focused} = await open({locale, orders: Array(3).fill(no(409, 'backup_in_use'))});
+  const lines = async () => (await said()).split('\n').map(line => line.trim()).filter(Boolean);
+  const refused = async (sentence: string) => { await del.click(); await dialog.locator('.form-message').getByText(sentence, {exact: true}).waitFor(); await page.waitForFunction(() => !(window as any).app.backups.deletion.sending); };
+  const one = c.deleteAskOne.replace('{time}', locale === 'en' ? '25 Dec 03:50' : '25 dic 03:50');
+  cloud.points = four.slice(0, 3); await page.evaluate(() => (window as any).app.backups.reread());
+  await ask(0, 1, 2);
+  cloud.points = [four[0]!, point(1, {protection: 'recovery'}), point(2, {protection: 'recovery'})];
+  await refused(words.two);
+  assert.deepEqual(await lines(), [one, c.newestLeft.replace('{time}', locale === 'en' ? '24 Dec 03:50' : '24 dic 03:50'), c.deleteForGood, c.billingBackupCancel, c.deleteFiles]);
+  assert.equal(await focused(), c.deleteFiles);
+  cloud.down = true; await refused(words.some); cloud.down = false;
+  cloud.points = [point(0, {protection: 'recovery'}), point(1), point(2)];
+  await refused(words.one);
+  assert.deepEqual(await lines(), [one, c.billingBackupCancel, c.deleteFiles]);
+  assert.deepEqual([await del.isDisabled(), await focused()], [true, c.billingBackupCancel]);
+  assert.ok((await cancel.boundingBox())!.x < (await dialog.getByRole('alert').boundingBox())!.x + 1, 'Cancel stands at the left');
   await cancel.click(); await dialog.waitFor({state: 'detached'});
-  assert.deepEqual(sent(), [[id(0), id(1)], [id(1)]]);
+  assert.deepEqual(sent(), [[id(0), id(1), id(2)], [id(0)], [id(0)]]);
   await page.close();
 });
 
@@ -370,7 +384,8 @@ test('the identity check on other pages also says what became of the passkey', a
   assert.equal(await panel.getByRole('alert').count(), 0);
   for (const words of [c.passkeyNotAccepted, c.requestFailed, c.limited]) {
     await use.click();
-    await panel.getByRole('alert').filter({hasText: words}).waitFor();
+    await panel.locator('.form-message').filter({hasText: words}).waitFor();
+    assert.deepEqual([await panel.getByRole('alert').count(), await panel.locator('.form-message svg').count()], [1, 1], 'one red line');
     assert.equal(await panel.getByRole('status').count(), 0);
   }
   const started = page.waitForRequest('**/backup-download-worker.js');
@@ -379,18 +394,36 @@ test('the identity check on other pages also says what became of the passkey', a
   await page.close();
 });
 
-for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check on other pages says at the box that a code was refused`, async () => {
+for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check on other pages says only at the box that a code was refused`, async () => {
   const {page, c} = await open({locale, fresh: null, factors: [no(403, 'proof_required'), 'lost']});
   await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
   const panel = page.locator('.action-proof'), field = panel.locator('wt-input[name=actionProofCode]'), wrong = field.getByText(c.connectCodeWrong, {exact: true});
-  await field.locator('input').fill('123456'); await field.locator('input').press('Enter'); await wrong.waitFor();
-  assert.equal(await panel.locator('> p[role=alert]').innerText(), c.connectCodeWrong);
+  const once = async (words: string) => assert.deepEqual([await field.getByText(words, {exact: true}).count(), await panel.getByText(words, {exact: true}).count(), await panel.getByRole('alert').count()], [1, 1, 0]);
+  await field.locator('input').fill('12'); await field.locator('input').press('Enter'); await field.getByText(c.factorCodeInvalid, {exact: true}).waitFor(); await once(c.factorCodeInvalid);
+  await field.locator('input').fill('123456'); await field.locator('input').press('Enter'); await wrong.waitFor(); await once(c.connectCodeWrong);
   await field.locator('input').fill('654321'); await wrong.waitFor({state: 'detached'});
-  assert.equal(await panel.locator('> p[role=alert]').count(), 0, 'typing clears both');
   await field.locator('input').press('Enter');
-  await panel.locator('> p[role=alert]').filter({hasText: c.actionProofUnavailable}).waitFor();
+  await panel.locator('.form-message').filter({hasText: c.actionProofUnavailable}).waitFor();
   assert.equal(await wrong.count(), 0, 'no answer is not a refusal');
   await page.close();
+});
+
+for (const locale of ['en', 'es'] as const) test(`${locale}: an identity check that finds the session over says so in red, and the page goes to Sign in`, async () => {
+  const words = locale === 'en' ? 'Your session has ended.' : 'Tu sesión ha terminado.';
+  for (const windowed of [false, true]) {
+    const {page, c, cloud, ask, del, dialog, sent} = await open({locale, fresh: null, methods: ['passkey']});
+    let release!: () => void; const ended = new Promise<void>(resolve => {release = resolve;});
+    if (windowed) await ask(1); else await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
+    const place = windowed ? dialog : page.locator('.action-proof');
+    if (!windowed) await place.getByRole('button', {name: c.actionProofPasskey, exact: true}).waitFor();
+    cloud.ended = ended;
+    await (windowed ? del : place.getByRole('button', {name: c.actionProofPasskey, exact: true})).click();
+    await place.locator('.form-message').getByText(words, {exact: true}).waitFor();
+    release();
+    await page.waitForURL('**/login');
+    assert.deepEqual([await dialog.count(), sent()], [0, []]);
+    await page.close();
+  }
 });
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: the name of the code box is whole at 320 px and at twice the text size`, async () => {

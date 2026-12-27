@@ -59,3 +59,9 @@ test('status loading keeps screen errors inside its returned promise',async()=>{
  assert.ok(module);const c=new module.AccountActionProofController(()=>{throw Error('screen failed');});c.account('owner');let work:Promise<void>|undefined;
  assert.doesNotThrow(()=>{work=c.load();});await assert.rejects(work!,/screen failed/);
 });
+test('an answer that the session has ended has the session checked, another refusal does not',async()=>{
+ assert.ok(module);const replies:[number,string][]=[[403,'proof_required'],[503,'temporarily_unavailable'],[401,'session_expired'],[401,'session_expired'],[401,'session_expired']];let checks=0;
+ const c=new module.AccountActionProofController(()=>{},async()=>{const [status,code]=replies.shift()!;return {ok:false,status,code,retryAfterMs:0};},()=>{checks++;});c.account('owner');
+ for(const [ask,wanted] of [[()=>c.load(),0],[()=>c.load(),0],[()=>c.load(),1],[()=>c.email(),2],[()=>{c.code='123456';return c.verify('app');},3]] as const){await ask();assert.equal(checks,wanted);}
+ assert.equal(c.error,'pairSession');
+});

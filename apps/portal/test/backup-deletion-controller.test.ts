@@ -187,8 +187,12 @@ test('a backup missing from part of a list settles nothing, one shown as Deletin
     ask(0, 2); const {points: before} = b.deletion!;
     next(list); assert.equal(await b.orderDeletion(), undefined);
     assert.deepEqual([b.deletion?.error, b.deletion?.blocked, b.deletion?.ids, b.deletion?.points], [error, blocked, [id(0), id(2)], before]);
+    assert.deepEqual(b.deletion?.held?.map(p => p.id), blocked && [], 'no backup in the part says that it is in use');
     b.closeDeletion(); assert.deepEqual([b.selecting, [...b.ticked]], [false, []], 'closing the window ends the selection');
   }
+  const named = await open(t, points(3), [refused(409, 'backup_in_use')]);
+  named.ask(0, 2); named.next(part(point(0, {protection: 'recovery'}), point(1, {protection: 'recovery'}))); await named.b.orderDeletion();
+  assert.deepEqual([named.b.deletion?.blocked, named.b.deletion?.held?.map(p => p.id)], [true, [id(0)]], 'one of the part that was asked is named');
   const {b, next} = await open(t, points(3));
   b.startSelecting(); b.tick(id(0)); next(part(point(-1), point(0))); await b.reread();
   assert.deepEqual([b.selecting, [...b.ticked]], [false, []]);
@@ -212,7 +216,7 @@ test('a backup that went into use is dropped, and the window asks again with the
   next([point(-1), point(0, {protection: 'recovery'}), point(1), point(2), point(3)]);
   assert.equal(await b.orderDeletion(), undefined);
   assert.equal(b.deletion?.error, 'snapshotRecoveryHold');
-  assert.deepEqual(b.deletion?.ids, [id(1), id(3)]);
+  assert.deepEqual([b.deletion?.held?.map(p => p.id), b.deletion?.ids], [[id(0)], [id(1), id(3)]]);
   assert.equal(deletionOutcome(b.deletion!).count, 2);
   assert.deepEqual([...b.ticked], [id(1), id(3)]);
   assert.deepEqual(shown(b), [id(-1), id(0), id(1), id(2), id(3)], 'nothing was deleted');
@@ -225,7 +229,7 @@ test('when the only ticked backup went into use, there is nothing left to press'
   ask(0);
   next([point(0, {protection: 'recovery'}), point(1)]);
   await b.orderDeletion();
-  assert.deepEqual([b.deletion?.error, b.deletion?.blocked, b.deletion?.ids], ['snapshotRecoveryHold', true, [id(0)]]);
+  assert.deepEqual([b.deletion?.error, b.deletion?.blocked, b.deletion?.ids, b.deletion?.held?.map(p => p.id)], ['snapshotRecoveryHold', true, [id(0)], [id(0)]]);
   assert.equal(await b.orderDeletion(), undefined);
   assert.equal(orders().length, 1);
 });

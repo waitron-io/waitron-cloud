@@ -77,7 +77,7 @@ export class BackupController {
   const venueId=this.venueId,generation=this.#generation;
   if(!asked||asked!==this.deletion||!venueId||asked.blocked)return;
   if(this.waiting){asked.error='limited';this.#changed();return;}
-  asked.error=undefined;
+  asked.error=asked.held=undefined;
   const result=await this.#request<void>('/backups/delete',{venueId,pointIds:asked.ids});
   if(generation!==this.#generation)return;
   if(result.ok)return this.#deleted(asked);
@@ -91,6 +91,7 @@ export class BackupController {
   if((inUse||!known)&&await this.reread()&&this.page){
    const {points,nextCursor}=this.page,whole=nextCursor===null;
    if(inUse){
+    asked.held=points.filter(p=>asked.ids.includes(p.id)&&p.protection==='recovery');
     const left=whole?asked.ids.filter(id=>this.ticked.has(id)):[];
     if(left.length)Object.assign(asked,{ids:left,points});else asked.blocked=true;
    }else if(asked.ids.every(id=>{const p=points.find(p=>p.id===id);return p?p.deleting:whole;}))return this.#deleted(asked);

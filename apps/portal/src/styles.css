@@ -328,6 +328,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list .deadline { display: block; font-size: .875rem; font-weight: 400; margin-block-start: .25rem; }
 .backup-list .action-proof { padding-block: 1rem .5rem; }
 .backup-list .action-proof h3, .backup-list .backup-file > p { margin-block-start: 0; }
+wt-delete-dialog > p { margin: 0 0 var(--wt-space-3); }
 .backup-list dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
 .backup-list dd { margin: 0; text-align: end; font-weight: 700; }
 @media (max-width: 40rem) {

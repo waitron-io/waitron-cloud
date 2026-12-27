@@ -75,7 +75,7 @@ test('email verification continues the Add request once', async () => {
     assert.ok(code);
     await input.fill(code === '000000' ? '111111' : '000000');
     await input.press('Enter');
-    await page.locator('.action-proof [role=alert]').waitFor();
+    await page.locator('.action-proof wt-input[name=actionProofCode]').getByText(translations.en.connectCodeWrong, {exact: true}).waitFor();
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1', [id])).rows[0].count, '0');
     await page.getByRole('button', {name: 'Email a code', exact: true}).waitFor();
     await input.fill(code);

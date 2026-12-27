@@ -8,12 +8,12 @@ export class AccountActionProofController{
   notice:keyof Copy|undefined;
   /** Cloud's last refusal was of the proof itself, so the emailed code may be dead. */
   refused=false;
-  #reading:Promise<void>|undefined;#account:string|undefined;#generation=0;#changed:()=>void;#request:Request;#retryUntil=0;
-  constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
+  #reading:Promise<void>|undefined;#account:string|undefined;#generation=0;#changed:()=>void;#request:Request;#checkSession:()=>void;#retryUntil=0;
+  constructor(changed:()=>void,request:Request=accountRequest,checkSession:()=>void=()=>{}){this.#changed=changed;this.#request=request;this.#checkSession=checkSession;}
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
   fence(){this.#generation++;this.#reading=undefined;this.status=undefined;this.challengeToken=undefined;this.code='';this.pending=false;this.loaded=false;this.error=this.notice=undefined;this.refused=false;}
   account(account:string|undefined){if(account===this.#account)return;this.#account=account;this.fence();}
-  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':r.status===401?'pairSession':'actionProofUnavailable';}
+  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':r.status===401?'pairSession':'actionProofUnavailable';if(r.status===401)this.#checkSession();}
   async load(){
     if(!this.#account||this.pending||this.waiting)return;
     const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.#changed();

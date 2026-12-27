@@ -342,7 +342,7 @@ const enBase = {
   diagnosticHelp:"Download a redacted report of this venue’s current Cloud status to share when troubleshooting.",
   diagnosticUnavailable:"The diagnostic report is temporarily unavailable. Retry or refresh the status.",
 
-  snapshotHistory:'Backups',noVerifiedFile:'No verified backup',backupFrom:'backup from',showMore:'Show more',fileDeleting:'Deleting',deleteFiles:'Delete',deleteAsk:'Delete {count} backups?',deleteAskOne:'Delete the backup from {time}?',deleteForGood:'This can’t be undone.',newestLeft:'This deletes the newest verified backup. The newest one left will be from {time}.',noneLeft:'No verified backup will be left in Waitron Cloud.',deleteCode:'App code or recovery code',deleteNotOwner:'This account cannot delete this restaurant’s backups.',practiceFiles:'Preparation backups',saveFile:'Download',continuousCopy:'Continuous copy',copyUnset:'Not configured',copyStarting:'Setting up',copyUnknown:'Time unavailable',cutoff:'Sales and changes made after {time} are not in this backup.',fileFailed:'Failed',filePending:'Pending', noBackups:'There are no backups of this restaurant.',noFile:'No backups',
+  snapshotHistory:'Backups',noVerifiedFile:'No verified backup',backupFrom:'backup from',showMore:'Show more',fileDeleting:'Deleting',deleteFiles:'Delete',deleteAsk:'Delete {count} backups?',deleteAskOne:'Delete the backup from {time}?',deleteForGood:'This can’t be undone.',newestLeft:'This deletes the newest verified backup. The newest one left will be from {time}.',noneLeft:'No verified backup will be left in Waitron Cloud.',heldOne:'The backup from {time} is protected by an active recovery.',heldMany:'{count} backups are protected by an active recovery.',heldSome:'A selected backup is protected by an active recovery.',deleteCode:'App code or recovery code',deleteNotOwner:'This account cannot delete this restaurant’s backups.',practiceFiles:'Preparation backups',saveFile:'Download',continuousCopy:'Continuous copy',copyUnset:'Not configured',copyStarting:'Setting up',copyUnknown:'Time unavailable',cutoff:'Sales and changes made after {time} are not in this backup.',fileFailed:'Failed',filePending:'Pending', noBackups:'There are no backups of this restaurant.',noFile:'No backups',
   snapshotDownloadProof:'Verify it’s you before downloading.',
   snapshotMasterKey:'Find this master key in your recovery pack.', snapshotRestoreKeyUnavailable:'This backup has no usable restore key.',
   snapshotDatabaseStorageUnavailable:"This browser can't save the database. If you are using a private/incognito browser window then try again with a normal window. Alternatively, try another browser.",
@@ -416,7 +416,7 @@ const enBase = {
   pairOtherBusiness:'This venue belongs to a different business.',
   pairVenueLive:'This venue is already live.',
   pairPermission:'You cannot approve this request with this account and business. Check your account or start again from Waitron.',
-  pairSession:'Your session has ended. Sign in again to continue.', pairUncertain:'We could not confirm the approval.',
+  pairSession:'Your session has ended.', pairUncertain:'We could not confirm the approval.',
   pairRestart:'Then start Connect again on your box.',
   pairNoBusinesses:'This account has no businesses that you can connect venues to.', pairLoading:'Loading your businesses…',
 
@@ -827,7 +827,7 @@ const esBase: typeof enBase = {
   diagnosticHelp:"Descarga un informe sin datos sensibles sobre el estado actual de Cloud de este local para compartirlo al investigar un problema.",
   diagnosticUnavailable:"El informe de diagnóstico no está disponible temporalmente. Reinténtalo o actualiza el estado.",
 
-  snapshotHistory:'Copias de seguridad',noVerifiedFile:'No hay ninguna copia verificada',backupFrom:'copia del',showMore:'Mostrar más',fileDeleting:'Eliminando',deleteFiles:'Eliminar',deleteAsk:'¿Eliminar {count} copias de seguridad?',deleteAskOne:'¿Eliminar la copia del {time}?',deleteForGood:'Esta acción no se puede deshacer.',newestLeft:'Se eliminará la copia verificada más reciente. La más reciente que quedará es la del {time}.',noneLeft:'No quedará ninguna copia verificada en Waitron Cloud.',deleteCode:'Código de la app o de recuperación',deleteNotOwner:'Esta cuenta no puede eliminar copias de este restaurante.',practiceFiles:'Copias de preparación',saveFile:'Descargar',continuousCopy:'Copia continua',copyUnset:'Sin configurar',copyStarting:'Configurando',copyUnknown:'Hora no disponible',cutoff:'Las ventas y los cambios posteriores al {time} no están en esta copia.',fileFailed:'Fallida',filePending:'Pendiente', noBackups:'No hay copias de seguridad de este restaurante.',noFile:'No hay copias de seguridad',
+  snapshotHistory:'Copias de seguridad',noVerifiedFile:'No hay ninguna copia verificada',backupFrom:'copia del',showMore:'Mostrar más',fileDeleting:'Eliminando',deleteFiles:'Eliminar',deleteAsk:'¿Eliminar {count} copias de seguridad?',deleteAskOne:'¿Eliminar la copia del {time}?',deleteForGood:'Esta acción no se puede deshacer.',newestLeft:'Se eliminará la copia verificada más reciente. La más reciente que quedará es la del {time}.',noneLeft:'No quedará ninguna copia verificada en Waitron Cloud.',heldOne:'La copia del {time} está protegida por una recuperación activa.',heldMany:'{count} copias están protegidas por una recuperación activa.',heldSome:'Una de las copias seleccionadas está protegida por una recuperación activa.',deleteCode:'Código de la app o de recuperación',deleteNotOwner:'Esta cuenta no puede eliminar copias de este restaurante.',practiceFiles:'Copias de preparación',saveFile:'Descargar',continuousCopy:'Copia continua',copyUnset:'Sin configurar',copyStarting:'Configurando',copyUnknown:'Hora no disponible',cutoff:'Las ventas y los cambios posteriores al {time} no están en esta copia.',fileFailed:'Fallida',filePending:'Pendiente', noBackups:'No hay copias de seguridad de este restaurante.',noFile:'No hay copias de seguridad',
   snapshotDownloadProof:'Verifica que eres tú antes de descargar.',
   snapshotMasterKey:'Busca esta clave maestra en tu paquete de recuperación.', snapshotRestoreKeyUnavailable:'Esta copia no tiene una clave de restauración válida.',
   snapshotDatabaseStorageUnavailable:'Este navegador no puede guardar la base de datos. Si usas una ventana privada o de incógnito, inténtalo de nuevo en una ventana normal. También puedes usar otro navegador.',
@@ -901,7 +901,7 @@ const esBase: typeof enBase = {
   pairOtherBusiness:'Este local pertenece a otro negocio.',
   pairVenueLive:'Este local ya está en vivo.',
   pairPermission:'No puedes aprobar esta solicitud con esta cuenta y este negocio. Comprueba tu cuenta o empieza de nuevo desde Waitron.',
-  pairSession:'Tu sesión ha terminado. Inicia sesión de nuevo para continuar.', pairUncertain:'No hemos podido confirmar la aprobación.',
+  pairSession:'Tu sesión ha terminado.', pairUncertain:'No hemos podido confirmar la aprobación.',
   pairRestart:'Después, vuelve a iniciar la conexión en tu servidor.',
   pairNoBusinesses:'Esta cuenta no tiene negocios para los que puedas conectar locales.', pairLoading:'Cargando tus negocios…',
 

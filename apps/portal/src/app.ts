@@ -139,7 +139,7 @@ export class PortalApp {
         if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
       }
       this.draw();
-    },this.#request);
+    },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
     this.passkeyFirst = this.passkeys.preferred;

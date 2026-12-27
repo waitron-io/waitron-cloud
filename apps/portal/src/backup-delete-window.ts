@@ -67,6 +67,8 @@ export async function deleteBackups(app:PortalApp){
  await app.root.querySelector('wt-delete-dialog')?.updateComplete;
  if(takesCode(app,asked))await focusControl(app.root,codeField);
  else confirmButton(app)?.focus();
+ // Not before: the shared window moves the keyboard to Cancel when Delete is off as sending ends.
+ if(asked.codeError==='factorCodeRequired'){asked.codeMissing=true;app.draw();}
 }
 
 export function deleteWindow(app:PortalApp){
@@ -75,20 +77,21 @@ export function deleteWindow(app:PortalApp){
  const {count,only,newest}=deletionOutcome(asked);
  const captures=formatCaptureTimes(asked.points.map(point=>point.capturedAt),app.locale);
  const time=(point:BackupPointView)=>formatSentenceMinute(point.capturedAt,app.locale)
-  +captures[asked.points.indexOf(point)]!.slice(formatDateTime(point.capturedAt,app.locale).length);
+  +captures[asked.points.findIndex(p=>p.id===point.id)]!.slice(formatDateTime(point.capturedAt,app.locale).length);
  const unenrolled=asked.error==='pairEnrollment'||!!p.status?.methods.every(m=>m==='email');
- const paragraphs=newest?[newest.left?c.newestLeft.replace('{time}',time(newest.left)):c.noneLeft]:[];
- return html`<wt-delete-dialog open .impact=${impact} .submitting=${!!asked.sending} .closeOnly=${!!asked.blocked} .confirmDisabled=${unenrolled}
+ const off=unenrolled||!!asked.blocked,held=asked.held??[];
+ const inUse=held.length===1?c.heldOne.replace('{time}',time(held[0]!)):held.length?c.heldMany.replace('{count}',String(held.length)):c.heldSome;
+ const paragraphs=newest&&!off?[newest.left?c.newestLeft.replace('{time}',time(newest.left)):c.noneLeft]:[];
+ return html`<wt-delete-dialog open .impact=${impact} .submitting=${!!asked.sending} .confirmDisabled=${off||!!asked.codeMissing}
    .copy=${{heading:only?c.deleteAskOne.replace('{time}',time(only)):c.deleteAsk.replace('{count}',String(count)),
     cancel:c.billingBackupCancel,confirm:c.deleteFiles,retry:c.retry,loading:c.wait,refusals:'',ends:'',refusal:()=>'',
-    summary:()=>({sentence:'',paragraphs,ends:[],irreversible:c.deleteForGood})}}
-   .actionError=${unenrolled?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:''}
+    summary:()=>({sentence:'',paragraphs,ends:[],irreversible:off?'':c.deleteForGood})}}
+   .actionError=${unenrolled?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?asked.error==='snapshotRecoveryHold'?inUse:c[asked.error]:''}
    @wt-close=${()=>{p.fence();b.closeDeletion();}} @wt-delete-confirm=${()=>void deleteBackups(app)}>
-   ${asked.blocked?html`<p slot="blocked-detail" role="alert">${c.snapshotRecoveryHold}</p>`:nothing}
    ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
    ${takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
     .autocomplete=${'one-time-code'} .disabled=${!!asked.sending}
-    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;app.draw();}}
+    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,confirmButton(app))}></wt-input>`:nothing}
   </wt-delete-dialog>`;
 }

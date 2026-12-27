@@ -12,9 +12,13 @@ export interface BackupDeletion {
  sending?:boolean;
  notice?:keyof Copy;
  codeError?:keyof Copy;
+ /** Delete stays off until the empty code box is filled. */
+ codeMissing?:boolean;
  passkeyFailed?:boolean;
  /** Cloud refused the order because a backup is in use, and the list leaves nothing that can be asked again. */
  blocked?:boolean;
+ /** The backups Cloud last refused as in use, as far as the list read again shows them. */
+ held?:BackupPointView[];
 }
 export const canTick=(p:BackupPointView)=>!p.deleting&&p.protection!=='recovery';
 export function deletionOutcome({ids,points}:BackupDeletion){
