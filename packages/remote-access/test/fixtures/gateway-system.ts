@@ -14,7 +14,13 @@ if(command==='wg'){
  if(!args.includes('-c')){
   assert.ok(args.includes('-db'));
   const socket=/stats socket (\S+) mode 600 level operator/.exec(config)?.[1];
-  if(socket){
+  if(socket&&config.includes('backend guest_limits\n')){
+   const server=createServer(s=>s.once('data',bytes=>{
+    assert.equal(bytes.toString(),'show table guest_limits\n');
+    s.end('0x1: key=burst use=0 conn_cnt=7 conn_cur=0\n');
+   }));
+   await new Promise<void>(resolve=>server.listen(socket,resolve));await chmod(socket,0o600);
+  }else if(socket){
    const processId=basename(socket,'.sock'),prepared=join(process.env.GATEWAY_TRAFFIC_STATE_DIRECTORY!,processId,'journal','prepared.json');
    let saved;try{saved=JSON.parse(await readFile(prepared,'utf8'));}catch{}
    await appendFile(join(root,'children'),JSON.stringify({pid:process.pid,processId,prepared:!!saved?.start,args,at:Date.now()})+'\n');

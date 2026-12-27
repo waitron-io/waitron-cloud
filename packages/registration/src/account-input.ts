@@ -246,14 +246,19 @@ export function validAutomaticNotice(message:AccountNotification):message is Aut
 }
 export function validGatewayLimit(limit:unknown){
  return (limit===undefined||typeof limit==='string'&&(
-   ['menus','ordering','checks'].includes(limit)||/^orders-[1-9]\d*$/.test(limit)&&Number.isSafeInteger(Number(limit.slice(7)))));
+   ['menus','ordering','checks'].includes(limit)||/^(orders|open|burst|early)-[1-9]\d*$/.test(limit)&&Number.isSafeInteger(Number(limit.split('-')[1]))));
 }
-interface GatewayNotice extends AccountNotification {accountId:string;event:'gateway_full';limit?:string;venueId:string;venueName:string|null;at:string}
+type GatewayNotice=AccountNotification & {accountId:string;event:'gateway_full';at:string} &
+ ({limit?:string;venueId:string;venueName:string|null}|{limit:string;cell:string});
 export function validGatewayNotice(message:AccountNotification):message is GatewayNotice{
- const {accountId,event,venueId,venueName,at,limit}=message as GatewayNotice;
+ const notice=message as GatewayNotice;
+ const {accountId,event,at,limit}=notice;
+ const connection=typeof limit==='string'&&/^(open|burst|early)-/.test(limit);
  return event==='gateway_full'&&validGatewayLimit(limit)
-  &&typeof accountId==='string'&&noticeId.test(accountId)&&typeof venueId==='string'&&noticeId.test(venueId)
-  &&(venueName===null||typeof venueName==='string'&&venueName.length<=320)
+  &&typeof accountId==='string'&&noticeId.test(accountId)
+  &&('cell' in notice?connection&&typeof notice.cell==='string'&&noticeId.test(notice.cell)
+   :!connection&&typeof notice.venueId==='string'&&noticeId.test(notice.venueId)
+    &&(notice.venueName===null||typeof notice.venueName==='string'&&notice.venueName.length<=320))
   &&typeof at==='string'&&Number.isFinite(Date.parse(at))&&new Date(at).toISOString()===at;
 }
 export type OperatorWarning=GatewayNotice|AutomaticNotice|BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;

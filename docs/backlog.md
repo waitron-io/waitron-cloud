@@ -143,9 +143,10 @@ Guests who share an address on Wi-Fi or a mobile network share both limits acros
 The [two-proxy check](../packages/remote-access/test/fixtures/one-address-haproxy.ts) fills two places locally and checks the guest retry card and order retries.
 The [operator check](../packages/account-http/test/limit-notices.test.ts) checks the first refusal per gateway and UTC day for each of five limits, including [four request rates](superpowers/plans/2026-12-27-d792-warnings.md).
 The unmetered gateway logs exit codes and signals outside planned stops and replacements. During replacement it still reports a proxy killed by SIGKILL.
-The operator sees only the first restaurant and refusal time for each limit each UTC day, without a total or separate messages for other restaurants.
+For those five limits the operator sees only the first restaurant and refusal time each UTC day, without a total or separate messages for other restaurants.
+The [socket check](../packages/remote-access/test/traffic-socket.test.ts) warns at 320 of 400 guest connections. The two-proxy check uses smaller limits. The operator check covers separate daily messages for open connections, connection starts and occupancy, without a restaurant name. A sample can miss a short peak or connections on a retiring proxy.
 Keep the warnings working when outside staff access is enabled. Today only the guest-only gateway sends them.
-[Protection for tills, memory under full load, early warning, connection limits, address tables and the 240 sends per minute](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
+[Protection for tills, memory under full load, staff connection limits, address tables and the 240 sends per minute](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway

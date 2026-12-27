@@ -215,7 +215,19 @@ ${link.href}`};
   }
   if(kind==='operator_notice'){
     if(validGatewayNotice(message)){
-      const time=mailDateTime(message.at,locale),venue=venueLabel(message);
+      const time=mailDateTime(message.at,locale);
+      if('cell' in message){
+        const [kind,count]=message.limit.split('-'),es=locale==='es';
+        const gateway=(es?'Pasarela ':'Gateway ')+message.cell+' · '+time;
+        if(kind==='early')return es
+          ?{subject:'Waitron Cloud: pasarela casi llena',text:count+' de 400 conexiones de clientes en uso.\n'+gateway}
+          :{subject:'Waitron Cloud: gateway nearly full',text:count+' of 400 guest connections in use.\n'+gateway};
+        const open=kind==='open';
+        return es
+          ?{subject:'Waitron Cloud: conexiones rechazadas',text:count+(count==='1'?' rechazo':' rechazos')+' en la primera muestra del día UTC por superar el límite por dirección de '+(open?'200 conexiones abiertas.':'400 conexiones nuevas en 10 segundos.')+'\n'+gateway}
+          :{subject:'Waitron Cloud: connections refused',text:count+(count==='1'?' refusal':' refusals')+' in the first affected sample of the UTC day above the per-address limit of '+(open?'200 open connections.':'400 new connections in 10 seconds.')+'\n'+gateway};
+      }
+      const venue=venueLabel(message);
       if(message.limit){
         const {limit}=message;
         const [name,rate]=locale==='es'

@@ -36,6 +36,8 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.equal(warn.mock.callCount(),1);
  assert.ok(warn.mock.calls[0]!.arguments.join(' ').includes('connections'));
  assert.deepEqual(await notices(),[]);
+ assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z/open-4'),204);
+ assert.deepEqual(warn.mock.calls[1]!.arguments.slice(1),['open-4',cell,'2026-12-26T23:59:59.000Z']);
  const fail=t.mock.method(db.outbox,'enqueue',async()=>{throw Error('mail unavailable');});
  assert.equal(await report(),503);fail.mock.restore();
  assert.deepEqual(await Promise.all([report(),report()]),[204,204]);
@@ -58,10 +60,29 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.equal(await report(second,'2026-12-28T00:00:00.000Z/checks'),204);
  const rates=(await notices()).flatMap(m=>'limit' in m&&'venueId' in m?[[m.limit,m.venueId]]:[]);
  assert.deepEqual(rates,[['orders-72',venueId],['checks',venueId],['menus',venueId],['ordering',venueId],['checks',other.venueId]]);
+ for(const bad of ['open-0','burst-1.5','early','early-02','open-9007199254740992'])assert.equal(await report(route,at+'/'+bad),404);
+ assert.equal(await refused(route,at+'/open-3'),404);
+ assert.equal(await report(route.replace(cell,randomUUID()),at+'/open-3'),404);
+ for(const limit of ['open-3','burst-4','early-321']){
+  assert.deepEqual(await Promise.all([report(route,at+'/'+limit),report(second,at+'/'+limit)]),[204,204]);
+ }
+ assert.equal(await report(route,at+'/open-8'),204);
+ await db.pool.query("UPDATE account_alert_preferences SET locale='en' WHERE account_id=$1",[owner.accountId]);
+ for(const limit of ['open-1','burst-2','early-320'])assert.equal(await report(route,'2026-12-28T00:00:00.000Z/'+limit),204);
+ const warnings=(await notices()).slice(7);
+ assert.deepEqual(warnings.map(m=>'limit' in m?m.limit:null),['open-3','burst-4','early-321','open-1','burst-2','early-320']);
+ for(const m of warnings)assert.ok(!('venueId' in m)&&!('venueName' in m)&&m.email===email);
  const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
- for(let i=0;i<12&&await worker.runOnce();i++){}
+ for(let i=0;i<16&&await worker.runOnce();i++){}
  const inbox=process.env.MAILPIT_TEST_URL;
  const {messages}=await (await fetch(inbox+'/api/v1/messages')).json() as {messages:{ID:string;Subject:string;To:{Address:string}[]}[]};
+ const texts=await Promise.all(messages.filter(m=>m.To.some(to=>to.Address===email)).map(async m=>
+  ((await (await fetch(inbox+'/api/v1/message/'+m.ID)).json()) as {Text:string}).Text));
+ for(const pattern of [/3 rechazos.*200/,/4 rechazos.*400.*10 segundos/,/321 de 400/,/1 refusal.*200/,/2 refusals.*400.*10 seconds/,/320 of 400/]){
+  const warning=texts.find(text=>pattern.test(text));
+  assert.ok(warning,String(pattern));assert.doesNotMatch(warning,/Cafe Sun|example.test|127\.0\.0/);
+  assert.match(warning,/01:00|00:59/);
+ }
  const mail=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: visitors turned away');
  const order=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: collection order limit');
  assert.ok(order);

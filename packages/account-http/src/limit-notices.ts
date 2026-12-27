@@ -17,12 +17,13 @@ export function gatewayFull(pool:Pool,key:string,outbox:EmailOutbox,operator:str
   const recipient=operator&&await operatorNoticeRecipient(client,operator);
   const claim=await new AccountRateLimiter(pool,key).consume([{scope:'gateway-full',subject:cell+'/'+at.slice(0,10)+(limit?'/'+limit.split('-')[0]:''),limit:1,windowSeconds:2*86400}],client);
   if(!claim.allowed)return 204;
+  const connection=limit&&/^(open|burst|early)-/.test(limit);
   if(!operator||!recipient){
-   console.warn('Gateway limit without a verified operator',limit??'connections',cell,venueId,at);
+   console.warn('Gateway limit without a verified operator',limit??'connections',cell,...(connection?[]:[venueId]),at);
    return 204;
   }
   await outbox.enqueue(client,'operator_notice',{email:recipient.email,locale:recipient.locale??'en',
-   event:'gateway_full',limit,accountId:operator,venueId,venueName:placed.rows[0].display_name,at});
+   event:'gateway_full',limit,accountId:operator,at,...(connection?{cell}:{venueId,venueName:placed.rows[0].display_name})});
   return 204;
  });
 }
