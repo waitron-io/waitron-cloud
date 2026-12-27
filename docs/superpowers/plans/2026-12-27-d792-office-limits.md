@@ -4,7 +4,7 @@
 
 `rg` for `GATEWAY_COLLECTION_LIMIT`, `maxconn`, `startCloudTlsListener` and `operator_notice` found Cloud’s counters (`public-gate.ts:129–208`, `config.ts:64–86`) and Waitron’s outside listener (`cloud-remote.ts:265–300`). Extend both. Reuse D791 (#1789) delivery. Hourly batches would repeat warnings.
 
-- **Current design** · Waitron `DESIGN.md:4471–4492`, collection frames b1, b2, c1, c2 and online ordering §5, approved 22 December. Keep today’s layouts. Get approval for a new busy page before building.
+- **Current design** · Waitron `DESIGN.md:4471–4492`, collection frames b1, b2, c1, c2 and online ordering §5, approved 22 December. Keep today’s layouts. Reuse the guest retry card. Lane P checks the words and pictures in both languages before switch-on (watcher, 27 December 06:15).
 - **Pieces used** · Keep `formMessage` and buttons (`main.ts:775–781`, `login-screen.ts:1179`) and Cloud page refusals (`public-gate.ts:74`). Lane P checks changed words.
 
 ## 1. Cloud · Let 60 colleagues order
