@@ -42,7 +42,7 @@ endpoint, but on Amazon at the region's own address for them, such as
 
 For a customer-shaped local rehearsal, run both the account server and
 `packages/backups/src/worker-cli.ts` with `NODE_ENV=production` and the existing
-local storage and verifier settings. Keep the engineer plan settings unset.
+local storage settings and [private verifier disk](backup-verifier-containment.md#prepare-a-customer-worker). Keep the engineer plan settings unset.
 The rehearsal provisions a real venue through `BackupCatalogue.provision` with
 customer snapshot mode enabled.
 A preparation venue uses a signed `test` lease and a `preproduction` archive.
@@ -293,11 +293,9 @@ Before you switch on Cloud backups for a venue:
    so the operator's account must use [that address](production-email-implementation.md#what-the-live-step-needs).
    If that account loses its second sign-in step, email cannot restore access, so save its recovery codes
    first.
-3. Give the checker private disk space: create the disk as in
-   [this section](backup-verifier-containment.md#use-a-private-disk-for-the-venue-level-trial) and set
-   `CLOUD_VERIFIER_SCRATCH_VOLUME` on the backup worker. The default 256 MB of memory for working files
-   cannot check compressed backups, which Waitron has made since #4204. The rest of that section is for
-   the test Cloud: its worker checks test venues only.
+3. [Prepare a private disk](backup-verifier-containment.md#prepare-a-customer-worker)
+   for each worker. In production the worker needs both `CLOUD_VERIFIER_SCRATCH_VOLUME`
+   and an absolute `CLOUD_BACKUP_STAGE_ROOT` before it takes jobs.
 4. [Switch to the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
    from the release the venue's box runs. This makes snapshots available, so wait until the
    [release gates](test-cloud.md#release-driver-handoff) have passed.

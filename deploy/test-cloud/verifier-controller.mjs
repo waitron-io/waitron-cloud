@@ -46,7 +46,7 @@ async function clearScratchDirectory(path){
   }else await unlink(entry);
  }
 }
-export async function openVerifierController({directory,owner,image,scratchVolume}){
+export async function openVerifierController({directory,owner,image,scratchVolume,minimumScratchMiB}){
  if(!imagePattern.test(image??'')||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(owner??''))throw Error('test_cloud.verifier_configuration');
  const scratch=scratchVolume===undefined?undefined:await scratchDirectory(scratchVolume,owner);
  await mkdir(directory,{recursive:true,mode:0o700});const info=await lstat(directory);
@@ -128,6 +128,11 @@ export async function openVerifierController({directory,owner,image,scratchVolum
   const id=await discover(state);if(id)await remove(id,state.request);else if(state.version===2)throw Error('test_cloud.verifier_ownership');else await rm(child);
  }
  await reclaim();
+ if(minimumScratchMiB!==undefined){
+  if(!scratch)throw Error('backup.private_volume_required');
+  const {bavail,bsize}=await statfs(scratch);
+  if(bavail*bsize<minimumScratchMiB*1024**2)throw Error('backup.insufficient_scratch');
+ }
  return {scope:saved.scope,scratchVolume,reclaim,remove,async create(args,supplied){
   let state;
   if(supplied!==undefined){

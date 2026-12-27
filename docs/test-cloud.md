@@ -2708,3 +2708,22 @@ reply, interrupts reporting after the effect and reopens the workload before
 reconciling. The worker/store tests additionally retain unknown completion and
 replay an identical serialized C39-shaped fact with its original timestamp and notice; C39's producer
 is not connected by this demo.
+
+## Check a small compressed backup
+
+Use the local Cloud image, Waitron image and revision from the exit download
+rehearsal above. Set the local sign-in policy from [Authenticator app](authenticator-app.md).
+Use the [private disk commands](backup-verifier-containment.md#use-a-private-disk-for-the-venue-level-trial)
+twice with different names and paths. Keep the example owner label for both.
+Set `TEST_CLOUD_SMALL_VERIFIER_VOLUME` to the 1 GiB volume and
+`TEST_CLOUD_EXIT_VERIFIER_VOLUME` to the 16 GiB volume. Set
+`TEST_CLOUD_EXIT_STAGE` to a separate private 5 GiB download directory.
+
+```sh
+node --test --test-name-pattern='ordinary worker checks' scripts/test-cloud-paid-verification.test.mjs
+```
+
+Look for one pass with no skips. The production command must refuse the small
+disk and start with the larger one. The trial then runs the same command on a
+paired test backup. It expects a resource limit with 256 MiB of temporary
+memory and a verified copy on disk. It makes no exit download.
