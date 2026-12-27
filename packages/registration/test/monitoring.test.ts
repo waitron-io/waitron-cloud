@@ -749,3 +749,9 @@ test('live box still closes the preparation snapshot warning on going live',asyn
  await scan();assert.deepEqual(await kinds(),['snapshot_stale']);
  await liveBox(30);await scan();assert.deepEqual(await kinds(),[]);
 });
+test('live box revoked before the scan opens no incident',async()=>{
+ await liveBox(7201);
+ await db.pool.query('UPDATE installations SET revoked_at=now()');
+ await scan();
+ assert.deepEqual(await kinds(),[]);
+});

@@ -246,6 +246,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    and rehearsing locally; the paging, outside-machine and Anthropic accounts, and any spending, need a
    separate go-ahead. The [silent box warning](local-monitoring.md#when-a-box-stops-calling-cloud)
    stays off pending owner review of both emails, timing and who receives them.
+   Before activation, settle shared Cloud outages, old silences and history retention,
+   measure repeated scans at the intended scale and connect both workers to the switch.
    The local build pages nobody. Open: Waitron's "can trade" check and updater holding a
    version, the triage agent, hosted measurements and targets, live status publication, accounts,
    suppliers and drills. [Detail](backlog/service-monitoring.md#alerting-paging-and-the-status-page).
