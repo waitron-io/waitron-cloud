@@ -9,12 +9,12 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  if(!r.requestId||app.link.invalid)return html`<p>${c.recoveryMissing}</p>`;
  if(app.session.state.kind!=='authenticated')return html`<p role="status">${app.session.state.kind==='unavailable'?c.sessionUnavailable:c.checking}</p>${app.session.state.kind==='unavailable'?html`<wt-button .disabled=${!!app.waiting} @click=${()=>{void app.session.check();}}>${c.retry}</wt-button>`:nothing}`;
  const disabled=r.pending||!!app.waiting,op=r.view?.operation,replacement=r.view?.replacement,complete=replacement?.state==='complete',expired=!!r.view&&!complete&&Date.parse(op?.expiresAt??r.view.expiresAt)<=Date.now();
- const venues=[...new Map(installations.visible.filter(i=>i.canRevoke&&i.environment==='test').map(i=>[i.venueId,i])).values()];
- const choiceLabels=venueChoiceLabels(venues.map(i=>({venueId:i.venueId,venueName:i.overview?.venueName})),c.venueTitle);
- const selectionDisabled=disabled||installations.pending;
- const available=venues.some(i=>i.venueId===b.venueId);
  const accepted=r.view?.acceptedSource;
- const continuous=accepted==='snapshot'?undefined:b.page?.continuousRecovery,usingContinuous=r.source==='continuous';
+ const venues=[...new Map(installations.visible.filter(i=>i.canRevoke&&(i.environment==='test'||accepted!=='continuous')).map(i=>[i.venueId,i])).values()];
+ const choiceLabels=venueChoiceLabels(venues.map(i=>({venueId:i.venueId,venueName:i.overview?.venueName})),c.recoveryRestaurant);
+ const selectionDisabled=disabled||installations.pending;
+ const available=venues.find(i=>i.venueId===b.venueId);
+ const continuous=accepted==='snapshot'||available?.environment!=='test'?undefined:b.page?.continuousRecovery,usingContinuous=r.source==='continuous';
  const snapshotAvailable=accepted!=='continuous'&&b.hasCheckedSnapshot;
  const check=r.snapshotCheck?.venueId===b.venueId?r.snapshotCheck?.status:undefined;
  const noCheckedSnapshots=!!b.page&&b.page.venueId===b.venueId&&accepted!=='continuous'&&!snapshotAvailable&&check!=='checked';
@@ -31,7 +31,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
       <label class="disclosure"><input type="checkbox" .checked=${r.stopped} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.stopped=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryStopped}</label>
       <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
       <wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${()=>{void app.approveRecovery();}}>${c.recoveryApprove}</wt-button>`;
- return html`<p>${c.recoveryIntro}</p><p>${c.recoveryLocal}</p>
+ return html`<p>${c.recoveryIntro}</p>
   ${!checkRow&&r.error&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
   <wt-input name="recoveryCode" .label=${c.pairCode} .value=${r.code} .error=${r.error==='pairCodeError'?c.pairCodeError:''} .required=${true} .disabled=${disabled||!!r.view} autocomplete="off" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.code=e.detail.value;if(r.error==='pairCodeError')r.error=undefined;app.draw();}}></wt-input>
   <wt-form-actions class="in-place" .error=${checkRefusal}><wt-button id="submit" .disabled=${disabled} @click=${()=>{void app.inspectRecovery();}}>${r.view?(r.error?c.recoveryCheckRequest:c.retry):c.pairInspect}</wt-button></wt-form-actions>
