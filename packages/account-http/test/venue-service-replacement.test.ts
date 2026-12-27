@@ -1,3 +1,4 @@
+import {verificationOutput,verifyPointFixture} from '../../backups/test/fixtures/verification.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,test} from 'node:test';
@@ -81,7 +82,8 @@ for(const source of ['snapshot','continuous'] as const)test(`venue ${source} rep
   const inspected=await json(await f.account('inspect'),200);assert.equal(inspected.operation.status,'restored');
   assert.equal(inspected.replacement.state,'awaiting_owner');assert.equal(inspected.replacement.publicKey,proposal.publicKey);
   assert.equal(inspected.replacement.source.kind,source);assert.deepEqual(await f.state(),before);
-  const closed=await json(await f.account('close'),200);assert.equal(closed.operation.status,'closed');assert.equal(closed.replacement.state,'awaiting_owner');
+  const closed=await json(await f.account('close'),200);assert.equal(closed.operation.status,'closed');assert.equal(closed.replacement,null);
+  assert.deepEqual(await json(await f.account('inspect'),200),closed);
   assert.deepEqual(f.objects,objects);
  }finally{await f.close();}
 });
@@ -161,5 +163,20 @@ test('reissue HTTP limits one recovery even when candidate keys and caller IP ch
    if(n<30)assert.equal((await json(response,200)).publicKey,candidate.publicKey);
    else assert.equal(response.status,429,await response.text());
   }
+ }finally{await f.close();}
+});
+
+for(const outcome of ['passed','failed'] as const)test(`Close reports closed after a second check ${outcome}`,async()=>{
+ const f=await fixture('snapshot');try{
+  await json(await f.machine('prepare'),200);
+  await verifyPointFixture(f.db.pool,f.catalogue,f.point.id,outcome==='passed'?undefined:async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
+  if(outcome==='passed')assert.equal((await json(await f.account('inspect'),200)).replacement.state,'awaiting_owner');
+  else await refused(await f.account('inspect'),410,'unavailable');
+  const closed=await json(await f.account('close'),200);
+  assert.equal(closed.operation.status,'closed');assert.equal(closed.replacement,null);
+  if(outcome==='passed'){
+   const next=machineTarget();await f.requests.machine('start',next.envelope('start'));
+   assert.equal((await f.requests.approve(next.id,next.code,f.session.token,f.session.csrfToken,f.input)).operationId,next.id);
+  }else await refused(await f.account('inspect'),410,'unavailable');
  }finally{await f.close();}
 });

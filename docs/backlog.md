@@ -165,7 +165,9 @@ sign-in and you used **Try again**, press Download again after confirming.
 Before enabling [recovery by code](superpowers/plans/2026-12-27-d793-live-recovery.md),
 release a compatible box and [configure storage, the verifier and recovery keys](authenticated-captures.md#enable-the-local-adapter).
 Set `NODE_ENV=production` on both the account server and the backup worker. The local browser test
-covers approval and reconnection after a lost reply. D795 checks the restore,
+covers approval and reconnection after a lost reply. In the [local account tests](../packages/account-http/test/venue-service-replacement.test.ts),
+you can reopen the link after the same backup passes again, close the recovery and
+approve another immediately. D795 checks the restore,
 sale, next backup and reconnection after expiry on a box.
 Deployment configuration and the joint restore
 rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the

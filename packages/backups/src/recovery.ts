@@ -192,12 +192,17 @@ async function offeredPoints(client:PoolClient,venueId:string,box:BackupVerifica
 export async function snapshotBinding(client:PoolClient,row:Record<string,unknown>,refusal='unverified'):Promise<V2Response>{
  if(row.source_kind==='continuous')return {};
  if(!row.verification_attempt_id||!row.verification_target)backupFail(refusal);
- const attempt=(await client.query(`SELECT a.request,a.request_digest,q.verification_id,q.current_verification,q.qualified_target_digest
-  FROM backup_point_qualification q JOIN backup_verification_attempts a ON a.id=q.verification_id
-  WHERE q.point_id=$1`,[row.point_id])).rows[0];
- if(!attempt||attempt.current_verification!=='verified'||attempt.verification_id!==row.verification_attempt_id)backupFail(refusal);
- const target=snapshotRecoveryTarget(attempt.request.target);
- if(attempt.qualified_target_digest!==target.digest||!takesCopyCheckedBy(snapshotRecoveryTarget(row.verification_target),target))backupFail(refusal);
+ // The box remembers the approved request digest. A later pass qualifies the copy without replacing that evidence.
+ const attempt=(await client.query(`SELECT a.request,a.request_digest,latest.request->'target' AS current_target
+  FROM backup_point_qualification q
+  JOIN backup_verification_attempts latest ON latest.id=q.verification_id
+  JOIN backup_verification_attempts a ON a.point_id=q.point_id AND a.id=$2
+  WHERE q.point_id=$1 AND q.current_verification='verified'
+   AND a.status='passed' AND a.admitted_at IS NOT NULL AND a.point_metadata=latest.point_metadata`,
+  [row.point_id,row.verification_attempt_id])).rows[0];
+ if(!attempt)backupFail(refusal);
+ const target=snapshotRecoveryTarget(attempt.request.target),box=snapshotRecoveryTarget(row.verification_target);
+ if(!takesCopyCheckedBy(box,target)||!takesCopyCheckedBy(box,snapshotRecoveryTarget(attempt.current_target)))backupFail(refusal);
  return {version:2,verification:{protocol:'backup-data-restore/v1',target,policyDigest:target.policyDigest,requestDigest:attempt.request_digest,archiveSha256:attempt.request.archive.sha256,archiveBytes:attempt.request.archive.bytes,pointId:row.point_id as string}};
 }
 /** Owner grants authorise data recovery; target reports never activate trading or change routing. */
@@ -573,11 +578,12 @@ export class BackupRecovery {
       await permission(client, session.accountId, first.venue_id,true);
       await lockVenue(client, first.venue_id,this.#customerSnapshotsOnly);
       await resolveSession(client, token, { csrfToken });
-      await client.query(
-        "UPDATE backup_recoveries SET status='closed' WHERE id=$1",
+      const closed = await client.query(
+        "UPDATE backup_recoveries SET status='closed' WHERE id=$1 RETURNING *",
         [id],
       );
       await resolveSession(client, token, { csrfToken, touch: false });
+      return view(closed.rows[0]);
     });
   }
 }

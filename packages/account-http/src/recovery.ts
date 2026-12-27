@@ -36,7 +36,10 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    // Older portal bundles validate the exact inspection reply.
    const inspectSources=action==='inspect'&&c.req.header('x-waitron-recovery-sources')==='1';
    const body=await readAccountBody(c.req.raw,['requestId','code',...(action==='approve'?['oldServerUnavailable','acceptDataLoss']:action==='replace'?['oldInstallationId','oldServerUnavailable','confirmReplacement']:[])],action==='approve'?['source','pointId','venueId']:inspectSources?['venueId']:[]),id=body.requestId!,code=body.code!;
-   const withReplacement=async(view:Awaited<ReturnType<typeof requests.inspect>>)=>({...view,replacement:view.operationId?await replacements.inspect(view.operationId,token,csrf):null});
+   const withReplacement=async(view:Awaited<ReturnType<typeof requests.inspect>>)=>{
+    const replacement=view.operationId?await replacements.inspect(view.operationId,token,csrf):null;
+    return {...view,replacement:view.operation?.status==='closed'&&replacement?.state==='awaiting_owner'?null:replacement};
+   };
    if(action==='approve'){
     const confirmation={oldServerUnavailable:body.oldServerUnavailable==='true',acceptDataLoss:body.acceptDataLoss==='true'};
     const selection=body.source==='continuous'&&body.venueId&&!body.pointId?{source:'continuous' as const,venueId:body.venueId,...confirmation}
@@ -53,7 +56,12 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    }
    if(action==='close'){
     if(!view.operationId)throw new AccountHttpError(409,'approval_required');
-    await recovery.close(token,csrf,view.operationId);return c.json(await withReplacement(await requests.inspect(id,code,token,csrf)));
+    const replacement=await replacements.inspect(view.operationId,token,csrf).catch(error=>{
+     if(error instanceof Error&&error.message==='backup.unavailable')return null;
+     throw error;
+    });
+    const operation=await recovery.close(token,csrf,view.operationId);
+    return c.json({...view,operation,replacement:replacement?.state==='complete'?replacement:null});
    }
    return c.json(await withReplacement(view));
   }

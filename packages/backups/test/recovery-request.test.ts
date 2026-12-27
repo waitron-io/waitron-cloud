@@ -83,7 +83,7 @@ test('HTTP gives the proven target one-object read authority, never browser keys
  lifetime=-1;const malformed=await read();assert.equal(malformed.status,503);assert.deepEqual(await malformed.json(),{error:'temporarily_unavailable'});lifetime=900000;
  revoke=async()=>{await db.secondPool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.owner.accountId]);};assert.equal((await read()).status,403);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.owner.accountId]);
- revoke=()=>f.recovery.close(f.session.token,f.session.csrfToken,t.id);assert.equal((await read()).status,410);
+ revoke=async()=>{await f.recovery.close(f.session.token,f.session.csrfToken,t.id);};assert.equal((await read()).status,410);
  assert.equal((await browser('inspect')).status,200);assert.equal((await browser('close')).status,200);
 });
 for(const deadline of ['request','session'])test(`approval rolls back if ${deadline} expires while waiting for venue lock`,async()=>{
@@ -145,7 +145,7 @@ test('HTTP continuous recovery exposes fresh evidence and releases one exact Wai
  const infoResponse=await post('/api/recovery/info',{id:t.id,...t.recovery('info')});assert.equal(infoResponse.status,200);const info=await infoResponse.json();assert.equal(info.source.kind,'continuous');
  const read=()=>post('/api/recovery/read',{id:t.id,...t.recovery('read',info.source.sourceDigest)}),access=await read();assert.equal(access.status,200,await access.clone().text());const result=await access.json();assert.equal(result.source.kind,'continuous');assert.deepEqual(readerInputs[0],{reference:'reader-ref',venueId:f.installed.venueId,location:{endpoint:'https://store.test',bucket:liveBucket,region:'eu-south-2'},prefix:configured.bucket.prefix});assert.match(result.recoveryKit,/^WAITRON-RECOVERY-KIT-2:[A-Za-z0-9_-]+$/);const kit=JSON.parse(Buffer.from(result.recoveryKit.split(':')[1],'base64url').toString());assert.equal('recoveryKey' in kit,false);assert.deepEqual(kit,{version:2,streamId,bucket:{endpoint:'https://store.test',region:'eu-south-2',bucket:liveBucket,prefix:configured.bucket.prefix,accessKeyId:'reader-id',secretAccessKey:'reader-secret'},pointerSignerPublicKey:signer.publicKey.export({type:'spki',format:'der'}).toString('base64')});
  readerHook=async()=>{await db.secondPool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.owner.accountId]);};const forbidden=await read();assert.equal(forbidden.status,403);assert(!JSON.stringify(await forbidden.json()).includes('reader-secret'));await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.owner.accountId]);
- readerHook=()=>f.recovery.close(f.session.token,f.session.csrfToken,t.id);const refused=await read();assert.equal(refused.status,410);assert(!JSON.stringify(await refused.json()).includes('reader-secret'));
+ readerHook=async()=>{await f.recovery.close(f.session.token,f.session.csrfToken,t.id);};const refused=await read();assert.equal(refused.status,410);assert(!JSON.stringify(await refused.json()).includes('reader-secret'));
 });
 test('request expiry follows the database clock when the application clock runs behind',async(context)=>{
  const f=await fixture(),t=target();await f.requests.machine('start',t.proof('start'));await db.pool.query("UPDATE backup_recovery_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[t.id]);
