@@ -125,22 +125,9 @@ function relayBoxNotice(body: BoxNotice) {
   const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
   switch (body.facts.code) {
     case 'storage.space_low':
-      return spanish
-        ? render('Al servidor le queda poco espacio en disco', 'Al servidor le quedan unos 2 GB o menos. Si se llena, no podrá guardar nada. Mira qué ocupa espacio en Sistema → Estado del servidor.')
-        : render('The box is nearly out of disk space', 'The box has about 2 GB left or less. If it fills up, it cannot save anything. See what is using space under System → Box status.');
     case 'storage.disk_full':
-      return spanish
-        ? render('El servidor se ha quedado sin espacio', 'El servidor no puede guardar pedidos, cobros ni fichajes. En Sistema → Estado del servidor, pulsa Liberar. El botón borra solo archivos que el servidor ya no necesita.')
-        : render('The box is out of disk space', 'The box cannot save orders, payments or clock-ins. Under System → Box status, choose Free. This button deletes only files the box no longer needs.');
-    case 'backup.archives_deleted': {
-      const {count, date, lastDate} = body.facts;
-      const first = day(date);
-      const dates = date === lastDate ? first : (spanish ? `del ${first} al ${day(lastDate)}` : `${first} to ${day(lastDate)}`);
-      const copies = new Intl.NumberFormat(body.locale).format(count);
-      return spanish
-        ? render('Se borraron copias antiguas por falta de espacio', `El servidor borró ${count === 1 ? 'su copia de seguridad más antigua' : `sus ${copies} copias más antiguas`} (${dates}).`)
-        : render('Old backups deleted due to low disk space', `The box deleted its ${count === 1 ? 'oldest backup' : `${copies} oldest backups`} (${dates}).`);
-    }
+    case 'backup.archives_deleted':
+    case 'upgrade.rolled_back':
     case 'backup.run_stopped':
     case 'clock.corrected':
     case 'backup.downloaded': {
@@ -149,19 +136,15 @@ function relayBoxNotice(body: BoxNotice) {
       const facts = body.facts;
       const params = facts.code === 'clock.corrected'
         ? {...facts, direction: facts.stepMs < 0 ? 'back' : 'forward'}
-        : facts;
+        : facts.code === 'backup.archives_deleted'
+          ? {...facts, severalDays: facts.date !== facts.lastDate}
+          : facts;
       const message = boxEmailMessage(facts.code, mailLanguage(language === 'es' ? 'es-ES' : language), sender, params);
       return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message});
     }
     case 'backup.overdue':
     case 'backup.resumed':
       return render(...backupNotice(spanish, body.facts, day));
-    case 'upgrade.rolled_back': {
-      const {fromVersion, toVersion} = body.facts;
-      return spanish
-        ? render('El servidor revirtió una actualización', `La actualización a ${toVersion} no se completó. El servidor ha vuelto a la versión ${fromVersion}. Consulta Sistema → Estado del servidor.`)
-        : render('The box rolled back an upgrade', `The upgrade to ${toVersion} did not complete. The box is back on ${fromVersion}. See System → Box status.`);
-    }
     case 'start.unplanned_stop': {
       const at = observedTime(body.locale, body.facts.lastRunningAt, body.facts.lastRunningOffsetMinutes);
       return spanish

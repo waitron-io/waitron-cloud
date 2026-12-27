@@ -278,7 +278,10 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
         assert.ok(html?.includes('>' + heading + '</h3>'));
         assert.ok(html?.includes(text));
       } else {
-        assert.ok(html?.includes('</p><p>'));
+        assert.ok(subject.startsWith('Cafe Norte: '));
+        const heading = subject.slice('Cafe Norte: '.length);
+        assert.ok(html?.includes('>' + heading.charAt(0).toUpperCase() + heading.slice(1) + '</h3>'));
+        assert.ok(html?.includes(text));
       }
       assert.ok(subject.length > 0);
       assert.doesNotMatch(text, /https?:\/\//);
@@ -304,6 +307,26 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(render({...anonymous, source: 'setup'}).text, english ? /setup or restore/ : /configuración o restauración/);
     assert.match(render({...anonymous, source: 'admin', person, stepMs: 60_000}).text,
       english ? /Ana & Bea.*moved forward 1 minute/ : /Ana & Bea.*adelantado 1 minuto/);
+  });
+}
+
+for (const [locale, low, full, deleted, rollback] of [
+  ['ca-ES', 'no es podrà desar res', 'No es poden desar comandes', '3 còpies més antigues', 'ha tornat a la versió'],
+  ['ca-ES-valencia', 'no es podrà guardar res', 'No es poden guardar comandes', '3 còpies més antigues', 'ha tornat a la versió'],
+  ['gl-ES', 'non se poderá gardar nada', 'Non se poden gardar pedidos', '3 copias de seguridade máis antigas', 'volveu á versión'],
+] as const) {
+  test(`Cloud reports disk space, deleted backups and a rolled-back upgrade in ${locale}`, () => {
+    for (const [facts, phrase] of [
+      [{code: 'storage.space_low'}, low],
+      [{code: 'storage.disk_full'}, full],
+      [{code: 'backup.archives_deleted', count: 3, date: '2026-01-02', lastDate: '2026-01-04'}, deleted],
+      [{code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, rollback + ' 1.2.3'],
+    ] as const) {
+      const mail = renderPaid({class: 'box_alert', facts}, locale);
+      assert.ok(mail.text.includes(phrase), mail.text);
+      assert.ok(mail.html?.includes('lang="' + locale + '"'));
+      assert.ok(mail.html?.includes(mail.text));
+    }
   });
 }
 

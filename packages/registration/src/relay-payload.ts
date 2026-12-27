@@ -441,7 +441,9 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
         || value.class === 'certificate_reminder'
         || value.class === 'box_alert' && object(value.facts)
           && (value.facts.code === 'backup.downloaded' || value.facts.code === 'backup.run_stopped'
-            || value.facts.code === 'clock.corrected')
+            || value.facts.code === 'clock.corrected' || value.facts.code === 'storage.space_low'
+            || value.facts.code === 'storage.disk_full' || value.facts.code === 'backup.archives_deleted'
+            || value.facts.code === 'upgrade.rolled_back')
         ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {
