@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
-import {hashSecret} from '@waitron-cloud/identity';
-import {failedReturn, logIn, losePasskeyAnswer, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
+import {failedReturn, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
 import {atKnownAccount, heading, press, redLines} from './connect-password-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {password as fixturePassword, returned, setup, toPassword, type SetupFixture} from './setup-request-fixture.ts';
@@ -53,13 +51,6 @@ async function atPassword(t: Test, limited = 0) {
   assert.deepEqual([path(page), calls, await redLines(page)], ['/login', ['/pairing/authorize'], []]);
   calls.length = 0;
   return kit;
-}
-/** Another account in the same browser's reach, with the same password as the fixture's. */
-async function otherAccount(f: SetupFixture) {
-  const other = {id: randomUUID(), email: `other-${randomUUID()}@example.test`};
-  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [other.id]);
-  await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,$2,$3,clock_timestamp())', [other.id, other.email, await hashSecret(fixturePassword)]);
-  return other;
 }
 const holder = async (f: SetupFixture, requestId: string) =>
   (await f.db.pool.query('SELECT cloud_account_id,cloud_session_id,code_hash FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows;
@@ -256,6 +247,8 @@ test("on the box's first page, once the request is gone after a failed return, t
   await comeBack(page);
   await page.waitForURL('**/login');
   await page.getByText(c.connectTakenBefore, {exact: true}).waitFor();
+  // The first page heard the answer, so the sign-in page does not ask again.
+  assert.deepEqual(calls, ['/pairing/cancel']);
   assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
   calls.length = 0;
   await press(page, c.passkeySignIn);

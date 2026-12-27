@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {translations, type Locale} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connect-box-fixture.ts';
-import {atKnownAccount, atNewPassword, chosen, forgot, heading, holdPasskeys, kept, passwordFocused, press, redLines, sendPassword} from './connect-password-fixture.ts';
+import {atKnownAccount, atNewPassword, chosen, count, forgot, heading, holdPasskeys, kept, passwordFocused, press, redLines, sendPassword} from './connect-password-fixture.ts';
+import {otherAccount} from './connect-dropout-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord} from './setup-record-fixture.ts';
-import {password, returned, setup, toPassword} from './setup-request-fixture.ts';
+import {password, returned, sendLogin, setup, toPassword} from './setup-request-fixture.ts';
 
 const buttonNames = async (page: Page) => (await page.locator('main wt-form-actions > wt-button').allTextContents()).map(text => text.trim());
 async function atPassword(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
@@ -27,6 +28,32 @@ test("the box's link opens the first page without a call from the sign-in page, 
   assert.ok(from.length > 0 && from.every(path => path === '/connect-box'), from.join());
   await page.goBack();
   assert.equal(page.url(), f.origin + '/app.css');
+});
+
+test('a new owner goes from the link to the box with one email and one password typed', async t => {
+  const {page, f, calls, redeem, c} = await atBox(t), before = await count(f, 'email_outbox'), typed: string[] = [];
+  page.on('request', request => { if (request.postData()?.includes(chosen)) typed.push(new URL(request.url()).pathname); });
+  await press(page, c.continue);
+  await heading(page, c.checkEmail);
+  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code'");
+  await page.locator('input[name=emailedCode]').fill((f.db.outbox.open(rows[0]) as {code: string}).code);
+  await press(page, c.continue);
+  await heading(page, c.connectCreateTitle);
+  await sendPassword(page, c);
+  await heading(page, c.connectTitle);
+  await press(page, c.passkeyAdd);
+  const answer = await redeem((await returned(page)).get('code')!);
+  assert.deepEqual([await count(f, 'email_outbox') - before, typed, calls.filter(path => path.startsWith('/login'))], [1, ['/api/account/email-code/password'], []]);
+  assert.deepEqual([answer.state, 'accountEmail' in answer && answer.accountEmail], ['account_bound', ana]);
+});
+
+test("a box's link for one account, opened with another account's passkey, tells the box the account that signed in", async t => {
+  const {f, page, url, redeem, email, c} = await atKnownAccount(t, {passkey: true}), invited = await otherAccount(f);
+  await openBox(page, url, {box: 'box-cfac', email: invited.email});
+  assert.equal(await emailField(page).inputValue(), invited.email);
+  await press(page, c.passkeySignIn);
+  const answer = await redeem((await returned(page)).get('code')!);
+  assert.deepEqual([answer.state, 'accountEmail' in answer && answer.accountEmail], ['account_bound', email]);
 });
 
 test("the password page names the box, fills in the owner's address, and offers no passkey and no sign-up", async t => {
@@ -143,6 +170,20 @@ test('a session that ends before the first passkey asks for the password on this
   await heading(page, c.connectTitle);
 });
 
+test('a session that runs out on the page of the app asks for the password on this page, with the address', async t => {
+  const {page, f, c} = await atNewPassword(t, 'es');
+  await sendPassword(page, c);
+  await heading(page, c.connectTitle);
+  await press(page, c.connectUseApp);
+  await heading(page, c.connectAppTitle);
+  await f.db.pool.query("UPDATE cloud_sessions SET last_seen_at=last_seen_at-interval '31 minutes'");
+  await page.locator('input[name=factorConfirmation]').fill('123456');
+  await press(page, c.continue);
+  await page.locator('input[name=password]').waitFor();
+  assert.deepEqual([new URL(page.url()).pathname, await emailField(page).inputValue(), await buttonNames(page)], ['/login', ana, ['Volver', 'Continuar']]);
+  await page.getByText('Tu sesión ha caducado. Inicia sesión de nuevo para continuar.', {exact: true}).waitFor();
+});
+
 test('a session that ran out is said above the address', async t => {
   const {page, f, c} = await atNewPassword(t, 'es');
   await sendPassword(page, c);
@@ -224,5 +265,13 @@ test('the password page passes accessibility checks in both languages and themes
     await sendPassword(page, c, 'A wrong synthetic password');
     await page.getByText(c.credentials, {exact: true}).waitFor();
     await check('password-refused');
+    await sendLogin(page, c, kit.email);
+    await completeBrowserEmail(kit.f, page, kit.email, c === translations.es ? 'es' : 'en');
+    await heading(page, c.connectTitle);
+    await button(page, c.passkeyAdd).and(page.locator(':enabled')).waitFor();
+    await kit.f.db.pool.query("UPDATE cloud_sessions SET last_seen_at=last_seen_at-interval '31 minutes'");
+    await press(page, c.passkeyAdd);
+    await page.getByText(c.sessionExpired, {exact: true}).waitFor();
+    await check('password-ended');
   });
 });

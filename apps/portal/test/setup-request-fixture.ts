@@ -24,10 +24,13 @@ export async function setup(t: {after(fn: () => Promise<void>): void}, {requireE
   assert.ok('token' in mail);
   await signup.complete(mail.token, {password, organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
   async function start() {
-    const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
+    const requestId = randomUUID(), state = randomBytes(32).toString('base64url'), verifier = randomBytes(32).toString('base64url');
     const {authorizationUrl} = await new SetupPairingStore(f.db.pool).start({origin: f.origin, requestId, publicKey,
-      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(randomBytes(32)).digest('base64url')]});
-    return {requestId, authorizationUrl};
+      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(verifier).digest('base64url')]});
+    /** What Cloud answers the box when it brings the code. */
+    const redeem = (code: string) => new SetupPairingStore(f.db.pool).redeem({origin: f.origin, requestId, publicKey,
+      issuedAt: Date.now(), action: 'redeem', args: [code, verifier]}, {publicKey, redirectUri});
+    return {requestId, authorizationUrl, redeem};
   }
   const expire = (requestId: string) => f.db.pool.query(`UPDATE setup_pairing_attempts
     SET started_at=started_at-interval '1 hour',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [requestId]);

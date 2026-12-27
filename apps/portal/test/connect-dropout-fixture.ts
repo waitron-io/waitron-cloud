@@ -1,7 +1,9 @@
+import {randomUUID} from 'node:crypto';
 import type {Page} from 'playwright';
+import {hashSecret} from '@waitron-cloud/identity';
 import type {Copy} from '../src/locale.ts';
 import {press} from './connect-password-fixture.ts';
-import {password as fixturePassword} from './setup-request-fixture.ts';
+import {password as fixturePassword, type SetupFixture} from './setup-request-fixture.ts';
 
 export const failedReturn = (page: Page) => page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
 /** Cloud answers the passkey, but the page never sees the answer. */
@@ -13,9 +15,16 @@ export async function reloadWithoutSession(page: Page, times?: number) {
   await page.reload();
   await failed;
 }
+/** Another account in the same browser's reach, with the same password as the fixture's. */
+export async function otherAccount(f: SetupFixture) {
+  const other = {id: randomUUID(), email: `other-${randomUUID()}@example.test`};
+  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [other.id]);
+  await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,$2,$3,clock_timestamp())', [other.id, other.email, await hashSecret(fixturePassword)]);
+  return other;
+}
 /** On the password page of a waiting box. */
 export async function logIn(page: Page, c: Copy, email: string, password = fixturePassword) {
-  await page.locator('input[name=email]').fill(email);
+  await page.getByLabel(c.email).fill(email);
   await page.locator('input[name=password]').fill(password);
   await press(page, c.continue);
 }

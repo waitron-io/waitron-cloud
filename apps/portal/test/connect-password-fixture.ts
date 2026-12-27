@@ -34,7 +34,7 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
   const kit = await setup(t, {locale}), {f} = kit, c = translations[locale];
   const email = account ? kit.email : address;
   async function link() {
-    const {authorizationUrl, requestId} = await kit.start(), query = new URL(authorizationUrl).searchParams;
+    const {authorizationUrl, requestId, redeem} = await kit.start(), query = new URL(authorizationUrl).searchParams;
     const setupPairing = {requestId, state: query.get('state')!, codeChallenge: query.get('code_challenge')!};
     const post = async (path: string, body: object) => {
       const reply = await fetch(`${f.origin}/api/account/email-code/${path}`, {method: 'POST',
@@ -55,7 +55,7 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
       await page.goto(authorizationUrl);
       assert.equal((await readRecord(page))?.token, undefined);
     };
-    return {token, requestId, url: authorizationUrl, openProved, openLink};
+    return {token, requestId, redeem, url: authorizationUrl, openProved, openLink};
   }
   const opened = await kit.open(), first = await link();
   return {...kit, ...opened, ...first, email, accountEmail: kit.email, c, link};
