@@ -12,6 +12,11 @@ UPDATE venues v SET relay_stopped_at=g.revoked_at
  FROM relay_grants g JOIN installations i ON i.id=g.installation_id AND i.revoked_at IS NULL AND i.superseded_by IS NULL
  JOIN organisation_memberships m ON m.organisation_id=g.organisation_id AND m.account_id=g.account_id AND m.is_owner
  WHERE v.id=i.venue_id AND g.revoked_at IS NOT NULL;
+-- Approvals were for practice only, so every email and pause a live restaurant has so far is practice's.
+UPDATE venues SET went_live_at=clock_timestamp()
+ WHERE environment='production' AND id IN (SELECT venue_id FROM relay_grants);
+DELETE FROM paid_mail_pauses p USING venues v
+ WHERE v.id=p.venue_id AND v.environment='production' AND v.id IN (SELECT venue_id FROM relay_grants);
 -- The hourly limit now counts the restaurant, across all its boxes.
 WITH moved AS (
  DELETE FROM relay_bounds_counters b USING relay_grants g WHERE b.kind='grant' AND b.subject=g.id::text

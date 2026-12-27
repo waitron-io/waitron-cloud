@@ -3,7 +3,8 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout} from 'node:timers/promises';
 import {migrate} from '../src/migrate.ts';
-import {reserveRelay} from '../src/relay-connection.ts';
+import {readPaidMailPause} from '../src/paid-mail-pause.ts';
+import {readPaidRelayFailures,reserveRelay} from '../src/relay-connection.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {RelayMessages} from '../src/relay-messages.ts';
 import {legacySuppressionLock} from '../src/recipient-suppression.ts';
@@ -13,6 +14,7 @@ import {captured} from './fixtures/captured-mail.ts';
 import {config as sesConfig,keys} from './fixtures/mail-attempt.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
 import {invoice} from './fixtures/paid-relay.ts';
+import type {seedRelayProviderHistory} from './fixtures/paid-history.ts';
 import {handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
 import {fixture} from './fixtures/relay-worker.ts';
 import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
@@ -214,6 +216,46 @@ test('the upgrade keeps a restaurant stopped by its owner today, and no other',a
   assert.equal(await a.work(),true);
   assert.equal((await f.row(body.messageId)).state,'accepted');
  }
+});
+
+test('a restaurant already live before the upgrade loses its practice pause and failed emails, and one still in practice keeps them',async t=>{
+ const release=await migrationRelease(134);t.after(()=>release.close());
+ const f=await setup(t,release),practice=await f.venue(),live=await f.venue();
+ const old={
+  ...await release.registrationModule<Pick<typeof import('../src/pairing.ts'),'switchPreparationVenue'>>('pairing.ts'),
+  ...await release.registrationModule<Pick<typeof import('../src/ses-feedback-store.ts'),'applySesFeedback'>>('ses-feedback-store.ts'),
+  ...await release.registrationModule<{readPaidRelayFailures:typeof readPaidRelayFailures}>('relay-grants.ts'),
+  ...await release.registrationModule<{seedRelayProviderHistory:(pool:typeof f.pool,ids:Parameters<typeof seedRelayProviderHistory>[1],
+   old:string,future:string)=>ReturnType<typeof seedRelayProviderHistory>}>('../test/fixtures/paid-history.ts'),
+ };
+ /** Two paid emails whose recipients complain, which pauses the restaurant's paid mail. */
+ const complaints=async(box:Box)=>{
+  const {rows:[{legal_business_id:businessId}]}=await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[box.grant.venueId]);
+  // The release's own history brings its own approval.
+  await f.pool.query('DELETE FROM relay_grants WHERE id=$1',[box.grant.id]);
+  const send=await old.seedRelayProviderHistory(f.pool,{accountId:box.account,organisationId:box.organisation,businessId,venueId:box.grant.venueId,
+   installationId:box.installation},'2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z');
+  const messages:string[]=[];
+  for(let sent=0;sent<2;sent++){
+   const {message,queue,feedback:{config,event}}=await send(true,new Date().toISOString(),randomBytes(32).toString('base64url'));
+   await queue();messages.push(message);
+   assert.equal(await old.applySesFeedback(f.pool,config,keys,{...event,kind:'complaint',snsId:randomUUID(),eventId:randomUUID(),
+    eventTime:new Date().toISOString()},transaction,{paidMailComplaintMinimum:2}),'applied');
+  }
+  return messages.sort();
+ };
+ const heard=(box:Box,failures:typeof readPaidRelayFailures)=>transaction(f.pool,async client=>({
+  paused:!!await readPaidMailPause(client,box.grant.venueId),
+  failed:(await failures(client,box.grant.venueId)).entries.map(entry=>entry.messageId).sort()}));
+ const kept={paused:true,failed:await complaints(practice)},lost={paused:true,failed:await complaints(live)};
+ await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=ANY($1)",[[practice.grant.venueId,live.grant.venueId]]);
+ await transaction(f.pool,client=>old.switchPreparationVenue(client,{accountId:live.account,venueId:live.grant.venueId,
+  sourceInstallationId:live.installation,publicKey:randomUUID()},async()=>{}));
+ assert.deepEqual(await heard(practice,old.readPaidRelayFailures),kept);
+ assert.deepEqual(await heard(live,old.readPaidRelayFailures),lost);
+ await migrate(f.pool);
+ assert.deepEqual(await heard(practice,readPaidRelayFailures),kept);
+ assert.deepEqual(await heard(live,readPaidRelayFailures),{paused:false,failed:[]});
 });
 
 for(const live of [false,true])test(`a secret in a link is refused for a ${live?'live':'practice'} restaurant`,async t=>{
