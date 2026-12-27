@@ -27,8 +27,10 @@ They count as data outside the 40-line allowance.
   before setup. The old groups peaked at 405. A file measured alone
   can slow down beside others. The method file took 275 seconds alone
   and 411 seconds beside others on run 52013779583. Check both jobs
-  including setup. The first would take about 390 seconds with its
-  previous overhead.
+  including setup. With the earlier overheads, the password job
+  would take 390 seconds, above both targets. The method job would take
+  370 seconds, or 489 if that file takes 411 seconds again. The latter
+  exceeds the eight-minute limit.
 - [ ] Run `node --test scripts/ci-portal-partition.test.mjs` and check
   the password file runs alone. Update the source note and D546 results
   in the files below. Keep the five-minute target. Report the PR and head
