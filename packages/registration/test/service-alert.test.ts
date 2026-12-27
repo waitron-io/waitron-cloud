@@ -95,7 +95,8 @@ test('only disconnected openings carry the last contact and optional restaurant 
 });
 test('a restaurant without a name receives the time without an internal ID',()=>{
  const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...message,issue:'disconnected',state:'open',lastContactAt:checkedAt});
- assert.match(mail.text,/We last heard from your box on 25 Sep 2026 at 14:00 CEST\./);
+ assert.equal(mail.subject,'Lost contact with your box');
+ assert.match(mail.text,/^Waitron Cloud last heard from your box on 25 Sep 2026 at 14:00 \(Central European Time\)\./);
  assert(!mail.text.includes(message.venueId));
- assert.match(mail.text,/https:\/\/cloud.example.test\/account/);
+ assert(mail.text.endsWith('Box status: https://cloud.example.test/account/venues#lang=en'));
 });

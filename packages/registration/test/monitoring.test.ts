@@ -317,6 +317,7 @@ test('monitor CLI observes durable incidents and reports status without sending 
  assert.equal((await run('--status')).incidents,1);assert.equal((await alerts()).length,1);assert.equal((await alerts())[0].status,'pending');
  assert.equal((await run('--once')).incidents,1);assert.equal((await alerts()).length,1);
  await assert.rejects(promisify(execFile)(process.execPath,['packages/registration/src/monitor-cli.ts','--once'],{cwd:new URL('../../../',import.meta.url),env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',CLOUD_REMOTE_PROBE_STALE_SECONDS:'0'}}),error=>typeof error==='object'&&error!==null&&'stderr' in error&&String(error.stderr).includes('remote monitoring threshold configuration'));
+ await assert.rejects(promisify(execFile)(process.execPath,['packages/registration/src/monitor-cli.ts','--once'],{cwd:new URL('../../../',import.meta.url),env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',CLOUD_SILENT_BOX_ALERTS:'1'}}),error=>typeof error==='object'&&error!==null&&'stderr' in error&&String(error.stderr).includes('CLOUD_PORTAL_ORIGIN'));
 });
 test('incident creation rolls back if mail enqueue fails, then resumes exactly once',async()=>{
  await monitor.schedule();await contact(901);
@@ -649,7 +650,8 @@ async function liveBox(seconds:number){
  await db.pool.query("UPDATE installation_services SET state='unconfigured'");
  await contact(seconds);
  monitor=new MonitorWorker(db.pool,db.outbox,liveOptions);
- await monitor.schedule();
+ await monitor.schedule(true);
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '4 days'");
 }
 async function scan(){
  await due();
@@ -670,6 +672,7 @@ test('live box settings reads for a day keep it connected without renewal',async
  assert.equal((await alerts()).length,0);
  await contact(3600);await scan();
  assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
  await contact(7201);await scan();
  assert.equal((await alerts()).length,1);
 });
@@ -679,6 +682,7 @@ for(const [gap,wait] of [[8,10],[34,36],[240,74],[336,74]] as const)test('live b
   SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 hour' FROM installations
   CROSS JOIN (SELECT unnest(ARRAY[0,1,500]) UNION ALL SELECT generate_series($1::int,337)) AS calls(n)`,[gap+1]);
  await scan();assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
  await db.pool.query("UPDATE installations SET last_contact_at=last_contact_at-interval '60 seconds'");
  await scan();assert.equal((await alerts()).length,1);
 });
@@ -695,8 +699,10 @@ for(const locale of ['en','es'])test('live box sends one '+locale+' email despit
  assert.equal(queued.venueName,"Blue");
  await sendBoxMail();
  assert.equal((await alerts())[0].status,'sent');
- const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Waitron Cloud has lost contact with your box':'Waitron Cloud ha perdido el contacto con tu servidor',email);
- assert.match(mail.Text,locale==='en'?/Blue\r?\nWe last heard from your box on .* CE(S)?T\./:/Blue\r?\nTu servidor se conectó por última vez el .* CE(S)?T\./);
+ const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Lost contact with the box at Blue':'Sin contacto con el servidor de Blue',email);
+ assert.match(mail.Text,locale==='en'?/^Waitron Cloud last heard from the box at Blue on .* at .* \(Central European Time\)\./:/^Waitron Cloud tuvo contacto por última vez con el servidor de Blue el .* a las .* \(hora de Europa central\)\./);
+ assert(mail.Text.includes(locale==='en'?'If only the internet is down, the restaurant can still sell.':'Si solo falla internet, el restaurante puede seguir vendiendo.'));
+ assert(mail.Text.includes('/account/venues#lang='+locale));
  assert(!mail.Text.includes(venue.venueId));
  monitor=other;await scan();await contact(0);await scan();
  assert.equal((await alerts()).length,1);
@@ -720,6 +726,7 @@ test('live box switch defaults off and cancels outstanding mail',async()=>{
 test('live box new contact between scans ends the first silence and permits another',async()=>{
  await liveBox(18000);await scan();
  await db.pool.query("UPDATE venue_incidents SET opened_at=now()-interval '3 hours'");
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
  await contact(7201);await scan();
  assert.deepEqual((await alerts()).map(a=>a.status),['cancelled','pending']);
 });
@@ -755,4 +762,71 @@ test('live box revoked before the scan opens no incident',async()=>{
  await db.pool.query('UPDATE installations SET revoked_at=now()');
  await scan();
  assert.deepEqual(await kinds(),[]);
+});
+test('live boxes wait through a Cloud outage and its recovery',async()=>{
+ for(let n=1;n<50;n++){
+  const r=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url'),venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+  await r.start(binding);await r.approveCloud(binding,owner.accountId);await r.approveLocal(binding,randomUUID());await r.complete(binding);
+ }
+ await db.pool.query("UPDATE venues SET environment='production'; UPDATE installations SET last_contact_at=now()-interval '3 hours'");
+ monitor=new MonitorWorker(db.pool,db.outbox,liveOptions);
+ assert.equal(await monitor.schedule(true),50);
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '4 hours',checked_at=now()-interval '3 hours'");
+ async function checkAll(){
+  await due();
+  for(let n=0;n<50;n++)assert.equal(await monitor.runOnce(),true);
+  assert.equal((await alerts()).length,0);
+ }
+ await checkAll();
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
+ await monitor.schedule(true);
+ await checkAll();
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '3 hours'; UPDATE installations SET last_contact_at=now()");
+ await contact(7800);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '14 minutes'");
+ await monitor.schedule(true);
+ for(let n=0;n<50;n++)assert.equal(await monitor.runOnce(),true);
+ assert.equal((await alerts()).length,1);
+});
+test('a sole silent box gets a fresh wait after a missed Cloud check',async()=>{
+ await liveBox(14400);
+ await db.pool.query("UPDATE cloud_listening SET checked_at=now()-interval '11 minutes'");
+ await monitor.schedule(true);
+ await scan();assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '2 hours'; UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
+ await monitor.schedule(true);
+ await scan();assert.equal((await alerts()).length,1);
+});
+test('live box waits for the next quarter hour before reconsidering a closure',async()=>{
+ await liveBox(7800);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '1 minute'");
+ await scan();assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '11 minutes'");
+ await scan();assert.equal((await alerts()).length,1);
+});
+test('one failed public check does not restart a sole box wait',async()=>{
+ await liveBox(7800);
+ await monitor.schedule(false);
+ await monitor.schedule(true);
+ await scan();assert.equal((await alerts()).length,1);
+});
+test('a restaurant gets its full overnight wait after Cloud returns',async()=>{
+ await liveBox(12*3600);
+ await db.pool.query(`INSERT INTO installation_operations(installation_id,operation_id,digest,result,created_at)
+  SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 hour' FROM installations CROSS JOIN unnest(ARRAY[0,8]) n`);
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '9 hours'");
+ await scan();assert.equal((await alerts()).length,0);
+ await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '10 hours'; UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
+ await scan();assert.equal((await alerts()).length,1);
+});
+test('monitor command records only successful public checks',async()=>{
+ const url=new URL(process.env.TEST_DATABASE_URL!);url.searchParams.set('options','-c search_path='+db.schema);
+ for(const code of [503,200]){
+  const probe="globalThis.fetch=async url=>{console.log(url);return Response.json({status:'ready'},{status:"+code+"})}";
+  const {stdout}=await promisify(execFile)(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(probe),'src/monitor-cli.ts','--once'],{
+   cwd:new URL('../',import.meta.url),env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',
+    CLOUD_SILENT_BOX_ALERTS:'1',CLOUD_PORTAL_ORIGIN:'https://cloud.example.test'}});
+  assert.equal(stdout.split('\n')[0],'https://cloud.example.test/api/health/ready');
+  assert.equal((await db.pool.query('SELECT * FROM cloud_listening')).rowCount,code===200?1:0);
+ }
 });

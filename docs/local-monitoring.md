@@ -17,10 +17,21 @@ applies to future incident changes; enabling it does not resend older alerts.
 A box without power cannot tell you it has stopped. In the automated local tests, Cloud uses
 the last signed contact it received from the restaurant's current box. It waits two hours
 longer than the longest gap that ended in the 14 days up to and including that contact, capped at
-74 hours in total. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
+74 hours for the wait itself. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
 makes the wait 36 hours every day of the week, even after a failed overnight upgrade.
 A warning can arrive during a long holiday. When the box calls again after more than
 three days away, that gap can delay warnings to 74 hours for the next fortnight.
+
+The wait starts at the later of last contact and the start of uninterrupted Cloud
+checks. With warnings enabled, the monitor checks the public HTTPS address in
+`CLOUD_PORTAL_ORIGIN` at `/api/health/ready` each minute. Only successful checks count.
+A gap of more than ten minutes between successes restarts the wait. Shorter
+outages count towards silence. If box calls fail while the readiness page still
+answers, every restaurant with alerts enabled can get a warning.
+
+The monitor still checks each restaurant every minute. After two hours it reads
+history on the first eligible check and when another quarter hour of silence has
+passed since the box's last contact. This can add about 15 minutes to the wait.
 
 Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than
 two contacts the wait is two hours. If you remove a previous closure, a normal night can trigger an email.
@@ -37,9 +48,9 @@ warning per silence, with the last contact in Madrid time. If contact returns be
 delivery, the warning is cancelled. There is no reminder, recovery email or portal
 incident. A lost mail server reply can still cause duplicate delivery.
 
-Before enabling this, consider what happens when Cloud itself stops recording
-contacts. Each restaurant can get a warning even when its box is working. The first
-scan can also warn about a box that stopped calling months ago. These emails count
+A Cloud outage can leave a gap in contact history. Once a box calls again, that
+gap can lengthen the wait for the next fortnight. A box that stopped calling months
+ago can still trigger a warning after the wait. These emails count
 as service alerts in [usage reports](usage-metering.md).
 
 The checks and reminder settings below apply to test installations.

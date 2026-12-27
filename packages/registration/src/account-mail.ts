@@ -316,12 +316,21 @@ ${link.href}`};
   if(kind==='service_alert'){
     if(!validServiceAlert(message))throw new Error('Invalid account email');
     if(message.lastContactAt){
-      const when=mailZonedTime(message.lastContactAt,locale);
-      const subject=locale==='es'?'Waitron Cloud ha perdido el contacto con tu servidor':'Waitron Cloud has lost contact with your box';
-      const detail=locale==='es'
-        ? 'Tu servidor se conectó por última vez el '+when+'. Puede que esté apagado o sin conexión a internet.'
-        : 'We last heard from your box on '+when+'. The box may be off or the internet connection may be down.';
-      return {subject,text:[subject,'',...(message.venueName?[message.venueName]:[]),detail,'',new URL('/account',origin).href].join('\n')};
+      const when=mailDateTime(message.lastContactAt,locale);
+      const link=new URL('/account/venues',origin);
+      link.hash=new URLSearchParams({lang:locale}).toString();
+      if(locale==='es'){
+        const box=message.venueName?'el servidor de '+message.venueName:'tu servidor';
+        return {subject:'Sin contacto con '+box,text:[
+          'Waitron Cloud tuvo contacto por última vez con '+box+' el '+when+'.',
+          'Puede que esté apagado o sin conexión a internet. Si solo falla internet, el restaurante puede seguir vendiendo.',
+          'Estado del servidor: '+link.href].join('\n\n')};
+      }
+      const box=message.venueName?'the box at '+message.venueName:'your box';
+      return {subject:'Lost contact with '+box,text:[
+        'Waitron Cloud last heard from '+box+' on '+when+'.',
+        'The box may be off or its internet connection may be down. If only the internet is down, the restaurant can still sell.',
+        'Box status: '+link.href].join('\n\n')};
     }
     const subjects=locale==='es'?{open:'Waitron Cloud: un local necesita atención',recovered:'Waitron Cloud: comprobación recuperada'}:{open:'Waitron Cloud: a venue needs attention',recovered:'Waitron Cloud: venue check recovered'};
     const recordMoved=locale==='es'

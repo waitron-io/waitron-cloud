@@ -15,7 +15,12 @@ export class MonitorWorker {
   this.#pool=pool;this.#outbox=outbox;this.#probeStaleSeconds=options.probeStaleSeconds;
   this.#quietSeconds=options.quietSeconds;this.#reminderSeconds=options.reminderSeconds;
  }
- async schedule(){
+ async schedule(ready=false){
+  if(this.#silentBoxAlerts&&ready)await this.#pool.query(`INSERT INTO cloud_listening(id,listening_since,checked_at)
+   VALUES(true,statement_timestamp(),statement_timestamp())
+   ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,
+   listening_since=CASE WHEN cloud_listening.checked_at>=excluded.checked_at-interval '10 minutes'
+    THEN cloud_listening.listening_since ELSE excluded.listening_since END`);
   // An older database without venue kinds still follows the test alert rules.
   const result=await this.#pool.query(`INSERT INTO venue_monitors(venue_id)
    SELECT i.venue_id FROM installations i JOIN venues v ON v.id=i.venue_id
@@ -72,7 +77,7 @@ export class MonitorWorker {
     await client.query(`UPDATE installation_services SET state=$2 WHERE installation_id=$1 AND service='remote_access'
      AND state IN ('provisioning','ready') AND state<>$2`,[installation.id,state]);
    }
-   if(installation.environment==='production')await this.#silentBox(client,installation,now);
+   if(installation.environment==='production')await this.#silentBox(client,installation,now,monitor.checked_at);
    else await this.#transition(client,installation.id,monitor.venue_id,'disconnected',!!active,!!active&&old(installation.last_contact_at??contactSince,900),now);
    await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,172800),now);
    await this.#transition(client,installation.id,monitor.venue_id,'verification_failed',!!snapshots,!!failureSince&&old(failureSince,300),now);
@@ -94,7 +99,7 @@ export class MonitorWorker {
    throw error;
   }
  }
- async #silentBox(client:PoolClient,box:{id:string;venue_id:string;display_name:string|null;revoked_at:Date|null;last_contact_at:Date|null},now:Date){
+ async #silentBox(client:PoolClient,box:{id:string;venue_id:string;display_name:string|null;revoked_at:Date|null;last_contact_at:Date|null},now:Date,checked:Date|null){
   const last=box.last_contact_at;
   const previous=(await client.query("SELECT status,opened_at FROM venue_incidents WHERE venue_id=$1 AND kind='disconnected'",[box.venue_id])).rows[0];
   const enabled=this.#silentBoxAlerts&&!box.revoked_at&&last;
@@ -102,14 +107,19 @@ export class MonitorWorker {
   if(previous&&enabled&&last<=previous.opened_at)return;
   if(previous?.status==='open')await this.#transition(client,box.id,box.venue_id,'disconnected',false,false,now);
   if(!enabled||now.getTime()-last.getTime()<7200000)return;
-  const {due}=(await client.query(`SELECT $3::timestamptz >= $2::timestamptz + interval '2 hours'
+  const quarter=(at:Date)=>Math.floor((at.getTime()-last.getTime())/900000);
+  if(checked&&quarter(checked)===quarter(now))return;
+  const listening:Date|undefined=(await client.query(`SELECT listening_since FROM cloud_listening
+   WHERE checked_at >= $1::timestamptz-interval '10 minutes'`,[now])).rows[0]?.listening_since;
+  if(!listening||now.getTime()-listening.getTime()<7200000)return;
+  const {due}=(await client.query(`SELECT $3::timestamptz >= greatest($2::timestamptz,$4::timestamptz) + interval '2 hours'
     + LEAST(coalesce(max(gap),interval '0'),interval '72 hours') AS due
    FROM (SELECT created_at-lag(created_at,1,(
       SELECT max(created_at) FROM installation_operations
       WHERE installation_id=$1 AND created_at < $2::timestamptz-interval '336 hours'
     )) OVER (ORDER BY created_at) AS gap
     FROM installation_operations WHERE installation_id=$1
-    AND created_at BETWEEN $2::timestamptz-interval '336 hours' AND $3::timestamptz) history`,[box.id,last,now])).rows[0];
+    AND created_at BETWEEN $2::timestamptz-interval '336 hours' AND $3::timestamptz) history`,[box.id,last,now,listening])).rows[0];
   if(!due)return;
   const venueName=box.display_name?.trim().replace(/[\r\n]+/g,' ');
   await this.#transition(client,box.id,box.venue_id,'disconnected',true,true,now,
