@@ -212,6 +212,9 @@ waits for a free place. The proxy closes the connection after about three second
 
 ## Public customer menus (D643)
 
+**Readable venue names (D800).** Review the [proposed choice of public address](superpowers/specs/2026-12-27-d800-venue-name.md)
+and settle disputes and reuse before venues print codes. The portal design and implementation remain open.
+
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
 ordering and dish links (D801). Upgrade the gateway before Waitron publishes them. D802 checks the offline
 **Call** button locally. A2523 still needs to send the collection flag and number from the box.
