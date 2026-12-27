@@ -139,11 +139,11 @@ it('restores the native paired stream using its owner-approved kit and separate 
       return createS3FolderStore(bucket);
     };
     const exit = await runRestore({argv, env, openStore, out: line => {output += line + '\n';}});
-    const safe = [input.kit, input.authority.secret, kit.recoveryKey, kit.bucket.secretAccessKey].reduce((text, secret) => text.replaceAll(secret, '[redacted]'), output);
+    const safe = [input.kit, input.authority.secret, kit.bucket.accessKeyId, kit.bucket.secretAccessKey].reduce((text, secret) => text.replaceAll(secret, '[redacted]'), output);
     expect(exit, safe).toBe(0);
     expect(opened).toContain('streams/' + input.selected.venueId + '/');
     expect(safe.trimEnd().split('\n').at(-1)).toBe('restored from the bucket');
-    for (const secret of [input.kit, input.authority.secret, kit.recoveryKey, kit.bucket.secretAccessKey]) expect(output.includes(secret)).toBe(false);
+    for (const secret of [input.kit, input.authority.secret, kit.bucket.accessKeyId, kit.bucket.secretAccessKey]) expect(output.includes(secret)).toBe(false);
     expect(records(join(venueDir, 'venue.db'))).toEqual(originalRecords);
     const db = new DatabaseSync(join(venueDir, 'venue.db'), {readOnly: true});
     try {expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{'integrity_check': 'ok'}]);}

@@ -679,7 +679,7 @@ with exactly `{revision,sourceNodeId,pointerSignerPublicKey}`. Keep the box’s 
 `streams/<Cloud venue id>/` folder and read `current.json` directly inside it. The signed
 pointer body uses `streamId`, retaining signature purpose `waitron.stream.pointer.v1`.
 A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
-`{version:2,streamId,bucket,recoveryKey,pointerSignerPublicKey}`.
+`{version:2,streamId,bucket,pointerSignerPublicKey}`.
 
 Replacement signs compact UTF-8 JSON
 `["waitron-cloud-replacement-v2",origin,id,action,nodeId,"test",publicKey,peerPublicKey,issuedAt]`.
@@ -1475,8 +1475,8 @@ The box signs the live copy’s pointer with its node key. When the pointer incl
 format of the key number and master key ID. It still accepts older signed pointers
 without these fields. See [managed-streams.ts](../packages/backups/src/managed-streams.ts).
 
-The version 2 recovery kit still carries Cloud’s `recoveryKey`. Keep it separate from
-the box’s master key. The current Waitron restore command takes the storage location
+The live recovery kit omits the snapshot recovery key. Only the snapshot grant
+provides that key. The Waitron restore command takes the storage location
 and credentials separately and needs the restaurant’s master key
 (Waitron `apps/server/src/restore-command.ts`, `runBucketRestore`).
 

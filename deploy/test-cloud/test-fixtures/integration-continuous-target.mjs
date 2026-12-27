@@ -51,6 +51,7 @@ if (input.phase === 'start') {
   assert.match(access.recoveryKit, /^WAITRON-RECOVERY-KIT-2:[A-Za-z0-9_-]+$/);
   const kit = JSON.parse(Buffer.from(access.recoveryKit.split(':')[1], 'base64url').toString());
   assert.equal(kit.version, 2);
+  assert(!('recoveryKey' in kit));
   assert.equal(kit.streamId, input.selected.streamId);
   assert.equal(kit.bucket.prefix, 'streams/' + input.selected.venueId + '/');
   assert.equal(kit.bucket.bucket, 'venue-' + input.selected.venueId);
