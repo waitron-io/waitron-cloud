@@ -13,4 +13,6 @@ const server=createServer(socket=>{let buffer='',interactive=false;socket.on('da
   })().catch(()=>socket.destroy());
  }
 });});
+if(config.listen==='late')await new Promise(resolve=>setTimeout(resolve,350));
+if(config.listen==='never')await new Promise(()=>setInterval(()=>{},1000));
 await new Promise<void>(r=>server.listen(config.socket,r));await chmod(config.socket,0o600);await writeFile(config.ready,JSON.stringify({pid:process.pid,prepared:true}));

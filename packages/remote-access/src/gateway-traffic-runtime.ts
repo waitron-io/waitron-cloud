@@ -1,6 +1,7 @@
 import {createPublicKey,type KeyObject} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat,mkdir,open,opendir,realpath} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {isUuid,verifyManifest,type ManifestEnvelope} from './manifest.ts';
 import {type GatewayTrafficRuntimeOptions} from './gateway-traffic-runtime-options.ts';
@@ -73,6 +74,15 @@ export class GatewayTrafficRuntime {
    entry.expiresAt=manifest.expiresAt;
    this.#entries.set(start.processId,entry);
    try{await entry.child.start();}catch{await entry.child.stop();unavailable();}
+   // A tick can already be queued while the new proxy is still binding its socket.
+   // The sampler owns the actual read and records a gap if the socket stays unavailable.
+   const deadline=performance.now()+1000;
+   while(entry.child.running&&performance.now()<deadline){
+    const file=await lstat(start.socket).catch(()=>undefined);
+    if(file?.isSocket()&&file.uid===process.geteuid!()&&(file.mode&0o7777)===0o600)break;
+    const remaining=deadline-performance.now();
+    if(remaining>0)await delay(Math.min(10,remaining));
+   }
   });
  }
  pid(processId:string):number|undefined{return this.#entries.get(processId)?.child?.pid;}
