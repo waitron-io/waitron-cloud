@@ -42,6 +42,8 @@ function validate(routes:GatewayRoute[]){
 export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const alpnPort=o.alpnPort??gatewayAlpnPort,ports=[o.port,o.publicTlsPort,o.gatePort,alpnPort];
  const hosted=o.hostedStaff;
+ const busy=o.proxySource&&o.guestOnly&&routes.length;
+ if(busy)ports.push(8446,8081);
  if(hosted&&(o.traffic||o.guestOnly||!isHostedStaffRoute(hosted)))throw new Error('invalid_gateway_options');
  validate(routes);if(!ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535)||new Set(ports).size!==ports.length||!/^\/[A-Za-z0-9_/-]+$/.test(o.certificateDirectory))throw new Error('invalid_gateway_options');
  if(o.traffic)validateTrafficRenderOptions(o.traffic);
@@ -110,7 +112,22 @@ backend acme_alpn
   server alpn 127.0.0.1:${alpnPort} maxconn 16
 backend public_tls
   server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn ${guestConnections}
-frontend public_https
+${busy?`frontend busy_guest
+  bind :8446 ssl crt ${o.certificateDirectory} strict-sni
+  mode http
+  timeout client 3s
+  timeout http-request 3s
+  tcp-request connection reject unless { src ${o.proxySource} }
+  tcp-request connection expect-proxy layer4
+  tcp-request content reject unless { ssl_fc_sni -m str ${routes.map(r=>r.publicHostname).join(' ')} }
+  http-request set-header X-Waitron-SNI %[ssl_fc_sni]
+  option httpclose
+  default_backend busy_answer
+backend busy_answer
+  mode http
+  timeout server 3s
+  server busy 127.0.0.1:8081
+`:''}frontend public_https
   bind 127.0.0.1:${o.publicTlsPort} accept-proxy ssl crt ${o.certificateDirectory} strict-sni
   mode http
   timeout http-request 10s

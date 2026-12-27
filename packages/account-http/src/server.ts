@@ -20,6 +20,7 @@ import { clientAddress } from './client-address.ts';
 import { submitPath, submitRequestMs, submitSlots } from './translation.ts';
 import {RequestMetrics,requestGroup} from './request-metrics.ts';
 import type {Duplex} from 'node:stream';
+import {gatewayFull} from './limit-notices.ts';
 import {guestMenuAuthority,startGuestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
 import {checkGuestReadiness} from '@waitron-cloud/remote-access/guest-readiness';
 import {guestProbeScopes,type GuestReadinessScope} from '@waitron-cloud/remote-access/probe-targets';
@@ -100,7 +101,9 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   const namedTestBox=options.tunnelProvision?.mode==='pinned'?options.tunnelProvision:undefined;
   const menuAuthority=options.tunnelProvision?.mode==='customer'?options.tunnelProvision.cells:options.productionGuestMenuVenueId;
   const menuReader=menuAuthority
-    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,menuAuthority,namedTestBox)
+    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,menuAuthority,namedTestBox,{
+      source:'10.79.0.4',notify:(pool,placement,at)=>gatewayFull(pool,options.config.rateKey,options.outbox,options.operatorAccountId,placement,at),
+    })
       .catch(cause=>{throw new Error('production_guest_menu_bind_failed',{cause});})
     :undefined;
   try{

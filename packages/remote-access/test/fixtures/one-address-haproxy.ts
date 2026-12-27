@@ -86,7 +86,7 @@ async function start(t:TestContext,front=false,staff=false,metered=false){
    assert.ok(Date.now()<until,`the attack must hold places, not ${count}`);
   }
  }
- return {open,answer,ask,settled,streams,ca};
+ return {open,answer,ask,settled,streams,ca,root};
 }
 
 const unfinished={method:'POST',finish:false} as const,network='20010db800000001',mapped='00000000000000000000ffffc00002';
@@ -213,4 +213,79 @@ test('the proxy closes incomplete openings and idle sessions while a longer tran
  const elapsed=await idle;assert.ok(elapsed>=59000&&elapsed<66000,String(elapsed));
  assert.ok(await transfer>60000);
  assert.deepEqual(Buffer.concat(blocks),Buffer.concat(Array.from({length:14},(_,i)=>Buffer.alloc(65536,i))));
+});
+
+test('a full gateway answers guests separately and leaves the portal and existing guests connected',async t=>{
+ const {root,ca}=await start(t,true);
+ const {busyServer}=await import('../../src/public-unavailable.ts');
+ const notices:string[]=[];
+ const listener=busyServer(()=>[route],r=>notices.push(r.venueId));
+ await new Promise<void>(resolve=>listener.listen(8081,'127.0.0.1',resolve));
+ t.after(()=>{listener.close();});
+ const config=(await readFile('/app/front.cfg','utf8')).replace('ge 400','ge 2').replace('bind :443','bind :7443')
+  .replaceAll('127.0.0.1:8443','127.0.0.1:7444').replace('/run/one-host/proxy.pem',join(root,'certs/sol.pem'))
+  .replace('account:3000','127.0.0.1:8080').replace('gateway:443','127.0.0.1:8443').replace('gateway:8446','127.0.0.1:8446')
+  .replaceAll(' resolvers docker init-addr none','');
+ await writeFile(join(root,'front.cfg'),config);
+ const front=spawn('haproxy',['-db','-f',join(root,'front.cfg')],{env:{...process.env,CLOUD_HTTPS_HOST:withdrawn},stdio:'inherit'});
+ t.after(()=>{front.kill();});
+ const open=(servername=hostname,localAddress='127.0.0.2')=>new Promise<ReturnType<typeof connectTls>>((resolve,reject)=>{
+  const options={ca,servername,host:'127.0.0.1',localAddress,port:7443};
+  const s=connectTls(options,()=>resolve(s));
+  s.on('error',reject);t.after(()=>{s.destroy();});
+ });
+ async function read(s:Awaited<ReturnType<typeof open>>,language='en',path='/',host=hostname){
+  s.write('GET '+path+' HTTP/1.1\r\nHost: '+host+'\r\nAccept-Language: '+language+'\r\nConnection: close\r\n\r\n');
+  let reply='';for await(const chunk of s)reply+=chunk;
+  return reply;
+ }
+ for(let i=0;;i++){
+  try{assert.match(await read(await open(withdrawn),'en','/',withdrawn),/200 OK/);break;}
+  catch(e){if(i===30)throw e;await delay(50);}
+ }
+ const a=await open(),b=await open();
+ const english=await read(await open());
+ assert.match(english,/503 Service Unavailable/);assert.match(english,/Too many people/);
+ assert.match(english,/cache-control: no-store/i);
+ assert.match(await read(await open(),'es'),/Demasiadas personas/);
+ const order=await read(await open(),'en','/_order/api/orders');
+ assert.match(order,/429 Too Many Requests/);assert.match(order,/limit.reached/);assert.match(order,/retry-after: 60/i);
+ assert.doesNotMatch(await read(await open(),'en','/',unknown),/Too many people/);
+ for(const name of [unknown,route.staffHostname]){
+  const reply=await open(name).then(s=>read(s,'en','/',name)).catch(()=>'');
+  assert.equal(reply,'');
+ }
+ assert.deepEqual(notices,[route.venueId,route.venueId,route.venueId]);
+ const memory=async()=>Number(await readFile('/sys/fs/cgroup/memory.current','utf8'));
+ const before=await memory(),held=[];
+ for(let i=2;i<=5;i++){
+  for(let j=0;j<4;j++)held.push(await open(hostname,'127.0.0.'+i));
+  if(i===2)await assert.rejects(open());
+ }
+ t.diagnostic('Container bytes before and with 16 busy connections: '+before+' '+await memory());
+ await assert.rejects(open(hostname,'127.0.0.6'));
+ assert.match(await read(await open(withdrawn),'en','/',withdrawn),/200 OK/);
+ for(const s of held)s.destroy();
+ assert.match(await read(a),/200 OK/);assert.match(await read(b),/200 OK/);
+ assert.match(await read(await open()),/200 OK/);
+});
+
+test('the first guest turned away reaches the account service without sending guest data',async t=>{
+ const {busyReports}=await import('../../src/public-unavailable.ts');
+ const reports:string[]=[];
+ const account=createServer((req,res)=>{
+  reports.push(req.method+' '+req.url);
+  res.writeHead(reports.length===1?503:204).end();
+ });
+ await new Promise<void>(resolve=>account.listen(3445,'127.0.0.1',resolve));
+ t.after(()=>{account.close();});
+ const cell=randomUUID(),busy=busyReports(cell,{host:'127.0.0.1',port:3445});
+ const now='2026-12-27T23:59:58.000Z';
+ busy.record(route,now);busy.record(second,now);
+ await busy.flush();await busy.flush();
+ busy.record(second,now);await busy.flush();
+ const first='POST /busy/'+[route.venueId,route.installationId,cell,hostname,now].join('/');
+ assert.deepEqual(reports,[first,first]);
+ busy.record(second,'2026-12-28T00:00:00.000Z');await busy.flush();
+ assert.equal(reports.length,3);assert.ok(reports[2]!.includes(second.venueId));
 });

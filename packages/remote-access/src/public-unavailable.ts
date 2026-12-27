@@ -1,3 +1,5 @@
+import {createServer} from 'node:http';
+import type {GatewayRoute} from './manifest.ts';
 import {createHash} from 'node:crypto';
 
 const style=`:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:#111827;background:#f7f8fa}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#f7f8fa;display:grid;place-items:center;padding:24px}main{width:100%;max-width:480px;padding:32px;border:1px solid #d1d5db;border-radius:16px;background:#fff}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;margin:0 0 16px;overflow-wrap:anywhere}p{line-height:1.6;margin:0 0 24px;color:#4b5563}main>:last-child{margin-bottom:0}a{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;line-height:1.25;text-wrap:balance}h1+a{margin-top:8px}a:hover{background:#1e40af}a:focus-visible{outline:3px solid #111827;outline-offset:4px}@media(prefers-color-scheme:dark){:root{color:#f9fafb;background:#111827}body{background:#111827}main{background:#1f2937;border-color:#4b5563}p{color:#d1d5db}a{background:#93c5fd;color:#111827}a:hover{background:#bfdbfe}a:focus-visible{outline-color:#f9fafb}}`;
@@ -30,9 +32,9 @@ export function venueUnreachable(contact:{name:string|null;phone:string|null}|un
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 
-export function menuUnreachable(language:string|undefined){
+export function menuUnreachable(language:string|undefined,busy=false){
  const locale=chosenLocale(language);
- const title=locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
+ const title=busy?(locale==='es'?'Demasiadas personas están usando el servicio en este momento.':'Too many people are using this at the moment.'):locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
  const retry=locale==='es'?'Volver a intentar':'Try again';
  return {body:card(locale,title,`<a href="">${retry}</a>`),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
@@ -48,4 +50,48 @@ export function publicUnavailable(accept:string|undefined,language:string|undefi
  const text=locale==='es'?{title:'Local no disponible',message:'La página de este local no está disponible. Puedes volver a intentarlo.',retry:'Volver a intentar'}:{title:'Venue unavailable',message:'This venue’s page is unavailable. You can try again.',retry:'Try again'};
  headers['Content-Language']=locale;headers['Content-Security-Policy']=policy;
  return {body:card(locale,text.title,`<p>${text.message}</p><a href="/public/availability">${text.retry}</a>`),type:'text/html; charset=utf-8',headers};
+}
+
+export function busyServer(routes:()=>readonly GatewayRoute[],report:(route:GatewayRoute)=>void){
+ const server=createServer({maxHeaderSize:8192,requestTimeout:3000,headersTimeout:3000,connectionsCheckingInterval:250},(req,res)=>{
+  const host=req.headers.host?.toLowerCase().replace(/:443$/,'');
+  const route=routes().find(r=>r.publicHostname===host);
+  const headers={'Cache-Control':'no-store',Connection:'close','Retry-After':'60'};
+  if(!route||req.headers['x-waitron-sni']!==host){res.writeHead(404,headers).end();return;}
+  report(route);
+  if(req.url?.startsWith('/_order/api/')){
+   res.writeHead(429,{...headers,'Content-Type':'application/json'}).end('{"error":{"code":"limit.reached","params":{}}}');
+  }else{
+   const page=menuUnreachable(req.headers['accept-language'],true);
+   res.writeHead(503,{...headers,...page.headers,'Content-Type':page.type}).end(page.body);
+  }
+ });
+ server.maxConnections=16;
+ return server;
+}
+
+export function busyReports(cell:string,authority:{host:string;port:number}){
+ let day='',pending='',sending=false;
+ return {
+  record(route:GatewayRoute,at=new Date().toISOString()){
+   if(day===at.slice(0,10))return;
+   day=at.slice(0,10);
+   pending=[route.venueId,route.installationId,cell,route.publicHostname,at].join('/');
+  },
+  async flush(){
+   if(!pending||sending)return;
+   sending=true;
+   const report=pending;
+   try{
+    const reply=await fetch('http://'+authority.host+':'+authority.port+'/busy/'+report,{
+     method:'POST',redirect:'error',signal:AbortSignal.timeout(2000),
+    });
+    if(pending===report){
+     if(reply.status===204)pending='';
+     if(reply.status===404){pending='';day='';}
+    }
+   }catch{/* Retry on the next gateway tick, outside the guest request. */}
+   finally{sending=false;}
+  },
+ };
 }

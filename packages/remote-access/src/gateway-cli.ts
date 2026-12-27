@@ -6,7 +6,8 @@ import {spawn,execFileSync,type ChildProcess} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {GatewayForwardReports} from './gateway-forward-reports.ts';
 import {GatewayAuthority} from './authority.ts';
-import {gatewayAlpnPort,guestConnections,renderHaproxy,renderWireGuard} from './config.ts';
+import {busyReports,busyServer} from './public-unavailable.ts';
+import {guestMenuAuthority,gatewayAlpnPort,guestConnections,renderHaproxy,renderWireGuard} from './config.ts';
 import {gatewayTrafficOptions,trafficManifestOptions,gatewayTrafficFingerprint} from './gateway-traffic-options.ts';
 import {gatewayTrafficRuntimeConfiguration,gatewayTrafficRuntimeOptions} from './gateway-traffic-runtime-options.ts';
 import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
@@ -108,6 +109,9 @@ const gate=createPublicGate<GatewayRoute>({contacts,beginForward:(route,startedA
  retryName:name=>authority.retryNames.includes(name),...gateOptions});
 const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=guestConnections;
 await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
+const reports=busyReports(cell,guestMenuAuthority);
+const busy=guestOnly&&process.env.GATEWAY_PROXY_SOURCE?busyServer(()=>authority.routes,reports.record):undefined;
+if(busy)await new Promise<void>(resolve=>busy.listen(8081,'127.0.0.1',resolve));
 // Delivery can wait seconds per child. Authority expiry and withdrawal must keep their own clock.
 let trafficPending:Promise<void>|undefined;
 const trafficTimer=trafficRuntime?setInterval(()=>{
@@ -149,6 +153,7 @@ while(!stopping){
   try{await apply(authority.routes,authority.hostedStaff);}catch{await stop();console.error('gateway.restart_unavailable');}
  }
  await challenges?.refresh().catch(()=>console.error('gateway.challenges_unavailable'));
+ void reports.flush();
  await forwardReports.flush(Date.now());
  contacts.keepListed(authority);
  const contactsText=contacts.text;
@@ -163,6 +168,7 @@ while(!stopping){
  }
  await delay(1000);
 }}finally{
+ busy?.close();busy?.closeAllConnections();
  clearInterval(trafficTimer);
  try{await stop();}finally{try{await trafficRuntime?.stop();}finally{server.closeAllConnections();await Promise.all([challenges?.close(),new Promise<void>(resolve=>server.close(()=>resolve()))]);}}
 }
