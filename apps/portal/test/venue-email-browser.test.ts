@@ -13,8 +13,8 @@ const bundle=await build({stdin:{contents:`
 `,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
 const csrf='A'.repeat(43),id='12345678-1234-4234-8234-123456789abc',url='https://portal.test/account/remote-access';
-const labels={en:{open:'Remote access',title:'Staff email sender',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh status',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown'},
- es:{open:'Acceso remoto',title:'Remitente del correo del personal',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar estado',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido'}};
+const labels={en:{open:'Remote access',title:'Email sender',help:'Use your venue name on your emails.',domainPending:'Waitron sends from its own address while domain sending is pending.',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh status',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown'},
+ es:{open:'Acceso remoto',title:'Remitente del correo',help:'Usa el nombre de tu local en tus correos.',domainPending:'Waitron usa su propia dirección mientras se habilita el envío desde tu dominio.',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar estado',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido'}};
 
 const signingLabels={
  en:{alias:'Email signing alias',aliasStatus:'Alias status',from:'From in the test inbox',notStarted:'Signing not started',
@@ -100,6 +100,9 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.getByRole('button',{name:c.open,exact:true}).click();
    const sender=page.getByRole('region',{name:c.title,exact:true}),reply=sender.getByRole('textbox',{name:c.reply,exact:true});
    await reply.waitFor();
+   const domainPending=sender.getByText(c.domainPending,{exact:true});
+   assert.equal(await sender.getByText(c.help,{exact:true}).isVisible(),true);
+   assert.equal(await domainPending.isVisible(),true,'no signing status is shown yet');
    assert.equal(await sender.getByRole('checkbox').count(),0,'the email form has no tick box');
    await reply.fill('office@example.test');await reply.press('Enter');
    const confirmation=sender.getByRole('status').filter({hasText:c.saved});
@@ -147,6 +150,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    checkedSigning='waiting';differentDnsChoice=false;
    await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.waiting).waitFor();
+   assert.equal(await domainPending.isVisible(),true,'signing is still waiting');
    const rows=[emailAlias,remoteAlias];
    for(const [i,alias] of rows.entries()){
     await list.getByRole('button',{name:c.copy,exact:true}).nth(i).click();
@@ -166,6 +170,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    releasePdf.resolve();
    const pdf=await readFile(await (await pendingDownload).path());
    assert.equal(pdfLoads,1);
+   assert.equal(await domainPending.count(),0,'signing is verified');
    const streams=[...pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)];
    const texts=streams.flatMap(([,bytes])=>[...inflateSync(Buffer.from(bytes!,'latin1')).toString().matchAll(/<([0-9A-F]+)> Tj/g)]
     .map(([,hex])=>Buffer.from(hex!,'hex').toString('latin1')));
@@ -190,6 +195,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    checkedSigning='failed';
    await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.failed).waitFor();
+   assert.equal(await domainPending.isVisible(),true,'signing failed');
    await list.getByText(signing.aliasStatus,{exact:true}).waitFor();
    await fromStatus.waitFor();
    await sender.getByText(signing.resetHelp,{exact:false}).waitFor();

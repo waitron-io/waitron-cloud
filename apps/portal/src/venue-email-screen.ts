@@ -40,7 +40,7 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
      <p role="status">${result==='saved'?c.venueEmailSaved:result==='cleared'?c.venueEmailCleared:nothing}</p>
      ${result==='invalid'||result==='failed'?html`<p id="venue-email-refusal" role="alert">${result==='invalid'?c.venueEmailInvalid:c.venueEmailFailed}</p>`:nothing}
     </form>
-    ${settings.domain?domainForm(app,disabled):nothing}
+    ${settings.domain?domainForm(app,sender?.signing==='verified',disabled):nothing}
    </div>
   </div>
   ${sender?html`<div role="status">
@@ -52,7 +52,7 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
  </section>`;
 }
 
-function domainForm(app:PortalApp,disabled:boolean){
+function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='address'?r.venueEmailResult:undefined;
  return html`<form class="business-choice" method="post" action="/api/account/venue-email/save-domain" aria-labelledby="venue-email-domain" @submit=${(event:SubmitEvent)=>{
   event.preventDefault();
@@ -60,7 +60,8 @@ function domainForm(app:PortalApp,disabled:boolean){
   const address=new FormData(form).get('address');
   if(typeof address==='string')void r.saveVenueEmail(address,'address');
  }}>
-  <h6 id="venue-email-domain">${c.venueDomain}</h6><p class="help">${c.venueDomainHelp}</p>
+  <h6 id="venue-email-domain">${c.venueDomain}</h6>
+  ${verified?nothing:html`<p class="help">${c.venueDomainHelp}</p>`}
   <label for="venue-email-from">${c.venueDomainAddress}</label>
   <input id="venue-email-from" name="address" type="email" autocomplete="off" required maxlength="254"
    autocapitalize="none" autocorrect="off" spellcheck="false" .value=${r.venueDomainDraft} ?readonly=${disabled}
