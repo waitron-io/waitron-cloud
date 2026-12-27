@@ -30,7 +30,7 @@ files:
 
 - [x] Hold 80 staff connections at one box while 60 orders arrive. Then raise the staff limits to 64 per address per restaurant and 80 per restaurant. Keep the 1,100 total.
 
-27 December 2026 · All 80 connections answered before and after the box saved 60 orders. This trial used one session directly on the test listener. The gateway still needs the checks in section 3.
+27 December 2026 · All 80 connections answered before and after the box saved 60 orders. The 80 separate HTTPS connections shared one staff sign-in on the test listener. The gateway still needs the checks in section 3.
 
 Land-check:
 product: 1-8

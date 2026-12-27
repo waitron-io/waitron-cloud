@@ -4519,8 +4519,8 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
 | Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address; an IPv6 /64 network counts as one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
 | Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
-| Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. That leaves 300 for staff. Four restaurants using 80 each can delay guests. The guest-only pilot leaves `GATEWAY_PRODUCTION_STAFF` unset |
-| Cloud | Dashboard connections to one restaurant per gateway proxy process | 64 from one address, 80 in total | One IPv6 `/64` shares the address limit. During a reload, the old and new processes count separately. |
+| Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. Staff share that total. Above 300 staff connections, fewer than 400 guests fit. The guest-only pilot leaves `GATEWAY_PRODUCTION_STAFF` unset |
+| Cloud | Dashboard connections to one restaurant per gateway proxy process | 64 from one address, 80 in total (watcher, 27 December 2026) | Six browsers peaked at 44 incoming connections in the local trial. An earlier peak of 52 left 12 spare at 64. One IPv6 `/64` shares the address limit. During a reload, the old and new processes count separately. |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
 | Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
 | Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286, both without `table.warnings`, which adds up to about 8,600 (calculated) |
