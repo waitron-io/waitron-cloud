@@ -16,14 +16,14 @@ export class BackupController {
  #download:AbortController|undefined;
  #finishProof:((proved:boolean)=>void)|undefined;
  // Relative retry waits use elapsed time; retryAt projects the remainder for the shared wall-clock countdown.
- #retryUntil=0;#account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
+ #retryUntil=0;#quietUntil=0;#account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  #restaurant:boolean;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,mode:'recovery'|'restaurant'='recovery'){this.#restaurant=mode==='restaurant';this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){const previous=this.#account;this.#account=id;this.close();if(previous)void clearAbandonedDatabaseDownload();}}
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
- close(){this.cancelDownload();this.stopSelecting();clearTimeout(this.#watch);this.#generation++;this.listing++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.downloadsEnded=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
+ close(){this.cancelDownload();this.stopSelecting();clearTimeout(this.#watch);this.#watch=undefined;this.#quietUntil=0;this.#generation++;this.listing++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.downloadsEnded=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
  pendingDownload:(()=>void)|undefined;
  cancelDownload(){
   this.pendingDownload=undefined;
@@ -70,35 +70,37 @@ export class BackupController {
   const {points}=this.page;
   this.deletion={points,ids:points.filter(p=>this.ticked.has(p.id)).map(p=>p.id)};this.#changed();
  }
- closeDeletion(){this.deletion=undefined;this.#changed();}
+ closeDeletion(){this.deletion=undefined;if(this.page?.nextCursor!==null)this.stopSelecting();this.#changed();}
+ #dropTicks(){this.ticked=new Set(this.tickable.filter(p=>this.ticked.has(p.id)).map(p=>p.id));}
  /** 'proof' asks for the identity check again; undefined leaves the reason in the window. */
- async orderDeletion():Promise<'deleted'|'proof'|undefined>{
-  const asked=this.deletion,venueId=this.venueId,generation=this.#generation;
-  if(!asked||!venueId||asked.blocked)return;
+ async orderDeletion(asked=this.deletion):Promise<'deleted'|'proof'|undefined>{
+  const venueId=this.venueId,generation=this.#generation;
+  if(!asked||asked!==this.deletion||!venueId||asked.blocked)return;
   if(this.waiting){asked.error='limited';this.#changed();return;}
   asked.error=undefined;
   const result=await this.#request<void>('/backups/delete',{venueId,pointIds:asked.ids});
   if(generation!==this.#generation)return;
-  if(result.ok)return this.#deleted(asked.ids);
+  if(result.ok)return this.#deleted(asked);
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(result.code==='proof_required')return 'proof';
   const inUse=result.code==='backup_in_use';
   const known=inUse?'snapshotRecoveryHold':result.status===401?'pairSession':result.status===429?'limited':result.code==='permission_denied'?'deleteNotOwner':
    result.code==='enrollment_required'?'pairEnrollment':result.code==='forbidden'?'forbidden':undefined;
   asked.error=known??'requestFailed';
-  // Without a known answer the order may have gone through.
+  // Without a known answer the order may have gone through. A backup missing from part of a list proves nothing.
   if((inUse||!known)&&await this.reread()&&this.page){
-   const {points}=this.page;
+   const {points,nextCursor}=this.page,whole=nextCursor===null;
    if(inUse){
-    const left=asked.ids.filter(id=>this.ticked.has(id));
+    const left=whole?asked.ids.filter(id=>this.ticked.has(id)):[];
     if(left.length)Object.assign(asked,{ids:left,points});else asked.blocked=true;
-   }else if(!points.some(p=>asked.ids.includes(p.id)&&!p.deleting))return this.#deleted(asked.ids);
+   }else if(asked.ids.every(id=>{const p=points.find(p=>p.id===id);return p?p.deleting:whole;}))return this.#deleted(asked);
   }
   this.#changed();
  }
- #deleted(ids:string[]):'deleted'{
-  this.stopSelecting();this.#turn++;
-  if(this.page)this.page={...this.page,points:this.page.points.map(p=>ids.includes(p.id)?{...p,deleting:true}:p)};
+ #deleted(asked:BackupDeletion):'deleted'{
+  this.#turn++;
+  if(this.page)this.page={...this.page,points:this.page.points.map(p=>asked.ids.includes(p.id)?{...p,deleting:true}:p)};
+  if(this.deletion===asked)this.stopSelecting();else this.#dropTicks();
   this.#changed();
   void this.reread();this.#watchDeletion(4);
   return 'deleted';
@@ -106,26 +108,30 @@ export class BackupController {
  #watchDeletion(reads:number){
   clearTimeout(this.#watch);
   if(!reads)return;
-  const generation=this.#generation;
-  this.#watch=setTimeout(async()=>{
+  const timer=this.#watch=setTimeout(async()=>{
    if(!this.page?.points.some(p=>p.deleting))return;
    if(!document.hidden)await this.reread();
-   if(generation===this.#generation)this.#watchDeletion(reads-1);
+   if(timer===this.#watch)this.#watchDeletion(reads-1);
   },30_000);
  }
- /** Keeps the list, the ticks and a download under way. It answers whether the list is new. */
+ /**
+  * Reads the list again without emptying the page or stopping a download, unless the session has ended or the person
+  * is no longer the owner: then the page empties. Ticks of backups that can no longer be ticked go; with only part of
+  * the list and no window open, selecting ends. Answers whether the list is new.
+  */
  async reread():Promise<boolean>{
   const venueId=this.venueId;
-  if(!this.#account||!venueId||!this.page||this.pending||this.waiting)return false;
+  if(!this.#account||!venueId||!this.page||this.pending||this.waiting||performance.now()<this.#quietUntil)return false;
   const generation=this.#generation,turn=++this.#turn;
   const result=await this.#request<BackupPage>('/backups/list',{venueId});
   if(generation!==this.#generation||turn!==this.#turn)return false;
   if(result.ok){
    if(result.value.venueId!==venueId)return false;
    this.page=result.value;this.downloadsEnded=!!result.value.exitRecovery?.expired;
-   this.ticked=new Set(this.tickable.filter(p=>this.ticked.has(p.id)).map(p=>p.id));
+   if(this.page.nextCursor===null||this.deletion)this.#dropTicks();else this.stopSelecting();
    this.#changed();return true;
   }
+  this.#quietUntil=performance.now()+result.retryAfterMs;
   const ended=result.status===401;
   if(ended||result.code==='permission_denied'){
    const asked=this.deletion;

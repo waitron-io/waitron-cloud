@@ -12,7 +12,9 @@ email, rate-limit and installation-issuer settings, plus these, named as for the
 backup worker: `CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
 `CLOUD_BACKUP_ACCESS_KEY`, `CLOUD_BACKUP_SECRET_KEY` and optional
 `CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`. The master key is the same for
-both. On Amazon the storage key is not.
+both. On Amazon the storage key is not. Leave out the second storage place's two settings,
+`CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`, until
+[deletion is switched on](#switch-deletion-on-in-a-running-cloud).
 
 In Amazon's cluster leave out the access key, the secret key and the session token: at
 `https://s3.<region>.amazonaws.com` each program then uses the role it runs under, the server's with
@@ -231,7 +233,8 @@ These rules are proved locally with imitation storage (`packages/backups/test/or
 This is a live step that nobody has run: the owner approves it first. Keep this order.
 
 1. Give the backup worker [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) on every pair of
-   buckets in use, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
+   buckets in use, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION` **on the worker only**. On
+   the account server the same two would offer deletion to owners.
 2. If the release also brings migration 135 or 138, first
    [stop the account server and the email worker](test-cloud.md#upgrade-the-shared-test-cloud-image): step 4 runs every
    migration in the release. Then [back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
@@ -246,6 +249,7 @@ This is a live step that nobody has run: the owner approves it first. Keep this 
 6. On the test account, order two copies deleted: one three days old and one just sent. List every version under
    `snapshots/<id>` in both places and under `incoming/<id>` in Spain, as in
    [this check](database-recovery.md#check-the-venues-stored-backups), until nothing is left. Write down how long each took.
+7. Once step 6 has passed and the owner agrees, give the account server the same two settings.
 
 Open a page that can order a deletion only after step 6 has passed.
 

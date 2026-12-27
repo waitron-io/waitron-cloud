@@ -1,6 +1,9 @@
 import type {Copy} from './locale.ts';
 import type {BackupPointView} from './backup-types.ts';
-/** What the delete window asked about. The order sends `ids` and nothing else, and no later list changes them. */
+/**
+ * What the delete window asked about. The order sends these `ids`. A later list changes them only after Cloud refused
+ * the order because a backup is in use.
+ */
 export interface BackupDeletion {
  ids:string[];
  /** The list as it stood when `ids` was fixed. */
@@ -10,7 +13,7 @@ export interface BackupDeletion {
  notice?:keyof Copy;
  codeError?:keyof Copy;
  passkeyFailed?:boolean;
- /** Every backup asked about went into use, so there is nothing left to press. */
+ /** Cloud refused the order because a backup is in use, and the list leaves nothing that can be asked again. */
  blocked?:boolean;
 }
 export const canTick=(p:BackupPointView)=>!p.deleting&&p.protection!=='recovery';

@@ -37,6 +37,12 @@ async function open(t: TestContext, list: BackupPointView[] | BackupPage, orders
 const shown = (b: BackupController) => b.page!.points.map(p => p.deleting ? p.id + ' deleting' : p.id);
 function deferred() { let finish!: (reply: ApiResult<never>) => void; return {reply: new Promise<ApiResult<never>>(resolve => {finish = resolve;}), finish}; }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+function visible(t: TestContext) {
+  const page = {hidden: false}, previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: page});
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'document', previous); else Reflect.deleteProperty(globalThis, 'document'); });
+  return page;
+}
 
 test('a backup being deleted or restored cannot be ticked, and all ticks the ids on the page then', async t => {
   const {b, next} = await open(t, [point(0, {deleting: true}), point(1), point(2, {protection: 'recovery'}), point(3, {protection: 'fallback'}), point(4, trial)]);
@@ -143,10 +149,7 @@ test('after a deletion the rows say so at once, the ticks go, and a late answer 
 
 test('the page reads the list again at once, then every 30 seconds for two minutes, only while it is visible', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
-  const page = {hidden: false}, previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', {configurable: true, value: page});
-  t.after(() => { if (previous) Object.defineProperty(globalThis, 'document', previous); else Reflect.deleteProperty(globalThis, 'document'); });
-  const {b, next, ask, reads} = await open(t, points(3), [ok(undefined), ok(undefined), ok(undefined)]);
+  const page = visible(t), {b, next, ask, reads} = await open(t, points(3), [ok(undefined), ok(undefined), ok(undefined)]);
   const after = async (seconds: number) => { t.mock.timers.tick(seconds * 1000); await settle(); return reads(); };
   next([point(0, {deleting: true}), point(1), point(2)]);
   ask(0); await b.orderDeletion(); await settle();
@@ -162,6 +165,45 @@ test('the page reads the list again at once, then every 30 seconds for two minut
   await b.reread(); ask(1); await b.orderDeletion(); await settle();
   const now = reads(); b.close();
   assert.equal(await after(30), now, 'a closed venue is not read');
+});
+
+test('a re-read still under way from an earlier deletion, or an earlier visit, leaves the timers alone', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']}); visible(t);
+  const {b, next, ask, reads} = await open(t, points(3), [ok(undefined), ok(undefined)]), slow = deferred(), left = deferred();
+  const list = [point(0, {deleting: true}), point(1), point(2)], after = async () => { t.mock.timers.tick(30_000); await settle(); return reads(); };
+  next(list); ask(0); await b.orderDeletion(); await settle();
+  for (let n = 0; n < 3; n++) await after();
+  next(slow.reply, list); assert.equal(await after(), 6, 'the last read of the first deletion');
+  ask(1); await b.orderDeletion(); slow.finish(lost); await settle();
+  assert.equal(await after(), 8, 'the second deletion is still followed');
+  next(left.reply, list); await after(); await b.open(venue); left.finish(lost); await settle();
+  assert.equal(await after(), 10, 'the visit that was left is not');
+});
+
+test('a backup missing from part of a list settles nothing, one shown as Deleting does', async t => {
+  const part = (...list: BackupPointView[]) => ok(answer(list, {nextCursor: 'more'}));
+  for (const [reply, list, error, blocked] of [[lost, part(point(-1)), 'requestFailed', undefined], [refused(409, 'backup_in_use'), part(point(-1), point(0)), 'snapshotRecoveryHold', true]] as const) {
+    const {b, next, ask} = await open(t, points(3), [reply]);
+    ask(0, 2); const {points: before} = b.deletion!;
+    next(list); assert.equal(await b.orderDeletion(), undefined);
+    assert.deepEqual([b.deletion?.error, b.deletion?.blocked, b.deletion?.ids, b.deletion?.points], [error, blocked, [id(0), id(2)], before]);
+    b.closeDeletion(); assert.deepEqual([b.selecting, [...b.ticked]], [false, []], 'closing the window ends the selection');
+  }
+  const {b, next} = await open(t, points(3));
+  b.startSelecting(); b.tick(id(0)); next(part(point(-1), point(0))); await b.reread();
+  assert.deepEqual([b.selecting, [...b.ticked]], [false, []]);
+  const listed = await open(t, points(3), [lost]);
+  listed.ask(0, 2); listed.next(part(point(0, {deleting: true}), point(1), point(2, {deleting: true})));
+  assert.equal(await listed.b.orderDeletion(), 'deleted');
+});
+
+test('an earlier order leaves a newer window open, and a replaced question sends nothing', async t => {
+  const slow = deferred(), {b, next, ask, orders} = await open(t, points(3), [slow.reply]);
+  ask(0); const first = b.deletion, order = b.orderDeletion();
+  b.stopSelecting(); ask(0, 1); const second = b.deletion;
+  assert.equal(await b.orderDeletion(first), undefined); assert.equal(orders().length, 1);
+  next(lost); slow.finish(ok(undefined)); assert.equal(await order, 'deleted');
+  assert.deepEqual([b.deletion === second, b.selecting, [...b.ticked], shown(b)[0]], [true, true, [id(1)], id(0) + ' deleting']);
 });
 
 test('a backup that went into use is dropped, and the window asks again with the new number', async t => {
@@ -234,17 +276,21 @@ test('an answer for a venue that is no longer open is dropped', async t => {
 });
 
 test('the quiet re-read greys nothing, and a failed one leaves the list and the ticks alone', async t => {
-  const {b, next, ask} = await open(t, points(3));
+  const {b, next, ask, reads} = await open(t, points(3));
   ask(0, 1); b.select(id(2));
   const slow = deferred(); next(slow.reply);
   const read = b.reread(), listing = b.listing;
   assert.deepEqual([b.pending, b.page?.points.length], [false, 3]);
   slow.finish(ok(answer([point(-1), point(1), point(2)]))); assert.equal(await read, true);
   assert.deepEqual([[...b.ticked], b.selected, b.listing, b.deletion?.ids], [[id(1)], id(2), listing, [id(0), id(1)]]);
-  for (const reply of [lost, refused(503, 'temporarily_unavailable'), refused(403, 'forbidden'), refused(429, 'rate_limited', 5000), ok({...answer([]), venueId: other})]) {
-    next(reply); assert.equal(await b.reread(), false);
+  for (const reply of [lost, refused(503, 'temporarily_unavailable'), refused(403, 'forbidden'), ok({...answer([]), venueId: other}), refused(429, 'rate_limited', 5000)]) {
+    const before = reads(); next(reply); assert.equal(await b.reread(), false); assert.equal(reads(), before + 1);
     assert.deepEqual([shown(b), [...b.ticked], b.error, b.waiting], [[id(-1), id(1), id(2)], [id(1)], undefined, 0]);
   }
+  const sent = reads(), later = performance.now() + 5000;
+  await b.reread(); assert.equal(reads(), sent, 'Cloud is not asked during the wait');
+  const clock = t.mock.method(performance, 'now', () => later); await b.reread(); assert.equal(reads(), sent + 1); clock.mock.restore();
+  next(points(3)); await b.open(venue); await b.reread(); assert.equal(reads(), sent + 3, 'a new visit does not wait');
 });
 
 test('a quiet re-read that finds the session over or the owner changed empties the page and says so', async t => {

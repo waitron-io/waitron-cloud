@@ -526,6 +526,8 @@ Set `CLOUD_BACKUP_SESSION_TOKEN` when needed and `CLOUD_BACKUP_CA_FILE` for a pr
 local CA. The worker refuses catalogue endpoints or regions that differ from these
 operator settings before sending storage credentials. `CLOUD_BACKUP_SECOND_ENDPOINT` and
 `CLOUD_BACKUP_SECOND_REGION` name the second storage place; storage in the region `local` has none.
+On the account server the two settings also make the list of backups
+[offer deletion](authenticated-captures.md#switch-deletion-on-in-a-running-cloud).
 
 ```sh
 pnpm backup:worker --once

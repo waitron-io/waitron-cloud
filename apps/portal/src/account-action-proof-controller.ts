@@ -46,7 +46,7 @@ export class AccountActionProofController{
     if (!result.ok && result.status !== 0 && result.status < 500) {
       this.#failure(result); this.#changed(); return false;
     }
-    this.challengeToken = undefined;
+    this.challengeToken = undefined; this.refused = false;
     await this.load();
     if (generation !== this.#generation) return false;
     if (!this.status?.freshUntil) this.error = 'actionProofUnavailable';

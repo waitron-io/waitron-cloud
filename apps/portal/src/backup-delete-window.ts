@@ -27,7 +27,6 @@ async function prove(app:PortalApp,asked:BackupDeletion){
  if(p.waiting)asked.error='limited';
  else if(!p.status)asked.error=p.error==='pairSession'?p.error:'requestFailed';
  else if(takesCode(app,asked)&&p.code.trim()){
-  p.refused=false;
   if(await p.verify(/^\d{6}$/.test(p.code.replace(/\s/g,''))?'app':'recovery'))return true;
   if(p.refused||p.error==='factorCodeInvalid')asked.codeError='connectCodeWrong';
   else asked.error=p.error==='limited'||p.error==='pairSession'?p.error:'requestFailed';
@@ -39,17 +38,18 @@ async function prove(app:PortalApp,asked:BackupDeletion){
 }
 
 export async function deleteBackups(app:PortalApp){
- const b=app.backups,p=app.actionProof,asked=b.deletion;
+ const b=app.backups,p=app.actionProof,asked=b.deletion,current=app.sameView();
  if(!asked||asked.sending)return;
  app.readFields();
  asked.sending=true;asked.error=asked.notice=asked.codeError=undefined;app.draw();
  if(p.pending||!p.status)await p.ensure();
  let refused=false;
- while(b.deletion===asked&&(p.status?.freshUntil||await prove(app,asked))&&b.deletion===asked){
-  const outcome=await b.orderDeletion();
+ while(b.deletion===asked&&(p.status?.freshUntil||await prove(app,asked))){
+  const outcome=await b.orderDeletion(asked);
   if(outcome==='deleted'){
-   p.fence();void app.installations.load();
-   app.draw();
+   void app.installations.load();
+   if(!current())return;
+   p.fence();app.draw();
    const heading=app.root.querySelector<HTMLElement>('.backup-list h2');
    if(heading){heading.tabIndex=-1;heading.focus();}
    return;

@@ -97,7 +97,6 @@ async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: 
 test('nothing on the page opens the window, or says that it exists', async () => {
   const {page, c, dialog} = await open();
   assert.equal(await dialog.count(), 0);
-  assert.equal(await page.locator('wt-delete-dialog').count(), 0);
   assert.equal(await page.getByRole('button', {name: c.deleteFiles, exact: true}).count(), 0);
   await page.close();
 });
@@ -327,6 +326,23 @@ test('Escape closes the window and gives the keyboard back, but not while the or
   await page.close();
 });
 
+test('an earlier order leaves a newer window of the same venue alone', async () => {
+  let finish!: (reply: {status: number}) => void;
+  const {page, cloud, count, ask, del, box, dialog, said, sent, focused} = await open({orders: [new Promise(resolve => {finish = resolve;}), done]});
+  await ask(1); await Promise.all([page.waitForRequest('**/backups/delete'), del.click()]);
+  await page.evaluate(path => { const {app} = window as any; app.navigate(path + '/details'); app.navigate(path); }, `/account/venues/${venue}`);
+  cloud.fresh = null; await ask(2); await box.fill('12');
+  cloud.points = [point(0), point(1, {deleting: true}), point(2), point(370)];
+  const venues = count('/installations');
+  finish({status: 204}); await page.waitForFunction(() => (window as any).app.backups.page.points[1].deleting);
+  while (count('/installations') === venues) await page.waitForTimeout(20);
+  assert.match(await said(), /^Delete the backup from 23 Dec 03:50\?/);
+  assert.deepEqual([await focused(), await box.inputValue()], ['actionProofCode', '12'], 'its own identity check goes on');
+  await box.fill('123456'); await del.click(); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual(sent(), [[id(1)], [id(2)]]);
+  await page.close();
+});
+
 test('the window closes when the page changes, and a passkey answered late orders nothing', async () => {
   const {page, ask, del, dialog, sent, count} = await open({fresh: null, methods: ['passkey']});
   await ask(1);
@@ -360,6 +376,20 @@ test('the identity check on other pages also says what became of the passkey', a
   const started = page.waitForRequest('**/backup-download-worker.js');
   await use.click(); await started;
   assert.equal(count('/backups/delete'), 0);
+  await page.close();
+});
+
+for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check on other pages says at the box that a code was refused`, async () => {
+  const {page, c} = await open({locale, fresh: null, factors: [no(403, 'proof_required'), 'lost']});
+  await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
+  const panel = page.locator('.action-proof'), field = panel.locator('wt-input[name=actionProofCode]'), wrong = field.getByText(c.connectCodeWrong, {exact: true});
+  await field.locator('input').fill('123456'); await field.locator('input').press('Enter'); await wrong.waitFor();
+  assert.equal(await panel.locator('> p[role=alert]').innerText(), c.connectCodeWrong);
+  await field.locator('input').fill('654321'); await wrong.waitFor({state: 'detached'});
+  assert.equal(await panel.locator('> p[role=alert]').count(), 0, 'typing clears both');
+  await field.locator('input').press('Enter');
+  await panel.locator('> p[role=alert]').filter({hasText: c.actionProofUnavailable}).waitFor();
+  assert.equal(await wrong.count(), 0, 'no answer is not a refusal');
   await page.close();
 });
 
