@@ -5,7 +5,7 @@ import type {Copy} from './locale.ts';
 import type {BackupDownload,BackupExport,BackupPage} from './backup-types.ts';
 export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
- exporting=false;downloadProof=false;downloadError:keyof Copy|undefined;
+ exporting=false;downloadProof=false;showAll=false;downloadError:keyof Copy|undefined;
  #listError:keyof Copy|undefined;
  #exportManifest:BackupExport['manifest']|undefined;
  #download:AbortController|undefined;
@@ -18,7 +18,7 @@ export class BackupController {
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
- close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
+ close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
  pendingDownload:(()=>void)|undefined;
  cancelDownload(){
   this.pendingDownload=undefined;
@@ -31,7 +31,7 @@ export class BackupController {
  get error(){return this.downloadError??this.#listError;}
  canDownload(action:BackupDownload,id=this.selected){
   const point=this.page?.points.find(p=>p.id===id);
-  return !!point&&(action==='download'?this.page?.exportAvailable===true:
+  return !!point&&!point.deleting&&(action==='download'?this.page?.exportAvailable===true:
    !point.practiceUntil&&this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
    (action!=='download-manifest'||this.page.exportAvailable===true));
  }

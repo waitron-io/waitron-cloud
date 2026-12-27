@@ -30,7 +30,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await picture('alert');
   await page.unroute("**/api/account/installations");
   await page.locator('main a.tap-link').click();
-  const refresh=c.refreshStatus,older=c.olderSnapshots;
+  const refresh=c.refreshStatus;
   await page.getByText(c.noFile,{exact:true}).waitFor();
   await page.getByRole('heading',{name:c.snapshotHistory,exact:true}).waitFor();
   await picture('empty');
@@ -46,14 +46,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const files=choices.locator('[data-point]');
   const file=(id:string)=>choices.locator(`[data-point="${id}"]`);
   const newest=file(failedId),verified=file(verifiedId);
-  const expand=async()=>{
-   if(!await verified.isVisible())await choices.getByRole('button',{name:older,exact:true}).click();
-   await verified.waitFor();
-  };
+  const more=choices.getByRole('button',{name:c.showMore,exact:true});
   await newest.getByText(c.filePending,{exact:true}).waitFor();
-  assert.equal(await files.count(),52);
-  assert.equal(await verified.isVisible(),false);
-  await expand();
+  assert.equal(await files.count(),7);
+  await more.click();
+  assert.equal(await files.count(),52);assert.equal(await more.count(),0);
   await verified.getByText(c.snapshotVerified,{exact:true}).waitFor();
   assert.equal(await choices.getByText((locale==='en'?'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.')).count(),0);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);await page.screenshot({path:new URL(`../dist/backups-${locale}.png`,import.meta.url).pathname,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>({tag:e.tagName,width:e.getBoundingClientRect().width})))));
@@ -130,7 +127,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    });
   }
   await page.getByRole('button',{name:refresh,exact:true}).click();
-  await expand();await saveManifest.waitFor();
+  await verified.waitFor();await saveManifest.waitFor();
   assert.equal(await saveManifest.isDisabled(),true);
   assert.equal(await saveKey.count(),0);
   assert.equal(await warning.count(),0);
@@ -141,7 +138,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await newest.locator('[data-download="download"]').count(),1);
   await warning.waitFor();
   assert.equal(await page.locator('wt-banner[tone=warning]').filter({has:warning}).count(),1);
-  await expand();
+  await verified.waitFor();
   await captureWindow('open');
   assert.deepEqual(page.viewportSize(),viewport);
   const proofPrompt=page.locator('#action-proof-heading');
@@ -260,7 +257,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    page.off('download',countDownload);
    await page.unroute('**/api/account/session',replaceSession);
    await page.reload();
-   await expand();
+   await verified.waitFor();
    await saveDatabase.waitFor();
 
    const piece = 4 * 1024 ** 2, attemptId = randomUUID();

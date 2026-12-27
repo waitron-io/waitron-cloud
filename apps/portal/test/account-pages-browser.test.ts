@@ -140,10 +140,11 @@ test('restaurant and remote links open only the requested venue in the second bu
   const link = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await link.count(), 1);
   const cards = page.locator('main wt-card');
-  assert.equal(await cards.count(), 3);
-  await cards.nth(0).getByRole('region', {name:'Backups'}).waitFor();
-  assert.ok(await cards.nth(1).getByRole('link', {name:/Remote access/}).isVisible());
-  assert.ok(await cards.nth(2).getByRole('button', {name:'More'}).isVisible());
+  await cards.nth(0).getByRole('heading', {name:'Continuous copy'}).waitFor();
+  assert.equal(await cards.count(), 4);
+  await cards.nth(1).getByRole('region', {name:'Backups'}).waitFor();
+  assert.ok(await cards.nth(2).getByRole('link', {name:/Remote access/}).isVisible());
+  assert.ok(await cards.nth(3).getByRole('button', {name:'More'}).isVisible());
   await link.click();
   await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
   await page.goBack();
@@ -898,16 +899,16 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
   const cards=page.locator('main wt-card');
-  await cards.first().locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
-  assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
-  for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
+  await cards.nth(1).locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
+  assert.doesNotMatch(await cards.nth(2).innerText(),/backup|Monitoring/);
+  for(const index of [0,2,3])assert.equal((await cards.nth(index).boundingBox())?.height,64);
   const file={id:first,capturedAt:now,verification:'failed',retention:'daily',expiresAt:'2099-01-01T00:00:00.000Z',protection:'fallback'};
   await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
     venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
   }}));
   await page.getByRole('button',{name:'Refresh status'}).click();
-  await cards.first().locator('wt-lozenge').filter({hasText:'Failed'}).waitFor();
-  assert.equal(await cards.first().locator('wt-banner').count(),0);
+  await cards.nth(1).locator('wt-lozenge').filter({hasText:'Failed'}).waitFor();
+  assert.equal(await cards.nth(1).locator('wt-banner').count(),0);
 });
 
 test('retry a restaurant link after the first read fails',async t=>{
@@ -961,7 +962,7 @@ test('a blocked menu changes the status of an otherwise working service',async t
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
-  const remote=page.locator('main wt-card').nth(1);
+  const remote=page.locator('main wt-card').nth(2);
   assert.ok((await remote.getByRole('link').boundingBox())!.height>=44);
   assert.match(await remote.innerText(),/Guest menu · Blocked by Waitron/);
   assert.match(await remote.innerText(),/Needs attention/);

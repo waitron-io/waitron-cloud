@@ -8,7 +8,7 @@ import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
 import {monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
-import {backupScreen} from './backup-screen.ts';
+import {backupScreen,continuousCopyCard} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
 import {html,nothing,type TemplateResult} from 'lit';
@@ -145,7 +145,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
     ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
     <div class="restaurant-cards">
-    ${i.canRevoke?html`<wt-card>${backupScreen(app,i)}</wt-card>`:nothing}
+    ${i.canRevoke?html`${continuousCopyCard(app,i)}<wt-card>${backupScreen(app,i)}</wt-card>`:nothing}
     <wt-card>
     ${remoteSummary(i)}
     </wt-card>
