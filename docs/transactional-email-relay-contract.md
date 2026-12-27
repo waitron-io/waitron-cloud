@@ -127,7 +127,7 @@ traffic reduce that abuse; they do not eliminate it. When you detect it,
 
 The box sends the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
-For a connected box that has stated a usable address, the reply includes:
+When the answer is on, the reply includes:
 
 ```json
 {"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true}}}
