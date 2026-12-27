@@ -72,8 +72,11 @@ Limits:
 
 - Until a box has stated a usable address, it hears that email is off and its new emails are
   refused. An unusable address, such as a public one or one without HTTPS, never replaces
-  [the last usable one](#what-the-box-is-told), so a box that has stated one still sends.
-- A development box connected to Test Cloud sends through it, to the test inbox.
+  [the last usable one](#what-the-box-is-told). A box that moves to an unusable address still
+  hears that email is on, but Cloud refuses an email that links to the new address with
+  `400 invalid_message`, unless it is the box's [remote Dashboard name](#version-1-account-actions).
+- A development box connected to Test Cloud sends through it, to the test inbox, once it has
+  stated a usable address.
 - A box still being set up may send once it has a pass and has stated its address.
 - The read-only, purging and purged states in `data_lifecycles` do not stop a restaurant's
   email. Nothing in the product sets them today.
@@ -124,7 +127,7 @@ traffic reduce that abuse; they do not eliminate it. When you detect it,
 
 The box sends the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
-For a connected box, the reply includes:
+For a connected box that has stated a usable address, the reply includes:
 
 ```json
 {"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true}}}
@@ -156,7 +159,8 @@ Any other address counts as none stated: the last usable one stays. State it aga
 whenever it changes. An exact repeat of an earlier request does not bring its address back.
 
 Until the box has stated a usable address the answer is `enabled: false`, and its new emails
-are refused with `403 grant_unavailable`. State the address without waiting for an
+are refused: with `403 grant_unavailable`, or `403 relay_disabled` during
+[the main stop](#stop-and-resume-the-local-relay). State the address without waiting for an
 `enabled: true` answer, which cannot come first. A replacement box, and the live box made by
 going live, start with no address and must state their own.
 

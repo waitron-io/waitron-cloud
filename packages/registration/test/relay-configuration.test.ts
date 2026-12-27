@@ -20,8 +20,8 @@ async function setup(t:test.TestContext,sending=true){
  const store=new InstallationStore(f.pool,f.issuer,'http://localhost',undefined,'existing',sending);
  const signed=(box:Box,body:object={})=>box.proof('configuration',{servicesVersion:2,...body});
  const ask=async(box:Box,body?:object)=>(await store.execute('configuration',signed(box,body))).emailRelay;
- async function box(live=false){
-  const made=await f.venue(undefined,live);
+ async function box(live=false,previous?:Box){
+  const made=await f.venue(previous,live);
   await f.pool.query('UPDATE installations SET management_origin=NULL WHERE id=$1',[made.installation]);
   return made;
  }
@@ -57,6 +57,8 @@ for(const live of [false,true]){
   assert.deepEqual(await c.ask(box,{managementOrigin:'https://cafe.example.test'}),emailOn(box.installation));
   assert.equal(await c.address(box),'https://waitron.local');
   await box.submit();
+  await assert.rejects(box.submit({class:'invitation',dashboardOrigin:'https://cafe.example.test'}),{code:'invalid_message'});
+  await box.submit({class:'invitation',dashboardOrigin:'https://waitron.local'});
  });
  test(`a ${kind} box may ask what could not be delivered and resume its paused mail, with no price plan`,async t=>{
   const c=await setup(t),box=await c.box(live);
@@ -75,6 +77,7 @@ test('the operator’s stop turns the answer off until sending resumes',async t=
  await control.stop();
  const off=emailOff(box.installation);
  assert.deepEqual(await c.ask(box),off);
+ await assert.rejects(box.submit(),{code:'relay_disabled'});
  assert.deepEqual(await c.ask(box,{managementOrigin:'https://waitron.local'}),off);
  await assert.rejects(c.ask(box,{resumePaidMail:randomUUID()}),{code:'permission_denied'});
  await control.resume();
@@ -118,7 +121,10 @@ test('a replacement box keeps the pause and the failed emails, and a live box st
  assert.equal(before.pause?.operatorRequired,false);
  assert.deepEqual(before.failed,[first.message,second.message].sort());
 
- const replacement=await c.f.venue(box);
+ const replacement=await c.box(false,box);
+ assert.deepEqual(await heard(replacement),{...before,pause:undefined});
+ await assert.rejects(c.ask(replacement,{resumePaidMail:before.pause!.pauseId}),{code:'permission_denied'});
+ await c.ask(replacement,{managementOrigin:'https://waitron.local'});
  assert.deepEqual(await heard(replacement),before);
 
  const live=await c.f.venue(replacement,true);
