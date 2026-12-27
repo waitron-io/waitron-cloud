@@ -70,9 +70,9 @@ towards a later pause.
 
 Limits:
 
-- A box hears that email is on even when Cloud holds no usable address for it, but its emails
-  are refused until it states one. An unusable address, such as a public one or one without
-  HTTPS, never replaces [the last usable one](#what-the-box-is-told).
+- Until a box has stated a usable address, it hears that email is off and its new emails are
+  refused. An unusable address, such as a public one or one without HTTPS, never replaces
+  [the last usable one](#what-the-box-is-told), so a box that has stated one still sends.
 - A development box connected to Test Cloud sends through it, to the test inbox.
 - A box still being set up may send once it has a pass and has stated its address.
 - The read-only, purging and purged states in `data_lifecycles` do not stop a restaurant's
@@ -139,11 +139,12 @@ and `invoiceBranding` ([reports and invoices](#daily-reports-and-invoices)), and
 
 | Answer | Meaning |
 | --- | --- |
-| `enabled: true` with all five flags | The box is connected. |
-| The same `id`, `revision` and `expiresAt` with `enabled: false`, and no flags | The operator has stopped all relay email. |
+| `enabled: true` with all five flags | The box is connected and has stated a usable address. |
+| The same `id`, `revision` and `expiresAt` with `enabled: false`, and no flags | The operator has stopped all relay email, or the box has not stated a usable address. |
 | `grant: null` | The box is not connected, the operator has stopped this restaurant's email, the restaurant is a Demo, or this Cloud is not set up to send. |
 
-The box states its address with this signed body, keys in this order. The answer is the same.
+The box states its address with this signed body, keys in this order. The answer has
+the same shape and already counts this address.
 
 ```json
 {"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}
@@ -154,8 +155,10 @@ Cloud saves the address for the links in later emails. It must be an HTTPS origi
 Any other address counts as none stated: the last usable one stays. State it again
 whenever it changes. An exact repeat of an earlier request does not bring its address back.
 
-The answer can be `enabled: true` before the box has stated an address; its emails are then
-refused with `403 grant_unavailable`.
+Until the box has stated a usable address the answer is `enabled: false`, and its new emails
+are refused with `403 grant_unavailable`. State the address without waiting for an
+`enabled: true` answer, which cannot come first. A replacement box, and the live box made by
+going live, start with no address and must state their own.
 
 Read this answer before each submit. It is a hint: Cloud checks each email again. A failed
 read is unavailable and does not mean that email is off. It fails the whole configuration
@@ -434,6 +437,8 @@ On signed version 2 configuration, a connected box can read
 is active. To resume, sign a configuration request with the exact body
 `{"servicesVersion":2,"resumePaidMail":"<pauseId>"}` using the active ID and
 a fresh operation ID. A stale or foreign pause ID returns `400 conflict`.
+While the [answer](#what-the-box-is-told) is off it carries no pause, and the resume request
+returns `403 permission_denied`.
 For a second pause within 30 days of the previous pause's start, the box sees
 `operatorRequired: true` and the resume request returns `403 permission_denied`.
 A successful resume omits the pause. Replaying a successful operation reads

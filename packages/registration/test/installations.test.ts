@@ -29,6 +29,7 @@ function request(target=a,action:MachineAction='renew',lease:SignedEnvelope|unde
 const config=(target=a,lease?:SignedEnvelope)=>store.execute('configuration',request(target,'configuration',lease));
 const sending=(mode:'existing'|'test-free-paid'|'test-venue-levels'='existing')=>new InstallationStore(db.pool,issuer,origin,undefined,mode,true);
 const savedAddress=async(target=a)=>(await db.pool.query('SELECT management_origin FROM installations WHERE id=$1',[target.installationId])).rows[0].management_origin;
+const saveAddress=()=>db.pool.query("UPDATE installations SET management_origin='https://waitron.local'");
 before(async()=>{db=await database();store=new InstallationStore(db.pool,issuer,origin);other=new InstallationStore(db.secondPool,issuer,origin);});
 after(async()=>db?.close());
 beforeEach(async()=>{
@@ -60,6 +61,7 @@ test('only a fresh naming renewal extends the spare permission and omission with
 });
 
 test('version two tells a box only its own number without changing service configuration',async()=>{
+  await saveAddress();
   await store.configure(a.installationId,0,[{service:'remote_access',state:'ready',configuration:{hostname:'venue.example.test'}}]);
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const legacy=await config(a,renewed.lease);
@@ -81,6 +83,7 @@ test('version two tells a box only its own number without changing service confi
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM installation_operations WHERE result ? 'emailRelay'")).rows[0].n,0);
 });
 test('exact version two replay reads the current stop and the current state of its owner',async()=>{
+  await saveAddress();
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
   const control=new RelayControl(db.pool),on=emailOn(a.installationId);
@@ -162,6 +165,7 @@ test('a signed paid failure read lists recent messages once for the current box 
     ({messageId:extra.message_id,class:'invoice',failedAt:extra.failed_at,reason:'hard_bounce'}))],olderCount:1});
 });
 test('a box without the authority to send hears nothing rather than an explicit off',async()=>{
+  await saveAddress();
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2}),read=()=>sending().execute('configuration',proof);
   const mutations=[
@@ -211,7 +215,7 @@ test('a public, loopback, link-local or non-HTTPS address is never saved',async(
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   for(const managementOrigin of ['https://example.test','https://127.0.0.1','https://169.254.1.2','https://172.15.255.255','https://172.32.0.1','https://[fe80::1]','https://localhost','https://local','https://waitron.local.example','http://192.168.1.2','https://waitron.local/path','https://.local','https://a..local','https://-.local','https://_x.local']){
     const configuration=await sending().execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin}));
-    assert.deepEqual(configuration.emailRelay,emailOn(a.installationId),managementOrigin);
+    assert.deepEqual(configuration.emailRelay,emailOff(a.installationId),managementOrigin);
     assert.equal(await savedAddress(),null,managementOrigin);
   }
 });

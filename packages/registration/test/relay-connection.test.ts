@@ -75,7 +75,7 @@ test('a new email needs the box’s own number, revision 1 and a known address',
   assert.deepEqual(await c.records(message.messageId),none);
  }
  await c.f.pool.query('UPDATE installations SET management_origin=NULL WHERE id=$1',[box.installation]);
- assert.deepEqual(await c.answer(box),emailOn(box.installation));
+ assert.deepEqual(await c.answer(box),emailOff(box.installation));
  await assert.rejects(c.reserve(c.input(box),'free-submit'),unavailable);
 });
 

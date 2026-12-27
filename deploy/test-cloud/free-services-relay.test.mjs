@@ -18,7 +18,7 @@ import {openTestRelayRuntime} from './relay-runtime.mjs';
 import {createTestAccountWorker,runTestEmailQueues} from './email-worker.mjs';
 import {createTestCaptureMailer} from './capture-mailer.mjs';
 import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
-import {emailOn} from '../../packages/registration/test/fixtures/relay-connection.ts';
+import {emailOff, emailOn} from '../../packages/registration/test/fixtures/relay-connection.ts';
 import {captured as capturedMail} from '../../packages/registration/test/fixtures/captured-mail.ts';
 import {fixture as relayFixture} from '../../packages/registration/test/fixtures/relay-worker.ts';
 
@@ -97,7 +97,7 @@ test('setup box and Cloud staff mail reach Mailpit with the Stockholm switch on 
     const managementOrigin = 'https://waitron.local:3000';
     const configuration = () => proof('configuration', {servicesVersion: 2, managementOrigin}, lease);
     const setupAnswer = await post('/api/pairing/email-grant', proof('configuration', {}, lease), 200);
-    assert.deepEqual(setupAnswer.emailRelay, emailOn(installationId));
+    assert.deepEqual(setupAnswer.emailRelay, emailOff(installationId));
     assert.equal((await pairing.status({...base, action: 'status', args: []})).state, 'account_bound');
     await transaction(db.pool, client => endSession(client, session.token));
     const {emailRelay} = await post('/api/installations/configuration', configuration(), 200);

@@ -17,6 +17,8 @@ const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
  WHERE i.id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.lease_expires_at>clock_timestamp()
  AND v.relay_stopped_at IS NULL AND v.venue_kind IS DISTINCT FROM 'demo' AND v.environment IN ('test','production')`;
 interface Connection {account_id:string;organisation_id:string;legal_business_id:string;venue_id:string;management_origin:string|null}
+/** Both the answer and the refusal of a new email go by this. */
+const hasAddress=<T extends Pick<Connection,'management_origin'>>(row:T):row is T&{management_origin:string}=>row.management_origin!==null;
 
 interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
 type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
@@ -32,9 +34,9 @@ export type RelayReservation={venueId:string;paid:boolean}&({replay:true}|{repla
 
 /** Only a hint for the box, so it takes no locks; every email is judged again by reserveRelay. */
 export async function readRelayConfiguration(client:PoolClient,installationId:string,sending:boolean):Promise<RelayConfiguration>{
- const row=sending&&(await client.query<{id:string;stopped:boolean}>(`SELECT i.id,(SELECT stopped FROM relay_control WHERE singleton) AS stopped ${connected}`,[installationId])).rows[0];
+ const row=sending&&(await client.query<{id:string;management_origin:string|null;stopped:boolean}>(`SELECT i.id,i.management_origin,(SELECT stopped FROM relay_control WHERE singleton) AS stopped ${connected}`,[installationId])).rows[0];
  if(!row)return {version:1,grant:null};
- const enabled=row.stopped===false;
+ const enabled=row.stopped===false&&hasAddress(row);
  return {version:1,grant:{id:row.id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z',enabled,
   ...(enabled&&{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true})}};
 }
@@ -107,8 +109,7 @@ export async function reserveRelay(client:PoolClient,input:RelayReservationInput
   if(monthly&&(monthly.account_id!==prior.account_id||monthly.venue_id!==connection.venue_id||monthly.binding!==input.binding||monthly.state!=='spent'))throw new AllowanceError('allowance_conflict');
   return {venueId,paid:prior.paid,replay:true};
  }
- const managementOrigin=connection.management_origin;
- if(intent==='status'||intent==='handoff'||input.grantId!==input.installationId||input.grantRevision!==1||managementOrigin===null)throw new RelayError('grant_unavailable');
+ if(intent==='status'||intent==='handoff'||input.grantId!==input.installationId||input.grantRevision!==1||!hasAddress(connection))throw new RelayError('grant_unavailable');
  // A monthly record can outlive its email, whose number then stays used.
  if(monthly)throw new AllowanceError('allowance_conflict');
  const paid=intent==='paid-submit';
@@ -116,5 +117,5 @@ export async function reserveRelay(client:PoolClient,input:RelayReservationInput
   installationId:input.installationId,operationId:input.messageId,binding:input.binding});
  await client.query(`INSERT INTO relay_reservations(installation_id,message_id,grant_id,grant_revision,account_id,binding,paid)
   VALUES($1,$2,$3,$4,$5,$6,$7)`,[...key,input.grantId,input.grantRevision,connection.account_id,input.binding,paid]);
- return {venueId,paid,replay:false,managementOrigin};
+ return {venueId,paid,replay:false,managementOrigin:connection.management_origin};
 }

@@ -33,7 +33,7 @@ for(const live of [false,true]){
  const kind=live?'live':'practice';
  test(`a ${kind} box that states its address sends, and a repeated question cannot bring an old address back`,async t=>{
   const c=await setup(t),box=await c.box(live);
-  assert.deepEqual(await c.ask(box),emailOn(box.installation));
+  assert.deepEqual(await c.ask(box),emailOff(box.installation));
   await assert.rejects(box.submit(),refused);
   const first=c.signed(box,{managementOrigin:'https://192.168.10.10:3000'});
   const answer=await c.store.execute('configuration',first);
@@ -44,20 +44,23 @@ for(const live of [false,true]){
   await c.store.execute('configuration',first);
   assert.equal(await c.address(box),'https://waitron.local:3000');
  });
- test(`a ${kind} box at an address Cloud cannot use hears that email is on, and its emails are refused`,async t=>{
+ test(`a ${kind} box at an address Cloud cannot use hears that email is off until it states a usable one`,async t=>{
   const c=await setup(t),box=await c.box(live);
   for(const managementOrigin of ['https://cafe.example.test','http://192.168.10.10','https://waitron.local/path','waitron']){
-   assert.deepEqual(await c.ask(box,{managementOrigin}),emailOn(box.installation),managementOrigin);
+   assert.deepEqual(await c.ask(box,{managementOrigin}),emailOff(box.installation),managementOrigin);
    assert.equal(await c.address(box),null,managementOrigin);
   }
   await assert.rejects(box.submit(),refused);
+  await assert.rejects(c.ask(box,{resumePaidMail:randomUUID()}),{code:'permission_denied'});
   await assert.rejects(c.ask(box,{managementOrigin:7}),{code:'invalid_proof'});
   await c.ask(box,{managementOrigin:'https://waitron.local'});
-  await c.ask(box,{managementOrigin:'https://cafe.example.test'});
+  assert.deepEqual(await c.ask(box,{managementOrigin:'https://cafe.example.test'}),emailOn(box.installation));
   assert.equal(await c.address(box),'https://waitron.local');
+  await box.submit();
  });
  test(`a ${kind} box may ask what could not be delivered and resume its paused mail, with no price plan`,async t=>{
   const c=await setup(t),box=await c.box(live);
+  await c.ask(box,{managementOrigin:'https://waitron.local'});
   assert.deepEqual(await c.ask(box,{paidMailFailures:true}),{...emailOn(box.installation),paidFailures:{entries:[],olderCount:0}});
   await assert.rejects(c.ask(box,{resumePaidMail:randomUUID()}),{code:'conflict'});
   const {rows:[{pause_id}]}=await c.f.pool.query(`INSERT INTO paid_mail_pauses(pause_id,venue_id,reason,operator_required,paused_at)
@@ -107,6 +110,7 @@ async function complaints({f}:Awaited<ReturnType<typeof setup>>,box:Box){
 
 test('a replacement box keeps the pause and the failed emails, and a live box starts with neither',async t=>{
  const c=await setup(t),box=await c.box(),email=await complaints(c,box);
+ await c.ask(box,{managementOrigin:'https://waitron.local'});
  const [first,second,late]=[await email(),await email(),await email()];
  for(const sent of [first,second])assert.equal(await sent.complain(),'applied');
  const heard=async(from:Box)=>{const reply=await c.ask(from,{paidMailFailures:true});return {pause:reply?.paidPause,failed:reply?.paidFailures?.entries.map(entry=>entry.messageId).sort()};};

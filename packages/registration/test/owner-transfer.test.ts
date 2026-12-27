@@ -156,7 +156,7 @@ async function venueFor(sender:Awaited<ReturnType<typeof signedAccount>>){
 test('accept revokes the former owner’s support and translation consent, and the box keeps its authority and its email',async()=>{
  const sender=await signedAccount(),recipient=await signedAccount(),v=await venueFor(sender),store=new OwnerTransferStore(db.pool,db.outbox),grant=randomUUID();
  await db.pool.query("INSERT INTO support_grants(id,organisation_id,platform_account_id,approved_by_account_id,actions,reason,expires_at) VALUES($1,$2,$3,$4,ARRAY['diagnostics.run'],'Check this venue',clock_timestamp()+interval '1 hour')",[grant,sender.organisationId,recipient.accountId,sender.accountId]);
- await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1",[v.installationId]);
+ await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour',management_origin='https://waitron.local' WHERE id=$1",[v.installationId]);
  const email=()=>transaction(db.pool,c=>readRelayConfiguration(c,v.installationId,true)),sending=await email();assert.equal(sending.grant?.enabled,true);
  await db.pool.query("INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers) VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])",[randomUUID(),v.venueId,sender.organisationId,sender.accountId]);
  const machine=(await db.pool.query('SELECT * FROM installations WHERE id=$1',[v.installationId])).rows[0];
