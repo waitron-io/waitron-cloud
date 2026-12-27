@@ -18,26 +18,26 @@ three seconds in those jobs. I found no HTTP 5xx downloads in their logs.
 
 Setup and cleanup outside Node took 45, 50, 42, 37, 41 and 39 seconds.
 
-- [ ] Use the 246 file times reported by those six jobs. In
-  `scripts/ci-portal-durations.json` refresh the 30 largest absolute differences
-  from the table, using zero for missing entries in the ranking and rounding
-  to milliseconds to stay inside the 40-line allowance. This puts the 345-second password file alone. Scoring the new groups with all 246 measurements gives 345, 323, 316, 329, 321 and 328
-  seconds before setup, down from 405 for the old groups. With the overhead
-  above that gives about 390, 373, 358, 366, 362 and 367 seconds. The
-  password file took 345 beside others, up from 240 for reasons unknown.
-  Try it alone before raising any limit. A different file, connect-method,
-  goes back beside others and could slow down.
-- [ ] Run `node --test scripts/ci-portal-partition.test.mjs`. It checks the partition. Update the source note in
-  `docs/ci-package-selection.md` including the method file, and record D546 results in `docs/backlog.md`.
-  Check all six hosted jobs against about six minutes including setup.
-  Keep D546’s five-minute target in docs/backlog/ci-cache-saving.md.
-  Report measured totals, PR and head in Lane J questions.md. The watcher
-  lands this before #1801. A passing run alone cannot settle D546.
+The watcher cleared all 246 measurements on 27 December at 09:30.
+They count as data outside the 40-line allowance.
+
+- [ ] Replace the weights in `scripts/ci-portal-durations.json` with the
+  rounded milliseconds from that run. Replaying all measured times on
+  the new groups estimates 345, 320, 320, 320, 320 and 320 seconds
+  before setup. The old groups peaked at 405. A file measured alone
+  can slow down beside others. Check hosted totals including setup.
+- [ ] Run `node --test scripts/ci-portal-partition.test.mjs` and check
+  the password file runs alone. Update the source note and D546 results
+  in the files below. Keep the five-minute target. Report the PR and head
+  in Lane J questions.md. The watcher lands this before #1801.
+- [ ] If the password job alone exceeds seven minutes, give portal jobs
+  twelve minutes like account HTTP in this PR (watcher, 09:30).
 
 Land-check:
-product: 0-30
-tests: 0-0
+product: 0-40
+tests: 0-40
 files:
+- .github/workflows/ci.yml
 - scripts/ci-portal-durations.json
 - docs/ci-package-selection.md
 - docs/backlog.md

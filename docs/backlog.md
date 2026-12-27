@@ -495,7 +495,7 @@ fixtures still do not check.
   becomes necessary.
 - **Job time budgets.** Qualify package and whole-run duration against the
   [owner's targets](#ci-policy), and [healthy cache-miss runs](backlog/ci-cache-saving.md#cache-miss-job-budget-qualification-d507)
-  for the definitions sampled only on hits (D507). Portal and registration jobs still pass
+  for the definitions sampled only on hits (D507). Check the refreshed portal file times against the five-minute target (D792). Portal and registration jobs still pass
   [five minutes](backlog/ci-cache-saving.md#portal-shard-job-budget-d546-qualification) (D546). For a recurring account HTTP slowdown, check the
   [measured allocation](ci-package-selection.md#keep-slow-files-apart).
 - **Browser setup.** Hosted browser qualification still owns removal of the retained
