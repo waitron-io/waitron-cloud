@@ -213,10 +213,10 @@ export class MonitorWorker {
   }
  }
  async #eligible(client:PoolClient,venueId:string,kind:IncidentKind,installationId:string,episodeId?:string):Promise<{id:string;email:string;locale:'en'|'es'}[]>{
-  return(await client.query(`SELECT a.id,c.email,p.locale FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
-   JOIN account_alert_preferences p ON p.account_id=a.id JOIN organisation_memberships m ON m.account_id=a.id JOIN venues v ON v.organisation_id=m.organisation_id
+  return(await client.query(`SELECT a.id,c.email,COALESCE(p.locale,'en') AS locale FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
+   LEFT JOIN account_alert_preferences p ON p.account_id=a.id JOIN organisation_memberships m ON m.account_id=a.id JOIN venues v ON v.organisation_id=m.organisation_id
    JOIN installations n ON n.venue_id=v.id AND n.id=$3
-   WHERE v.id=$1 AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND p.enabled
+   WHERE v.id=$1 AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND p.enabled IS NOT FALSE
     AND n.revoked_at IS NULL AND n.superseded_by IS NULL
     AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM venue_alert_recipients r WHERE r.episode_id=$4 AND r.account_id=a.id))
     AND ((v.environment='production' AND $2='disconnected' AND $5) OR (v.environment='test'

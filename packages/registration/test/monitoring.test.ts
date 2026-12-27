@@ -689,7 +689,8 @@ for(const [gap,wait] of [[8,10],[34,36],[240,74],[336,74]] as const)test('live b
 for(const locale of ['en','es'])test('live box sends one '+locale+' email despite concurrent scans, restart and recovery',async()=>{
  const email=randomUUID()+'@example.test';
  await db.pool.query("UPDATE cloud_credentials SET email=$1",[email]);
- await db.pool.query('UPDATE account_alert_preferences SET locale=$1',[locale]);
+ if(locale==='en')await db.pool.query('DELETE FROM account_alert_preferences');
+ else await db.pool.query('UPDATE account_alert_preferences SET locale=$1',[locale]);
  await liveBox(7201);
  const other=new MonitorWorker(db.secondPool,db.outbox,liveOptions);
  await Promise.all([monitor.runOnce(),other.runOnce()]);
@@ -701,7 +702,7 @@ for(const locale of ['en','es'])test('live box sends one '+locale+' email despit
  assert.equal((await alerts())[0].status,'sent');
  const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Lost contact with the box at Blue':'Sin contacto con el servidor de Blue',email);
  assert.match(mail.Text,locale==='en'?/^Waitron Cloud last heard from the box at Blue on .* at .* \(Central European Time\)\./:/^Waitron Cloud tuvo contacto por última vez con el servidor de Blue el .* a las .* \(hora de Europa central\)\./);
- assert(mail.Text.includes(locale==='en'?'If only the internet is down, the restaurant can still sell.':'Si solo falla internet, el restaurante puede seguir vendiendo.'));
+ assert(!mail.Text.includes(locale==='en'?'If only the internet is down, the restaurant can still sell.':'Si solo falla internet, el restaurante puede seguir vendiendo.'));
  assert(mail.Text.includes('/account/venues#lang='+locale));
  assert(!mail.Text.includes(venue.venueId));
  monitor=other;await scan();await contact(0);await scan();

@@ -189,7 +189,7 @@ gaps explicitly and leave unproved recovery open.
 Publish monitoring while validating the repair, then resolved with the actual UTC
 recovery time, affected function and any remaining limitation. Keep the dated
 public incident history visible. Send private follow-up where needed and let
-monitoring mail retain its existing opt-in and sent-opening rules. Schedule a
+monitoring mail respect account preferences and the sent-opening rule. Schedule a
 private review of cause, detection, phone delivery, acknowledgment, customer
 communications, recovery evidence and follow-up owners. Record unknown causes as
 unknown; later success alone is not a fix.

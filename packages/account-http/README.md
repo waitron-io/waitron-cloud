@@ -821,7 +821,7 @@ require the remaining Waitron contract.
 
 ## Service alert preferences
 
-`GET /api/account/alerts` returns your current `{enabled, locale}` preference (disabled
+`GET /api/account/alerts` returns your current `{enabled, locale}` preference (enabled
 and English by default). `POST` accepts exactly `{enabled: "on" | "off", locale: "en" |
 "es"}` with the current session, exact Origin and CSRF proof. Both share a 30-request
 per-account, per-minute allowance and do not renew passive sessions. Venue overview

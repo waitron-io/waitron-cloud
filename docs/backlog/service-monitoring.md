@@ -3,7 +3,7 @@
 Check representative operations from outside the affected cell; track errors, response times,
 queued work, backup freshness and capacity.
 
-Built locally: the [monitor](../local-monitoring.md) with bilingual incidents and opt-in alerts,
+Built locally: the [monitor](../local-monitoring.md) with bilingual incidents and service alerts you can switch off,
 the public/staff route probe with its cookie and address-policy checks, the
 [custom DNS notice](../local-monitoring.md#run-the-monitor), quiet periods and one reminder
 ([design](../superpowers/specs/2026-10-13-monitoring-quiet-escalation-design.md), both timings off

@@ -251,7 +251,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    approved the [design](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md) for building
    and rehearsing locally; the paging, outside-machine and Anthropic accounts, and any spending, need a
    separate go-ahead. The [silent box warning](local-monitoring.md#when-a-box-stops-calling-cloud)
-   stays off pending owner review of both emails, timing and who receives them.
+   stays off in production. The account preference starts on unless you switched it off.
    Before enabling it, check the public readiness address from the monitor's network.
    A working readiness page can miss an outage affecting only box calls. Measure the
    quarter-hour history reads with longer histories, decide how to handle old silences

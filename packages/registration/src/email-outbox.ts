@@ -501,7 +501,8 @@ export class EmailWorker {
           FROM service_alert_deliveries d JOIN venue_incidents i ON i.id=d.incident_id JOIN venues v ON v.id=i.venue_id
           WHERE d.outbox_id=$1`,[row.id])).rows[0];
         if(authority){
-          await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR SHARE',[authority.account_id]);
+          // A first opt-out has no preference row to lock. Its foreign key checks the account.
+          await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[authority.account_id]);
           await client.query('SELECT account_id FROM cloud_credentials WHERE account_id=$1 FOR SHARE',[authority.account_id]);
           await client.query('SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 FOR SHARE',[authority.account_id,authority.organisation_id]);
           await client.query('SELECT account_id FROM account_alert_preferences WHERE account_id=$1 FOR SHARE',[authority.account_id]);
@@ -595,7 +596,7 @@ export class EmailWorker {
         JOIN venues v ON v.id=i.venue_id JOIN installations n ON n.venue_id=v.id
         JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=d.account_id
         JOIN cloud_accounts a ON a.id=d.account_id JOIN cloud_credentials c ON c.account_id=a.id
-        JOIN account_alert_preferences p ON p.account_id=a.id
+        LEFT JOIN account_alert_preferences p ON p.account_id=a.id
         WHERE d.outbox_id=$1 AND e.claim_id=$8 AND e.status='processing' AND e.lease_until>clock_timestamp() AND e.expires_at>clock_timestamp() AND i.id=$2 AND i.revision=$3 AND d.revision=i.revision AND i.venue_id=$4 AND i.kind=$5 AND i.status=$6 AND d.state=i.status
           AND d.notification=$9
           AND (d.episode_id IS NULL OR (episode.incident_id=i.id AND episode.installation_id=n.id AND episode.status=i.status
@@ -603,7 +604,7 @@ export class EmailWorker {
            AND EXISTS(SELECT 1 FROM venue_alert_recipients r WHERE r.episode_id=episode.id AND r.account_id=d.account_id)))
           AND (($9<>'reminder' AND i.status<>'recovered') OR EXISTS(SELECT 1 FROM service_alert_deliveries opening JOIN email_outbox sent ON sent.id=opening.outbox_id
            WHERE ((d.episode_id IS NOT NULL AND opening.episode_id=d.episode_id) OR (d.episode_id IS NULL AND opening.incident_id=d.incident_id AND opening.revision=d.revision-1)) AND opening.account_id=d.account_id AND opening.state='open' AND opening.notification='transition' AND sent.status='sent'))
-          AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND c.email=$7 AND p.enabled
+          AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND c.email=$7 AND p.enabled IS NOT FALSE
           AND n.revoked_at IS NULL AND n.superseded_by IS NULL
           AND ((v.environment='production' AND $11 AND i.kind='disconnected' AND d.episode_id IS NOT NULL
             AND date_trunc('milliseconds',n.last_contact_at)=$12::timestamptz)
@@ -627,7 +628,7 @@ export class EmailWorker {
                 OR (h.hostname=$10 AND h.record_moved_at IS NOT NULL))))))))`,
         [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null,this.#silentBoxAlerts,message.lastContactAt??null])).rows[0];
       if(!live)return false;
-      message.locale=live.locale;return true;
+      message.locale=live.locale??'en';return true;
     }
     if(row.kind==='email_change'){
       const pending=(await client.query(`SELECT p.*,c.password_hash,c.email AS current_email,s.ended_at,s.absolute_expires_at AS session_expires,
