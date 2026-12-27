@@ -99,8 +99,8 @@ the scope or removed the domain from the test list, restore the original
 settings to retire that identity. If an interrupted run leaves both provider
 records absent, the command keeps the claim while you investigate the
 interrupted operation. Disable the signing pass and wait for the email worker
-to exit before running the command in the same scope. **Refresh status** in the
-portal checks the alias. [Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
+to exit before running the command in the same scope.
+[Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
 
 In **Remote access**, the signing status and the usual From explain what new
 email will use in the test inbox. **Refresh status** checks the DNS alias
