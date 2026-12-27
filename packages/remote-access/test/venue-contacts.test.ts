@@ -147,6 +147,7 @@ test('collection survives restart separately and a missing or invalid number cle
  const restored=new VenueContacts();
  restored.load(contacts.text);
  assert.equal(restored.get(sol)?.collectionPhone,'922 888 999');
+ assert.equal(restored.get(sol)?.phone,null);
  assert.deepEqual(restored.get(luna),both[luna]);
  for(const value of ['invalid',undefined]){
   restored.setTakesCollection(sol,true,'922 888 999');

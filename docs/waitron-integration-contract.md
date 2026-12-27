@@ -4703,7 +4703,9 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
   first such department in list order with a number. This is **one number for the whole venue**.
   An absent or invalid number clears the previous one. Send `X-Waitron-Collection: 0` when off.
 - With this signal, `/_order/collect`, `/_order/o/…` and `/_order/back/…` use the collection number.
-  Only `/_order/t/…` uses the last table contact from a live reply. While collection is on,
+  The card shows a collection name only when a collection live reply supplied the same number. A return from a table payment and a collection payment
+  share the same address pattern. Neither shows a table number, even with collection off.
+  Only `/_order/t/…` uses the last table contact from a live reply. While collection is on and the number is valid,
   the ordering card also appears at `/`, language roots (including ambiguous names like `/bar`)
   and `order`, `pedir` or `demanar` with an optional language prefix and department.
   Other menu pages and unfamiliar ordering words show **Try again**.
@@ -4715,7 +4717,7 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
   perhaps a `+` in front, at most 30 characters in all. Anything else counts as none. A `live` reply without a `venue` whose name is text
   changes nothing. The guest's phone gets every reply as the box sent it.
 - **What Cloud stores.** The live name and phone, collection availability and, for boxes sending
-  the flag, a separate collection number. The gateway keeps them by venue in `contacts.json`
+  the flag, a separate collection number and matching name. The gateway keeps them by venue in `contacts.json`
   across restarts and hostname changes.
   Nothing else from any ordering request or reply is stored, apart from the shared public
   copies of `live`, `menu` and `collect` in memory. Names, emails and allergies pass through and are never logged.

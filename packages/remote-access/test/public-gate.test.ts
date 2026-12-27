@@ -2413,7 +2413,7 @@ const collectionLink=/href="tel:\+34922888999"/;
 test('a front page alone supplies Call and table and collection live replies cannot replace it',async t=>{
  const {f,without}=await venueBox(t,{respond(req,res){
   if(req.url==='/')res.writeHead(200,collectionOn).end('both lists');
-  else if(req.url===areaLive||req.url===orderLive)res.writeHead(200,json).end(venueSays('Other','922 000 111'));
+  else if(req.url===areaLive||req.url===orderLive)res.writeHead(200,json).end(req.url===areaLive?venueSays('Table','922 000 111'):venueSays('Other','922 222 333'));
   else res.destroy();
  }});
  const response=await f.send('/');
@@ -2492,6 +2492,58 @@ for(const code of [302,404])test('an interrupted '+code+' cannot clear the colle
   else res.destroy();
  }});
  await f.send('/');
- await f.send('/pedir');
+ assert.equal((await f.send('/pedir')).status,code);
  assert.match(await without('/en'),collectionLink);
+});
+
+test('a guest waiting for sharing gets the latest collection choice from the box',async t=>{
+ let release!:()=>void,waiting!:()=>void,first=true;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const entered=new Promise<void>(resolve=>{waiting=resolve;});
+ const {f,without}=await venueBox(t,{async authorize(){
+  if(first){first=false;waiting();await held;}
+  return true;
+ },respond(req,res){
+  if(req.url==='/')res.destroy();
+  else res.writeHead(200,req.url==='/en'?collectionOff:collectionOn).end();
+ }});
+ const early=f.send('/en');
+ await entered;
+ await f.send('/pedir');
+ assert.match(await without('/'),collectionLink);
+ release();
+ await early;
+ assert.match(await without('/'),/Try again/);
+});
+
+test('finishing a page after sharing stops cannot restore the number',async t=>{
+ let finish!:()=>void,allowed=true;
+ const {f,without}=await venueBox(t,{authorize:async()=>allowed,respond(req,res){
+  if(req.url!=='/en')return res.destroy();
+  res.writeHead(200,collectionOn).write('first');
+  finish=()=>res.end('last');
+ }});
+ const [page]=await openPhone(f.bound.port,'/en').headers;
+ const ended=once(page,'end');
+ page.resume();
+ allowed=false;
+ assert.equal((await f.send('/es')).status,404);
+ finish();
+ await ended;
+ allowed=true;
+ assert.match(await without('/'),/Try again/);
+});
+
+test('collection keeps its own name with the matching number and offers retry when the number goes',async t=>{
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/')res.writeHead(200,collectionOn).end();
+  else if(req.url===orderLive)res.writeHead(200,json).end(venueSays('Casa Sol','+34 922 888 999'));
+  else if(req.url==='/es')res.writeHead(200,{'X-Waitron-Collection':'1'}).end();
+  else res.destroy();
+ }});
+ await f.send('/');
+ await f.send(orderLive);
+ assert.match(await without('/en'),/<h1>Casa Sol<\/h1>.*Call/);
+ await f.send('/es');
+ assert.match(await without('/pedir'),/Try again/);
 });

@@ -239,7 +239,6 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  async function forwardMenu(menu:MenuForward<R>,route:R,{source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname,venue=contactKey(route),root=path.split('?',1)[0]==='/';
   const pageRead={venue};
-  if(kind==='page'||order?.api===false)pendingPages.add(pageRead);
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
@@ -256,7 +255,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    // This gate owns the slot even if its authority reader fails to settle on cancellation.
    try{
     const allowed=await Promise.race([menu.authorize(route,signal),cancelled]);
-    if(!allowed)contacts.drop(venue);
+    if(!allowed){
+     contacts.drop(venue);
+     for(const read of pendingPages)if(read.venue===venue)pendingPages.delete(read);
+    }
     return allowed;
    }
    finally{signal.removeEventListener('abort',abort);}
@@ -329,6 +331,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
    if(sent)signal=AbortSignal.timeout(10000);
+   if(kind==='page'||order?.api===false)pendingPages.add(pageRead);
    const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
@@ -374,7 +377,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const flag=upstream.headers['x-waitron-collection'];
    if((status===302||status===404)&&pendingPages.has(pageRead)&&flag!==undefined&&!body&&!upstream.complete){
     try{for await(const _chunk of bounded(upstream));}
-    catch{refuse(503);return;}
+    catch{pendingPages.delete(pageRead);}
    }
    const learnPage=(redirect?:boolean)=>{
     if(!pendingPages.has(pageRead)||!current()||signal.aborted)return;
@@ -497,8 +500,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
        const language=req.headers['accept-language'];
        const signalled=contact?.collectionPhone!==undefined;
        const collection=signalled?(order?!order.path.startsWith('/_order/t/'):collectionPage(path)):path.split('?',1)[0]==='/';
-       const details=signalled&&collection?{name:null,phone:contact.collectionPhone}:contact;
-       const page=order||collection&&contact?.takesCollection?venueUnreachable(details,language):menuUnreachable(language);
+       const details=signalled&&collection?{name:contact.collectionName??null,phone:contact.collectionPhone}:contact;
+       const showCall=signalled?contact.collectionPhone:contact?.takesCollection;
+       const page=order||collection&&showCall?venueUnreachable(details,language):menuUnreachable(language);
        reply(503,page.body,page.type,{...page.headers,...headers});
       }else reply(status,undefined,undefined,headers,true);
      }
