@@ -4875,6 +4875,7 @@ authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
 `{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
 now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
+A confirmed Live restore can also return `replacementChart` as described there.
 This emergency move remains limited to Test Cloud. A real venue's replacement box
 connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
 and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

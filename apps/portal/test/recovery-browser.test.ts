@@ -48,6 +48,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner confirms a restor
   await new ReplacementStore(f.db.pool,vault,f.origin).machine('prepare',{id,payload:signed.toString('base64url'),signature:sign(null,signed,key.privateKey).toString('base64url'),keySignature:sign(null,signed,next.privateKey).toString('base64url')});
   await page.getByRole('button',{name:c.retry,exact:true}).click();await page.getByText(c.recoveryReplacementReady,{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true}).isEnabled(),false);await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:new URL(`../dist/replacement-ready-${locale}.png`,import.meta.url).pathname,fullPage:true});
+  assert.equal(await page.getByText(c.recoveryReplacementStop,{exact:true}).count(),0);
+  assert.equal(await page.getByText(c.pairReplacingActive,{exact:true}).count(),0);
   await page.getByRole('checkbox',{name:c.recoveryReplacementConfirm,exact:true}).check();
   const lostReplacement=f.loseRecoveryReply('replace');
   await page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true}).click();assert.equal((await lostReplacement).status,200);await page.getByText(c.recoveryReplacementComplete,{exact:true}).first().waitFor();

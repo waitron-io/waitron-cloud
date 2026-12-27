@@ -111,12 +111,14 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
       await recovery.target(target.id,'restored',target.envelope('restored',point.digest,Date.now(),f.origin));
+      await f.db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-interval '6 minutes' WHERE id=$1",[venue.installationId]);
       const next=machineTarget(),proposal={replacementChart:Buffer.from('signed list').toString('base64url'),id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
       const signed=replacementPayload(f.origin,'prepare',proposal,Date.now());
       await new ReplacementStore(f.db.pool,vault,f.origin,'existing',true).machine('prepare',{id:target.id,payload:signed.toString('base64url'),signature:target.sign(signed),keySignature:next.sign(signed)});
       await page.getByRole('button',{name:c.retry,exact:true}).click();
       const replace=page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true});
       assert.equal(await replace.isDisabled(),true);
+      assert.equal(await page.getByText(c.pairReplacingActive,{exact:true}).count(),0);
       await f.db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[venue.installationId]);
       await page.getByRole('button',{name:c.retry,exact:true}).click();
       await page.getByText(c.pairReplacingActive,{exact:true}).waitFor();

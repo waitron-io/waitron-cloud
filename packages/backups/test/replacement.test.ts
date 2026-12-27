@@ -78,6 +78,13 @@ test('a practice restore does not become a live restore when the venue goes live
  assert.equal(reply.status,403);
  assert.deepEqual(await reply.json(),{error:'revoked',wentLive:true});
 });
+for(const action of ['prepare','status'] as const)test(`reject a list on ${action==='prepare'?'practice prepare':'Live status'}`,async()=>{
+ const live=action==='status',f=await ready(live);
+ if(live)await f.store.machine('prepare',f.envelope('prepare'));
+ const bytes=replacementPayload(origin,action,{...f.proposed,environment:live?'production':'test',replacementChart:'YQ'},Date.now());
+ await assert.rejects(f.store.machine(action,{id:f.t.id,payload:bytes.toString('base64url'),signature:f.t.sign(bytes),
+  keySignature:sign(null,bytes,f.key.privateKey).toString('base64url')}),/invalid_proof/);
+});
 test('the size limit rejects an extra decoded byte',async()=>{
  const f=await ready(true,undefined,Buffer.alloc(32769).toString('base64url'));
  await assert.rejects(f.store.machine('prepare',f.envelope('prepare')),/invalid_proof/);
