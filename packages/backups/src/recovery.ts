@@ -1,10 +1,10 @@
-import {streamLocation} from './managed-streams.ts';
+import {recoveryTransaction,type LiveObservation,liveRecoveryPoint,type ManagedStreamAuthority,streamLocation} from './managed-streams.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 export {readRecoveryMachineEnvelope,type RecoveryAction} from './recovery-v2.ts';
 import { createHash, createPublicKey, verify } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { resolveSession } from "@waitron-cloud/identity";
-import { type PlanMode, transaction, requireConnectionProof, requirePendingConnectionProof } from "@waitron-cloud/registration";
+import { type PlanMode, requireConnectionProof, requirePendingConnectionProof } from "@waitron-cloud/registration";
 import { BackupKeyVault } from "./keys.ts";
 import {
   backupPlan,
@@ -50,6 +50,8 @@ export type RecoveryAccess=V2Response&(
  |{source:SnapshotRecoverySource;point:import("./catalogue.ts").BackupPoint;location:import("./storage.ts").StorageLocation;keys:import("./keys.ts").BackupKeys;operationExpiresAt:string}
  |{source:ContinuousRecoverySource;stream:{venueId:string;location:import("./storage.ts").StorageLocation;prefix:string;readerReference:string;pointerSignerPublicKey:string;streamId:string;generation:string};operationExpiresAt:string});
 export interface RecoveryView {
+  liveApproved?:true;
+  liveUnavailable?:true;
   id:string;venueId:string;pointId:string|null;source:{kind:"snapshot";pointId:string|null}|Omit<ContinuousRecoverySource,"sourceDigest">;
   mode:"planned"|"failure";status:string;expiresAt:string;
 }
@@ -123,7 +125,7 @@ function validateProof(
     const bytes=decode(proof.payload,2048),v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),time=persisted?6:5;
     if(!Array.isArray(v)||v.length!==(persisted?7:6)||!Number.isSafeInteger(v[time])||Math.abs(Date.now()-v[time])>60000)throw Error();
     const signedValue=action==='select'?v[4]:value;
-    if(action==='select'&&!uuid(signedValue))throw Error();
+    if(action==='select'&&!uuid(signedValue)&&!(typeof signedValue==='string'&&/^[a-f0-9]{64}$/.test(signedValue)))throw Error();
     const expected=persisted?recoveryPayloadV2(origin,id,action,signedValue,persisted.digest,v[time]):recoveryPayload(origin,id,action as 'info'|'read'|'restored',signedValue,v[time]);
     if(!expected.equals(bytes)||!verify(null,bytes,publicKey(key),decode(proof.signature,86)))throw Error();
     return signedValue as string;
@@ -139,9 +141,15 @@ async function permission(client: PoolClient, account: string, venue: string, se
 }
 async function operation(client: PoolClient, id: string) {
   const row = (
-    await client.query("SELECT * FROM backup_recoveries WHERE id=$1", [id])
+    await client.query(`SELECT r.*,q.verification_target AS live_target FROM backup_recoveries r
+      LEFT JOIN backup_recovery_requests q ON q.operation_id=r.id AND q.id=r.id AND q.live_requested
+      WHERE r.id=$1`, [id])
   ).rows[0];
   if (!row) backupFail("unavailable");
+  if(row.source_kind==='continuous'&&row.live_digest){
+    if(!row.live_target)backupFail('unavailable');
+    row.verification_target=row.live_target;
+  }
   return row;
 }
 async function requestCurrent(client:PoolClient,id:string):Promise<boolean>{
@@ -174,6 +182,7 @@ function continuousSource(row:Record<string,unknown>,digest:string):ContinuousRe
 function snapshotSource(row:Record<string,unknown>):SnapshotRecoverySource{return {kind:'snapshot',pointId:row.point_id as string};}
 function view(row: Record<string, unknown>):RecoveryView {
   return {
+    ...(row.live_digest?{liveApproved:true as const}:{}),
     id: row.id as string,
     venueId: row.venue_id as string,
     pointId: row.point_id as string|null,
@@ -207,13 +216,17 @@ export async function snapshotBinding(client:PoolClient,row:Record<string,unknow
 }
 /** Owner grants authorise data recovery; target reports never activate trading or change routing. */
 export class BackupRecovery {
+  readonly #streams?: ManagedStreamAuthority;
   readonly #planMode: PlanMode;
   readonly #customerSnapshotsOnly: boolean;
   readonly #pool: Pool;
   readonly #vault: BackupKeyVault;
   readonly #origin: string;
+  readonly #observed?:LiveObservation;
   readonly #client?: PoolClient;
-  constructor(pool: Pool, vault: BackupKeyVault, origin: string, client?: PoolClient, planMode: PlanMode = 'existing', customerSnapshotsOnly = false) {
+  constructor(pool: Pool, vault: BackupKeyVault, origin: string, client?: PoolClient, planMode: PlanMode = 'existing', customerSnapshotsOnly = false, streams?: ManagedStreamAuthority,observed?:LiveObservation) {
+    this.#observed=observed;
+    this.#streams = streams;
     this.#planMode = planMode;
     this.#customerSnapshotsOnly = customerSnapshotsOnly;
     this.#pool = pool;
@@ -221,12 +234,20 @@ export class BackupRecovery {
     this.#origin = origin;
     this.#client = client;
   }
-  #transaction<T>(action:(client:PoolClient)=>Promise<T>):Promise<T>{
-    return this.#client ? action(this.#client) : transaction(this.#pool,action);
+  async #live(client:PoolClient,venueId:string,seen?:LiveObservation) {
+    if(this.#customerSnapshotsOnly||!this.#streams)return;
+    const live=await liveRecoveryPoint(client,venueId,this.#streams,seen);
+    if(!live)return;
+    const {point}=live;
+    const source:ContinuousRecoverySource={kind:'continuous',sourceNodeId:point.nodeId,recoverableAt:live.recoverableAt,
+      sourceDigest:createHash('sha256').update(point.signature).update(live.recoverableAt).digest('hex')};
+    return {...live,source};
+  }
+  #transaction<T>(action:(client:PoolClient,seen?:LiveObservation)=>Promise<T>):Promise<T>{
+    return this.#client ? action(this.#client,this.#observed) : recoveryTransaction(this.#pool,action);
   }
   async start(token: string, csrfToken: string, input: RecoveryInput) {
-    const continuous=input.source==='continuous';
-    if(this.#customerSnapshotsOnly&&continuous)backupFail('permission_denied');
+    if(this.#customerSnapshotsOnly&&input.source==='continuous')backupFail('permission_denied');
     if (!uuid(input.id)||!["planned", "failure"].includes(input.mode)
       ||(input.pointId===undefined?(input.source===undefined||!uuid(input.venueId)):!uuid(input.pointId)))
       backupFail("invalid_input");
@@ -234,8 +255,12 @@ export class BackupRecovery {
     publicKey(input.targetPublicKey);
     if (input.oldServerUnavailable !== true || input.acceptDataLoss !== true)
       backupFail("confirmation_required");
-    return this.#transaction(async (client) => {
+    return this.#transaction(async (client,seen) => {
       const request=(await client.query('SELECT * FROM backup_recovery_requests WHERE id=$1 FOR UPDATE',[input.id])).rows[0];
+      // The portal repeats the selected source on reauthorisation. A live selection
+      // still belongs to the v2 venue approval, even after the writer goes offline.
+      const repeatLive=input.source==='continuous'&&request?.live_requested&&request.operation_id===input.id;
+      const continuous=input.source==='continuous'&&!repeatLive;
       const session = await requireConnectionProof(client,token,csrfToken);
       let venueId:string,p:Awaited<ReturnType<typeof point>>|undefined,stream:StreamRow|undefined;
       if(input.pointId===undefined)venueId=input.venueId;
@@ -255,6 +280,10 @@ export class BackupRecovery {
         if(p.verification!=='verified')backupFail('unverified');
       }
       await expireRecoveries(client,venueId);
+      const approvalCopy=()=>this.#live(client,venueId,seen).catch(async error=>{
+        if(error.message!=='backup.temporarily_unavailable'||!(await offeredPoints(client,venueId,snapshotRecoveryTarget(request.verification_target))).length)throw error;
+        return undefined;
+      });
       const prior = (
         await client.query("SELECT * FROM backup_recoveries WHERE id=$1", [
           input.id,
@@ -262,7 +291,7 @@ export class BackupRecovery {
       ).rows[0];
       if (prior) {
         if (
-          prior.source_kind !== (continuous?'continuous':'snapshot') ||
+          (prior.source_kind !== (continuous||repeatLive?'continuous':'snapshot') && !(venueOnly&&request?.live_requested&&prior.live_digest)) ||
           (!venueOnly && prior.point_id !== (input.pointId??null)) ||
           prior.venue_id !== venueId ||
           (continuous&&(prior.stream_configuration_revision!==stream!.configuration_revision||prior.stream_generation!==stream!.generation||prior.stream_recoverable_at.getTime()!==stream!.recoverable_at!.getTime()||prior.stream_source_node_id!==stream!.source_node_id))||
@@ -276,6 +305,13 @@ export class BackupRecovery {
           if(prior.point_id!==null){
             if(request.verification_target?.digest!==prior.verification_target?.digest)backupFail('conflict');
             await snapshotBinding(client,prior,'conflict');
+          }
+        }
+        if(venueOnly&&request.live_requested&&!prior.live_digest&&prior.status==='pending'&&!prior.point_id){
+          const live=await approvalCopy();
+          if(live){
+            prior.live_digest=live.source.sourceDigest;
+            await client.query('UPDATE backup_recoveries SET live_digest=$2 WHERE id=$1',[input.id,prior.live_digest]);
           }
         }
         if(continuous&&request?.protocol_version===2)backupFail('unverified');
@@ -312,6 +348,8 @@ export class BackupRecovery {
         }
       }else if(request?.protocol_version===2)backupFail('unverified');
       await requirePendingConnectionProof(client,session.accountId,session.sessionId,session.securityRevision);
+      const wantsLive=venueOnly&&request.live_requested&&!this.#customerSnapshotsOnly;
+      const live=wantsLive?await approvalCopy():undefined;
       const row = (
         await client.query(
           `INSERT INTO backup_recoveries(id,venue_id,point_id,account_id,target_public_key,mode,source_kind,
@@ -333,6 +371,12 @@ export class BackupRecovery {
           ],
         )
       ).rows[0];
+      if(wantsLive){
+        const updated=await client.query(`UPDATE backup_recoveries SET live_digest=$2,
+          expires_at=created_at+interval '150 minutes' WHERE id=$1 RETURNING expires_at`,[input.id,live?.source.sourceDigest??null]);
+        row.live_digest=live?.source.sourceDigest;
+        row.expires_at=updated.rows[0].expires_at;
+      }
       if(!continuous){if(p)await snapshotBinding(client,row);if(!request.operation_id&&!await requestCurrent(client,input.id))backupFail('unavailable');}
       await requirePendingConnectionProof(client,session.accountId,session.sessionId,session.securityRevision);
       return view(row);
@@ -360,7 +404,7 @@ export class BackupRecovery {
       backupFail('approval_required');
     }
     const first=await operation(client,id);
-    if(first.source_kind!=='snapshot'||first.status==='closed'||!await operationCurrent(client,id))backupFail('unavailable');
+    if((first.source_kind!=='snapshot'&&!first.live_digest)||first.status==='closed'||!await operationCurrent(client,id))backupFail('unavailable');
     if(action==='select')await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[first.account_id]);
     await permission(client,first.account_id,first.venue_id);
     if(action==='select')await requirePendingConnectionProof(client,first.account_id,first.cloud_session_id??null,first.cloud_security_revision??null);
@@ -376,9 +420,14 @@ export class BackupRecovery {
     return {row,target,value,check};
   }
 
-  async #pointList(client:PoolClient,venueId:string,operationExpiresAt:string,box:BackupVerificationTarget) {
-    const reply={version:2 as const,venueId,operationExpiresAt,points:[] as BackupPoint[]};
+  async #pointList(client:PoolClient,venueId:string,operationExpiresAt:string,box:BackupVerificationTarget,digest?:string|null,seen?:LiveObservation) {
     const choices=await offeredPoints(client,venueId,box);
+    const current=digest?await this.#live(client,venueId,seen).catch(error=>{
+      if(!choices.length||error.message!=='backup.temporarily_unavailable')throw error;
+      return undefined;
+    }):undefined;
+    const live=current&&current.source.sourceDigest===digest?current.source:undefined;
+    const reply={version:2 as const,venueId,operationExpiresAt,...(live?{live}:{}),points:[] as BackupPoint[]};
     let bytes=Buffer.byteLength(JSON.stringify(reply));
     for(const {point} of choices){
       bytes+=Buffer.byteLength(JSON.stringify(point))+(reply.points.length?1:0);
@@ -390,9 +439,9 @@ export class BackupRecovery {
 
   async points(id:string,proof:RecoveryMachineEnvelope){
     if(!uuid(id))backupFail('invalid_proof');
-    return this.#transaction(async client=>{
+    return this.#transaction(async (client,seen)=>{
       const {row,target,check}=await this.#approvedChoice(client,id,'points',proof);
-      const {reply}=await this.#pointList(client,row.venue_id,row.expires_at.toISOString(),target);
+      const {reply}=await this.#pointList(client,row.venue_id,row.expires_at.toISOString(),target,row.live_digest,seen);
       await check();
       return reply;
     });
@@ -400,19 +449,33 @@ export class BackupRecovery {
 
   async select(id:string,proof:RecoveryMachineEnvelope){
     if(!uuid(id))backupFail('invalid_proof');
-    return this.#transaction(async client=>{
+    return this.#transaction(async (client,seen)=>{
       const {row,target,value,check}=await this.#approvedChoice(client,id,'select',proof);
-      const sameChoice=row.point_id===value;
+      const selectingLive=!uuid(value);
+      const sameChoice=selectingLive?row.source_kind==='continuous'&&value===row.live_digest:row.point_id===value;
       if(row.status!=='pending'&&!sameChoice)backupFail('conflict');
       const operationExpiresAt=row.expires_at.toISOString() as string;
+      if(selectingLive){
+        const live=value===row.live_digest?await this.#live(client,row.venue_id,seen):undefined;
+        if(!live||live.source.sourceDigest!==value)backupFail('invalid_input');
+        if(!sameChoice)await client.query(`UPDATE backup_recoveries SET source_kind='continuous',
+          point_id=NULL,verification_attempt_id=NULL,verification_target=NULL,selection_open=NULL,
+          stream_configuration_revision=$2,stream_generation=$3,stream_recoverable_at=$4,stream_source_node_id=$5
+          WHERE id=$1`,[id,live.row.configuration_revision,live.point.generation,live.source.recoverableAt,live.source.sourceNodeId]);
+        await requirePendingConnectionProof(client,row.account_id,row.cloud_session_id??null,row.cloud_security_revision??null);
+        await check();
+        return {version:2 as const,source:live.source,operationExpiresAt};
+      }
       const checked=sameChoice
         ?(await offeredPoints(client,row.venue_id,target,value))[0]
         :(await this.#pointList(client,row.venue_id,operationExpiresAt,target)).choices.find(choice=>choice.point.id===value);
       if(!checked)backupFail('invalid_input');
       // A fresh choice can adopt a new check until read fixes which evidence authorised the grant.
       if(!sameChoice||(row.selection_open===true&&row.verification_attempt_id!==checked.attemptId)){
-        await client.query('UPDATE backup_recoveries SET point_id=$2,verification_attempt_id=$3,verification_target=$4,selection_open=true WHERE id=$1',[id,value,checked.attemptId,target]);
-        Object.assign(row,{point_id:value,verification_attempt_id:checked.attemptId,verification_target:target});
+        await client.query(`UPDATE backup_recoveries SET source_kind='snapshot',stream_configuration_revision=NULL,
+          stream_generation=NULL,stream_recoverable_at=NULL,stream_source_node_id=NULL,point_id=$2,
+          verification_attempt_id=$3,verification_target=$4,selection_open=true WHERE id=$1`,[id,value,checked.attemptId,target]);
+        Object.assign(row,{source_kind:"snapshot",point_id:value,verification_attempt_id:checked.attemptId,verification_target:target});
       }
       const binding=await snapshotBinding(client,row,'invalid_input');
       await requirePendingConnectionProof(client,row.account_id,row.cloud_session_id??null,row.cloud_security_revision??null);
@@ -423,7 +486,7 @@ export class BackupRecovery {
 
   async authenticate(id:string,action:RecoveryAction,proof:RecoveryMachineEnvelope){
     if(!uuid(id)||!["info","read","restored","points","select"].includes(action))backupFail("invalid_proof");
-    return this.#transaction(async client=>{
+    return this.#transaction(async (client)=>{
       if(action==='points'||action==='select') {
         const {request}=await this.#requestProof(client,id,action,proof);
         return {publicKey:request.public_key as string};
@@ -436,7 +499,7 @@ export class BackupRecovery {
       }
       const p=row.source_kind==='snapshot'?await pointMetadata(client,row.point_id):undefined;
       if(row.source_kind==='snapshot'&&!p)backupFail("unavailable");
-      const digest=row.source_kind==='continuous'?streamRecoveryDigest(row.stream_generation):p!.digest;
+      const digest=row.source_kind==='continuous'?row.live_digest??streamRecoveryDigest(row.stream_generation):p!.digest;
       validateProof(this.#origin,id,action,action==="info"?"":digest,row.target_public_key,proof,row.verification_target);
       return {publicKey:row.target_public_key as string};
     });
@@ -446,7 +509,7 @@ export class BackupRecovery {
   async target(id: string, action: "info" | "read" | "restored", proof: RecoveryMachineEnvelope):Promise<RecoveryInfo|RecoveryAccess> {
     if (!uuid(id) || !["info", "read", "restored"].includes(action))
       backupFail("invalid_proof");
-    return this.#transaction(async (client) => {
+    return this.#transaction(async (client,seen) => {
       const first = await operation(client, id);
       if(this.#customerSnapshotsOnly&&first.source_kind!=='snapshot')backupFail('permission_denied');
       if(first.source_kind==='snapshot'&&first.point_id===null){
@@ -454,16 +517,21 @@ export class BackupRecovery {
         await this.#requestProof(client,id,action,proof);
       }else if(this.#planMode!=='existing') {
         const firstPoint=first.source_kind==='snapshot'?await pointMetadata(client,first.point_id):undefined;
-        validateProof(this.#origin,id,action,action==='info'?'':first.source_kind==='continuous'?streamRecoveryDigest(first.stream_generation):firstPoint?.digest??'',first.target_public_key,proof,first.verification_target);
+        validateProof(this.#origin,id,action,action==='info'?'':first.source_kind==='continuous'?first.live_digest??streamRecoveryDigest(first.stream_generation):firstPoint?.digest??'',first.target_public_key,proof,first.verification_target);
       }
       // Take the account before membership reads so the saved-session check never upgrades its shared lock.
       if(action!=='info')await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[first.account_id]);
       await permission(client, first.account_id, first.venue_id);
       if(action!=='info')await requirePendingConnectionProof(client,first.account_id,first.cloud_session_id??null,first.cloud_security_revision??null);
       await backupPlan(client,first.venue_id,this.#planMode);
-      if(first.source_kind==='snapshot')await lockVerificationPolicy(client);
+      if(first.source_kind==='snapshot'||first.live_digest)await lockVerificationPolicy(client);
       // Approval outlives observation freshness; the comparison below still binds delivery to the exact frozen generation.
-      const l = await lockVenue(client, first.venue_id,this.#customerSnapshotsOnly),row = await operation(client,id),continuous=row.source_kind==='continuous',p=continuous||row.point_id===null?undefined:await pointMetadata(client,row.point_id),stream=continuous?await currentStream(client,row.venue_id,true,false):undefined;
+      const l = await lockVenue(client, first.venue_id,this.#customerSnapshotsOnly),row = await operation(client,id),continuous=row.source_kind==='continuous',p=continuous||row.point_id===null?undefined:await pointMetadata(client,row.point_id);
+      const live=continuous&&row.live_digest?await this.#live(client,row.venue_id,seen):undefined;
+      if(continuous&&row.live_digest&&live?.source.sourceDigest!==row.live_digest)backupFail('unavailable');
+      const stream=live?{...live.row,generation:live.point.generation,recoverable_at:new Date(live.source.recoverableAt)}
+        :continuous?await currentStream(client,row.venue_id,true,false):undefined;
+      const version=live?{version:2 as const}:{};
       if (
         row.status === "closed" ||
         !(await operationCurrent(client,id)) ||
@@ -475,7 +543,7 @@ export class BackupRecovery {
         await this.#requestProof(client,id,action,proof);
         backupFail('selection_required');
       }
-      const digest=continuous?streamRecoveryDigest(row.stream_generation):p!.digest;
+      const digest=continuous?row.live_digest??streamRecoveryDigest(row.stream_generation):p!.digest;
       validateProof(
         this.#origin,
         id,
@@ -490,7 +558,7 @@ export class BackupRecovery {
         if(!await operationCurrent(client,id))backupFail('unavailable');
         validateProof(this.#origin,id,action,'',row.target_public_key,proof,row.verification_target);
         return continuous
-         ?{source:continuousSource(row,digest),operationExpiresAt:row.expires_at.toISOString() as string}
+         ?{...version,source:continuousSource(row,digest),operationExpiresAt:row.expires_at.toISOString() as string}
          :{...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},operationExpiresAt:row.expires_at.toISOString() as string};
       }
       if (action === "restored")
@@ -514,13 +582,13 @@ export class BackupRecovery {
       // Fix the check used for this copy under the venue lock before a caller can issue storage credentials.
       if(row.selection_open===true)await client.query('UPDATE backup_recoveries SET selection_open=false WHERE id=$1',[id]);
       const operationExpiresAt=row.expires_at.toISOString() as string;
-      if(continuous)return {source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:streamLocation(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
+      if(continuous)return {...version,source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:streamLocation(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
       return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:location(l),keys:keys!,operationExpiresAt};
     });
   }
-  async snapshotCheck(accountId: string, venueId: string, target: unknown) {
+  async snapshotCheck(accountId: string, venueId: string, target: unknown, live=false) {
     if (!uuid(venueId)) backupFail('invalid_input');
-    return this.#transaction(async (client) => {
+    return this.#transaction(async (client,seen) => {
       const customerSnapshot = await permission(client, accountId, venueId, true);
       const unavailable = {venueId, status:'unavailable' as const};
       if (this.#customerSnapshotsOnly && !customerSnapshot) return unavailable;
@@ -533,7 +601,15 @@ export class BackupRecovery {
           || (this.#customerSnapshotsOnly && error.message === 'backup.permission_denied'))) return unavailable;
         throw error;
       }
+      let liveUnavailable=false;
+      if(live)try{
+        if(await this.#live(client,venueId,seen))return {venueId,status:'live' as const};
+      }catch(error){
+        if(!(error instanceof Error)||error.message!=='backup.temporarily_unavailable')throw error;
+        liveUnavailable=true;
+      }
       const points = await offeredPoints(client, venueId, snapshotRecoveryTarget(target));
+      if(liveUnavailable)return points.length?{venueId,status:'checked' as const,liveUnavailable:true as const}:unavailable;
       return {venueId, status:points.length ? 'checked' as const : 'none' as const};
     });
   }

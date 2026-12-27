@@ -1,3 +1,4 @@
+import {S3Client,ListObjectsV2Command} from '@aws-sdk/client-s3';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes} from 'node:crypto';
@@ -115,6 +116,17 @@ test('only an explicitly configured stream role grants temporary writer and reco
      ['s3:GetObject'],
     ]);
     assert.equal(policies[2][0].Resource,'arn:aws:s3:::'+location.bucket+'/'+prefix+'current.json');
+    const folder=prefix+'gen-2-'+venueId+'-20260925T175500Z/';
+    const latest=new Date('2026-09-26T14:00:00Z');
+    t.mock.method(S3Client.prototype,'send',async(command:ListObjectsV2Command)=>{
+     assert(command instanceof ListObjectsV2Command);
+     assert.equal(command.input.Bucket,location.bucket);
+     assert.equal(command.input.Prefix,folder);
+     return command.input.ContinuationToken==='second'
+      ?{Contents:[{LastModified:latest},{LastModified:new Date(1)}]}
+      :{Contents:[{LastModified:new Date(0)}],IsTruncated:true,NextContinuationToken:'second'};
+    });
+    assert.deepEqual(await streams.newestUpload!(writer.readerReference,location,folder),latest);
     await streams.provision({venueId,location:{...location,endpoint:location.endpoint+'/'},prefix});
    });
   }finally{runtime.close();}

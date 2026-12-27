@@ -37,7 +37,7 @@ test('migration upgrades the previous release with legacy request rows intact',a
   await migrate(pool);
   const upgraded=(await pool.query('SELECT * FROM backup_recovery_requests')).rows,finished=(await pool.query('SELECT clock_timestamp() AS now')).rows[0].now;
   assert(upgraded[0].expires_at>=started&&upgraded[0].expires_at<=finished&&upgraded[0].expires_at<=before[0].expires_at);
-  const expected=before.map(row=>({...row,expires_at:upgraded[0].expires_at,protocol_version:null,verification_target:null}));
+  const expected=before.map(row=>({...row,expires_at:upgraded[0].expires_at,protocol_version:null,verification_target:null,live_requested:false}));
   assert.deepEqual(upgraded,expected);
   assert.equal(await upgradeRecoveryCodes(pool,config),1);const row=(await pool.query('SELECT * FROM backup_recovery_requests')).rows[0];
   assert(new RecoveryCodes(config).matches(row,row.code_hash,code));assert.deepEqual({...row,code_hash:legacy},expected[0]);

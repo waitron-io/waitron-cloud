@@ -36,6 +36,7 @@ export interface ManagedStreamAuthority {
     location: StorageLocation,
     key: string,
   ): Promise<Buffer>;
+  newestUpload?(readerReference:string,location:StorageLocation,prefix:string):Promise<Date|undefined>;
   reader?(input:{reference:string;venueId:string;location:StorageLocation;prefix:string}):Promise<StreamCredentials>;
 }
 
@@ -90,6 +91,7 @@ interface StreamRow {
 }
 
 interface PointerBody {
+  recovery?: { signerPublicKey: string; keyNumber: number; masterKeyId: string };
   streamId: string;
   term: number;
   nodeId: string;
@@ -314,7 +316,65 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
   return { ...(body as unknown as PointerBody), signature: value.signature };
 }
 
-/** Cloud's internal managed-stream boundary. Provider references are persisted; credentials are not. */
+class ReadLiveCopy {
+  readonly row:StreamRow;
+  readonly authority:ManagedStreamAuthority;
+  constructor(row:StreamRow,authority:ManagedStreamAuthority){
+    this.row=row;
+    this.authority=authority;
+  }
+}
+
+async function observeLive({row,authority}:ReadLiveCopy) {
+  try {
+    const bytes=await authority.read(row.reader_reference,streamLocation(row),row.object_prefix+'current.json');
+    const point=pointer(bytes,row);
+    if(!point.recovery)return {row};
+    const latest=await authority.newestUpload?.(row.reader_reference,streamLocation(row),row.object_prefix+point.generation+'/');
+    if(!latest||!Number.isFinite(latest.getTime()))return {row};
+    return {row,point,recoverableAt:latest.toISOString()};
+  } catch(error) {
+    if(error instanceof Error&&error.message==='backup.invalid_stream_pointer')return {row};
+    console.warn('Cloud live recovery storage read failed',row.venue_id);
+    return {row,failed:true};
+  }
+}
+export type LiveObservation=Awaited<ReturnType<typeof observeLive>>;
+
+// Roll back the first pass before storage I/O. Run the same permission and
+// selection checks with fresh locks before using the observation.
+export async function recoveryTransaction<T>(pool:Pool,action:(client:PoolClient,seen?:LiveObservation)=>Promise<T>){
+  try{return await transaction(pool,client=>action(client));}
+  catch(error){
+    if(!(error instanceof ReadLiveCopy))throw error;
+    const seen=await observeLive(error);
+    return transaction(pool,client=>action(client,seen));
+  }
+}
+
+export async function liveRecoveryPoint(client:PoolClient,venueId:string,authority:ManagedStreamAuthority,seen?:LiveObservation){
+  // A settings change can advance the installation revision after the last upload.
+  const row = (await client.query<StreamRow>(`
+    SELECT s.*,l.endpoint,l.bucket,l.region FROM backup_managed_streams s
+    JOIN backup_locations l USING (venue_id,installation_id)
+    JOIN installations i ON i.id=s.installation_id AND i.venue_id=s.venue_id
+    JOIN installation_services a ON a.installation_id=i.id AND a.service='continuous_backup'
+    WHERE s.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL
+      AND a.state<>'unconfigured' AND a.configuration @> '{"managed":true}'
+      AND a.configuration->>'testCloudEnabled' IS DISTINCT FROM 'false'`, [venueId])).rows[0];
+  if (!row) return;
+  if(!seen)throw new ReadLiveCopy(row,authority);
+  const old=seen.row;
+  if(seen.failed||old.venue_id!==row.venue_id||old.installation_id!==row.installation_id||
+    old.configuration_revision!==row.configuration_revision||old.reader_reference!==row.reader_reference||
+    old.pointer_signer_public_key!==row.pointer_signer_public_key||old.source_node_id!==row.source_node_id||
+    old.object_prefix!==row.object_prefix||old.bucket!==row.bucket||old.endpoint!==row.endpoint||old.region!==row.region)
+    backupFail('temporarily_unavailable');
+  const {point,recoverableAt}=seen;
+  if(!point||!recoverableAt||(row.recoverable_at&&Date.parse(point.writtenAt)<row.recoverable_at.getTime()))return;
+  return {row,point,recoverableAt};
+}
+
 export class ManagedStreams {
   readonly #planMode: PlanMode;
   readonly #pool: Pool;

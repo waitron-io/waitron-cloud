@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import {
   S3Client,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   DeleteObjectCommand,
   type S3ClientConfig,
@@ -275,6 +276,22 @@ export class BackupObjects {
       requestHandler: { httpsAgent: new Agent({ ca }) },
     };
     this.#client = new S3Client(options);
+  }
+  async newestUpload(prefix: string) {
+    const abortSignal = AbortSignal.timeout(10000);
+    let continuation: string | undefined, newest: Date | undefined;
+    do {
+      const page = await this.#client.send(new ListObjectsV2Command({
+        Bucket: this.location.bucket, Prefix: prefix, ContinuationToken: continuation,
+      }), { abortSignal });
+      for (const object of page.Contents ?? []) {
+        if (!object.LastModified) throw Error("backup.unavailable");
+        if (!newest || object.LastModified > newest) newest = object.LastModified;
+      }
+      if (!page.IsTruncated) return newest;
+      continuation = page.NextContinuationToken;
+    } while (continuation);
+    throw Error("backup.unavailable");
   }
   async signCaptureUpload(key: string) {
     const { endpoint, region, bucket } = this.location;

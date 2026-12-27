@@ -234,3 +234,18 @@ test('only the unapproved recovery view can carry the accepted source',()=>{
  assert(validRecoveryView({...pending,acceptedSource:'snapshot'}));
  assert(!validRecoveryView({...unselected,acceptedSource:'snapshot'}));
 });
+
+test('a live choice made during repeat approval does not trigger an uncertain result',async()=>{
+ const before={...unselected,operation:{...unselected.operation,liveApproved:true}};
+ const after={...continuousApproved,operation:{...continuousApproved.operation,liveApproved:true}};
+ const calls:string[]=[];
+ const c=new RecoveryController(()=>{},async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);
+  return {ok:true,value:(calls.length===1?before:after) as T};
+ });
+ c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+ c.stopped=true;c.acceptLoss=true;await c.approve();
+ assert.deepEqual(calls,['/recovery/inspect','/recovery/approve']);
+ assert.deepEqual(c.view,after);
+ assert.equal(c.uncertain,false);
+});

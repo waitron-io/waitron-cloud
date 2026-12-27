@@ -26,6 +26,45 @@ capture/restore interfaces before wiring backup operations to Waitron. The older
 PostgreSQL source below remains a reference for historical contracts. Registration,
 permissions and service configuration can proceed against the current SQLite application.
 
+## Requesting a live copy in local recovery (A2330)
+
+To tell Cloud that your replacement box can use a live copy, append the string
+`"live"` after the timestamp in the signed version 2 request array for both
+`start` and `status`. Leave the array unchanged for scheduled copies alone.
+Cloud remembers the choice on the first request and refuses a different choice
+for the same request ID. This flag alone grants no access to a backup.
+
+For a test restaurant with a signed live copy, the portal can receive
+`snapshotCheck.status` of `live`. That means Cloud checked the signed details
+of the upload. The replacement box still has to check the data. The owner
+authorises the restaurant once, using the existing venue approval.
+
+For this local flow, `points` can include a separate `live` choice even when
+the scheduled `points` array is empty. It gives you `sourceNodeId`,
+`recoverableAt`, `kind` of `continuous` and `sourceDigest`. If the signed
+upload changes after approval, Cloud omits that choice. Repeating approval
+for the same request keeps the original 150-minute deadline.
+If storage is unavailable at approval, a checked scheduled copy can still
+be authorised. The check and the approval report `liveUnavailable: true`
+when the storage read failed and only scheduled backups remain. The portal
+warns that newer sales may be missing. Cloud does not save that warning.
+With no scheduled copy, an unsuccessful check reports `unavailable`.
+Before the box selects one, approving again after storage
+recovers can add the live choice.
+
+Use the live choice’s `sourceDigest` as the signed value for `select`, `read`
+and `restored`. It identifies the signed pointer and the newest upload time in
+that generation. If the upload changes, you can still select a checked scheduled
+copy by its ID before you report a successful restore.
+
+A live `read` returns version 2, the source, the operation deadline and a
+recovery kit with temporary storage access. You need your own recovery key.
+Repeat the signed read to renew. Cloud asks for 900 seconds of access. To allow for
+clock differences, it accepts an expiry up to 960 seconds ahead, always
+within the original 150-minute deadline. A full 15-minute grant will generally
+no longer fit in the last 15 minutes. Scheduled downloads keep their
+archive keys. See the [local checks](../packages/backups/test/continuous-recovery.test.ts).
+
 ## Owner backup download (D765, local)
 
 Waitron [#6993](https://github.com/clintongormley/waitron/pull/6993) supplies

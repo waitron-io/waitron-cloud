@@ -133,7 +133,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
     assert.equal((await p.query("SELECT EXISTS(SELECT 1 FROM backup_verifications WHERE point_id=$1 AND outcome='verified') AS protected", [f.point])).rows[0].protected, true);
     for (const entry of allBefore.backup_points as {row: Record<string, unknown>}[]) Object.assign(entry.row, {keep_until: null, practice: false, ordered_at: null});
     for (const entry of allBefore.backup_captures as {row: Record<string, unknown>}[]) entry.row.unrecorded_at = null;
-    for (const entry of allBefore.backup_recoveries as {row: Record<string, unknown>}[]) Object.assign(entry.row, {cloud_session_id: null, cloud_security_revision: null, selection_open: null});
+    for (const entry of allBefore.backup_recoveries as {row: Record<string, unknown>}[]) Object.assign(entry.row, {cloud_session_id: null, cloud_security_revision: null, selection_open: null, live_digest: null});
     for(const entry of allBefore.venues as {row:Record<string,unknown>}[]){
       delete entry.row.local_venue_id;
       entry.row.display_name=null;
@@ -164,6 +164,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
     }
     const allAfter=await allOldRows(Object.keys(allBefore));
     for(const entry of allBefore.backup_recovery_requests as {row:Record<string,unknown>}[]){
+      entry.row.live_requested=false;
       if(entry.row.operation_id!==null)continue;
       assert.equal((await p.query(`SELECT expires_at BETWEEN $2::timestamptz AND $3::timestamptz
         AND expires_at<=$4::timestamptz AS bounded FROM backup_recovery_requests WHERE id=$1`,

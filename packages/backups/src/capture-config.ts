@@ -50,6 +50,13 @@ function streamAuthority(role:StreamRole,endpoint:string,ca?:string):ManagedStre
    if(reference!==venueId)throw Error('backup.storage_scope');
    return issue(location,venueId,prefix,'recovery');
   },
+  async newestUpload(venueId,location,folder){
+   const prefix='streams/'+venueId+'/';
+   if(!folder.startsWith(prefix))throw Error('backup.storage_scope');
+   const credentials=await issue(location,venueId,prefix,'recovery');
+   const objects=new BackupObjects(location,credentials,ca);
+   try{return await objects.newestUpload(folder);}finally{objects.close();}
+  },
   async read(venueId,location,key){
    const prefix='streams/'+venueId+'/';
    if(key!==prefix+'current.json')throw Error('backup.storage_scope');
