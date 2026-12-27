@@ -425,8 +425,8 @@ ordinary connection checks. Work already sending can settle. A paid message stil
 queued at handoff during the pause, or queued at or before the latest pause,
 returns `cancelled` with reason `paid_mail_paused`. Keep the original message ID for status or exact
 replay. To resend after the pause is lifted, submit with a new message ID. Any
-typed-address lift and cooldown continue to apply. Staff emails and Cloud's own account
-mail keep working.
+typed-address lift and cooldown continue to apply. Other emails, such as
+staff invitations, and Cloud's own account mail keep working.
 
 On signed version 2 configuration, a connected box can read
 `emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause

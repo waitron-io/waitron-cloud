@@ -268,10 +268,10 @@ for(const locale of ['en','es'] as const)test(`the restaurant's paused email not
     pauseId:'44444444-5555-4666-8777-888888888888',operator:false,operatorRequired:false,venueName:'Café Olivo'};
   assert.deepEqual(accountMail(new URL('https://cloud.example.test'),'paid_mail_pause',message),locale==='en'?{
     subject:'Invoices, reports and other emails were paused',
-    text:'Café Olivo\nInvoices, daily reports, “order ready” emails, clock-in reminders and some box alerts were paused.\nReview failed deliveries in Waitron.',
+    text:'Café Olivo\nInvoices, daily reports, “order ready” emails, timesheet and monthly hours reminders, and some box alerts were paused.\nReview failed deliveries in Waitron.',
   }:{
     subject:'Se pausaron facturas, informes y otros correos',
-    text:'Café Olivo\nSe pausaron las facturas, los informes diarios, los avisos de pedido listo, los recordatorios de fichajes y algunas alertas del servidor.\nRevisa los envíos fallidos en Waitron.',
+    text:'Café Olivo\nSe pausaron las facturas, los informes diarios, los avisos de pedido listo, los recordatorios de fichajes y de horas mensuales, y algunas alertas del servidor.\nRevisa los envíos fallidos en Waitron.',
   });
 });
 for(const locale of ['en','es'] as const)test(`the lost domain notice covers all the restaurant's email in ${locale}`,()=>{
