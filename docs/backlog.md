@@ -140,7 +140,7 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. One address can tie up available collection times with unpaid orders. Several can use up the box’s collection price checks. No production trial yet.
-[Dashboard limits, protection for tills, memory under full load, busy replies and operator warnings](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
+[Protection for tills, memory under full load, busy replies and operator warnings](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
