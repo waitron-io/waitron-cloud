@@ -690,7 +690,7 @@ stopped before deleting anything and the next one finished.
 
 **A destroyed copy cannot be brought back. Whoever takes over the worker, or the account server, which uses the same
 database user, can destroy every copy that these rights reach.** The module covers its one pair of
-snapshot buckets, which [every venue shares](authenticated-captures.md#assign-storage-to-a-real-venue).
+snapshot buckets, which [every venue is to share](authenticated-captures.md#assign-storage-to-a-real-venue).
 
 In the cluster the worker needs no key in its settings: at Amazon's own address it uses the role it runs under. On
 today's single machine it needs a key (`CLOUD_BACKUP_ACCESS_KEY`) that belongs to an identity with these rights, and no set-up

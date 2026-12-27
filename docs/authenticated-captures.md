@@ -59,7 +59,7 @@ Configure the account server first. The [one-host stack](../deploy/one-host/READ
 does not supply backup settings. Use the server’s own environment, including
 `DATABASE_URL` and the same backup master key.
 
-All venues share the one pair of snapshot buckets that the
+All venues are to share the one pair of snapshot buckets that the
 [Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) makes, in Spain and
 in Paris. Give each venue the name of the bucket in Spain. The set-up gives the pair its protections, its copy rule, an
 alarm for a failed copy, and the rights of the [backup worker](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage)
@@ -114,9 +114,12 @@ one copy per venue loses its second file and waits, half deleted. Storage in the
 worker with only the ordinary delete right deletes nothing.
 
 The worker looks only in the storage named today. After a change it would record a copy as deleted while its old
-file remains. To change that rule, the two settings or a venue's backup location, stop the worker, make the change,
-remove the venue's files from the old storage by hand, then start the worker. Other venues keep files there too: take
-the names from `backup_captures` for this venue, never everything in the bucket.
+file remains. A backup location belongs to one venue. The copy rule applies to every venue in that bucket, and the two
+settings to every venue in Cloud. To change any of them, stop the worker and make the change. If the files' storage stays
+the same, remove nothing. If it changes, first check that each copy still needed is in the new storage. Then remove from
+the old storage, [version by version](database-recovery.md#check-the-venues-stored-backups), the files of every venue that
+the change touches. Take each `id` from `backup_captures` for those venues (`snapshots/<id>` and `incoming/<id>`), never
+everything in the bucket. Then start the worker.
 
 A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
