@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, type Browser, type Page, type Route} from 'playwright';
 import {contactPortalAssets, loadPortalAssets, portalResponse, turnstilePortalAssets} from '../../../packages/account-http/src/portal.ts';
+import {shownTexts} from './fixtures.ts';
 import {readRecord} from './setup-record-fixture.ts';
 import {interceptTurnstile, startTurnstilePortalFixture} from './turnstile-fixture.ts';
 
@@ -87,6 +88,27 @@ test('a language picked on the contact page replaces the one that a waiting box 
   } finally { await page.close(); }
 });
 
+for (const path of ['/contact', '/report'])
+  test(`${path} keeps the box that waits in the tab, and forgets its emailed code`, async () => {
+    const box = {requestId: '11111111-1111-4111-8111-111111111111', state: 's'.repeat(43), codeChallenge: 'c'.repeat(43), expiresAt: Date.now() + 3_600_000,
+      box: 'box-cfac', email: 'ana@example.test', locale: 'es'};
+    const {page} = await open(path);
+    try {
+      await page.evaluate(record => sessionStorage.setItem('cloud.setupPairing', record), JSON.stringify({...box, token: 't'.repeat(43), step: 'proved', resendAt: Date.now() + 30_000}));
+      await page.reload();
+      await page.locator('h1').waitFor();
+      assert.deepEqual(await readRecord(page), box);
+      await page.evaluate(record => sessionStorage.setItem('cloud.setupPairing', record), JSON.stringify({...box, expiresAt: Date.now() - 86_400_000}));
+      await page.reload();
+      await page.locator('h1').waitFor();
+      assert.equal(await readRecord(page), null, 'a day after the end nothing is kept');
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await page.locator('h1').waitFor();
+      assert.equal(await readRecord(page), null, 'without a box nothing is kept');
+    } finally { await page.close(); }
+  });
+
 test('a report without a link starts empty in the browser’s language', async () => {
   const {page} = await open('/report', {locale: 'es-ES'});
   try { assert.equal(await field(page, 'Dirección web').inputValue(), ''); } finally { await page.close(); }
@@ -110,17 +132,7 @@ test('both pages say the approved words and nothing more', async () => {
   for (const [locale, pages] of Object.entries(words)) for (const [path, expected] of Object.entries(pages)) {
     const {page} = await open(path, {locale});
     try {
-      const shown = await page.evaluate(() => {
-        const texts: string[] = [];
-        const read = (node: Node) => {
-          if (node instanceof HTMLElement && node.matches('header, style, svg, [aria-hidden=true]')) return;
-          if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim()) texts.push(node.textContent!.trim());
-          for (const child of node instanceof Element && node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes) read(child);
-          if (node instanceof Element && node.shadowRoot) for (const child of node.childNodes) read(child);
-        };
-        read(document.body);
-        return texts;
-      });
+      const shown = await shownTexts(page);
       assert.deepEqual(shown, expected, `${locale} ${path}`);
     } finally { await page.close(); }
   }

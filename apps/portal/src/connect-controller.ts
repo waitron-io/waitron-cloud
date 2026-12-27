@@ -2,7 +2,7 @@ import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
-import {changeSetupRecord, forgetEmailProof} from './links.ts';
+import {changeSetupRecord, forgetEmailProof, provedToken, setupRecord} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusControl, focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
@@ -73,6 +73,13 @@ export class ConnectController {
     const app = this.#app;
     return app.path === '/login' && app.setupPairing && !this.active && !app.authenticator?.challenge ? this.#stage : undefined;
   }
+  /** The page for the password of a waiting box's owner, where nothing is proved yet. */
+  get passwordPage() {
+    const app = this.#app;
+    return app.path === '/login' && !!app.setupPairing && !this.active && !this.stage && !app.enrollmentPage && !app.authenticator?.challenge && !app.factorCodes.length;
+  }
+  /** Another page of this tab dropped the emailed code since, or entered one. A first method, and what follows it, no longer depends on the code. */
+  get proofChanged() { return !this.enrolling && !this.tied && this.#proof !== provedToken(); }
   open(proof: string | undefined) {
     this.#proof = proof;
     if (proof) void this.checkProof();
@@ -177,10 +184,10 @@ export class ConnectController {
     app.draw();
     if (use) await this.#focusPassword(); else app.focusHeading();
   }
-  /** Leaves for the ordinary sign-in of a waiting box, where any address can be used. */
+  /** Leaves for the first page of a waiting box, where any address can be used. The page keeps its own token: it still works if the browser stops leaving, and differs from the record if the browser brings the page back. */
   signInAfresh() {
-    this.#forgetProof();
-    this.#app.navigate('/login');
+    forgetEmailProof();
+    this.#app.cross('/connect-box');
   }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */
   signInAgain(state: SessionState) {
@@ -189,6 +196,7 @@ export class ConnectController {
     this.reset();
     history.replaceState({...history.state, setupEnrollment: undefined}, '');
     if (state.expired) app.notice = 'sessionExpired';
+    app.fields.email = setupRecord()?.email ?? app.fields.email;
     return true;
   }
   title(): string {

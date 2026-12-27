@@ -4,7 +4,7 @@ import {createAccountRecoveryCodes} from '../../../packages/registration/src/acc
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations, type Copy, type Locale} from '../src/locale.ts';
 import {addVirtualAuthenticator, contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
-import {password as fixturePassword, setup, type SetupFixture} from './setup-request-fixture.ts';
+import {emailedCode, password as fixturePassword, setup, type SetupFixture} from './setup-request-fixture.ts';
 import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import type {SetupRecord} from '../src/links.ts';
 
@@ -34,7 +34,7 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
   const kit = await setup(t, {locale}), {f} = kit, c = translations[locale];
   const email = account ? kit.email : address;
   async function link() {
-    const {authorizationUrl, requestId} = await kit.start(), query = new URL(authorizationUrl).searchParams;
+    const {authorizationUrl, requestId, redeem} = await kit.start(), query = new URL(authorizationUrl).searchParams;
     const setupPairing = {requestId, state: query.get('state')!, codeChallenge: query.get('code_challenge')!};
     const post = async (path: string, body: object) => {
       const reply = await fetch(`${f.origin}/api/account/email-code/${path}`, {method: 'POST',
@@ -43,8 +43,7 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
       return reply.json();
     };
     const {token} = await post('request', {email, locale}) as {token: string};
-    const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
-    if (enter) await post('check', {token, code: (f.db.outbox.open(rows[0]) as {code: string}).code});
+    if (enter) await post('check', {token, code: await emailedCode(f)});
     const openProved = async (page: Page, more: Partial<SetupRecord> = {}) => {
       await writeRecord(page, f.origin, {...setupPairing, expiresAt: Date.now() + 3_600_000, email, token, step: enter ? 'proved' : 'code', ...more});
       await page.goto(f.origin + '/login');
@@ -55,7 +54,7 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
       await page.goto(authorizationUrl);
       assert.equal((await readRecord(page))?.token, undefined);
     };
-    return {token, requestId, url: authorizationUrl, openProved, openLink};
+    return {token, requestId, redeem, url: authorizationUrl, openProved, openLink};
   }
   const opened = await kit.open(), first = await link();
   return {...kit, ...opened, ...first, email, accountEmail: kit.email, c, link};
@@ -96,8 +95,8 @@ export async function loseAnswer(f: SetupFixture, page: Page, lost: 'whole' | 'b
 export const losses = ['whole', 'behind a failing service'] as const;
 
 type Methods = {passkey?: boolean; app?: boolean; codes?: boolean};
-/** `12`: the address has an account. The device holds its passkey, when it has one. */
-export async function atKnownAccount(t: Parameters<typeof setup>[0], {passkey = false, app = false, codes = false}: Methods = {}, locale: Locale = 'en') {
+/** The address has an account. The device holds its passkey, when it has one. No page of the box is open yet. */
+export async function knownAccount(t: Parameters<typeof setup>[0], {passkey = false, app = false, codes = false}: Methods = {}, locale: Locale = 'en') {
   const kit = await codeEntered(t, {account: true, locale}), {f, context, page, email, c} = kit;
   await holdPasskeys(t, context, page);
   let saved: string[] = [], secret = '';
@@ -128,9 +127,14 @@ export async function atKnownAccount(t: Parameters<typeof setup>[0], {passkey = 
   }
   const mails = await count(f, 'email_outbox');
   kit.calls.length = 0;
-  await kit.openProved(page);
-  await heading(page, c.connectKnownTitle);
   return {...kit, codes: saved, secret, mails};
+}
+/** `12`: the page after the emailed code, for that account. */
+export async function atKnownAccount(...options: Parameters<typeof knownAccount>) {
+  const kit = await knownAccount(...options);
+  await kit.openProved(kit.page);
+  await heading(kit.page, kit.c.connectKnownTitle);
+  return kit;
 }
 export const buttons = (page: Page) => page.locator('main wt-button').evaluateAll(all => all.map(button => [button.textContent!.trim(), button.getAttribute('variant')]));
 /** For an account with a passkey: any other shows the password field at once. */

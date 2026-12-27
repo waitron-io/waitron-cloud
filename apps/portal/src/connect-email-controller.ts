@@ -7,7 +7,7 @@ import {focusControl, focusRedLine} from './page-parts.ts';
 type SentCode = {token: string; expiresAt: string; resendInSeconds: number};
 const secondsTo = (deadline: number) => Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
 
-/** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. */
+/** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. The password page keeps its address, and starts in its first empty field, through this too. */
 export class ConnectEmailController {
   asking = false;
   /** The box's name, when its link gave one. */
@@ -17,7 +17,7 @@ export class ConnectEmailController {
   code = '';
   codeError: 'factorCodeRequired' | 'connectCodeWrong' | undefined;
   checking = false;
-  /** Another code was asked for on the code's page, where the browser check may go first. */
+  /** The code was asked for again on its own page, where the browser check may go first. */
   resending = false;
   sentAgain = false;
   #token: string | undefined;
@@ -36,18 +36,23 @@ export class ConnectEmailController {
   get waiting() { return secondsTo(this.sentTo ? this.#checkFrom : this.#askFrom); }
   get resendWaiting() { return this.sentTo ? secondsTo(Math.max(this.#resendFrom, this.#askFrom)) : 0; }
   open() {
-    const app = this.#app, record = app.path === '/connect-box' && app.setupPairing ? setupRecord() : undefined;
+    const app = this.#app, kept = app.setupPairing ? setupRecord() : undefined, record = app.path === '/connect-box' ? kept : undefined;
     this.#opened++;
     this.asking = this.checking = false;
     this.#emptyCode();
-    this.box = record?.box;
+    this.box = kept?.box;
     this.#token = record?.token;
     this.sentTo = record?.token && record.step && record.email || '';
     this.#resendFrom = performance.now() + (record?.resendAt ?? 0) - Date.now();
   }
   #emptyCode() { this.code = ''; this.codeError = undefined; this.resending = this.sentAgain = false; }
   /** A valid address in the field is there again after a reload, and on the box's other pages. */
-  keepAddress() { if (this.#app.path === '/connect-box') changeSetupRecord({email: this.#app.fields.email}); }
+  keepAddress() {
+    const {path, connect, fields: {email}} = this.#app;
+    if (path === '/connect-box') changeSetupRecord({email});
+    // Whoever goes on with a password has left the page of the code, which was for the address before.
+    else if (connect.passwordPage) changeSetupRecord({email, step: undefined});
+  }
   async ask() {
     const app = this.#app, again = !!this.sentTo, email = this.sentTo || app.fields.email, {locale, setupPairing} = app, opened = this.#opened;
     if (app.requiresTurnstile && !app.turnstileToken) { app.draw(); return; }
@@ -110,7 +115,7 @@ export class ConnectEmailController {
       else this.#refuse(reply, false);
     }
     app.draw();
-    if (this.codeError) await this.#focusField('emailedCode'); else if (app.error) focusRedLine(app.root);
+    if (this.codeError) await focusControl(app.root, 'wt-input[name=emailedCode]'); else if (app.error) focusRedLine(app.root);
   }
   #refuse({status, code, retryAfterMs}: Extract<ApiResult<unknown>, {ok: false}>, asking: boolean) {
     // An ended request already takes the page back to the box.
@@ -137,10 +142,10 @@ export class ConnectEmailController {
     app.draw();
     void this.focus();
   }
-  #focusField(name: string) { return focusControl(this.#app.root, `wt-input[name=${name}]`); }
   /** The first empty field, otherwise the heading. */
   async focus() {
-    const {fields, root} = this.#app, name = this.sentTo ? 'emailedCode' : 'email', value = this.sentTo ? this.code : fields.email;
-    if (!value && root.querySelector(`wt-input[name=${name}]`)) await this.#focusField(name); else this.#app.focusHeading();
+    const empty = [...this.#app.root.querySelectorAll('wt-input')].find(field => !field.value);
+    await empty?.updateComplete;
+    if (empty) empty.focus(); else this.#app.focusHeading();
   }
 }

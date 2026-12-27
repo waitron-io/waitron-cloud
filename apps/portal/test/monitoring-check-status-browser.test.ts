@@ -94,7 +94,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
         await response;
         assert.equal(await monitoring.locator('time').count(),0);
-        if('working' in scenario)assert.equal(await monitoring.count(),0);
+        if('working' in scenario)await monitoring.waitFor({state:'detached'});
         else if(status==='failed'&&fresh&&monitorCheckedAt===checkedAt&&!missing&&!stale)
           await monitoring.getByRole('group',{name:c.monitorPublic}).getByText(c.healthFailed,{exact:true}).waitFor();
         const row = page.locator('main .venue-link');

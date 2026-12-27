@@ -79,7 +79,7 @@ export interface SetupRecord extends SetupPairingLink {
   token?: string;
   /** A code was asked for, or the right one was entered. */
   step?: 'code' | 'proved';
-  /** The end of the wait before another code can be asked for. */
+  /** The end of the wait before the code can be asked for again. */
   resendAt?: number;
 }
 
@@ -154,26 +154,30 @@ function linkedSetupRecord({searchParams: query, hash}: URL): SetupRecord | unde
     expiresAt: Date.now() + setupLifetimeMs, box: once('box'), email: once('email'), locale: once('lang')});
 }
 
-/** endsAt is this device's estimate. Only Cloud knows whether the request has ended. The language comes only from the box's own link. */
-export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number; locale?: Locale} | undefined {
-  const {pathname} = url, passing = ['/signup', '/forgot-password', '/reset-password'].includes(pathname);
-  if (!passing && pathname !== '/login' && pathname !== '/connect-box') { forgetSetupPairingLink(); return; }
-  const opened = ({requestId, state, codeChallenge, expiresAt}: SetupRecord) => ({link: {requestId, state, codeChallenge}, endsAt: expiresAt});
-  let kept = setupRecord();
-  if (kept && kept.expiresAt + setupReturnMs <= Date.now()) kept = undefined;
-  if (pathname === '/login' && url.search) {
-    const linked = linkedSetupRecord(url);
-    // The box sends the same link again within the hour, and the owner may be further on by then.
-    if (!linked || !kept || !sameRequest(kept, linked)) {
-      forgetSetupPairingLink();
-      if (!linked) return;
-      saveSetupRecord(kept = linked);
-    }
-    return {...opened(kept), ...(kept.locale && {locale: kept.locale})};
-  }
+/** Keeps the request of the box's own link, which comes to /login. False when there is none, or this tab cannot keep it. */
+export function openSetupLink(url: URL): boolean {
+  if (url.pathname !== '/login' || !url.search) return false;
+  const linked = linkedSetupRecord(url), kept = liveSetupRecord();
+  // The box sends the same link again within the hour, and the owner may be further on by then.
+  if (linked && kept && sameRequest(kept, linked)) return true;
+  forgetSetupPairingLink();
+  if (!linked) return false;
+  saveSetupRecord(linked);
+  return recordHolds(linked);
+}
+function liveSetupRecord() {
+  const kept = setupRecord();
+  return kept && kept.expiresAt + setupReturnMs > Date.now() ? kept : undefined;
+}
+
+/** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
+export function captureSetupPairingLink({pathname}: URL): {link: SetupPairingLink; endsAt: number} | undefined {
+  const passing = ['/forgot-password', '/reset-password', '/contact', '/report'].includes(pathname);
+  const kept = passing || pathname === '/login' || pathname === '/connect-box' ? liveSetupRecord() : undefined;
   if (!kept) { forgetSetupPairingLink(); return; }
   if (passing) forgetEmailProof();
-  return pathname === '/reset-password' ? undefined : opened(kept);
+  const {requestId, state, codeChallenge, expiresAt} = kept;
+  return pathname === '/reset-password' ? undefined : {link: {requestId, state, codeChallenge}, endsAt: expiresAt};
 }
 
 const pageReturnKey = 'cloud.emailRequestReturn';

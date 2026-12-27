@@ -6,7 +6,7 @@ import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-textarea';
 import {validEmail} from './email.ts';
-import {captureLink, keepSetupLocale} from './links.ts';
+import {captureLink, captureSetupPairingLink, keepSetupLocale} from './links.ts';
 import {chooseLocale, translations, type Copy, type Locale} from './locale.ts';
 import {browserCheck, cooldown, focusRedLine, footLinks, pageHeader, retryBrowserCheck, type CheckedPage, type PublicForm} from './page-parts.ts';
 
@@ -51,6 +51,8 @@ export class PublicFormPage implements CheckedPage {
     const url = new URL(location.href);
     this.#fields.address = oneLine(new URLSearchParams(url.hash.slice(1)).get('menu') ?? '').slice(0, 2000);
     const link = captureLink(url, path => history.replaceState(null, '', path));
+    // The waiting box stays, as on the page for a forgotten password.
+    captureSetupPairingLink(url);
     let saved: string | null = null;
     try { saved = localStorage.getItem('cloud.locale'); } catch { /* Storage is optional. */ }
     this.locale = link.locale ?? chooseLocale(saved, navigator.languages);

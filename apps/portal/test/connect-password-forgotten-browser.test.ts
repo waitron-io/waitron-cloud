@@ -6,16 +6,17 @@ import {mailFor} from './fixtures.ts';
 import {returned} from './setup-request-fixture.ts';
 import {atKnownAccount, chosen, codeEntered, forgot, forgotten, heading, onlyInRecord, press} from './connect-password-fixture.ts';
 
-for (const [name, leave, field] of [
-  ['another address', (page: Page, c: Copy) => press(page, c.changeEmail), 'password'],
-  ['a forgotten password', forgot, 'email'],
+for (const [name, leave, path] of [
+  ['another address', (page: Page, c: Copy) => press(page, c.changeEmail), '/connect-box'],
+  ['a forgotten password', forgot, '/forgot-password'],
 ] as const)
-  test(`${name} leads to today's page, and the token is forgotten and the address stays in the record alone`, async t => {
+  test(`${name} leads to its page, and the token is forgotten and the address stays in the record alone`, async t => {
     const {f, page, token, email, c} = await atKnownAccount(t, {passkey: true});
     await leave(page, c);
-    await page.locator(`input[name=${field}]`).waitFor();
+    await page.waitForURL(f.origin + path);
+    await page.locator('input[name=email]').waitFor();
     await onlyInRecord(page, token, email);
-    assert.equal(await page.locator('input[name=email]').inputValue(), field === 'email' ? email : '');
+    assert.equal(await page.locator('input[name=email]').inputValue(), email);
     await page.goto(f.origin + '/login');
     await page.locator('input[name=password]').waitFor();
     await press(page, c.pairSetupBack);
@@ -38,8 +39,9 @@ for (const locale of ['en', 'es'] as const)
     assert.deepEqual([calls, sent.filter(request => request.includes(email))], [[], []]);
     await press(page, c.sendReset);
     await heading(page, c.checkEmail);
+    // Nothing sends the owner of a waiting box to a sign-up any more.
+    assert.equal(await page.locator('main a').count(), 1);
     assert.deepEqual([calls, sent.filter(request => request.includes(email)).length], [['/password-reset/request'], 1]);
-    assert.equal(await page.getByText(c.pairSetupEmail, {exact: true}).count(), 0);
     await page.getByRole('link', {name: c.login, exact: true}).click();
     await heading(page, c.pairSetupSignIn);
     await signIn(page);

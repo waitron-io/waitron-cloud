@@ -3,7 +3,7 @@ import {createHash, generateKeyPairSync, randomBytes, randomUUID} from 'node:cry
 import type {BrowserContext, Page} from 'playwright';
 import {SetupPairingStore, SignupStore} from '@waitron-cloud/registration';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
-import {translations, type Locale} from '../src/locale.ts';
+import {translations, type Copy, type Locale} from '../src/locale.ts';
 import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
 import {siteverify} from './turnstile-fixture.ts';
 
@@ -24,10 +24,13 @@ export async function setup(t: {after(fn: () => Promise<void>): void}, {requireE
   assert.ok('token' in mail);
   await signup.complete(mail.token, {password, organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
   async function start() {
-    const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
+    const requestId = randomUUID(), state = randomBytes(32).toString('base64url'), verifier = randomBytes(32).toString('base64url');
     const {authorizationUrl} = await new SetupPairingStore(f.db.pool).start({origin: f.origin, requestId, publicKey,
-      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(randomBytes(32)).digest('base64url')]});
-    return {requestId, authorizationUrl};
+      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(verifier).digest('base64url')]});
+    /** What Cloud answers the box when it brings the code. */
+    const redeem = (code: string) => new SetupPairingStore(f.db.pool).redeem({origin: f.origin, requestId, publicKey,
+      issuedAt: Date.now(), action: 'redeem', args: [code, verifier]}, {publicKey, redirectUri});
+    return {requestId, authorizationUrl, redeem};
   }
   const expire = (requestId: string) => f.db.pool.query(`UPDATE setup_pairing_attempts
     SET started_at=started_at-interval '1 hour',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [requestId]);
@@ -39,13 +42,30 @@ export async function setup(t: {after(fn: () => Promise<void>): void}, {requireE
     await page.route('https://box.example.test/**', route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
     return {context, page, calls};
   }
+  /** With the password: from the box's link, or on the page that already asks for one. */
   async function signIn(page: Page) {
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await sendLogin(page, c, email);
     await completeBrowserEmail(f, page, email, locale);
   }
   return {f, email, start, expire, open, signIn};
+}
+/** From the page that the box's link opens. */
+export async function toPassword(page: Page, c: Copy) {
+  await page.getByRole('button', {name: c.connectUsePassword, exact: true}).click();
+  await page.locator('input[name=password]').waitFor();
+}
+export async function sendLogin(page: Page, c: Copy, email: string, value = password) {
+  await page.getByLabel(c.email).waitFor();
+  if (new URL(page.url()).pathname === '/connect-box') await toPassword(page, c);
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill(value);
+  const boxWaits = await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count();
+  await page.getByRole('button', {name: boxWaits ? c.continue : c.login, exact: true}).click();
+}
+/** The code in the last email of a waiting box. */
+export async function emailedCode(f: SetupFixture) {
+  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
+  return (f.db.outbox.open(rows[0]) as {code: string}).code;
 }
 export async function returned(page: Page) {
   await page.waitForURL(redirectUri + '?**');

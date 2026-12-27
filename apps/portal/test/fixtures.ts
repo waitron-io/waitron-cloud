@@ -138,6 +138,19 @@ export async function mailFor(email: string, subject: string, evidence?: () => P
   return message.Text;
 }
 
+/** Every text below the page's header, also inside the shared controls. */
+export const shownTexts=(page:Page)=>page.evaluate(()=>{
+  const texts:string[]=[];
+  const read=(node:Node)=>{
+    if(node instanceof HTMLElement&&node.matches('header, style, svg, [aria-hidden=true]'))return;
+    if(node.nodeType===Node.TEXT_NODE&&node.textContent!.trim())texts.push(node.textContent!.trim());
+    for(const child of node instanceof Element&&node.shadowRoot?node.shadowRoot.childNodes:node.childNodes)read(child);
+    if(node instanceof Element&&node.shadowRoot)for(const child of node.childNodes)read(child);
+  };
+  read(document.body);
+  return texts;
+});
+
 export async function completeBrowserEmail(f:Awaited<ReturnType<typeof startPortalFixture>>,page:Page,email:string,locale:'en'|'es'='en') {
   await page.getByRole('heading',{name:locale==='en'?'Check your email':'Revisa tu correo',exact:true}).waitFor();
   await f.drainMail();const mail=await mailFor(email,locale==='en'?'Your Waitron Cloud verification code':'Tu código de verificación de Waitron Cloud',f.mailEvidence);

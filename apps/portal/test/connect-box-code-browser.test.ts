@@ -6,16 +6,12 @@ import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connec
 import {count, heading, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
-import {password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
+import {emailedCode, password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
 import {interceptTurnstile} from './turnstile-fixture.ts';
 
 const minute = 60_000;
 const codeField = (page: Page) => page.locator('input[name=emailedCode]');
 const codeFocused = (page: Page) => page.waitForFunction(() => document.querySelector('wt-input[name=emailedCode]')?.shadowRoot?.activeElement?.matches('input'));
-const mailed = async (f: SetupFixture) => {
-  const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
-  return (f.db.outbox.open(rows[0]) as {code: string}).code;
-};
 const mails = (f: SetupFixture) => count(f, 'email_outbox', "kind='email_code'");
 const another = (code: string) => code === '418205' ? '418206' : '418205';
 /** The end of Cloud's own minute. */
@@ -43,7 +39,7 @@ test('the right code opens the page for a new password on a full load, and Back 
   assert.deepEqual([await codeField(page).getAttribute('inputmode'), await codeField(page).getAttribute('autocomplete')], ['numeric', 'one-time-code']);
   assert.equal(await page.getByLabel('Código del correo').count(), 1);
   await page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
-  const code = await mailed(f);
+  const code = await emailedCode(f);
   await codeField(page).fill(` ${code.slice(0, 3)} ${code.slice(3)} `);
   // Two presses at once.
   await button(page, 'Continuar').evaluate((element: HTMLElement) => { element.click(); element.click(); });
@@ -69,7 +65,7 @@ test('the right code of an address with an account opens the page that says so',
   await emailField(page).fill(email);
   await press(page, c.continue);
   await page.getByText(`We sent a code to ${email}.`, {exact: true}).waitFor();
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await heading(page, c.connectKnownTitle);
   await page.locator('.connect-email').filter({hasText: email}).waitFor();
@@ -87,7 +83,7 @@ test('a code that is empty, malformed, wrong or ended is marked under its field'
   await press(page, 'Continuar');
   await fieldSays(page, refused);
   assert.equal(checks.length, 0);
-  const code = await mailed(f);
+  const code = await emailedCode(f);
   await codeField(page).fill(another(code));
   assert.equal(await page.getByText(refused, {exact: true}).count(), 0);
   await press(page, 'Continuar');
@@ -102,7 +98,7 @@ test('a code that is empty, malformed, wrong or ended is marked under its field'
 
 test('another code waits for the seconds left, also after a reload, and is sent in the language of the box', async t => {
   const kit = await setup(t), {f} = kit, {page} = await kit.open(), c = translations.es, sent = asks(page);
-  const resend = page.getByRole('button', {name: /^Enviar otro código/}), seconds = async () => Number(/(\d+) s$/.exec((await resend.textContent())!.trim())?.[1]);
+  const resend = page.getByRole('button', {name: /^Reenviar código/}), seconds = async () => Number(/(\d+) s$/.exec((await resend.textContent())!.trim())?.[1]);
   await openBox(page, (await kit.start()).authorizationUrl, {box: 'box-cfac', email: ana, lang: 'es'});
   await page.clock.install();
   await page.reload();
@@ -116,10 +112,10 @@ test('another code waits for the seconds left, also after a reload, and is sent 
   await heading(page, 'Revisa tu correo');
   assert.ok(await seconds() > 20 && await seconds() <= 40, 'the seconds left');
   await page.clock.fastForward(41_000);
-  await button(page, 'Enviar otro código').and(page.locator(':enabled')).waitFor();
+  await button(page, 'Reenviar código').and(page.locator(':enabled')).waitFor();
   assert.equal(sent.length, 1);
 
-  const {token} = (await readRecord(page))!, code = await mailed(f);
+  const {token} = (await readRecord(page))!, code = await emailedCode(f);
   await minutePassed(f);
   await codeField(page).fill('418');
   await resend.evaluate((element: HTMLElement) => { element.click(); element.click(); });
@@ -127,7 +123,7 @@ test('another code waits for the seconds left, also after a reload, and is sent 
   assert.deepEqual([sent.length, sent[1]!.token, sent[1]!.email, sent[1]!.locale, await mails(f)], [2, token, ana, 'es', 2]);
   assert.ok(await seconds() > 50);
   assert.equal(await resend.isDisabled(), true);
-  assert.deepEqual([await codeField(page).inputValue(), await mailed(f)], ['418', code], 'the same code, so what was typed stays');
+  assert.deepEqual([await codeField(page).inputValue(), await emailedCode(f)], ['418', code], 'the same code, so what was typed stays');
   await codeField(page).fill(code);
   await press(page, c.continue);
   await heading(page, c.connectCreateTitle);
@@ -136,25 +132,25 @@ test('another code waits for the seconds left, also after a reload, and is sent 
 test('a new code replaces an ended one and empties the field', async t => {
   const {page, f, c} = await atCode(t);
   await f.db.pool.query('UPDATE cloud_email_codes SET attempts=10');
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await fieldSays(page, c.connectCodeWrong);
   await changeRecord(page, {resendAt: Date.now()});
   await page.reload();
   await codeField(page).fill('418');
   const before = (await readRecord(page))!.token;
-  await press(page, 'Send another code');
+  await press(page, 'Resend code');
   await page.getByText('Check your spam folder too.', {exact: true}).waitFor();
   await codeFocused(page);
   assert.equal(await codeField(page).inputValue(), '');
   assert.notEqual((await readRecord(page))!.token, before);
-  await codeField(page).fill(await mailed(f));
+  await codeField(page).fill(await emailedCode(f));
   await press(page, c.continue);
   await heading(page, c.connectCreateTitle);
 });
 
 test('the browser check starts only once another code is asked for, and the code then goes by itself', async t => {
-  const {page, f, c, sent} = await atCode(t, {browserCheck: true}), verify = button(page, 'Verify (stand-in)'), resend = page.getByRole('button', {name: /^Send another code/});
+  const {page, f, c, sent} = await atCode(t, {browserCheck: true}), verify = button(page, 'Verify (stand-in)'), resend = page.getByRole('button', {name: /^Resend code/});
   await page.clock.install();
   await page.reload();
   await heading(page, c.checkEmail);
@@ -227,7 +223,7 @@ test('while checking a code is limited, another one can still be asked for, with
 });
 
 test('a refusal of another code stands on the red line, and the code already sent still works', async t => {
-  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Enviar otro código/}), code = await mailed(f);
+  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Reenviar código/}), code = await emailedCode(f);
   await page.clock.install();
   await page.reload();
   await heading(page, c.checkEmail);
@@ -247,14 +243,14 @@ test('a refusal of another code stands on the red line, and the code already sen
     assert.deepEqual([await redLines(page), await codeField(page).inputValue(), await button(page, 'Continuar').isEnabled()], [[sentence], code, true]);
     assert.equal(await page.getByText('Revisa también la carpeta de spam.').count(), 0);
   }
-  assert.match((await resend.textContent())!.trim(), /^Enviar otro código en (2\d|30) s$/);
+  assert.match((await resend.textContent())!.trim(), /^Reenviar código en (2\d|30) s$/);
   assert.equal(await resend.isDisabled(), true, 'only the refused button waits');
   await press(page, 'Continuar');
   await heading(page, c.connectCreateTitle);
 });
 
 test('a code that cannot be checked stays in its field with the reason on the red line', async t => {
-  const {page, f, c} = await atCode(t), code = await mailed(f);
+  const {page, f, c} = await atCode(t), code = await emailedCode(f);
   await codeField(page).fill(code);
   for (const [status, body, sentence] of [[400, {error: 'pairing_unavailable'}, c.connectTaken], [403, {}, c.requestFailed], [502, {}, c.requestFailed], [0, {}, c.requestFailed],
     [429, {}, c.limited], [429, {error: 'rate_limited'}, c.limited]] as const) {
@@ -307,7 +303,7 @@ test('a corrected clock leaves the page and the typed code alone, also with a si
   assert.deepEqual(calls.filter(path => /authorize|options/.test(path)), ['/pairing/authorize', '/passkeys/authentication/options']);
 });
 
-test('a corrected clock leaves the emailed code of the ordinary sign-in alone too', async t => {
+test('a corrected clock leaves the emailed code after a password alone too', async t => {
   const {page, context, f, email, calls, c} = await atBox(t);
   await page.clock.install();
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
@@ -317,7 +313,7 @@ test('a corrected clock leaves the emailed code of the ordinary sign-in alone to
   await page.goto(f.origin + '/login');
   await emailField(page).fill(email);
   await page.locator('input[name=password]').fill(password);
-  await press(page, c.login);
+  await press(page, c.continue);
   await heading(page, c.emailCheckTitle);
   await Promise.all([page.waitForResponse('**/api/account/session'), answerSession()]);
   await page.locator('input[name=factorProof]').fill('418');
@@ -333,20 +329,17 @@ test("the box's link pressed again keeps the code's page and its end, and anothe
   await page.clock.fastForward(50 * minute);
   const again = (link: string, box: string) => page.goto(link + '#' + new URLSearchParams({box, email: 'eva@example.test'}));
   await again(authorizationUrl, 'box-0000');
-  await heading(page, c.pairSetupSignIn);
+  await page.getByText(`We sent a code to ${ana}.`, {exact: true}).waitFor();
   const {resendAt: _, ...kept} = (await readRecord(page))!, {resendAt: __, ...before} = first;
   assert.deepEqual(kept, before);
-  await page.goto(f.origin + '/connect-box');
-  await page.getByText(`We sent a code to ${ana}.`, {exact: true}).waitFor();
+  assert.equal(page.url(), f.origin + '/connect-box');
 
   await again((await start()).authorizationUrl, 'box-1111');
-  await page.goto(f.origin + '/connect-box');
   await page.locator('.connect-box-name').filter({hasText: 'box-1111'}).waitFor();
   assert.equal(await emailField(page).inputValue(), 'eva@example.test');
   assert.equal(JSON.stringify(await readRecord(page)).includes(first.token!) || (await outsideRecord(page)).includes(first.token!), false);
 
   await again(authorizationUrl, 'box-cfac');
-  await page.goto(f.origin + '/connect-box');
   await press(page, c.continue);
   await heading(page, c.checkEmail);
   await expire(requestId);

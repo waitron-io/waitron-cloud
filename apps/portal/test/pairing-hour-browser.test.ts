@@ -5,11 +5,13 @@ import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations} from '../src/locale.ts';
 import {addVirtualAuthenticator, prepareBrowserActionWindow} from './fixtures.ts';
-import {returned, setup} from './setup-request-fixture.ts';
+import {returned, setup, toPassword} from './setup-request-fixture.ts';
 
 const c = translations.en, password = 'A synthetic setup owner password';
 const minute = 60_000;
 
+/** The page that the box's link opens. A browser without passkeys, such as CI's, has no button for one there. */
+const firstPage = (page: Page) => page.getByRole('button', {name: c.connectUsePassword, exact: true}).waitFor();
 const passkeyButton = (page: Page) => page.getByRole('button', {name: c.passkeySignIn, exact: true});
 
 test('a second sign-in never ends the first one\'s request; once it has ended the page returns to the box', async t => {
@@ -48,10 +50,10 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
   await passkeyButton(second.page).click();
   const reply = await refused;
   assert.deepEqual([reply.status(), await reply.json()], [400, {error: 'pairing_unavailable'}]);
-  await second.page.getByRole('alert').filter({hasText: c.pairUnavailable}).waitFor();
-  assert.deepEqual((await second.page.locator('.form-message').allTextContents()).map(text => text.trim()), [c.pairUnavailable]);
+  await second.page.getByRole('alert').filter({hasText: c.connectTaken}).waitFor();
+  assert.deepEqual(await formMessages(second.page), [c.connectTaken]);
   await second.page.waitForTimeout(1000);
-  assert.equal(second.page.url(), f.origin + '/login');
+  assert.equal(second.page.url(), f.origin + '/connect-box');
   assert.equal(second.calls.includes('/pairing/cancel'), false);
   await first.page.goto(request.authorizationUrl);
   assert.ok((await returned(first.page)).get('code'), 'the first sign-in still connects');
@@ -97,10 +99,10 @@ test('an open page returns to the box by itself after 60 minutes, and not before
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
   await page.clock.fastForward(59 * minute);
   await page.waitForTimeout(300);
-  assert.equal(page.url(), f.origin + '/login');
+  assert.equal(page.url(), f.origin + '/connect-box');
   assert.equal(calls.includes('/pairing/cancel'), false);
   await expire(requestId);
   await page.clock.fastForward(minute);
@@ -113,7 +115,7 @@ for (const event of ['pageshow', 'visibilitychange'] as const)
     const {page} = await open(), {requestId, authorizationUrl} = await start();
     await page.clock.install();
     await page.goto(authorizationUrl);
-    await passkeyButton(page).waitFor();
+    await firstPage(page);
     await expire(requestId);
     // The wall clock moves without running the page's timers, as on a sleeping phone.
     await page.clock.setSystemTime(Date.now() + 61 * minute);
@@ -121,33 +123,40 @@ for (const event of ['pageshow', 'visibilitychange'] as const)
     assert.equal((await returned(page)).get('error'), 'expired');
   });
 
-test('a reload after the hour returns to the box, and an ended request is never sent with a sign-in', async t => {
-  const {f, start, expire, open} = await setup(t);
-  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
-  await page.clock.install();
-  await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
-  await expire(requestId);
-  await page.route('**/api/account/pairing/cancel',
-    route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 2});
-  await page.clock.setSystemTime(Date.now() + 61 * minute);
-  calls.length = 0;
-  await page.reload();
-  const refusal = page.locator('.form-message').filter({hasText: c.pairUnavailable});
-  await refusal.waitFor();
-  await page.getByLabel(c.email).fill('owner@example.test');
-  await page.locator('input[name=password]').fill(password);
-  await page.getByRole('button', {name: c.login, exact: true}).click();
-  await page.waitForFunction(() => !document.querySelector('wt-button[loading]'));
-  await refusal.waitFor();
-  assert.equal(page.url(), f.origin + '/login');
-  await passkeyButton(page).click();
-  assert.equal((await returned(page)).get('error'), 'expired');
-  assert.deepEqual(calls, Array(3).fill('/pairing/cancel'));
-  await page.goto(f.origin + '/login');
-  await passkeyButton(page).waitFor();
-  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0, 'a returned request is forgotten');
-});
+for (const form of ['address', 'password'] as const)
+  test(`a reload after the hour returns to the box, and an ended request is never sent from the page of the ${form}`, async t => {
+    const {f, start, expire, open} = await setup(t);
+    const {context, page, calls} = await open(), {requestId, authorizationUrl} = await start();
+    const device = await addVirtualAuthenticator(context, page);
+    t.after(() => device.close());
+    await page.clock.install();
+    await page.goto(authorizationUrl);
+    await firstPage(page);
+    if (form === 'password') await toPassword(page, c);
+    await expire(requestId);
+    await page.route('**/api/account/pairing/cancel',
+      route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 2});
+    await page.clock.setSystemTime(Date.now() + 61 * minute);
+    calls.length = 0;
+    await page.reload();
+    const refusal = page.locator('.form-message').filter({hasText: c.requestFailed});
+    await refusal.waitFor();
+    const send = async () => {
+      await page.getByLabel(c.email).fill('owner@example.test');
+      if (form === 'password') await page.locator('input[name=password]').fill(password);
+      await page.getByRole('button', {name: c.continue, exact: true}).click();
+    };
+    await send();
+    await page.waitForFunction(() => !document.querySelector('wt-button[loading]'));
+    await refusal.waitFor();
+    assert.equal(page.url(), f.origin + (form === 'password' ? '/login' : '/connect-box'));
+    if (form === 'password') await send(); else await passkeyButton(page).click();
+    assert.equal((await returned(page)).get('error'), 'expired');
+    assert.deepEqual(calls, Array(3).fill('/pairing/cancel'));
+    await page.goto(f.origin + '/login');
+    await passkeyButton(page).waitFor();
+    assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0, 'a returned request is forgotten');
+  });
 
 const cancels = (calls: string[]) => calls.filter(path => path === '/pairing/cancel').length;
 const formMessages = async (page: Page) => (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
@@ -161,7 +170,8 @@ test('a clock corrected forward never ends a live request: the page stays, signs
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
+  await toPassword(page, c);
   await page.getByLabel(c.email).fill('owner@example.test');
   const asked = page.waitForResponse('**/pairing/cancel');
   await clockForward(page);
@@ -175,13 +185,13 @@ test('a clock corrected forward never ends a live request: the page stays, signs
   assert.equal(row.cancelled_at, null);
 
   await page.reload();
-  await passkeyButton(page).waitFor();
+  await page.locator('input[name=password]').waitFor();
   await page.waitForTimeout(500);
   assert.equal(cancels(calls), 1, 'the corrected end survives a reload');
   await page.getByLabel(c.email).fill('owner@example.test');
   await page.locator('input[name=password]').fill(password);
   const signedIn = page.waitForResponse('**/api/account/login');
-  await page.getByRole('button', {name: c.login, exact: true}).click();
+  await page.getByRole('button', {name: c.continue, exact: true}).click();
   assert.equal((await signedIn).status(), 401);
 
   await expire(requestId);
@@ -194,12 +204,13 @@ test('a press on a page whose clock is wrong still sends the sign-in', async t =
   const {page, calls} = await open(), {authorizationUrl} = await start();
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
+  await toPassword(page, c);
   await page.clock.setSystemTime(Date.now() + 61 * minute);
   await page.getByLabel(c.email).fill('owner@example.test');
   await page.locator('input[name=password]').fill(password);
   const signedIn = page.waitForResponse('**/api/account/login');
-  await page.getByRole('button', {name: c.login, exact: true}).click();
+  await page.getByRole('button', {name: c.continue, exact: true}).click();
   assert.equal((await signedIn).status(), 401);
   assert.equal(cancels(calls), 1);
 });
@@ -209,7 +220,7 @@ for (const seen of [true, false]) test(`a clock moved back a month does not stop
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
   await page.clock.setSystemTime(Date.now() - 30 * 24 * 60 * minute);
   if (seen) {
     await page.evaluate(() => {
@@ -227,18 +238,18 @@ for (const seen of [true, false]) test(`a clock moved back a month does not stop
   assert.equal((await returned(page)).get('error'), 'expired');
 });
 
-for (const [failure, answer] of [['no network', undefined], ['429', 429], ['503', 503]] as const)
+for (const [failure, answer, sentence] of [['no network', undefined, c.requestFailed], ['429', 429, c.limited], ['503', 503, c.requestFailed]] as const)
   test(`a return that failed by itself is tried again by itself: ${failure}`, async t => {
     const {f, start, expire, open} = await setup(t);
     const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
     await page.clock.install();
     await page.goto(authorizationUrl);
-    await passkeyButton(page).waitFor();
+    await firstPage(page);
     await expire(requestId);
     await page.route('**/api/account/pairing/cancel', route => answer
       ? route.fulfill({status: answer, json: {error: answer === 429 ? 'rate_limited' : 'temporarily_unavailable'}}) : route.abort(), {times: 2});
     await clockForward(page);
-    await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+    await page.locator('.form-message').filter({hasText: sentence}).waitFor();
     await page.getByLabel(c.email).focus();
     await page.clock.fastForward(20_000);
     await page.waitForTimeout(300);
@@ -249,8 +260,8 @@ for (const [failure, answer] of [['no network', undefined], ['429', 429], ['503'
     await Promise.race([again, failed]);
     await page.waitForTimeout(300);
     assert.equal(cancels(calls), 2);
-    assert.equal(page.url(), f.origin + '/login');
-    assert.deepEqual(await formMessages(page), [c.pairUnavailable]);
+    assert.equal(page.url(), f.origin + '/connect-box');
+    assert.deepEqual(await formMessages(page), [sentence]);
     assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).isEnabled(), true);
     assert.equal(await page.getByLabel(c.email).evaluate(input => input.matches(':focus')), true, 'a retry leaves the person where they were');
     await page.clock.fastForward(31_000);
@@ -262,10 +273,10 @@ test('a return refused as unavailable is not tried again by itself', async t => 
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
   await f.db.pool.query('UPDATE setup_pairing_attempts SET state=$2 WHERE id=$1', [requestId, randomBytes(32).toString('base64url')]);
   await clockForward(page);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: c.connectTakenBefore}).waitFor();
   await page.clock.fastForward(5 * minute);
   await page.waitForTimeout(300);
   assert.equal(cancels(calls), 1);
@@ -314,11 +325,11 @@ test('a request someone else used is forgotten after the hour, and signing in th
   page.on('request', request => { if (request.url().endsWith('/pairing/cancel')) cancelBodies.push(request.postDataJSON().onlyIfEnded); });
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
   await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
   await clockForward(page);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
-  assert.deepEqual(await formMessages(page), [c.pairUnavailable]);
+  await page.locator('.form-message').filter({hasText: c.connectTakenBefore}).waitFor();
+  assert.deepEqual(await formMessages(page), [c.connectTakenBefore]);
   assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('cloud.setupPairing')), null);
   await signIn(page);
@@ -388,7 +399,7 @@ test('a signed-in page whose clock is wrong returns once Cloud says the request 
   await page.route('**/api/account/pairing/authorize', route => route.abort(), {times: 1});
   await page.goto(authorizationUrl);
   await passkeyButton(page).click();
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
   await page.clock.setSystemTime(Date.now() + 5 * minute);
   let sessionRead!: () => void;
   const session = new Promise<void>(resolve => { sessionRead = resolve; });
@@ -404,15 +415,17 @@ test('a signed-in page whose clock is wrong returns once Cloud says the request 
 
 test('only a press that fails to return moves the focus', async t => {
   const {start, expire, open} = await setup(t);
-  const {page} = await open(), {requestId, authorizationUrl} = await start();
+  const {context, page} = await open(), {requestId, authorizationUrl} = await start();
+  const device = await addVirtualAuthenticator(context, page);
+  t.after(() => device.close());
   await page.clock.install();
   await page.goto(authorizationUrl);
-  await passkeyButton(page).waitFor();
+  await firstPage(page);
   await expire(requestId);
   await page.route('**/api/account/pairing/cancel', route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}));
   const messageFocused = () => page.locator('.form-message').evaluate(line => line.matches(':focus'));
   await clockForward(page);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
   await page.waitForTimeout(300);
   assert.equal(await messageFocused(), false, 'the attempt the page makes by itself leaves the focus alone');
   await passkeyButton(page).click();

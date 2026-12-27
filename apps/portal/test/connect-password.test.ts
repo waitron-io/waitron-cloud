@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
 import {accountRequest} from '../src/api.ts';
-import {captureSetupPairingLink, changeSetupRecord, forgetEmailProof, forgetSetupPairingLink, provedToken} from '../src/links.ts';
+import {captureSetupPairingLink, changeSetupRecord, forgetEmailProof, forgetSetupPairingLink, openSetupLink, provedToken} from '../src/links.ts';
 
 const token = 't'.repeat(43), email = 'ana@example.test';
 const box = 'https://cloud.example/login?' + new URLSearchParams({request_id: '12345678-1234-4234-8234-123456789abc',
@@ -15,9 +15,10 @@ function tab(t: TestContext) {
   t.after(() => { Reflect.deleteProperty(globalThis, 'sessionStorage'); });
   return {kept: () => [...items.values()].join(' ')};
 }
-/** Reads an address as the sign-in page does. */
+/** Reads an address as the portal does: the box's own link passes on to /connect-box. */
 function open(address: string) {
-  return captureSetupPairingLink(new URL(address)) && provedToken();
+  const url = new URL(address);
+  return captureSetupPairingLink(openSetupLink(url) ? new URL('/connect-box', url) : url) && provedToken();
 }
 function prove() {
   open(box);
