@@ -27,13 +27,17 @@ async function fixture(source:'snapshot'|'continuous',initial:BillingLevel='conn
   }
   await level(initial);
   let nodeId=f.point.sourceNodeId;
+  let signedCopy:(day:string)=>Buffer<ArrayBuffer>;
   if(source==='continuous'){
    nodeId=randomUUID();const pointerKey=generateKeyPairSync('ed25519');
-   const pointer={streamId:venueId,term:2,nodeId,generation:`gen-2-${nodeId}-20261030T090000Z`,writtenAt:'2026-10-30T09:00:00.000Z'};
-   const message=`{"pointer":{"generation":"${pointer.generation}","nodeId":"${nodeId}","streamId":"${venueId}","term":2,"writtenAt":"${pointer.writtenAt}"},"purpose":"waitron.stream.pointer.v1"}`;
+   signedCopy=day=>{
+    const pointer={streamId:venueId,term:2,nodeId,generation:`gen-2-${nodeId}-202610${day}T090000Z`,writtenAt:`2026-10-${day}T09:00:00.000Z`};
+    const message=`{"pointer":{"generation":"${pointer.generation}","nodeId":"${nodeId}","streamId":"${venueId}","term":2,"writtenAt":"${pointer.writtenAt}"},"purpose":"waitron.stream.pointer.v1"}`;
+    return Buffer.from(JSON.stringify({body:pointer,signature:sign(null,Buffer.from(message),pointerKey.privateKey).toString('base64')}));
+   };
    const authority:ManagedStreamAuthority={
-    async provision(){return {writerReference:'replacement-writer',readerReference:'replacement-reader',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-secret'}};},
-    async read(){return Buffer.from(JSON.stringify({body:pointer,signature:sign(null,Buffer.from(message),pointerKey.privateKey).toString('base64')}));},
+    async provision(){return {writerReference:'writer:'+venueId,readerReference:'replacement-reader',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-secret',sessionToken:'old-session',expiresAt:new Date(Date.now()+900_000).toISOString()}};},
+    async read(){return signedCopy('30');},
    };
    const streams=new ManagedStreams(db.pool,f.vault,authority,'test-venue-levels');
    const revision=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.installed.installationId])).rows[0].configuration_revision);
@@ -59,7 +63,7 @@ async function fixture(source:'snapshot'|'continuous',initial:BillingLevel='conn
    for(const table of ['installations','backup_locations','backup_key_versions','backup_points','backup_recoveries','backup_managed_streams','installation_replacements','security_audit_events'])value[table]=(await db.pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
    return value;
   }
-  return {...f,db,venueId,billing,scope,target,requests,recovery,proposed,proof,store,confirmation,level,state,close:()=>db.close()};
+  return {...f,newCopy:()=>signedCopy('31'),db,venueId,billing,scope,target,requests,recovery,proposed,proof,store,confirmation,level,state,close:()=>db.close()};
  }catch(error){await db.close();throw error;}
 }
 
@@ -175,19 +179,19 @@ async function replacedWriter(){
   const id=registration.installationId;
   const row=async()=>(await f.db.pool.query('SELECT * FROM backup_managed_streams WHERE venue_id=$1',[f.venueId])).rows[0];
   const old=await row(),input={sourceNodeId:old.source_node_id,pointerSignerPublicKey:old.pointer_signer_public_key};
-  const wait=()=>f.db.pool.query("UPDATE installations SET revoked_at=clock_timestamp()-interval '15 minutes' WHERE id=$1",[old.installation_id]);
+  const wait=()=>f.db.pool.query("UPDATE installations SET revoked_at=clock_timestamp()-interval '16 minutes' WHERE id=$1",[old.installation_id]);
   let issued=0;
-  const grants={persistent:false,hook:async()=>{}};
+  const grants={copy:Buffer.from('invalid'),persistent:false,hook:async()=>{}};
   const streams=new ManagedStreams(f.db.pool,f.vault,{
    async provision(){
     issued++;
     await grants.hook();
-    return {writerReference:'new-writer',readerReference:'new-reader',writerCredentials:{
+    return {writerReference:grants.persistent?'managed:local:writer':'writer:'+f.venueId,readerReference:'new-reader',writerCredentials:{
      accessKeyId:'temporary-writer',secretAccessKey:'test-secret',
      ...grants.persistent?{}:{sessionToken:'session',expiresAt:new Date(Date.now()+900_000).toISOString()},
     }};
    },
-   async read(){return Buffer.from('invalid');},
+   async read(){return grants.copy;},
   },'test-venue-levels');
   const configure=(source=input,revision=1)=>streams.configure(id,revision,source);
   return {...f,id,old,row,input,wait,grants,streams,configure,issued:()=>issued};
@@ -196,11 +200,13 @@ async function replacedWriter(){
 
 test('a replacement waits out the old writer and concurrent retries carry the last confirmed copy forward once',async()=>{
  const f=await replacedWriter();try{
+  await f.db.pool.query("UPDATE installations SET revoked_at=clock_timestamp()-interval '15 minutes 30 seconds' WHERE id=$1",[f.old.installation_id]);
   await assert.rejects(f.configure(),{message:'backup.temporarily_unavailable'});
+  assert.deepEqual(await f.row(),f.old);
   assert.equal(f.issued(),0);
   await f.wait();
   f.grants.persistent=true;
-  await assert.rejects(f.configure(),{message:'backup.storage_grant'});
+  await assert.rejects(f.configure(),{message:'backup.conflict'});
   assert.deepEqual(await f.row(),f.old);
   f.grants.persistent=false;
   let release!:()=>void;
@@ -212,14 +218,19 @@ test('a replacement waits out the old writer and concurrent retries carry the la
    assert.equal(result.bucket.sessionToken,'session');
   }
   const expected={...f.old,installation_id:f.id,requested_revision:1,configuration_revision:2,
-   key_version:2,writer_reference:'new-writer',reader_reference:'new-reader'};
+   key_version:2,writer_reference:'writer:'+f.venueId,reader_reference:'new-reader'};
   assert.deepEqual(await f.row(),expected);
   assert.deepEqual((await f.db.pool.query(`SELECT configuration_revision,state,configuration FROM installations i
    JOIN installation_services s ON i.id=s.installation_id WHERE i.id=$1 AND service='continuous_backup'`,[f.id])).rows,
    [{configuration_revision:2,state:'provisioning',configuration:{version:1,managed:true}}]);
   await assert.rejects(f.streams.observe(f.id,2),{message:'backup.invalid_stream_pointer'});
   assert.deepEqual(await f.row(),expected);
+  f.grants.copy=f.newCopy();
+  const next=await f.streams.observe(f.id,2);
+  assert.equal(next.recoverableAt,'2026-10-31T09:00:00.000Z');
+  assert.equal((await f.row()).generation,`gen-2-${f.input.sourceNodeId}-20261031T090000Z`);
   assert.equal((await f.configure()).configurationRevision,2);
+  await assert.rejects(f.streams.configure(f.old.installation_id,f.old.configuration_revision,f.input),{message:'backup.revoked'});
  }finally{await f.close();}
 });
 
@@ -236,6 +247,9 @@ test('replacement refuses a changed identity, stale revision, wrong location own
   await assert.rejects(f.configure(),conflict);
   assert.equal(f.issued(),0);
   await owner(f.id);
+  f.grants.hook=async()=>{await f.db.pool.query("UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1",[f.old.installation_id]);};
+  await assert.rejects(f.configure(),{message:'backup.temporarily_unavailable'});
+  await f.wait();
   f.grants.hook=async()=>{await owner(f.old.installation_id);};
   await assert.rejects(f.configure(),conflict);
   await owner(f.id);
@@ -253,5 +267,16 @@ test('after two replacements the wait runs from the installation that actually w
   const configured=await f.streams.configure(current.id,0,f.input);
   assert.equal(configured.configurationRevision,1);
   assert.equal((await f.row()).installation_id,current.id);
+ }finally{await f.close();}
+});
+
+test('a permanent old writer blocks issuing any replacement grant',async()=>{
+ const f=await replacedWriter();try{
+  await f.wait();
+  await f.db.pool.query("UPDATE backup_managed_streams SET writer_reference='managed:local:writer' WHERE venue_id=$1",[f.venueId]);
+  const before=await f.row();
+  await assert.rejects(f.configure(),{message:'backup.conflict'});
+  assert.equal(f.issued(),0);
+  assert.deepEqual(await f.row(),before);
  }finally{await f.close();}
 });

@@ -98,6 +98,8 @@ test('signed configure distinguishes a retired writer still within its lifetime 
  const revision=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision);
  const desired=configuration(revision);
  const configure=()=>request('backup-stream-configure',proof('backup-stream-configure',desired));
+ const credentials={accessKeyId:'temporary',secretAccessKey:'test',sessionToken:'session',expiresAt:new Date(Date.now()+900_000).toISOString()};
+ provisions.set(venueId,{writerReference:'writer:'+venueId,readerReference:'reader:'+venueId,writerCredentials:credentials});
  assert.equal((await configure()).status,200);
  desired.revision++;
  const retired=randomUUID();
@@ -106,7 +108,14 @@ test('signed configure distinguishes a retired writer still within its lifetime 
  await db.pool.query('UPDATE backup_managed_streams SET installation_id=$1 WHERE venue_id=$2',[retired,venueId]);
  const waiting=await configure();
  assert.equal(waiting.status,503);
+ assert.equal(waiting.headers.get('retry-after'),'60');
  assert.equal((await waiting.json()).error,'temporarily_unavailable');
  await db.pool.query('UPDATE installations SET venue_id=(SELECT venue_id FROM installations WHERE id=$1) WHERE id=$2',[otherInstallationId,retired]);
  assert.equal((await configure()).status,409);
+ await db.pool.query("UPDATE installations SET venue_id=$1,revoked_at=clock_timestamp()-interval '16 minutes' WHERE id=$2",[venueId,retired]);
+ const grant=provisions.get(venueId)!;
+ grant.writerCredentials={accessKeyId:'fixed',secretAccessKey:'test'};
+ assert.equal((await configure()).status,409);
+ grant.writerCredentials=credentials;
+ assert.equal((await configure()).status,200);
 });

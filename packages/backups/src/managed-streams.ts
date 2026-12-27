@@ -173,12 +173,12 @@ async function checkReplacement(
   revision: number,
 ) {
   if (install.configuration_revision !== revision || install.location_owner !== install.id ||
-      !sameWriter(row, input)) backupFail("conflict");
+      row.writer_reference !== `writer:${install.venue_id}` || !sameWriter(row, input)) backupFail("conflict");
   // Only the installation bound to the stream could have collected its last writer grant.
   const retired = (await client.query(
-    `SELECT revoked_at + interval '15 minutes' <= clock_timestamp() AS ready
+    `SELECT revoked_at + $3 * interval '1 millisecond' <= clock_timestamp() AS ready
      FROM installations WHERE id=$1 AND venue_id=$2 AND revoked_at IS NOT NULL AND superseded_by IS NOT NULL`,
-    [row.installation_id, install.venue_id],
+    [row.installation_id, install.venue_id, MAX_RESTORE_KEY_MS],
   )).rows[0];
   if (!retired) backupFail("conflict");
   if (!retired.ready) backupFail("temporarily_unavailable");
@@ -440,7 +440,8 @@ export class ManagedStreams {
       prefix,
     });
     validProvision(provision);
-    if (initial.replacing && !provision.writerCredentials.sessionToken) backupFail("storage_grant");
+    if (initial.replacing && (!provision.writerCredentials.sessionToken ||
+        provision.writerReference !== initial.existing!.writer_reference)) backupFail("conflict");
     return transaction(this.#pool, async (client) => {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
