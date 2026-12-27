@@ -36,11 +36,17 @@ type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
 
 function relayBoxNotice({displayName: sender, locale: language, facts}: BoxNotice) {
   const locale = mailLanguage(language);
+  function renderAlert(message: ReturnType<typeof boxEmailMessage>, action?: {label: string; url: string}) {
+    const mail = renderNotice(WAITRON_DEFAULTS, {sender, language, ...message, action});
+    // The box supplies the sender name. Keep it in the body only.
+    const heading = mail.subject.startsWith(sender + ': ') ? mail.subject.slice(sender.length + 2) : mail.subject;
+    return {...mail, subject: heading.charAt(0).toUpperCase() + heading.slice(1)};
+  }
   if ('backupsUrl' in facts) {
     const {backupsUrl, ...params} = facts;
     const message = boxEmailMessage(facts.code, locale, sender, params);
     const label = mailWords(BACKUP_STOPPED_EMAIL_WORDS, locale).link.slice(0, -1);
-    return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message, action: {label, url: backupsUrl}});
+    return renderAlert(message, {label, url: backupsUrl});
   }
   const params = facts.code === 'clock.corrected'
     ? {...facts, direction: facts.stepMs < 0 ? 'back' : 'forward'}
@@ -48,5 +54,5 @@ function relayBoxNotice({displayName: sender, locale: language, facts}: BoxNotic
       ? {...facts, severalDays: facts.date !== facts.lastDate}
       : facts;
   const message = boxEmailMessage(facts.code, locale, sender, params);
-  return renderNotice(WAITRON_DEFAULTS, {sender, language, ...message});
+  return renderAlert(message);
 }

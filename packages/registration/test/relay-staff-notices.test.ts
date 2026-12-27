@@ -396,13 +396,12 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
         assert.match(later.text, english ? /in 7 days/ : /dentro de 7 días/);
       } else if (facts.code === 'backup.run_stopped') {
         const heading = english ? 'Backup not made: low disk space' : 'Copia no hecha: poco espacio en disco';
-        assert.equal(subject, 'Cafe Norte: ' + heading);
+        assert.equal(subject, heading);
         assert.ok(html?.includes('>' + heading + '</h3>'));
         assert.ok(html?.includes(text));
       } else {
-        assert.ok(subject.startsWith('Cafe Norte: '));
-        const heading = subject.slice('Cafe Norte: '.length);
-        assert.ok(html?.includes('>' + heading.charAt(0).toUpperCase() + heading.slice(1) + '</h3>'));
+        assert.ok(html?.includes('>Cafe Norte</h2>'));
+        assert.ok(html?.includes('>' + subject + '</h3>'));
         assert.ok(html?.includes(text));
       }
       assert.ok(subject.length > 0);
@@ -471,13 +470,13 @@ const downloaded = {
 };
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'a backup was downloaded',
+  ['en-GB', 'A backup was downloaded',
     'Ana & Bea <admin> downloaded a backup on 02/01/2026 01:15. It holds your sales and staff data.'],
-  ['es-ES', 'se ha descargado una copia de seguridad',
+  ['es-ES', 'Se ha descargado una copia de seguridad',
     'Ana & Bea <admin> ha descargado una copia de seguridad el 02/01/2026 01:15. Contiene los datos de ventas y personal.'],
-  ...['ca-ES', 'ca-ES-valencia'].map(locale => [locale, 's’ha descarregat una còpia de seguretat',
+  ...['ca-ES', 'ca-ES-valencia'].map(locale => [locale, 'S’ha descarregat una còpia de seguretat',
     'Ana & Bea <admin> ha descarregat una còpia de seguretat el 02/01/2026 01:15. Conté les dades de vendes i personal.'] as const),
-  ['gl-ES', 'descargouse unha copia de seguridade',
+  ['gl-ES', 'Descargouse unha copia de seguridade',
     'Ana & Bea <admin> descargou unha copia de seguridade o 02/01/2026 01:15. Contén datos das vendas e do persoal.'],
 ] as const) {
   test(`Cloud names who downloaded a backup in ${locale}`, () => {
@@ -485,7 +484,7 @@ for (const [locale, subject, sentence] of [
     const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
     assert.deepEqual(body, submitted);
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-    assert.equal(rendered.subject, 'Cafe Norte: ' + subject);
+    assert.equal(rendered.subject, subject);
     assert.equal(rendered.text, sentence);
     assert.ok(rendered.html?.includes('lang="' + locale + '"'));
     assert.ok(rendered.html?.includes('>Cafe Norte</h2>'));
@@ -620,7 +619,7 @@ for (const [name, facts, english, spanish] of [
       assert.deepEqual(body, submitted);
       assert.equal(paidRelayMessage(body), false);
       const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-      assert.equal(mail.subject, 'Cafe Norte: ' + subject.charAt(0).toLowerCase() + subject.slice(1));
+      assert.equal(mail.subject, subject);
       assert.equal(mail.text, [...lines, `${label}: ${backupsUrl}`].join('\n\n'));
       assert.ok(mail.html);
       assert.ok(mail.html.includes('>Cafe Norte</h2>'));
@@ -774,9 +773,9 @@ for (const [locale, missing, action] of [
 }
 
 for (const [locale, stop, upload, start, bank, paused] of [
-  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'apagada en pausa'],
-  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'apagada en pausa'],
-  ['gl-ES', 'detívose sen aviso', 'detívose o envío', 'arrancou sen confirmación', 'cambiouse a conta bancaria', 'apagado en pausa'],
+  ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'Apagada en pausa'],
+  ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'Apagada en pausa'],
+  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmación', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
 ] as const) {
   test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
     for (const [facts] of paidAlerts) {
