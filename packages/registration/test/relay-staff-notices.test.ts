@@ -163,6 +163,29 @@ test('email change prints the code deadline when it differs from the message dea
   assert.match(rendered.text, /Expires: 1 Jan 2026 19:15 \(GMT-5\)\n$/);
 });
 
+for (const [locale, added, removed, manager] of [
+  ['en-GB', 'Role added', 'Role removed', 'Manager'],
+  ['es-ES', 'Rol añadido', 'Rol quitado', 'Encargado'],
+  ['ca-ES', 'Rol afegit', 'Rol retirat', 'Responsable'],
+  ['ca-ES-valencia', 'Rol afegit', 'Rol retirat', 'Responsable'],
+  ['gl-ES', 'Rol engadido', 'Rol retirado', 'Responsable'],
+] as const) {
+  test(`only built-in role names appear in subjects in ${locale}`, () => {
+    for (const [change, title] of [['added', added], ['removed', removed]] as const) {
+      for (const label of [{builtInKey: 'manager'}, {roleName: 'Night <service>'}]) {
+        const facts = {...role.facts, change, ...label};
+        const body = relayBody(JSON.stringify({...common, locale, ...role, facts}), true);
+        const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+        assert.equal(mail.subject, label.roleName ? title : title + ': ' + manager);
+        assert.ok(mail.html?.includes(`lang="${locale}"`));
+        assert.ok(mail.html?.includes(label.roleName ? 'Night &lt;service&gt;' : manager));
+        assert.ok(mail.text.includes(label.roleName ?? manager));
+        assert.ok(mail.text.includes('19:15 GMT-5'));
+      }
+    }
+  });
+}
+
 test('a custom role is named in the body of a removal, with a fixed subject', () => {
   const submitted = {...common, locale: 'en-GB', ...role, facts: {...role.facts, change: 'removed', roleName: 'Stock Lead'}};
   const body = relayBody(JSON.stringify(submitted), true) as RelayBody;

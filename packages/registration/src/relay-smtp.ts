@@ -26,7 +26,6 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const parts=relayDetachedContent(body,detached);
  const origin=new URL(linkOrigin);
  if(origin.protocol!=='https:'||origin.origin!==linkOrigin)throw new Error('relay_unavailable');
- const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  if(body.class==='invoice'&&parts?.attachment){
   const link=body.facts.orderUrl;
   const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
@@ -49,11 +48,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
    const {html}=renderNotice(WAITRON_DEFAULTS,{sender,language,...reminder});
    return {subject:reminder.subject,html,text:sender+'\n\n'+reminder.text};
   }
-  const notice=relayStaffNotice(body);
-  if(notice.html)return notice;
-  const {subject,text}=notice;
-  const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  return {subject,text,html};
+  return relayStaffNotice(body);
  }
  if(body.version!==1)throw new Error('relay_unavailable');
  const spanish=body.locale.startsWith('es');

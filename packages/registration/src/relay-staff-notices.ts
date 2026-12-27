@@ -1,19 +1,16 @@
-import {emailChanged, securityChangeEmail, SECURITY_CHANGE_EMAIL_WORDS, BACKUP_STOPPED_EMAIL_WORDS, boxEmailMessage, mailLanguage, mailWords, renderNotice} from '@waitron-io/ui-core/email';
+import {
+  BACKUP_STOPPED_EMAIL_WORDS, ROLE_MEMBERSHIP_EMAIL_WORDS, SECURITY_CHANGE_EMAIL_WORDS,
+  boxEmailMessage, emailChanged, mailLanguage, mailWords, renderNotice,
+  roleMembershipEmail, securityChangeEmail, shownRoleName,
+} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
-import {mailDayTime} from './mail-dates.ts';
 import type {RelayStaffNotice} from './relay-payload.ts';
 
 export const securityChanges = SECURITY_CHANGE_EMAIL_WORDS.en.changes;
 
-export const builtInRoles = {
-  staff: {en: 'Staff', es: 'Empleado'},
-  supervisor: {en: 'Supervisor', es: 'Supervisor'},
-  manager: {en: 'Manager', es: 'Encargado'},
-  admin: {en: 'Admin', es: 'Administrador'},
-} as const;
+export const builtInRoles = {staff: true, supervisor: true, manager: true, admin: true} as const;
 
-export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>): {subject: string; text: string; html?: string} {
-  const language = body.locale.startsWith('es') ? 'es' : 'en';
+export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attendance_question' | 'monthly_hours_reminder' | 'certificate_reminder'}>) {
   if (body.class === 'box_alert') return relayBoxNotice(body);
   const {displayName: sender, locale: tag, timeZone, facts} = body;
   const locale = tag === 'es' ? 'es-ES' : tag;
@@ -23,19 +20,16 @@ export function relayStaffNotice(body: Exclude<RelayStaffNotice, {class: 'attend
       : securityChangeEmail(locale, sender, facts.at, timeZone, body.facts);
     return renderNotice(WAITRON_DEFAULTS, {sender, language: tag, ...message});
   }
-  const at = mailDayTime(facts.at, tag, timeZone);
-  const venue = sender;
-  const {change, editorName} = body.facts;
-  const role = 'builtInKey' in body.facts ? builtInRoles[body.facts.builtInKey][language] : body.facts.roleName;
-  const added = change === 'added';
-  const roleSuffix = 'builtInKey' in body.facts ? `: ${role}` : '';
-  return language === 'es' ? {
-    subject: added ? 'Rol añadido' + roleSuffix : 'Rol quitado',
-    text: `${venue}\n\n${editorName} te ${added ? 'añadió al' : 'quitó del'} rol ${role} el ${at}.\n`,
-  } : {
-    subject: added ? 'Role added' + roleSuffix : 'Role removed',
-    text: `${venue}\n\n${editorName} ${added ? 'added you to' : 'removed you from'} ${role} on ${at}.\n`,
-  };
+  const role = 'builtInKey' in body.facts
+    ? shownRoleName({builtInKey: body.facts.builtInKey, name: null}, [], locale).label
+    : body.facts.roleName;
+  const message = roleMembershipEmail({...body.facts, locale}, role, timeZone);
+  // A restaurant's own words may appear only in the body.
+  if ('roleName' in body.facts) {
+    const copy = mailWords(ROLE_MEMBERSHIP_EMAIL_WORDS, mailLanguage(locale));
+    message.subject = copy[body.facts.change].subject('').replace(/: $/, '');
+  }
+  return renderNotice(WAITRON_DEFAULTS, {sender, language: tag, ...message});
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert'}>;
