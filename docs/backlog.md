@@ -576,5 +576,5 @@ separate small change with tests first:
 - R11: owner-facing repair controls, appliance certificate delivery, production certificate
   delivery and live provider activation.
 
-**Words on the recovery page.** Most of its English sentences still say "replacement server" and "old server" where Waitron says "box".
-The page's introduction, and the message that Cloud could not verify a source, already say "box" (D780). The Spanish keeps «servidor».
+**"Server" in English on the recovery page.** Many of its sentences still say "replacement server", "old server" or "restored server"
+where Waitron says "box"; others already say "box" (D780). The menu translation consent also says "your server". The Spanish keeps «servidor».

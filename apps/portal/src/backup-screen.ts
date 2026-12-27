@@ -28,7 +28,7 @@ export function continuousCopyCard(app:PortalApp,i:AccountInstallation){
  if(i.revokedAt||b.downloadsEnded)return nothing;
  const state=i.services.find(s=>s.service==='continuous_backup')?.state;
  return html`<wt-card><div class="continuous-copy"><h2>${c.continuousCopy}</h2><b>
-  ${!b.page&&!b.error?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
+  ${b.pending?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
 }
 
 export function backupScreen(app:PortalApp,i:AccountInstallation){
@@ -77,7 +77,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${!page&&!b.pending?html`${refusal}
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.retry}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
-  ${backupAlerts(app,i,latest?.verification==='failed'&&!latest.deleting)}
+  ${backupAlerts(app,i,latest?.verification==='failed'&&!latest.deleting,ordinary[verified]?.capturedAt)}
   ${latest&&verified<0?html`<p>${c.noVerifiedFile}</p>`:nothing}
   ${latest?ordinary.slice(0,shown).map(row):page?html`<p>${c.noFile}</p>`:nothing}
   ${ordinary.length>shown?html`<div class="more-files"><wt-button @click=${()=>{

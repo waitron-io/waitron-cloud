@@ -107,6 +107,16 @@ test('a failed read keeps the continuous copy, and Try again does not move the B
   }
 });
 
+test('a venue opened again during a wait shows what is known of the continuous copy', async () => {
+  const {page, c} = await open(list(1), {stream: false});
+  await page.route('**/api/account/backups/list', route => route.fulfill({status: 429, headers: {'Retry-After': '60'}, json: {error: 'rate_limited'}}), {times: 1});
+  await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
+  await page.locator('.backup-list').getByRole('alert').waitFor();
+  for (const path of ['/account', `/account/venues/${venue}`]) await page.evaluate(path => (window as any).app.navigate(path), path);
+  assert.equal(await page.locator('.continuous-copy b').innerText(), 'Not configured');
+  await page.close();
+});
+
 test('once downloads have ended, the continuous copy stays away through a refresh, a failed read and a retry', async () => {
   const exitRecovery = {effectiveEndAt: '2026-01-01T12:00:00.000Z', deadlineAt: '2026-04-01T12:00:00.000Z', expired: true};
   const {page, c} = await open(list(1), {answer: {exitRecovery}});
@@ -174,10 +184,13 @@ test('the list goes on as far as the newest verified backup', async () => {
 });
 
 test('a verified backup in the list is enough, whatever the older venue summary says', async () => {
-  const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt: null}});
-  await row(point(0)).getByText(c.snapshotVerified, {exact: true}).waitFor();
-  assert.equal(await page.getByText(c.noVerifiedFile, {exact: true}).count(), 0);
-  await page.close();
+  for (const verifiedSnapshotAt of [null, at(3)]) {
+    const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt, latestSnapshotAt: at(3)}});
+    await row(point(0)).getByText(c.snapshotVerified, {exact: true}).waitFor();
+    assert.equal(await page.getByText(c.noVerifiedFile, {exact: true}).count(), 0);
+    assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
+    await page.close();
+  }
 });
 
 test('none verified: the page says so above the first backup and still shows seven', async () => {

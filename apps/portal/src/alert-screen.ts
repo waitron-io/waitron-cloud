@@ -16,10 +16,10 @@ export function alertScreen(app:PortalApp){
 export function recentCheck(check:RemoteCheck|null,cutoff:number){
  return check&&Date.parse(check.checkedAt)>cutoff?check.status:'unknown';
 }
-export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boolean){
+export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boolean,listed?:string){
  const m=i.monitoring,c=app.copy;
  if(i.revokedAt)return nothing;
- const verified=i.overview?.verifiedSnapshotAt;
+ const verified=listed??i.overview?.verifiedSnapshotAt;
  const last=verified??i.overview?.latestSnapshotAt;
  const incidents=m?.enabled?m.incidents.map(i=>i.kind):[];
  const overdue=(last&&Date.parse(last)<Date.now()-172800000)||(!verified&&incidents.includes('snapshot_stale'));
