@@ -182,7 +182,7 @@ test("configuration retries preserve one venue-scoped authority and reject chang
     b = await installed("Stream B"),
     aSigner = signer(),
     bSigner = signer(),
-    streams = new ManagedStreams(db.pool, vault, authority),
+    streams = new ManagedStreams(db.pool, new BackupKeyVault(randomBytes(32)), authority),
     aInput = input(a, aSigner.publicKey),
     bInput = input(b, bSigner.publicKey);
   const configured = await streams.configure(a.installationId, a.revision, aInput);

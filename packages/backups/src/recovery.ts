@@ -493,7 +493,7 @@ export class BackupRecovery {
           "UPDATE backup_recoveries SET status='restored',restored_at=COALESCE(restored_at,clock_timestamp()) WHERE id=$1",
           [id],
         );
-      const keys = await pointKeys(client,this.#vault,row.venue_id,continuous?stream!.key_version:p!.keyVersion);
+      const keys = continuous ? undefined : await pointKeys(client,this.#vault,row.venue_id,p!.keyVersion);
       if(!continuous)await snapshotBinding(client,row);
       if (!(await operationCurrent(client,id))) backupFail("unavailable");
       validateProof(
@@ -510,7 +510,7 @@ export class BackupRecovery {
       if(row.selection_open===true)await client.query('UPDATE backup_recoveries SET selection_open=false WHERE id=$1',[id]);
       const operationExpiresAt=row.expires_at.toISOString() as string;
       if(continuous)return {source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:streamLocation(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
-      return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:location(l),keys,operationExpiresAt};
+      return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:location(l),keys:keys!,operationExpiresAt};
     });
   }
   async snapshotCheck(accountId: string, venueId: string, target: unknown) {

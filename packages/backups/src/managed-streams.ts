@@ -1,7 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { type PlanMode, transaction } from "@waitron-cloud/registration";
-import { backupPlan, backupFail, location, pointKeys, uuid } from "./catalogue.ts";
+import { backupPlan, backupFail, location, uuid } from "./catalogue.ts";
 import type { BackupKeyVault } from "./keys.ts";
 import { MAX_RESTORE_KEY_MS, type StorageCredentials, type StorageLocation } from "./storage.ts";
 
@@ -318,13 +318,11 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
 export class ManagedStreams {
   readonly #planMode: PlanMode;
   readonly #pool: Pool;
-  readonly #vault: BackupKeyVault;
   readonly #authority: ManagedStreamAuthority;
 
-  constructor(pool: Pool, vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing') {
+  constructor(pool: Pool, _vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing') {
     this.#planMode = planMode;
     this.#pool = pool;
-    this.#vault = vault;
     this.#authority = authority;
   }
 
@@ -419,7 +417,6 @@ export class ManagedStreams {
           [installationId],
         );
       }
-      await pointKeys(client, this.#vault, row.venue_id, row.key_version);
       return configuration(row, provision);
     });
   }

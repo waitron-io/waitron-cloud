@@ -1468,7 +1468,8 @@ the same installation, node and signer. It advances the setup and live copy
 revisions together. If the reply was lost, signing with the resulting current
 revision renews access without advancing it again. A stale revision cannot renew access.
 
-The recovery kit carries its own
+The live copy uses the box’s master key. Neither configuration nor live recovery opens the snapshot key.
+The live recovery kit carries its own
 read-only session in the bucket. The local fixed-key client omits both fields.
 
 The box signs the live copy’s pointer with its node key. When the pointer includes
