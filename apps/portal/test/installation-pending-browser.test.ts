@@ -123,7 +123,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).isDisabled(), true);
         assert.equal(await page.getByRole('checkbox', {name: c.recoveryAcceptSnapshotLoss, exact: true}).isDisabled(), true);
         assert.equal(await page.getByRole('button', {name: c.latestSnapshots, exact: true}).count(), 0);
-        assert.equal(await page.getByRole('button', {name: c.olderSnapshots, exact: true}).count(), 0);
+        assert.equal(await page.getByRole('button', {name: c.showMore, exact: true}).count(), 0);
         if (result === 'removed') await screenshot('recovery-pending');
       } finally {await settle();}
       assert.equal(await page.getByLabel(c.recoveryVenue, {exact: true}).isEnabled(), true);
@@ -172,10 +172,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}
           await visit('');
           assert.equal(await download.isDisabled(),true);
-          if(expanded){
-            await article.getByRole('button',{name:c.olderSnapshots,exact:true}).first().click();
-            assert.equal(await article.locator('wt-disclosure wt-button button').isDisabled(),true);
-          }
+          assert.equal(await article.getByRole('button',{name:c.showMore,exact:true}).count(),0);
         }
         assert.deepEqual(calls.slice(start), []);
         if (expanded && result === 'removed') await screenshot(remote ? 'remote-pending' : 'venues-pending');

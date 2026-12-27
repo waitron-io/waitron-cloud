@@ -62,18 +62,18 @@ The local monitor checks configured services for preparation venues and engineer
 
 - **Missing contact:** Cloud has not heard from the installation for 15 minutes. If it
   has never contacted Cloud, the grace starts when monitoring first sees a configured
-  service. Check the venue's internet connection and Waitron server.
+  service. Check the venue's internet connection and Waitron box.
 - **Old snapshots:** no currently verified snapshot was captured in the last 48 hours.
   A newly monitored snapshot service with no verified copy gets 48 hours to produce one.
-  Check the server's backup configuration. A successful verification of an old archive
+  Check the box's backups. A successful verification of an old archive
   does not make its captured data newer. A copy that
   [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check
   would. The restaurant's page does not count it, so it can show an overdue backup when no email is sent.
 - **Failed verification:** the latest retained snapshot remains failed for five minutes.
   The grace resets when that snapshot changes or its verification stops failing, but not when the
   owner deletes that snapshot and the latest one left has failed too. A deleted snapshot whose passed check
-  still counts can be the latest. Keep
-  older verified copies while the backup worker retries.
+  still counts can be the latest. The
+  backup worker retries automatically.
 - **Public and staff routes:** a separate host checks the public availability journey and
   the staff TLS handshake. A fresh failed check opens a route incident even when the
   installation still has current control contact. Missing results and results older than

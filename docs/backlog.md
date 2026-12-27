@@ -162,7 +162,7 @@ or database downloads when you confirm your sign-in (D769). If Cloud could not c
 sign-in and you used **Try again**, press Download again after confirming.
 Deployment configuration and the joint restore
 rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
-deadline, it saves a backup from **Older backups** in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
+deadline, it saves the older of two backups in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
 the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
 lawyer questions. AI sending and the final destruction step stay disabled.
 [Decisions, limits and open work](backlog/data-protection.md).
@@ -575,3 +575,6 @@ separate small change with tests first:
   checking, and a mixed rollout can keep previous advice until reload.
 - R11: owner-facing repair controls, appliance certificate delivery, production certificate
   delivery and live provider activation.
+
+**"Server" in English on the recovery page.** Many of its sentences still say "replacement server", "old server" or "restored server"
+where Waitron says "box"; others already say "box" (D780). The menu translation consent also says "your server". The Spanish keeps «servidor».

@@ -731,8 +731,9 @@ adapters must supply actual measurements and separately scoped authority.
 
 ## Browse backups
 
-If you own the organisation, open the restaurant to see its newest backup.
-Expand **Older backups** to see earlier files. Each page adds up to 50 files.
+If you own the organisation, open the restaurant to see its backups, newest first. The page shows seven,
+or more if it takes more to reach the newest verified one. Choose **Show more** for the rest.
+The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
 Choose **Download** on the row with the time you need. The continuous copy
 shows how far you could recover and has no download button.
@@ -757,7 +758,8 @@ the response omits the dates and download flags. Each point includes `id`, `capt
 and `deleting:true` for one being deleted. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention. `fallback` follows the backup's latest check; `verification` can also return to `pending` when the checker changes.
 The catalogue omits archive locations and keys.
-Only undeleted daily and monthly backups appear. An unprovisioned venue has an empty list.
+The list holds up to 400 backups in one answer, preparation backups included. It leaves out deleted ones
+and any that an unfinished clean-up is hiding. An unprovisioned venue has an empty list.
 
 With storage and a private staging directory configured, the list includes
 `exportAvailable:true` while downloads are open. As the venue owner, confirm your
@@ -782,7 +784,7 @@ Only the venue's owner can, with a sign-in check made in this session in the las
 Cloud orders every backup in the list or none, and answers 204. It adds one history
 line for each backup and queues one email to that owner. Repeating a request adds neither.
 A refusal deletes nothing: `backup_in_use` (409) means a restore is using one of them,
-`unavailable` (410) that an id is not a daily or monthly backup of this venue, and
+`unavailable` (410) that an id is not a scheduled backup of this venue, and
 `proof_required` (403) that the check is missing or too old. A request held up for
 12 seconds returns 503.
 An ordered backup stays in the list with `deleting:true` until the backup worker has
@@ -812,7 +814,7 @@ unexpired recovery operations also prevent deletion. Expiry dates do not guarant
 when deletion occurs. There is no customer deletion action in this screen.
 
 Continuous backups normally provide the newest recovery point. If continuous
-data is lost, you can use a daily or monthly backup. To start recovery from
+data is lost, you can use a scheduled backup. To start recovery from
 one of these backups, open the `/recover` link from the
 replacement server and enter its matching code. The local test flow authorises a
 verified backup and lets Waitron download, validate and stage its existing cold

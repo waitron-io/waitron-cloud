@@ -12,7 +12,7 @@ test('catalogue validates bounded public metadata and refuses malformed success 
  assert.equal(validBackupPage({...page,exportAvailable:true}),true);
  assert.equal(validBackupPage({...page,exportAvailable:true,exitDownloadAvailable:true}),true);
  assert.equal(validBackupPage({...page,exportAvailable:'true'}),false);
- for(const patch of [{points:Array(51).fill(point)},{points:[{...point,verification:'uploaded'}]},{points:[{...point,expiresAt:'bad'}]},{venueId:'bad'},
+ for(const patch of [{points:Array(401).fill(point)},{points:[{...point,verification:'uploaded'}]},{points:[{...point,expiresAt:'bad'}]},{venueId:'bad'},
   {continuousRecovery:{...continuous,checkedAt:'bad'}},{continuousRecovery:{...continuous,sourceNodeId:'bad'}},{continuousRecovery:{...continuous,bucket:'secret'}}])assert.equal(validBackupPage({...page,...patch}),false);
  assert.equal(validBackupPage({...page,continuousRecovery:null}),true);
  assert.equal(validBackupPage({...page,readerCredentials:{accessKeyId:'secret'}}),false);
@@ -32,39 +32,49 @@ test('changing account or venue fences delayed catalogue replies and clears priv
  const first=c.open(venue);c.account('different');finish({ok:true,value:page});await first;assert.equal(c.venueId,undefined);assert.equal(c.page,undefined);
  const second=c.open(other);finish({ok:true,value:page});await second;assert.equal(c.page,undefined);assert.equal(c.error,'unavailable');
 });
-test('pagination replaces the page; failures retain it and Retry-After survives reopening',async()=>{
+test('ended downloads are remembered until a later answer or another venue',async()=>{
+ const exitRecovery={effectiveEndAt:'2026-01-01T12:00:00.000Z',deadlineAt:'2026-04-01T12:00:00.000Z',expired:true};
+ let reply:Record<string,unknown>|undefined={...page,exitRecovery};
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>reply?{ok:true,value:reply as T}:{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0},'restaurant');
+ c.account('owner');await c.open(venue);assert.equal(c.downloadsEnded,true);
+ reply=undefined;await c.load();assert.equal(c.page,undefined);assert.equal(c.downloadsEnded,true);
+ reply=page;await c.load();assert.equal(c.downloadsEnded,false);
+ reply={...page,exitRecovery};await c.load();assert.equal(c.downloadsEnded,true);
+ reply=undefined;await c.open(other);assert.equal(c.downloadsEnded,false);
+});
+test('a refresh replaces the page; failures retain it and Retry-After survives reopening',async()=>{
  const calls:unknown[]=[];let mode='first';
  const c=new BackupController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{calls.push({path,body});return mode==='limited'?{ok:false,status:429,code:'rate_limited',retryAfterMs:60000}:mode==='failed'?{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0}:{ok:true,value:(mode==='first'?page:{...page,points:[{...point,id:other}],nextCursor:null}) as T};});
  c.account('owner');await c.open(venue);assert.equal(c.selectedSource,'continuous');assert.equal(c.selected,venue);c.select('not-offered');assert.equal(c.selectedSource,'continuous');
  c.select(venue);assert.equal(c.selectedSource,'snapshot');
- mode='failed';await c.load(true);assert.equal(c.page?.points[0]?.id,venue);assert.equal(c.error,'unavailable');
- mode='second';await c.load(true);assert.equal(c.page?.points.length,1);assert.equal(c.page?.points[0]?.id,other);assert.equal(c.selectedSource,'snapshot');assert.deepEqual(calls.at(-1),{path:'/backups/list',body:{venueId:venue,cursor:'next'}});
+ mode='failed';await c.load();assert.equal(c.page?.points[0]?.id,venue);assert.equal(c.error,'unavailable');
+ mode='second';await c.load();assert.equal(c.page?.points.length,1);assert.equal(c.page?.points[0]?.id,other);assert.equal(c.selectedSource,'snapshot');assert.deepEqual(calls.at(-1),{path:'/backups/list',body:{venueId:venue}});
  mode='limited';await c.load();assert.equal(c.error,'limited');c.close();await c.open(venue);assert.equal(calls.length,4);assert(c.waiting>0);
 });
 
 for(const {name,points,defaultPointId,expected} of [
- {name:'the next page default',points:[{...point,id:other},point],defaultPointId:other,expected:venue},
- {name:'a new page default',points:[{...point,id:other},{...point,id:'32345678-1234-4234-8234-123456789abc'}],defaultPointId:'32345678-1234-4234-8234-123456789abc',expected:'32345678-1234-4234-8234-123456789abc'},
- {name:'the first point without a page default',points:[{...point,id:other}],defaultPointId:null,expected:other},
-])test(`loading older snapshots keeps a snapshot choice over ${name}`,async()=>{
- let older=false;
- const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>({ok:true,value:(older?{...page,points,defaultPointId,nextCursor:null}:page) as T}));
+ {name:'the new answer’s default',points:[{...point,id:other},point],defaultPointId:other,expected:venue},
+ {name:'a new default',points:[{...point,id:other},{...point,id:'32345678-1234-4234-8234-123456789abc'}],defaultPointId:'32345678-1234-4234-8234-123456789abc',expected:'32345678-1234-4234-8234-123456789abc'},
+ {name:'the first point without a default',points:[{...point,id:other}],defaultPointId:null,expected:other},
+])test(`a refresh keeps a snapshot choice over ${name}`,async()=>{
+ let refreshed=false;
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>({ok:true,value:(refreshed?{...page,points,defaultPointId,nextCursor:null}:page) as T}));
  c.account('owner');await c.open(venue);assert.equal(c.selectedSource,'continuous');c.select(venue);
- older=true;await c.load(true);
+ refreshed=true;await c.load();
  assert.equal(c.selectedSource,'snapshot');assert.equal(c.selected,expected);assert.ok(c.page?.points.some(p=>p.id===c.selected));
 });
 
-for(const stream of [continuous,null])test(`an empty older page clears a snapshot choice with ${stream?'continuous recovery':'no continuous recovery'}`,async()=>{
- let older=false;
- const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>({ok:true,value:(older?{...page,points:[],defaultPointId:null,nextCursor:null,continuousRecovery:stream}:page) as T}));
- c.account('owner');await c.open(venue);c.select(venue);older=true;await c.load(true);
+for(const stream of [continuous,null])test(`an empty refresh clears a snapshot choice with ${stream?'continuous recovery':'no continuous recovery'}`,async()=>{
+ let refreshed=false;
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>({ok:true,value:(refreshed?{...page,points:[],defaultPointId:null,nextCursor:null,continuousRecovery:stream}:page) as T}));
+ c.account('owner');await c.open(venue);c.select(venue);refreshed=true;await c.load();
  assert.equal(c.selected,undefined);assert.equal(c.selectedSource,stream?'continuous':undefined);
 });
 
-for(const status of [401,403])test(`a ${status} older-page response clears the catalogue and both choices`,async()=>{
- let older=false;
- const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>older?{ok:false,status,code:'forbidden',retryAfterMs:0}:{ok:true,value:page as T});
- c.account('owner');await c.open(venue);c.select(venue);older=true;await c.load(true);
+for(const status of [401,403])test(`a ${status} refresh response clears the catalogue and both choices`,async()=>{
+ let refreshed=false;
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>refreshed?{ok:false,status,code:'forbidden',retryAfterMs:0}:{ok:true,value:page as T});
+ c.account('owner');await c.open(venue);c.select(venue);refreshed=true;await c.load();
  assert.equal(c.page,undefined);assert.equal(c.selected,undefined);assert.equal(c.selectedSource,undefined);assert.equal(c.error,status===401?'pairSession':'forbidden');
 });
 test('a stale continuous source falls back to the default verified snapshot on reload',async()=>{
@@ -73,14 +83,14 @@ test('a stale continuous source falls back to the default verified snapshot on r
  c.account('owner');await c.open(venue);assert.equal(c.selectedSource,'continuous');fresh=false;await c.load();assert.equal(c.selectedSource,'snapshot');assert.equal(c.selected,venue);
 });
 
-for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as const)for(const next of [false,true])test(`backup ${next?'pagination':'list'} body refusal ${status} retains the page`,async()=>{
+for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as const)test(`backup list body refusal ${status} retains the page`,async()=>{
  const calls:{path:string;body?:Record<string,unknown>}[]=[];
  const c=new BackupController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
   calls.push({path,body});return {ok:false,status,code:'invalid_input',retryAfterMs:0};
  });
- c.account('owner');c.venueId=venue;c.page=page as NonNullable<typeof c.page>;await c.load(next);
+ c.account('owner');c.venueId=venue;c.page=page as NonNullable<typeof c.page>;await c.load();
  assert.equal(c.error,`snapshotsRequest${cause}`);assert.equal(c.pending,false);assert.equal(c.page,page);
- assert.deepEqual(calls,[{path:'/backups/list',body:{venueId:venue,...(next?{cursor:'next'}:{})}}]);
+ assert.deepEqual(calls,[{path:'/backups/list',body:{venueId:venue}}]);
 });
 
 test('owners can export every listed result without raw database access',()=>{
@@ -118,10 +128,10 @@ test('practice copies require an explicit choice and only offer the encrypted ba
  assert.equal(c.selected,other);
 });
 
-test('restaurant browsing keeps earlier files across preparation pages without choosing a recovery point',async()=>{
+test('restaurant browsing lists every file in one answer without choosing a recovery point',async()=>{
  const practice={...point,id:other,practiceUntil:point.expiresAt};
  const older={...point,id:'32345678-1234-4234-8234-123456789abc',capturedAt:'2025-12-31T12:00:00.000Z'};
- const replies=[{points:[point],nextCursor:'two'},{points:[practice],nextCursor:'three'},{points:[older],nextCursor:null},{points:[point],nextCursor:null}];
+ const replies=[{points:[point,practice,older],nextCursor:null},{points:[point],nextCursor:null}];
  const calls:unknown[]=[];
  const c=new BackupController(()=>{},async<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
   calls.push(body);return {ok:true,value:{...page,exitDownloadAvailable:true,exportAvailable:true,defaultPointId:older.id,...replies.shift()} as T};
@@ -129,15 +139,12 @@ test('restaurant browsing keeps earlier files across preparation pages without c
  c.account('owner');await c.open(venue);
  assert.equal(c.selected,undefined);
  assert.equal(c.selectedSource,undefined);
- await c.load(true);
- assert.deepEqual(c.page?.points,[point,practice]);
  assert.equal(c.canDownload('download-database',point.id),true);
  assert.equal(c.canDownload('download-database',practice.id),false);
  assert.equal(c.canDownload('download',practice.id),true);
- assert.equal(c.canDownload('download',older.id),false);
- await c.load(true);
+ assert.equal(c.canDownload('download',older.id),true);
  assert.deepEqual(c.page?.points,[point,practice,older]);
- assert.deepEqual(calls,[{venueId:venue},{venueId:venue,cursor:'two'},{venueId:venue,cursor:'three'}]);
+ assert.deepEqual(calls,[{venueId:venue}]);
  assert.equal(c.selected,undefined);
  c.select(older.id);assert.equal(c.selected,older.id);
  await c.load();

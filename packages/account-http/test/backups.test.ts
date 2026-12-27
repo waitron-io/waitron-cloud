@@ -58,9 +58,14 @@ test('catalogue uses live owner authority and exact browser proof without renewi
  await db.pool.query('UPDATE organisation_memberships SET is_owner=false');assert.equal((await request(body)).status,403);
  await db.pool.query('DELETE FROM organisation_memberships');assert.equal((await request(body)).status,403);
 });
-test('bounded cursor pages preserve equal timestamp ordering and never return another venue',async()=>{
- const ids=[];for(let n=0;n<52;n++)ids.push(await point());const foreign=await point(venues[1]!);
- const response=await request({venueId:venues[0]!.venueId});assert.equal(response.status,200);const page=await response.json();assert.equal(page.points.length,50);assert.ok(page.nextCursor);
+test('one answer brings up to 400 backups; pages after it preserve equal timestamp ordering and never return another venue',async()=>{
+ const ids:string[]=[];
+ for(const count of [51,400]){
+  while(ids.length<count)ids.push(await point());
+  const whole=await (await request({venueId:venues[0]!.venueId})).json();assert.equal(whole.points.length,count);assert.equal(whole.nextCursor,null);
+ }
+ while(ids.length<402)ids.push(await point());const foreign=await point(venues[1]!);
+ const response=await request({venueId:venues[0]!.venueId});assert.equal(response.status,200);const page=await response.json();assert.equal(page.points.length,400);assert.ok(page.nextCursor);
  await db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp() WHERE id=$1',[page.points.at(-1).id]);
  const second=await (await request({venueId:venues[0]!.venueId,cursor:page.nextCursor})).json();assert.equal(second.points.length,2);assert.equal(second.nextCursor,null);
  assert.deepEqual([...page.points,...second.points].map(p=>p.id),ids.sort().reverse());assert(!JSON.stringify(page).includes(foreign));

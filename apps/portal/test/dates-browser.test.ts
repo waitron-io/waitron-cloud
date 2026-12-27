@@ -48,15 +48,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),venue);
   await assertTimes(8);
   await page.locator('main a.tap-link').click();
-  const newest=page.getByRole('button',{name:locale==='en'?'Download Monthly backup 10 Nov 2026 10:05:09':'Descargar Copia mensual 10 nov 2026 10:05:09',exact:true});
+  const newest=page.getByRole('button',{name:locale==='en'?'Download backup from 10 Nov 2026 10:05:09':'Descargar copia del 10 nov 2026 10:05:09',exact:true});
   await newest.waitFor();
-  if(width===1280)assert.ok((await page.locator('.newest').boundingBox())!.height<=65);
+  if(width===1280)assert.ok((await page.locator('.file-line').first().boundingBox())!.height<=65);
   const contact=page.locator('main [role=status] time');
   assert.equal(await contact.getAttribute('datetime'),stamp);
   assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
-  const older=page.getByRole('button',{name:locale==='en'?'Download Scheduled backup 10 Nov 2026 10:05:01':'Descargar Copia programada 10 nov 2026 10:05:01',exact:true});
-  assert.equal(await older.isVisible(),false);
-  await page.getByRole('button',{name:c.olderSnapshots,exact:true}).click();
+  const older=page.getByRole('button',{name:locale==='en'?'Download backup from 10 Nov 2026 10:05:01':'Descargar copia del 10 nov 2026 10:05:01',exact:true});
   await older.waitFor();
   assert.ok(await newest.isVisible());
   assert.equal(await page.getByText((locale==='en'?'Kept as the fallback.':'Se conserva como copia de reserva.'),{exact:true}).count(),0);

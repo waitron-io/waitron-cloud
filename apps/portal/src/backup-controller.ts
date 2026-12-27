@@ -5,7 +5,7 @@ import type {Copy} from './locale.ts';
 import type {BackupDownload,BackupExport,BackupPage} from './backup-types.ts';
 export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
- exporting=false;downloadProof=false;downloadError:keyof Copy|undefined;
+ exporting=false;downloadProof=false;showAll=false;downloadsEnded=false;downloadError:keyof Copy|undefined;
  #listError:keyof Copy|undefined;
  #exportManifest:BackupExport['manifest']|undefined;
  #download:AbortController|undefined;
@@ -18,7 +18,7 @@ export class BackupController {
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
- close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
+ close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.downloadsEnded=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
  pendingDownload:(()=>void)|undefined;
  cancelDownload(){
   this.pendingDownload=undefined;
@@ -31,12 +31,12 @@ export class BackupController {
  get error(){return this.downloadError??this.#listError;}
  canDownload(action:BackupDownload,id=this.selected){
   const point=this.page?.points.find(p=>p.id===id);
-  return !!point&&(action==='download'?this.page?.exportAvailable===true:
+  return !!point&&!point.deleting&&(action==='download'?this.page?.exportAvailable===true:
    !point.practiceUntil&&this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
    (action!=='download-manifest'||this.page.exportAvailable===true));
  }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
- // The catalogue default covers older pages without binding the recovery to a copy.
+ // The server's default can be a backup beyond the 400 sent, so this does not bind the recovery to a copy.
  get hasCheckedSnapshot(){return !!this.page?.defaultPointId;}
  selectSnapshot(){if(this.hasCheckedSnapshot){this.cancelDownload();this.selectedSource='snapshot';this.#changed();}}
  select(id:string){if(this.page?.points.some(p=>p.id===id)){
@@ -92,19 +92,16 @@ export class BackupController {
    }
   }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}
  }
- async load(next=false){
-  if(!this.#account||!this.venueId||this.pending||this.waiting||(next&&!this.page?.nextCursor))return;
+ async load(){
+  if(!this.#account||!this.venueId||this.pending||this.waiting)return;
   this.cancelDownload();
-  if(this.#restaurant&&!next){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
+  if(this.#restaurant){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
   const generation=this.#generation,venueId=this.venueId;this.pending=true;this.#listError=undefined;this.#changed();
-  const result=await this.#request<BackupPage>('/backups/list',{venueId,...(next?{cursor:this.page!.nextCursor!}:{})});
+  const result=await this.#request<BackupPage>('/backups/list',{venueId});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&result.value.venueId===venueId){
-   if(this.#restaurant){
-    this.page=next&&this.page?{...result.value,points:[...this.page.points,...result.value.points]}:result.value;
-    this.selected=undefined;this.selectedSource=undefined;
-    this.#changed();return;
-   }
+   this.downloadsEnded=!!result.value.exitRecovery?.expired;
+   if(this.#restaurant){this.page=result.value;this.#changed();return;}
    const previousSource=this.selectedSource,previous=this.page?.points.find(p=>p.id===this.selected);
    this.page=result.value;
    const ordinary=this.page.points.filter(p=>!p.practiceUntil);

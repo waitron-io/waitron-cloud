@@ -44,6 +44,7 @@
   "backup-browser.test.ts": 63810,
   "backup-controller.test.ts": 37,
   "backup-download-worker.test.ts": 22437,
+  "backup-list-browser.test.ts": 5884,
   "backup-qualification-browser.test.ts": 11627,
   "backup-response-boundary.test.ts": 66,
   "backup-retry-clock-browser.test.ts": 4151,

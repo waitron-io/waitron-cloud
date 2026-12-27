@@ -61,8 +61,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await stream.isChecked(),true);
    assert.equal(await snapshot.count(),0);
    const empty=unavailable.length
-    ?locale==='en'?'There are no checked daily or monthly backups for this venue.':'No hay copias diarias ni mensuales verificadas de este local.'
-    :locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.';
+    ?locale==='en'?'There are no verified backups of this venue.':'No hay copias verificadas de este local.'
+    :locale==='en'?'There are no backups of this venue.':'No hay copias de seguridad de este local.';
    assert.equal(await source.locator('p').first().innerText(),empty);
    await venueChoice.selectOption('');
   }
@@ -76,7 +76,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await stopped.check();await page.getByRole('checkbox',{name:c.recoveryAcceptLoss,exact:true}).check();
   await snapshot.check();
   assert.equal(await page.getByLabel((locale==='en'?'Choose a backup':'Elige una copia de seguridad'),{exact:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:c.olderSnapshots,exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:c.showMore,exact:true}).count(),0);
   const loss=page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*backup/i:/perder.*cambios.*copia de seguridad/i});
   assert.equal(await stopped.isChecked(),false);assert.equal(await loss.isChecked(),false);assert.equal(await approve.isEnabled(),false);
   await stopped.check();await loss.check();defaultPointId=null;
