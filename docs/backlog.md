@@ -174,11 +174,11 @@ until release qualification. Recheck active migration reservations before new da
 Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
 forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
 Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
-downloads through the paired gateway. Each outside address shares 12 staff connections per venue
-(an IPv6 network shares them across its /64). A thirteenth connection from that address is refused
-immediately. Three addresses can fill all 32 places. In the local unmetered proxy test,
-a caller still within its own allowance got a place when one opened after 1.5 seconds.
-When none opened, the proxy closed the connection after about three seconds.
+downloads through the paired gateway. The [proxy test](../packages/remote-access/test/fixtures/one-address-haproxy.ts)
+checks that one address can open 64 staff connections to one venue and the gateway refuses
+the 65th. An IPv6 network shares that allowance across its /64. Each venue has 80 places,
+so two addresses can fill them. In the unmetered test, a caller within its own allowance
+waits for a free place. The proxy closes the connection after about three seconds if none opens.
 
 ## Public customer menus (D643)
 
