@@ -224,8 +224,8 @@ ${link.href}`};
           :limit==='checks'?['price check','60 collection price checks per minute']
           :['collection order',limit.slice(7)+' collection orders in 10 minutes'];
         return locale==='es'
-          ?{subject:`Waitron Cloud: límite de ${name}`,text:`Se alcanzó el límite de ${rate} por dirección de internet. Primera solicitud rechazada el ${time}.\n${venue}`}
-          :{subject:`Waitron Cloud: ${name} limit`,text:`One internet address reached the limit of ${rate}. First request refused on ${time}.\n${venue}`};
+          ?{subject:`Waitron Cloud: límite de ${name}`,text:`Se alcanzó el límite de ${rate} por dirección de internet. Primera solicitud rechazada el ${time}. Este es el único aviso de este límite para todos los restaurantes de esta pasarela durante el día UTC.\n${venue}`}
+          :{subject:`Waitron Cloud: ${name} limit`,text:`One internet address reached the limit of ${rate}. First request refused on ${time}. This gateway sends one warning for this limit per UTC day across all restaurants.\n${venue}`};
       }
       return locale==='es'
         ?{subject:'Waitron Cloud: visitas rechazadas',text:`Las 400 conexiones para clientes estaban ocupadas. La primera visita se rechazó el ${time}.\n${venue}`}

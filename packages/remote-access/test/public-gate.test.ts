@@ -1440,6 +1440,7 @@ test('ordering has its own allowance of 1,200 requests a minute for one address'
  f.advance(40_000);
  for(let attempt=2;attempt<=1200;attempt++)assert.equal((await f.send(menuPath)).status,200);
  assert.equal((await f.send(menuPath,{},'HEAD')).status,429);
+ assert.equal((await f.send(menuPath,{'content-length':'1'},'GET','x')).status,429);
  assert.deepEqual(warnings,['ordering']);
  assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(menuPath)).status,429);

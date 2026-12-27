@@ -81,8 +81,8 @@ async function program(t:TestContext,saved?:string|'folder',busyPort?:number){
  const status=async()=>JSON.parse(await readFile(join(state,'status.json'),'utf8')) as {ready:boolean;sequence:number};
  const applied=(sequence:number)=>waitFor(async()=>{const now=await status();assert.ok(now.ready&&now.sequence===sequence,output);});
  await applied(1);
- const page=(host='sol.example.test',path='/_order/collect',target=port)=>new Promise<string>((resolve,reject)=>{
-  request({host:'127.0.0.1',port:target,path,headers:{host,accept:'text/html','x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
+ const page=(host='sol.example.test',path='/_order/collect',target=port,method='GET')=>new Promise<string>((resolve,reject)=>{
+  request({host:'127.0.0.1',port:target,path,method,headers:{host,accept:'text/html','x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
    let body='';response.on('data',chunk=>{body+=chunk;}).on('end',()=>resolve(response.statusCode+body)).on('error',reject);
   }).on('error',reject).end();
  });
@@ -133,4 +133,7 @@ test('the gateway program serves the busy port and reports the guest route on it
  const gateway=await program(t,undefined,port);
  assert.match(await gateway.page(solRoute.publicHostname,'/',port),/^503.*Too many people/);
  await waitFor(async()=>assert.ok(gateway.output().includes('/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/')));
+ for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostname,'/_order/collect',undefined,'POST'),/^405/);
+ assert.match(await gateway.page(solRoute.publicHostname),/^429/);
+ await waitFor(async()=>assert.match(gateway.output(),/\/ordering/));
 });

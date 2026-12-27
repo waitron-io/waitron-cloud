@@ -34,6 +34,7 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z'),204);
  assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z'),204);
  assert.equal(warn.mock.callCount(),1);
+ assert.ok(warn.mock.calls[0]!.arguments.join(' ').includes('connections'));
  assert.deepEqual(await notices(),[]);
  const fail=t.mock.method(db.outbox,'enqueue',async()=>{throw Error('mail unavailable');});
  assert.equal(await report(),503);fail.mock.restore();
@@ -64,6 +65,7 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  const order=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: collection order limit');
  assert.ok(order);
  const body=await (await fetch(inbox+'/api/v1/message/'+order.ID)).json() as {Text:string};
+ assert.match(body.Text,/gateway.*UTC/);
  assert.match(body.Text,/72 collection orders in 10 minutes/);assert.match(body.Text,/Cafe Sun/);assert.match(body.Text,/Central European Time/);
  assert.ok(mail,JSON.stringify(messages.map(m=>m.Subject)));
  const {Text}=await (await fetch(inbox+'/api/v1/message/'+mail.ID)).json() as {Text:string};
