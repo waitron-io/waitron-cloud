@@ -614,8 +614,8 @@ separate deployment and key-administration bindings to custody. The KMS key
 policy delegates only enumerated use operations to IAM policies in the same account. Its `Resource = "*"` means
 [the key to which that policy is attached](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html),
 not every key. No wildcard Allow action or principal is generated. S3 object
-resources end in `streams/*`, `snapshots/*` or, for the backup worker's removal of
-uploads, `incoming/*`, because permissions apply to the objects under those exact prefixes.
+resources end in `streams/*`, `snapshots/*` or, for the uploads that the account server and
+the backup worker handle, `incoming/*`, because permissions apply to the objects under those exact prefixes.
 
 Each cell gets its own signed EKS identity provider and roles. Trust requires
 [the exact audience and service-account subject](https://docs.aws.amazon.com/eks/latest/userguide/associate-service-account-role.html),
@@ -623,9 +623,11 @@ using `sts.amazonaws.com`, the agreed country/global namespace and the role's
 identically named service account. Role names include both scope and cell.
 Unknown roles, wildcard accounts, escaped namespaces and crossed country
 references refuse. Portal has no AWS grants. Other roles read only their named
-application secrets through the primary secrets key. The backup worker can read and
-[destroy snapshots](#what-the-backup-worker-may-do-in-storage), but not store them; the verifier
-can only read them. Neither receives the RDS administrator secret. Application deployment still needs restricted database
+application secrets through the primary secrets key, and three of them also have rights in storage. The
+[account server](#what-the-account-server-may-do-in-storage) can store and read snapshots, but not destroy them. The
+backup worker can read and [destroy them](#what-the-backup-worker-may-do-in-storage), but not store them. The verifier
+can only read them. None of the three receives the RDS administrator secret.
+Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
 an application user. The console's admin-only database reduction belongs to D112-S.
 
@@ -643,7 +645,8 @@ Instantiate `workload-permissions` once per cell for its own identity provider,
 roles and runtime policies. Instantiate `scope-permissions` once per scope for
 recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
-runtime policies and eight roles in each country cell, plus two shared policies.
+runtime policies and eight roles in each country cell, plus two shared policies. Each country cell with
+storage also has a ninth role, for [restores](#what-the-account-server-may-do-in-storage), with a policy of its own.
 The policy tests check actions, resource references and encryption contexts for
 both sets. Global outputs an empty policy attachment map.
 
@@ -680,24 +683,28 @@ They are declared, checked only as mocked plans, and in force nowhere.
 | Destroy one version, or one deletion marker, by its name | `s3:DeleteObjectVersion` | `snapshots/` in both places, `incoming/` in Spain |
 
 The role cannot store anything: it has no `s3:PutObject` and no `kms:GenerateDataKey`, because
-[the account server stores copies](#what-the-account-server-still-needs-in-storage). It has no `s3:DeleteObject`, the
+[the account server stores copies](#what-the-account-server-may-do-in-storage). It has no `s3:DeleteObject`, the
 ordinary delete that only hides a file. It has no `s3:ListBucket` either. By
 [Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) the answer about something missing is then "forbidden", not "not found". With that answer from imitation storage, the pass
 stopped before deleting anything and the next one finished.
 
 **A destroyed copy cannot be brought back. Whoever takes over the worker, or the account server, which uses the same
-database user, can destroy every copy that these rights reach.** The module covers its one pair of snapshot buckets. Cloud keeps
-[one bucket for each venue](authenticated-captures.md#assign-storage-to-a-real-venue), so the live step must
-give the same rights for each venue's own pair. The worker signs in with the key in its settings
-(`CLOUD_BACKUP_ACCESS_KEY`), so that key must belong to an identity with these rights. The role declared here has no
-lasting key. The live step must settle that.
+database user, can destroy every copy that these rights reach.** The module covers its one pair of
+snapshot buckets, which every venue is to share. Cloud's database still
+[refuses a second venue there](authenticated-captures.md#assign-storage-to-a-real-venue).
 
-### What the account server still needs in storage
+In the cluster the worker needs no key in its settings: at Amazon's own address it uses the role it runs under. On
+today's single machine it needs a key (`CLOUD_BACKUP_ACCESS_KEY`) that belongs to an identity with these rights, and no set-up
+file here makes one.
 
-**Production still needs this: nothing in this set-up gives the account server any right in storage.** Its role here,
-`api`, reads three application secrets and nothing else. The server signs in to storage with the key in its own
-settings (`CLOUD_BACKUP_ACCESS_KEY` and `CLOUD_BACKUP_SECRET_KEY`), and no set-up file here makes such a key for Amazon.
-Without these rights Cloud cannot take in a copy from a box. In the bucket in Spain the server's requests need:
+### What the account server may do in storage
+
+**Somebody who takes over the account server can read every restaurant's backups.** Its role reads every copy, and
+also the backup master key that opens them, because the server needs that key to start.
+
+These are the server's requests to Amazon, and the rights that its role, `waitron-es-<cell>-api`, has in the bucket in
+Spain. They are declared, checked only as mocked plans and against imitation storage on one computer, and in force
+nowhere.
 
 | Request | Right | Where |
 | --- | --- | --- |
@@ -709,14 +716,29 @@ Without these rights Cloud cannot take in a copy from a box. In the bucket in Sp
 
 "Only if the name is free" is the condition `"Null": {"s3:if-none-match": "false"}` on the right
 ([Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)). The server
-always asks for this, in the box's link too. With the condition, a stolen server key cannot put a new file over a good copy.
+always asks for this, in the box's link too. With the condition, a stolen server cannot put a new file over a good copy.
+It cannot hide or destroy a finished copy through storage either. Through the shared database it can still order the
+worker to destroy copies.
 
-It also hands out short-lived keys through the three roles named in `CLOUD_BACKUP_AUTHORITY`, for a restore among other
-things. This set-up does not declare those roles either. The roles alone are not enough: the server asks for these keys at
-the storage address (`grant` in `packages/backups/src/storage.ts`), but Amazon gives them at
-[a separate one](https://docs.aws.amazon.com/general/latest/gr/sts.html), in Spain `sts.eu-south-2.amazonaws.com`. So
-expect a restore from Cloud to fail on Amazon until the code can use that address. The table was read from the code,
-not tried on Amazon.
+**For a restore** the server takes on a second role, `waitron-es-<cell>-restore`, for 15 minutes, with a rule that names
+one file, and gives the box that key. The role reads finished copies and nothing else, and only that cell's `api` role
+may take it. If the `api` role is ever deleted and made again, apply the set-up again: until then
+[Amazon does not recognise the new one](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html).
+Put the restore role's full name in [`CLOUD_BACKUP_AUTHORITY`](authenticated-captures.md#enable-the-local-adapter).
+
+**To stop a thief, take the rights off both roles.** Stopping the server is not enough. The cluster gives it a sign-in
+file that lasts [24 hours by default](https://github.com/aws/amazon-eks-pod-identity-webhook). Whoever copied the file can
+go on for about 26 hours: until it ends, then an hour for each role (read, not tried). Amazon's "Revoke active sessions" is
+not enough either: it [does not touch](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html)
+whoever signs in again afterwards.
+
+**Still missing before it runs:**
+
+- The cluster files give the account server no `CLOUD_BACKUP_` setting (`deploy/kubernetes/country-runtime.mjs`), and
+  no output of this set-up names the restore role.
+- An `AWS_ACCESS_KEY_ID` in the server's environment wins over its role. The cluster files set none; keep it so.
+- On the single machine that runs today these roles do not work: only the cluster can take the `api` role. There
+  somebody would have to make a user, its rights and a restore role that trusts it by hand.
 
 ### Try the worker's deletion once on real storage
 
