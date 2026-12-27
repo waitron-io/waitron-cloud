@@ -85,6 +85,19 @@ for(const action of ['prepare','status'] as const)test(`reject a list on ${actio
  await assert.rejects(f.store.machine(action,{id:f.t.id,payload:bytes.toString('base64url'),signature:f.t.sign(bytes),
   keySignature:sign(null,bytes,f.key.privateKey).toString('base64url')}),/invalid_proof/);
 });
+test('only fresh keys can replace or remove a pending Live list',async()=>{
+ const f=await ready(true,undefined,'YQ');
+ await f.store.machine('prepare',f.envelope('prepare'));
+ const saved=async()=>(await db.pool.query('SELECT replacement_chart FROM installation_replacements WHERE id=$1',[f.t.id])).rows[0].replacement_chart;
+ async function reissue(key:typeof f.key,peerPublicKey:string,replacementChart?:string){
+  const publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
+  const bytes=replacementPayload(origin,'reissue',{...f.proposed,environment:'production',publicKey,peerPublicKey,...(replacementChart?{replacementChart}:{})},Date.now());
+  await f.store.machine('reissue',{id:f.t.id,payload:bytes.toString('base64url'),signature:f.t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')});
+ }
+ await reissue(f.key,f.proposed.peerPublicKey,'Yg');assert.equal(await saved(),'YQ');
+ await reissue(generateKeyPairSync('ed25519'),randomBytes(32).toString('base64'),'Yg');assert.equal(await saved(),'Yg');
+ await reissue(generateKeyPairSync('ed25519'),randomBytes(32).toString('base64'));assert.equal(await saved(),null);
+});
 test('the size limit rejects an extra decoded byte',async()=>{
  const f=await ready(true,undefined,Buffer.alloc(32769).toString('base64url'));
  await assert.rejects(f.store.machine('prepare',f.envelope('prepare')),/invalid_proof/);
