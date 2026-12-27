@@ -6,20 +6,28 @@ import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connec
 import {atKnownAccount, atNewPassword, chosen, forgot, heading, holdPasskeys, kept, passwordFocused, press, redLines, sendPassword} from './connect-password-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord} from './setup-record-fixture.ts';
-import {password, returned, setup} from './setup-request-fixture.ts';
+import {password, returned, setup, toPassword} from './setup-request-fixture.ts';
 
 const buttonNames = async (page: Page) => (await page.locator('main wt-form-actions > wt-button').allTextContents()).map(text => text.trim());
-/** The password page, reached from the page of the address. */
-async function toPassword(page: Page, c: typeof translations.en) {
-  await press(page, c.connectUsePassword);
-  await page.locator('input[name=password]').waitFor();
-}
 async function atPassword(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
   const kit = await atBox(t, {locale});
   await toPassword(kit.page, kit.c);
   kit.calls.length = 0;
   return kit;
 }
+
+test("the box's link opens the first page without a call from the sign-in page, and Back does not return to it", async t => {
+  const {f, open, start} = await setup(t), {page} = await open(), from: string[] = [], c = translations.en;
+  page.on('request', request => { if (request.url().includes('/api/')) from.push(new URL(request.frame().url()).pathname); });
+  await page.goto(f.origin + '/app.css');
+  await page.goto((await start()).authorizationUrl + '#' + new URLSearchParams({box: 'box-cfac', email: ana}));
+  await button(page, c.connectUsePassword).waitFor();
+  assert.deepEqual([page.url(), await emailField(page).inputValue(), await page.locator('.connect-box-name strong').textContent()], [f.origin + '/connect-box', ana, 'box-cfac']);
+  await page.waitForTimeout(300);
+  assert.ok(from.length > 0 && from.every(path => path === '/connect-box'), from.join());
+  await page.goBack();
+  assert.equal(page.url(), f.origin + '/app.css');
+});
 
 test("the password page names the box, fills in the owner's address, and offers no passkey and no sign-up", async t => {
   const {page, calls, f, c} = await atPassword(t, 'es');

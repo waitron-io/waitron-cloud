@@ -5,7 +5,7 @@ import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations} from '../src/locale.ts';
 import {addVirtualAuthenticator, mailFor, prepareBrowserActionWindow} from './fixtures.ts';
-import {returned, setup, type SetupFixture} from './setup-request-fixture.ts';
+import {returned, sendLogin, setup, type SetupFixture} from './setup-request-fixture.ts';
 
 const c = translations.en, minute = 60_000;
 type Opened = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['open']>>;
@@ -23,11 +23,10 @@ async function device(t: {after(fn: () => Promise<void>): void}, {context, page}
   t.after(() => authenticator.close());
 }
 /** Signs in with the password and the emailed code, which leads to the first method. */
-async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened, beforeSignIn?: Promise<unknown>) {
+async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened) {
   const request = await kit.start();
   await page.goto(request.authorizationUrl);
   await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
-  await beforeSignIn;
   await kit.signIn(page);
   await heading(page, c.connectTitle);
   await page.getByRole('button', {name: c.connectUseApp, exact: true, disabled: false}).waitFor();
@@ -348,9 +347,11 @@ test('a session that ended on the recovery codes goes to the box as expired, and
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page, calls} = opened;
   await device(t, opened);
   await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
-  // A press on Log in before the first session check ends would skip the offer.
-  await reachFirstMethod(kit, opened, page.waitForRequest('**/passkeys/authentication/options'));
-  assert.ok(calls.includes('/passkeys/authentication/options'), 'the sign-in page asks this browser for a passkey');
+  // The ordinary sign-in asks this browser for a passkey; the pages of a waiting box do not.
+  await Promise.all([page.waitForRequest('**/passkeys/authentication/options'), page.goto(f.origin + '/login')]);
+  calls.length = 0;
+  await reachFirstMethod(kit, opened);
+  assert.equal(calls.includes('/passkeys/authentication/options'), false);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
   calls.length = 0;
@@ -448,9 +449,7 @@ async function atAppCode(t: Parameters<typeof setup>[0], clockAhead = 0) {
   await context.clearCookies();
   if (clockAhead) await page.clock.install({time: Date.now() + clockAhead});
   await page.goto((await kit.start()).authorizationUrl);
-  await page.getByLabel(c.email).fill(email);
-  await page.locator('input[name=password]').fill('A synthetic setup owner password');
-  await press(page, c.login);
+  await sendLogin(page, c, email);
   await heading(page, c.factorTitle);
   const send = async (code: string) => { await page.locator('input[name=factorProof]').fill(code); await press(page, c.factorVerify); };
   const right = () => actionTestTotp(secret, 1), wrong = () => right().replace(/^./, first => String((Number(first) + 1) % 10));
@@ -561,11 +560,7 @@ async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
     await page.locator(`input[name=${field}]`).fill(code);
     return code;
   };
-  const password = async () => {
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill('A synthetic setup owner password');
-    await press(page, c.login);
-  };
+  const password = () => sendLogin(page, c, email);
   await page.goto(f.origin + '/login');
   await password();
   await page.locator('input[name=rememberBrowser]').check();

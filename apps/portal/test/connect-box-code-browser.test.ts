@@ -307,7 +307,7 @@ test('a corrected clock leaves the page and the typed code alone, also with a si
   assert.deepEqual(calls.filter(path => /authorize|options/.test(path)), ['/pairing/authorize', '/passkeys/authentication/options']);
 });
 
-test('a corrected clock leaves the emailed code of the ordinary sign-in alone too', async t => {
+test('a corrected clock leaves the emailed code after a password alone too', async t => {
   const {page, context, f, email, calls, c} = await atBox(t);
   await page.clock.install();
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
@@ -317,7 +317,7 @@ test('a corrected clock leaves the emailed code of the ordinary sign-in alone to
   await page.goto(f.origin + '/login');
   await emailField(page).fill(email);
   await page.locator('input[name=password]').fill(password);
-  await press(page, c.login);
+  await press(page, c.continue);
   await heading(page, c.emailCheckTitle);
   await Promise.all([page.waitForResponse('**/api/account/session'), answerSession()]);
   await page.locator('input[name=factorProof]').fill('418');
@@ -333,20 +333,17 @@ test("the box's link pressed again keeps the code's page and its end, and anothe
   await page.clock.fastForward(50 * minute);
   const again = (link: string, box: string) => page.goto(link + '#' + new URLSearchParams({box, email: 'eva@example.test'}));
   await again(authorizationUrl, 'box-0000');
-  await heading(page, c.pairSetupSignIn);
+  await page.getByText(`We sent a code to ${ana}.`, {exact: true}).waitFor();
   const {resendAt: _, ...kept} = (await readRecord(page))!, {resendAt: __, ...before} = first;
   assert.deepEqual(kept, before);
-  await page.goto(f.origin + '/connect-box');
-  await page.getByText(`We sent a code to ${ana}.`, {exact: true}).waitFor();
+  assert.equal(page.url(), f.origin + '/connect-box');
 
   await again((await start()).authorizationUrl, 'box-1111');
-  await page.goto(f.origin + '/connect-box');
   await page.locator('.connect-box-name').filter({hasText: 'box-1111'}).waitFor();
   assert.equal(await emailField(page).inputValue(), 'eva@example.test');
   assert.equal(JSON.stringify(await readRecord(page)).includes(first.token!) || (await outsideRecord(page)).includes(first.token!), false);
 
   await again(authorizationUrl, 'box-cfac');
-  await page.goto(f.origin + '/connect-box');
   await press(page, c.continue);
   await heading(page, c.checkEmail);
   await expire(requestId);

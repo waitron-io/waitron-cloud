@@ -3,7 +3,7 @@ import {createHash, generateKeyPairSync, randomBytes, randomUUID} from 'node:cry
 import type {BrowserContext, Page} from 'playwright';
 import {SetupPairingStore, SignupStore} from '@waitron-cloud/registration';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
-import {translations, type Locale} from '../src/locale.ts';
+import {translations, type Copy, type Locale} from '../src/locale.ts';
 import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
 import {siteverify} from './turnstile-fixture.ts';
 
@@ -39,16 +39,25 @@ export async function setup(t: {after(fn: () => Promise<void>): void}, {requireE
     await page.route('https://box.example.test/**', route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
     return {context, page, calls};
   }
-  /** With the password, from the box's link or from the password page. */
+  /** With the password: from the box's link, or on the page that already asks for one. */
   async function signIn(page: Page) {
-    await page.locator('input[name=email]').waitFor();
-    if (new URL(page.url()).pathname === '/connect-box') await page.getByRole('button', {name: c.connectUsePassword, exact: true}).click();
-    await page.locator('input[name=password]').fill(password);
-    await page.locator('input[name=email]').fill(email);
-    await page.getByRole('button', {name: c.continue, exact: true}).click();
+    await sendLogin(page, c, email);
     await completeBrowserEmail(f, page, email, locale);
   }
   return {f, email, start, expire, open, signIn};
+}
+/** From the page that the box's link opens. */
+export async function toPassword(page: Page, c: Copy) {
+  await page.getByRole('button', {name: c.connectUsePassword, exact: true}).click();
+  await page.locator('input[name=password]').waitFor();
+}
+export async function sendLogin(page: Page, c: Copy, email: string, value = password) {
+  await page.locator('input[name=email]').waitFor();
+  if (new URL(page.url()).pathname === '/connect-box') await toPassword(page, c);
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(value);
+  // "Continue" for a waiting box, "Sign in" without one.
+  await page.locator('#submit').click();
 }
 export async function returned(page: Page) {
   await page.waitForURL(redirectUri + '?**');

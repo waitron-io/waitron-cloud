@@ -308,16 +308,18 @@ function held() {
   const reply = new Promise<Reply>(resolve => { release = resolve; });
   return {reply, release};
 }
-const setupLogin = `/login?request_id=${id}&state=${token}&code_challenge=${token}&code_challenge_method=S256`;
+/** What the box's own link leaves in the tab. */
+const waitingBox = () => JSON.stringify({requestId: id, state: token, codeChallenge: token, expiresAt: Date.now() + 3_600_000});
 const passkeyOptions = ok({ceremonyId: id, options: {challenge: 'YWJj', rpId: 'portal.test', userVerification: 'required'}});
 /** A page whose passkey prompt always answers, so the server's replies decide the sign-in. */
-async function openPasskeyLogin(path: string, locale: Locale, replies: Replies) {
+async function openPasskeyLogin(path: string, locale: Locale, replies: Replies, record?: string) {
   const context = await browser.newContext({locale, viewport: {width: 390, height: 844}});
   await context.addInitScript(() => {
     const bytes = new Uint8Array([1, 2, 3]).buffer;
     navigator.credentials.get = async () => ({id: 'AQID', rawId: bytes, type: 'public-key', getClientExtensionResults: () => ({}),
       response: {clientDataJSON: bytes, authenticatorData: bytes, signature: bytes}}) as unknown as Credential;
   });
+  if (record) await context.addInitScript(value => sessionStorage.setItem('cloud.setupPairing', value), record);
   const page = await open(path, locale, replies, 390, context);
   return {page, context};
 }
@@ -364,19 +366,26 @@ for (const locale of ['en', 'es'] as const) {
   });
 
   test(`${locale}: a refusal to return to the box sits by the button that asked`, async () => {
-    const {page, context} = await openPasskeyLogin(setupLogin, locale, {'/passkeys/authentication/options': passkeyOptions,
-      '/passkeys/authentication/verify': ok({accountId: 'owner'})});
+    const replies = {'/passkeys/authentication/options': passkeyOptions, '/passkeys/authentication/verify': ok({accountId: 'owner'})};
+    const first = await openPasskeyLogin('/connect-box', locale, replies, waitingBox());
+    try {
+      const {page} = first;
+      await press(page, c.pairSetupBack);
+      await assertRedLine(page, c.requestFailed, c.pairSetupBack);
+      await press(page, c.passkeySignIn);
+      // The passkey was accepted, so only the return is left to press.
+      await assertRedLine(page, c.requestFailed, c.retry);
+      await press(page, c.pairSetupBack);
+      await assertRedLine(page, c.requestFailed, c.pairSetupBack);
+    } finally { await first.context.close(); }
+    const {page, context} = await openPasskeyLogin('/login', locale, replies, waitingBox());
     try {
       await press(page, c.pairSetupBack);
-      await assertRedLine(page, c.pairUnavailable, c.pairSetupBack);
-      await press(page, c.passkeySignIn);
-      await assertRedLine(page, c.pairUnavailable, c.passkeySignIn);
-      await press(page, c.pairSetupBack);
-      await assertRedLine(page, c.pairUnavailable, c.pairSetupBack);
+      await assertRedLine(page, c.requestFailed, c.pairSetupBack);
       await page.locator('input[name=email]').fill('owner@example.test');
       await page.locator('input[name=password]').fill('a long password');
-      await press(page, c.login);
-      await assertRedLine(page, c.unavailable, c.login);
+      await press(page, c.continue);
+      await assertRedLine(page, c.unavailable, c.continue);
     } finally { await context.close(); }
   });
 

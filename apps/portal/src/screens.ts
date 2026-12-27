@@ -101,7 +101,7 @@ export function screen(app: PortalApp) {
   else if (app.enrollmentPage) content = html`<p>${enrollmentHelp}</p>
     <section aria-labelledby="enrollment-security-heading"><h2 id="enrollment-security-heading">${c.accountSecurity}</h2>
       ${accountActionProofScreen(app)}${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}</section>
-    <wt-form-actions .error=${redLine()}>${hasSetupMethod ? link('/login', c.login) : nothing}<wt-button .disabled=${app.logoutDisabled}
+    <wt-form-actions .error=${redLine()}>${hasSetupMethod ? link('/connect-box', c.login) : nothing}<wt-button .disabled=${app.logoutDisabled}
       @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`;
   else if(app.path==='/operator/actions')content=cloudActionsScreen(app);
   else if(app.path==='/operator/venues')content=operatorVenuesScreen(app,countryNames);
@@ -131,7 +131,7 @@ export function screen(app: PortalApp) {
     content = connectEmailScreen(app, redLine, () => field('email', 'email', 'email', 'email'), check);
   } else if (app.requested) {
     content = html`<p role="status">${c.emailSent}</p>
-      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}` : nothing}${check()}${action(c.resend)}
+      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>` : nothing}${check()}${action(c.resend)}
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
   } else if (app.connect.passwordPage) {

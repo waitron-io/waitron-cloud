@@ -11,12 +11,11 @@ import {interceptTurnstile} from './turnstile-fixture.ts';
 export const ana = 'ana@example.test';
 export const button = (page: Page, name: string) => page.getByRole('button', {name, exact: true});
 export const emailField = (page: Page) => page.locator('input[name=email]');
-/** The box's link, and then the page that nothing leads to yet. */
+/** The box's link, in a tab that knows no box yet. */
 export async function openBox(page: Page, link: string, shown: Record<string, string> = {box: 'box-cfac', email: ana}) {
   await writeRecord(page, new URL(link).origin, undefined);
   await page.goto(link + '#' + new URLSearchParams(shown));
-  await page.locator('h1').waitFor();
-  await page.goto(new URL(link).origin + '/connect-box');
+  await page.waitForURL(new URL(link).origin + '/connect-box');
   await emailField(page).waitFor();
 }
 /** `02` for a waiting box, on a device that can use passkeys. */

@@ -4,7 +4,7 @@ import type {Page, Route} from 'playwright';
 import {createAccountRecoveryCodes} from '../../../packages/registration/src/account-recovery-codes.ts';
 import {translations, type Locale} from '../src/locale.ts';
 import {completeBrowserEmail} from './fixtures.ts';
-import {returned, setup} from './setup-request-fixture.ts';
+import {returned, sendLogin, setup} from './setup-request-fixture.ts';
 
 const press = (page: Page, name: string) => page.getByRole('button', {name, exact: true}).click();
 const field = (page: Page) => page.locator('wt-input[name=factorProof]');
@@ -50,9 +50,7 @@ async function marksFieldAndCancel(page: Page) {
 /** The password is right; the page now asks for the emailed code. */
 async function atEmailedCode(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
   const kit = await lostPasskey(t, {codes: false, locale}), {page, email, c} = kit;
-  await page.getByLabel(c.email).fill(email);
-  await page.locator('input[name=password]').fill('A synthetic setup owner password');
-  await press(page, c.login);
+  await sendLogin(page, c, email);
   await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
   return kit;
 }

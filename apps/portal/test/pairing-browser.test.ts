@@ -4,10 +4,18 @@ import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:c
 import {test} from 'node:test';
 import axe from 'axe-core';
 import {PairingStore,SetupPairingStore,SignupStore} from '@waitron-cloud/registration';
-import {addVirtualAuthenticator,startPortalFixture,completeBrowserEmail,mailFor,prepareBrowserActionWindow} from './fixtures.ts';
+import {addVirtualAuthenticator,startPortalFixture,completeBrowserEmail,prepareBrowserActionWindow} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
+import {sendLogin} from './setup-request-fixture.ts';
 
-test('a demo box returns to setup after portal signup and its first passkey', async () => {
+/** The code of the one email that was sent. */
+async function onlyEmailedCode(f: Awaited<ReturnType<typeof startPortalFixture>>) {
+  const {rows} = await f.db.pool.query('SELECT * FROM email_outbox');
+  assert.deepEqual(rows.map(row => row.kind), ['email_code']);
+  return (f.db.outbox.open(rows[0]) as {code: string}).code;
+}
+
+test('a demo box returns to setup after an emailed code, a new password and its first passkey', async () => {
   const f = await startPortalFixture(undefined, undefined, undefined, undefined, false, false, undefined,
     undefined, undefined, {demo: true});
   try {
@@ -34,25 +42,14 @@ test('a demo box returns to setup after portal signup and its first passkey', as
       const c = translations.en, email = `demo-${randomUUID()}@example.test`, password = 'A real café account password';
       const login = await page.goto(authorizationUrl);
       assert.equal(login?.status(), 200);
-      await page.getByRole('link', {name: c.signup, exact: true}).click();
       await page.getByLabel(c.email).fill(email);
       await page.getByRole('button', {name: c.continue, exact: true}).click();
-      await page.getByRole('heading', {name: c.checkEmail}).waitFor();
-      await f.drainMail();
-      const mail = await mailFor(email, 'Verify your Waitron Cloud email', f.mailEvidence);
-      const signupLink = mail.match(/http:\/\/[^\s]+\/signup#token=[^\s]+/)?.[0];
-      assert.ok(signupLink);
-      const verificationTab = await context.newPage();
-      await verificationTab.goto(signupLink);
-      await verificationTab.locator('input[name=password]').fill(password);
-      await verificationTab.getByRole('button', {name: c.create, exact: true}).click();
-      await verificationTab.getByText(c.signupReady).waitFor();
-      await verificationTab.close();
-      await page.getByRole('link', {name: c.login, exact: true}).click();
-      await page.getByLabel(c.email).fill(email);
+      await page.getByRole('heading', {name: c.checkEmail, exact: true}).waitFor();
+      await page.locator('input[name=emailedCode]').fill(await onlyEmailedCode(f));
+      await page.locator('input[name=emailedCode]').press('Enter');
+      await page.getByRole('heading', {name: c.connectCreateTitle, exact: true}).waitFor();
       await page.locator('input[name=password]').fill(password);
       await page.locator('input[name=password]').press('Enter');
-      await completeBrowserEmail(f, page, email);
       await page.route(`${redirect}?**`, route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
       await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
       await page.waitForURL(`${redirect}?**`);
@@ -254,7 +251,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale} setup pairing return
     const authorizePath = '**/api/account/pairing/authorize';
     await page.route(authorizePath, route => route.fulfill({status: 403, json: {error: 'permission_denied'}}));
     await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
-    const refusal = page.getByText(c.pairUnavailable, {exact: true});
+    const refusal = page.getByText(c.connectTaken, {exact: true});
     await refusal.waitFor();
     const refreshed = page.waitForResponse('**/api/account/session');
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -277,7 +274,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale} setup pairing return
     assert.equal((await otherTab.goto(start.authorizationUrl))?.status(), 200);
     assert.equal((await denied).status(), 403);
     await otherTab.getByRole('button', {name: c.passkeySignIn, exact: true}).waitFor();
-    assert.equal(otherTab.url(), f.origin + '/login');
+    assert.equal(otherTab.url(), f.origin + '/connect-box');
     await forwarded.close();
 
     await f.db.pool.query('UPDATE setup_pairing_attempts SET code_expires_at=clock_timestamp() WHERE id=$1', [requestId]);
@@ -295,7 +292,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale} setup pairing return
 });
 
 
-for (const locale of ['en', 'es'] as const) test(`${locale} verified signup returns to setup as soon as its first passkey is made`, async () => {
+for (const locale of ['en', 'es'] as const) test(`${locale} a new owner returns to setup as soon as the first passkey is made, with one email`, async () => {
   const publicKey = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
   const redirectUri = 'https://box.example.test/cloud/pairing/callback';
   const f = await startPortalFixture(undefined, undefined, undefined, undefined, locale === 'es',
@@ -324,36 +321,21 @@ for (const locale of ['en', 'es'] as const) test(`${locale} verified signup retu
     const paths: string[] = [];
     page.on('request', request => paths.push(new URL(request.url()).pathname));
     await page.goto(start.authorizationUrl);
-    await page.getByRole('link', {name: c.signup, exact: true}).click();
     await page.getByLabel(c.email).fill(email);
     await page.getByRole('button', {name: c.continue, exact: true}).click();
     await page.getByRole('heading', {name: c.checkEmail, exact: true}).waitFor();
     assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 1,
-      'signup must keep the way back to the box');
+      'the page of the code must keep the way back to the box');
     await look('verify');
-    await f.drainMail();
-    const mail = await mailFor(email, locale === 'en' ? 'Verify your Waitron Cloud email' : 'Verifica tu correo de Waitron Cloud', f.mailEvidence);
-    const verification = mail.match(/http:\/\/[^\s]+\/signup#token=[^\s]+/)?.[0];
-    assert.ok(verification);
-    const otherTab = await context.newPage();
-    await otherTab.goto(verification);
-    await otherTab.getByRole('heading', {name: c.completeSignup, exact: true}).waitFor();
-    assert.equal(await otherTab.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
-    const signupPage = locale === 'en' ? page : otherTab;
-    if (signupPage === page) await page.goto(verification);
-    await signupPage.getByRole('heading', {name: c.completeSignup, exact: true}).waitFor();
-    assert.ok(!new URL(signupPage.url()).hash, 'the verification token must be scrubbed');
-    assert.equal(await signupPage.locator('input[name=legalBusinessName]').count(), 0);
-    await signupPage.locator('input[name=password]').fill(password);
-    if (signupPage === page) await look('complete');
-    await signupPage.getByRole('button', {name: c.create, exact: true}).click();
-    await signupPage.getByText(c.signupReady, {exact: true}).waitFor();
-    await otherTab.close();
-    await page.getByRole('link', {name: c.login, exact: true}).click();
-    await page.getByLabel(c.email).fill(email);
+    await page.locator('input[name=emailedCode]').fill(await onlyEmailedCode(f));
+    await page.getByRole('button', {name: c.continue, exact: true}).click();
+    await page.getByRole('heading', {name: c.connectCreateTitle, exact: true}).waitFor();
+    assert.equal(page.url(), f.origin + '/login', 'the address holds nothing about the code');
+    assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 1);
+    assert.equal(await page.locator('input[name=legalBusinessName]').count(), 0);
+    await look('complete');
     await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', {name: c.login, exact: true}).click();
-    await completeBrowserEmail(f, page, email, locale);
+    await page.getByRole('button', {name: c.continue, exact: true}).click();
     const enrollment = page.getByRole('heading', {name: c.connectTitle, exact: true});
     await enrollment.waitFor();
     await page.reload();
@@ -365,6 +347,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale} verified signup retu
     await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
     await page.waitForURL('https://box.example.test/cloud/pairing/callback?**');
     const returned = new URL(page.url()).searchParams;
+    await onlyEmailedCode(f);
     assert.equal(returned.get('request_id'), requestId);
     assert.equal(returned.get('state'), state);
     assert.match(returned.get('code') ?? '', /^[A-Za-z0-9_-]{43}$/);
@@ -392,9 +375,7 @@ test('signing out during setup returns a cancellation to the box', async () => {
     page.setDefaultTimeout(5000);
     await page.route('https://box.example.test/**', route => route.fulfill({body: 'Waitron'}));
     await page.goto(start.authorizationUrl);
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await sendLogin(page, c, email, password);
     await completeBrowserEmail(f, page, email);
     await page.getByRole('heading', {name: c.connectTitle, exact: true}).waitFor();
     // Only an account that already has a method still sees a sign-out button here.

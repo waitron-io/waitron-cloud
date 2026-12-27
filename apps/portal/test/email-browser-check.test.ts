@@ -255,8 +255,9 @@ for (const waiting of [true, false]) test(`an address whose page for a forgotten
   await page.getByRole('link', {name: c.forgot, exact: true}).click();
   await unanswered;
   await page.getByRole('button', {name: c.changeEmail, exact: true}).click();
-  await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
-  if (!waiting) {
+  await page.waitForURL('https://portal.test/connect-box');
+  if (waiting) await page.getByRole('button', {name: c.connectUsePassword, exact: true}).click();
+  else {
     await page.goto('https://portal.test/account');
     await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
   }

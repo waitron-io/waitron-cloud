@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {translations} from '../src/locale.ts';
-import {password as fixturePassword, setup} from './setup-request-fixture.ts';
+import {password as fixturePassword, setup, toPassword} from './setup-request-fixture.ts';
 import {atKnownAccount, forgot, heading, press, sendPassword} from './connect-password-fixture.ts';
 
 for (const [locale, title, link, passkey] of [
@@ -23,6 +23,7 @@ for (const [browser, hash, shown] of [['ca-ES', '', 'es'], ['gl-ES', '', 'es'], 
     await page.goto((await start()).authorizationUrl + hash);
     await heading(page, c.pairSetupSignIn);
     assert.equal(await page.locator('html').getAttribute('lang'), shown);
+    await toPassword(page, c);
     await forgot(page, c);
     await page.locator('input[name=email]').fill('ana@example.test');
     const asked = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/password-reset/request'));
@@ -50,6 +51,7 @@ for (const [browser, sent, other] of [['ca-ES', 'en', 'es'], ['en-GB', 'es', 'en
     const {page, start, signIn} = await atBox(t);
     await page.reload();
     await signIn(sent);
+    await toPassword(page, translations[sent]);
     await forgot(page, translations[sent]);
     await page.getByRole('link', {name: translations[sent].login, exact: true}).click();
     await signIn(sent);
@@ -74,6 +76,7 @@ for (const [browser, sent, other] of [['ca-ES', 'en', 'es'], ['en-GB', 'es', 'en
   });
   test(`a language picked on the page for a forgotten password stays on the sign-in where the box sent ${sent}`, async t => {
     const {page, signIn, pick} = await atBox(t);
+    await toPassword(page, translations[sent]);
     await forgot(page, translations[sent]);
     await heading(page, translations[sent].forgot);
     await pick(other);
@@ -85,11 +88,12 @@ for (const [browser, sent, other] of [['ca-ES', 'en', 'es'], ['en-GB', 'es', 'en
   if (sent !== 'es') continue;
   test('the language of an emailed link does not replace the one picked by hand on the sign-in of a box', async t => {
     const {page, signIn, pick} = await atBox(t);
+    await toPassword(page, translations[sent]);
     await forgot(page, translations[sent]);
     await heading(page, translations[sent].forgot);
     await pick(other);
     await heading(page, translations[other].forgot);
-    await page.goto(new URL(`/signup#token=${'A'.repeat(43)}&lang=es`, page.url()).href);
+    await page.goto(new URL(`/reset-password#token=${'A'.repeat(43)}&lang=es`, page.url()).href);
     await page.locator('html[lang=es]').waitFor({state: 'attached'});
     await page.goto(new URL('/login', page.url()).href);
     await signIn(other);

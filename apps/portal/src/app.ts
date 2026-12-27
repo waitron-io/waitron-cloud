@@ -250,16 +250,12 @@ export class PortalApp {
     const url = new URL(location.href);
     const setup = captureSetupPairingLink(url);
     this.setupPairing = setup?.link;
-    this.#setupRecorded = !!setup && recordHolds(setup.link);
+    this.#setupRecorded = !!setup;
     this.#setupEndsAt = setup?.endsAt ?? 0;
     this.#watchSetup();
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
-    if (setup && url.pathname === '/login') {
-      // The record speaks for the box's own link, which may arrive again after the person picked a language.
-      if (url.search) link.locale = setup.locale;
-      else if (link.locale) keepSetupLocale(link.locale);
-    }
+    if (setup && url.pathname === '/login' && link.locale) keepSetupLocale(link.locale);
     if(url.pathname===operatorVenuesPath&&url.hash)
       history.replaceState({...history.state,operatorVenueId:link.operatorVenueId,operatorVenueLocale:link.locale},'');
     this.connect.open(setup && url.pathname === '/login' ? provedToken() : undefined);

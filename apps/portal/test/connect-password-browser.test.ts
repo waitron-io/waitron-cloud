@@ -6,7 +6,7 @@ import {signupVerification} from '../../../packages/account-http/test/fixtures.t
 import {SignupStore} from '@waitron-cloud/registration';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
-import {password as fixturePassword, returned} from './setup-request-fixture.ts';
+import {password as fixturePassword, returned, sendLogin} from './setup-request-fixture.ts';
 import {outsideRecord, readRecord} from './setup-record-fixture.ts';
 import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, forgotten, heading, holdPasskeys, kept, loseAnswer, losses, onlyInRecord, passwordField, passwordFocused, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
 
@@ -16,7 +16,7 @@ for (const [name, change] of [
   ['already used', spend],
   ['30 minutes old', "UPDATE cloud_email_codes SET created_at=created_at-interval '31 minutes',expires_at=expires_at-interval '31 minutes'"],
 ] as const)
-  test(`a token ${name} says that the emailed code is no longer valid, and its button leads to today's sign-in`, async t => {
+  test(`a token ${name} says that the emailed code is no longer valid, and its button leads to the box's first page`, async t => {
     const {f, page, openProved, token, email, c} = await codeEntered(t);
     await f.db.pool.query(change);
     await openProved(page);
@@ -24,15 +24,14 @@ for (const [name, change] of [
     assert.deepEqual(await redLines(page), [c.connectCodeEnded]);
     await onlyInRecord(page, token, email);
     await press(page, c.factorRestart);
-    await page.getByLabel(c.email, {exact: false}).waitFor();
-    assert.equal(await page.locator('input[name=email]').inputValue(), '');
-    assert.equal(await page.getByRole('link', {name: c.signup, exact: true}).count(), 1);
+    await page.getByRole('button', {name: c.connectUsePassword, exact: true}).waitFor();
+    assert.deepEqual([page.url(), await page.locator('input[name=email]').inputValue()], [f.origin + '/connect-box', email]);
     await press(page, c.pairSetupBack);
     assert.equal((await returned(page)).get('error'), 'access_denied');
     await forgotten(page, f.origin, email);
   });
 
-test('a token whose code was never entered opens the ordinary form, and no page of an entered code', async t => {
+test('a token whose code was never entered opens the password page, and no page of an entered code', async t => {
   const {page, calls, openProved, c} = await codeEntered(t, {enter: false});
   await openProved(page);
   await heading(page, c.pairSetupSignIn);
@@ -40,11 +39,11 @@ test('a token whose code was never entered opens the ordinary form, and no page 
   assert.deepEqual([await page.locator('.connect-email').count(), calls.filter(path => path.startsWith('/email-code'))], [0, []]);
 });
 
-test('without the token the sign-in page of a waiting box is as before', async t => {
+test("the box's link opens its first page, which has no password and sends nothing", async t => {
   const {page, url, calls, c} = await codeEntered(t);
   await page.goto(url);
-  await page.locator('input[name=password]').waitFor();
-  assert.deepEqual([await page.locator('h1').textContent(), await page.locator('input[name=email]').count()], [c.pairSetupSignIn, 1]);
+  await page.getByRole('button', {name: c.connectUsePassword, exact: true}).waitFor();
+  assert.deepEqual([await page.locator('h1').textContent(), await page.locator('input[name=email]').count(), await page.locator('input[name=password]').count()], [c.pairSetupSignIn, 1, 0]);
   assert.equal(calls.some(path => path.startsWith('/email-code')), false);
 });
 
@@ -199,9 +198,7 @@ for (const lost of losses)
     assert.equal(await count(f, 'cloud_credentials', "email='ana@example.test'"), 1);
     assert.equal((await kept(page)).includes(token), false);
     await press(page, c.factorRestart);
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill(chosen);
-    await press(page, c.login);
+    await sendLogin(page, c, email, chosen);
     await completeBrowserEmail(f, page, email);
     await heading(page, c.connectTitle);
     await press(page, c.passkeyAdd);

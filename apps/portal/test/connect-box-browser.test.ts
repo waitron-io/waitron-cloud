@@ -6,7 +6,7 @@ import {ana, asks, atBox, button, emailField, everyLook, openBox} from './connec
 import {atKnownAccount, count, heading, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
-import {password, returned, setup} from './setup-request-fixture.ts';
+import {password, returned, setup, toPassword} from './setup-request-fixture.ts';
 
 const minute = 60_000;
 
@@ -22,7 +22,8 @@ test("the box's link pressed again keeps the end, the address and the language p
   await heading(page, en.pairSetupSignIn);
   const kept = (await readRecord(page))!;
   assert.deepEqual([kept.expiresAt, kept.box, kept.email, kept.locale], [expiresAt, 'box-cfac', 'ana@example.test', undefined]);
-  assert.equal(page.url(), f.origin + '/login');
+  assert.equal(page.url(), f.origin + '/connect-box');
+  await toPassword(page, en);
   await page.getByRole('link', {name: en.forgot, exact: true}).click();
   await heading(page, en.forgot);
   assert.equal(await page.locator('input[name=email]').inputValue(), 'ana@example.test');
@@ -72,8 +73,11 @@ test('without a waiting box, or where the tab can keep nothing, the page is the 
 
   const blocked = (await open()).page;
   await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('Blocked', 'QuotaExceededError'); }; });
+  const seen: string[] = [];
+  blocked.on('request', request => { if (request.isNavigationRequest()) seen.push(new URL(request.url()).pathname); });
   await blocked.goto((await start()).authorizationUrl);
-  await heading(blocked, c.pairSetupSignIn);
+  await heading(blocked, c.login);
+  assert.deepEqual([blocked.url(), await button(blocked, c.pairSetupBack).count(), seen], [f.origin + '/login', 0, ['/login']]);
   await blocked.goto(f.origin + '/connect-box');
   await heading(blocked, c.login);
   assert.equal(blocked.url(), f.origin + '/login');
@@ -315,10 +319,10 @@ test('leaving by the logo is a full load, and a page the browser brings back rea
 });
 
 test('the ordinary sign-in that the browser brings back shows only the box that the tab still holds', async t => {
-  const {page, f, start, open, c} = await atBox(t), next = await start();
+  const {page, f, start, c} = await atBox(t), next = await start();
   const mark = (on: Page) => on.evaluate(() => { (window as unknown as {same: boolean}).same = true; }), marked = (on: Page) => on.evaluate(() => 'same' in window);
   const restore = async (on: Page) => { await Promise.all([on.waitForResponse('**/api/account/session'), on.evaluate(broughtBack)]); await on.locator('input[name=password]').waitFor(); };
-  const usePassword = async () => { await press(page, c.connectUsePassword); await page.waitForURL(f.origin + '/login'); await page.locator('input[name=password]').waitFor(); };
+  const usePassword = () => toPassword(page, c);
   await usePassword();
   await mark(page);
   await restore(page);
@@ -348,15 +352,6 @@ test('the ordinary sign-in that the browser brings back shows only the box that 
   await mark(page);
   await restore(page);
   assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.completeSignup]);
-
-  // Where the tab can keep nothing, only the open page knows the box.
-  const blocked = (await open()).page;
-  await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('Blocked', 'QuotaExceededError'); }; });
-  await blocked.goto((await start()).authorizationUrl);
-  await heading(blocked, c.pairSetupSignIn);
-  await mark(blocked);
-  await restore(blocked);
-  assert.deepEqual([await marked(blocked), await blocked.locator('h1').textContent()], [true, c.pairSetupSignIn]);
 });
 
 test('the page passes accessibility checks in both languages and themes, at both widths', async t => {
