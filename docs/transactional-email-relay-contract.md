@@ -598,6 +598,13 @@ queue’s size limit and the paid-mail pause, so
 
 ### Upgrade and check paid mail
 
+**Live Cloud.** Upgrade Cloud before boxes start sending the new languages,
+greetings, roles, reset addresses or cancellation details. The flags above do
+not identify this release. Before rolling back, stop new email submissions,
+leave the current workers running until the queue is empty, then switch the
+service and workers together. Resume only with boxes sending fields and
+languages the older Cloud accepts.
+
 Before upgrading or rolling back on Test Cloud, use the Compose helper in the
 next section, with the Amazon override on Amazon Test Cloud. Stop the account
 service while the email worker drains the relay queue.
