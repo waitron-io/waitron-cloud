@@ -12,11 +12,12 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  await publicMenuHost(db.pool,{venueId,installationId},host);
  const cell=(await db.pool.query('SELECT cell_id FROM remote_placements WHERE venue_id=$1',[venueId])).rows[0].cell_id;
  const route=[venueId,installationId,cell,host].join('/');
- const start=async(source:string)=>{
+ await db.pool.query("UPDATE venues SET display_name='Cafe Sun' WHERE id=$1",[venueId]);
+ const start=async(source:string,operator=owner.accountId)=>{
   const server=await startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,undefined,undefined,
    {source,notify:async(pool,placement,at)=>{
     const {gatewayFull}=await import('../src/limit-notices.ts');
-    return gatewayFull(pool,db.rateKey,db.outbox,owner.accountId,placement,at);
+    return gatewayFull(pool,db.rateKey,db.outbox,operator,placement,at);
    }});
   t.after(()=>server.close());
   return async (where=route,at='2026-12-27T23:59:59.000Z')=>
@@ -28,18 +29,24 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.equal(await report(route.replace(host,'other.example.test')),404);
  const notices=async()=>(await db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY created_at")).rows.map(row=>db.outbox.open(row));
  assert.deepEqual(await notices(),[]);
+ const unconfigured=await start('127.0.0.1','');
+ const warn=t.mock.method(console,'warn',()=>{});
+ assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z'),204);
+ assert.equal(await unconfigured(route,'2026-12-26T23:59:59.000Z'),204);
+ assert.equal(warn.mock.callCount(),1);
+ assert.deepEqual(await notices(),[]);
  const fail=t.mock.method(db.outbox,'enqueue',async()=>{throw Error('mail unavailable');});
  assert.equal(await report(),503);fail.mock.restore();
  assert.deepEqual(await Promise.all([report(),report()]),[204,204]);
- assert.deepEqual(await notices(),[{email,accountId:owner.accountId,locale:'en',event:'gateway_full',venueId,at:'2026-12-27T23:59:59.000Z'}]);
+ assert.deepEqual(await notices(),[{email,accountId:owner.accountId,locale:'en',event:'gateway_full',venueId,venueName:'Cafe Sun',at:'2026-12-27T23:59:59.000Z'}]);
  assert.equal(await report(route,'2026-12-28T00:00:00.000Z'),204);
  assert.equal((await notices()).length,2);
  const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
  for(let i=0;i<5&&await worker.runOnce();i++){}
  const inbox=process.env.MAILPIT_TEST_URL;
  const {messages}=await (await fetch(inbox+'/api/v1/messages')).json() as {messages:{ID:string;Subject:string;To:{Address:string}[]}[]};
- const mail=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud was full');
+ const mail=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: visitors turned away');
  assert.ok(mail,JSON.stringify(messages.map(m=>m.Subject)));
  const {Text}=await (await fetch(inbox+'/api/v1/message/'+mail.ID)).json() as {Text:string};
- assert.ok(Text.includes(venueId));assert.match(Text,/400/);assert.match(Text,/UTC/);
+ assert.match(Text,/Cafe Sun/);assert.match(Text,/400/);assert.match(Text,/Central European Time/);
 });

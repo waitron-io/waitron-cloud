@@ -4644,7 +4644,7 @@ page that finds no free place gets the 503 instead of the 429, until that box an
 
 ### When the guest gateway is full
 
-At the one-host proxy's 400-connection limit, up to 16 more connections (four per address) can receive a busy reply for an active guest name. Further connections can close before the browser gets an answer. These replies never reach the box. On the guest-only gateway, pages including ordering pages get a 503 with a **Try again** button. Requests under `/_order/api/` get `429 limit.reached` with `Retry-After: 60`. The usual retry rules above apply.
+At the one-host proxy's 400-connection limit, up to 16 more connections (four per address) can receive a busy reply for an active guest name. Further connections can close before the browser gets an answer. These replies never reach the box. A menu readiness check (`HEAD`) gets 429 without triggering a guest alert. On the guest-only gateway, pages including ordering pages get a 503 with a **Try again** button. Requests under `/_order/api/` get `429 limit.reached` with `Retry-After: 10`. The usual retry rules above apply. **Try again** reloads the same page, including its language and payment fragment, when scripts are enabled.
 
 ### When the box cannot be reached
 

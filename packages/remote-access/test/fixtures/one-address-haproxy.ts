@@ -217,6 +217,9 @@ test('the proxy closes incomplete openings and idle sessions while a longer tran
 
 test('a full gateway answers guests separately and leaves the portal and existing guests connected',async t=>{
  const {root,ca}=await start(t,true);
+ const many=Array.from({length:64},(_,i)=>({...route,publicHostname:'v'+i+'.example.test',staffHostname:'s'+i+'.example.test',address:'10.77.0.'+(i+2)}));
+ const full=renderHaproxy(many,{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:join(root,'certs'),guestOnly:true,proxySource:'127.0.0.1'});
+ await writeFile(join(root,'full.cfg'),full);execFileSync('haproxy',['-c','-f',join(root,'full.cfg')]);
  const {busyServer}=await import('../../src/public-unavailable.ts');
  const notices:string[]=[];
  const listener=busyServer(()=>[route],r=>notices.push(r.venueId));
@@ -234,8 +237,8 @@ test('a full gateway answers guests separately and leaves the portal and existin
   const s=connectTls(options,()=>resolve(s));
   s.on('error',reject);t.after(()=>{s.destroy();});
  });
- async function read(s:Awaited<ReturnType<typeof open>>,language='en',path='/',host=hostname){
-  s.write('GET '+path+' HTTP/1.1\r\nHost: '+host+'\r\nAccept-Language: '+language+'\r\nConnection: close\r\n\r\n');
+ async function read(s:Awaited<ReturnType<typeof open>>,language='en',path='/',host=hostname,method='GET'){
+  s.write(method+' '+path+' HTTP/1.1\r\nHost: '+host+'\r\nAccept-Language: '+language+'\r\nConnection: close\r\n\r\n');
   let reply='';for await(const chunk of s)reply+=chunk;
   return reply;
  }
@@ -244,18 +247,31 @@ test('a full gateway answers guests separately and leaves the portal and existin
   catch(e){if(i===30)throw e;await delay(50);}
  }
  const a=await open(),b=await open();
+ const check=await read(await open(),'en','/',hostname,'HEAD');
+ assert.deepEqual([check.split(' ')[1],notices.length],['429',0]);
  const english=await read(await open());
  assert.match(english,/503 Service Unavailable/);assert.match(english,/Too many people/);
+ assert.match(english,/x-content-type-options: nosniff/i);assert.match(english,/referrer-policy: no-referrer/i);
  assert.match(english,/cache-control: no-store/i);
- assert.match(await read(await open(),'es'),/Demasiadas personas/);
+ assert.match(await read(await open(),'es'),/Hay demasiadas personas/);
  const order=await read(await open(),'en','/_order/api/orders');
- assert.match(order,/429 Too Many Requests/);assert.match(order,/limit.reached/);assert.match(order,/retry-after: 60/i);
+ assert.match(order,/429 Too Many Requests/);assert.match(order,/limit.reached/);assert.match(order,/retry-after: 10/i);
  assert.doesNotMatch(await read(await open(),'en','/',unknown),/Too many people/);
  for(const name of [unknown,route.staffHostname]){
   const reply=await open(name).then(s=>read(s,'en','/',name)).catch(()=>'');
   assert.equal(reply,'');
  }
  assert.deepEqual(notices,[route.venueId,route.venueId,route.venueId]);
+ const silent=Array.from({length:4},()=>connectTcp({host:'127.0.0.1',localAddress:'127.0.0.8',port:7443,allowHalfOpen:true}));
+ for(const socket of silent){
+  t.after(()=>{socket.destroy();});
+  const tls=connectTls({ca,servername:hostname,socket});tls.on('error',()=>{});
+  await new Promise<void>((resolve,reject)=>tls.once('secureConnect',resolve).once('error',reject));
+  tls.pause();
+ }
+ await assert.rejects(open(hostname,'127.0.0.8'));
+ await delay(4600);
+ assert.match(await read(await open(hostname,'127.0.0.8')),/503 Service Unavailable/);
  const memory=async()=>Number(await readFile('/sys/fs/cgroup/memory.current','utf8'));
  const before=await memory(),held=[];
  for(let i=2;i<=5;i++){

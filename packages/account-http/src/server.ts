@@ -102,7 +102,7 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   const menuAuthority=options.tunnelProvision?.mode==='customer'?options.tunnelProvision.cells:options.productionGuestMenuVenueId;
   const menuReader=menuAuthority
     ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,menuAuthority,namedTestBox,{
-      source:'10.79.0.4',notify:(pool,placement,at)=>gatewayFull(pool,options.config.rateKey,options.outbox,options.operatorAccountId,placement,at),
+      source:guestMenuAuthority.gateway,notify:(pool,placement,at)=>gatewayFull(pool,options.config.rateKey,options.outbox,options.operatorAccountId,placement,at),
     })
       .catch(cause=>{throw new Error('production_guest_menu_bind_failed',{cause});})
     :undefined;

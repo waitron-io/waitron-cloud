@@ -1,5 +1,5 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
-import {mailDayTime,mailDateTime, mailDay, mailPeriod, mailZonedTime} from './mail-dates.ts';
+import {mailDateTime, mailDay, mailPeriod, mailZonedTime} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
 import { validGatewayNotice,validAutomaticNotice, validBackupAlarmNotice, validBackupDownloadNotice, validBackupsDeletedNotice, type BackupsDeletedNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'backups_deleted' | 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
@@ -211,10 +211,10 @@ ${link.href}`};
   }
   if(kind==='operator_notice'){
     if(validGatewayNotice(message)){
-      const time=mailDayTime(message.at,locale,'UTC')+' UTC';
+      const time=mailDateTime(message.at,locale),venue=venueLabel(message);
       return locale==='es'
-        ?{subject:'Waitron Cloud llegó al límite de conexiones',text:`Se alcanzaron las 400 conexiones. Primera visita rechazada: ${time}. ID del local: ${message.venueId}`}
-        :{subject:'Waitron Cloud was full',text:`All 400 connections were in use. First visitor turned away at ${time}. Venue ID: ${message.venueId}`};
+        ?{subject:'Waitron Cloud: visitas rechazadas',text:`Las 400 conexiones para clientes estaban ocupadas. La primera visita se rechazó el ${time}.\n${venue}`}
+        :{subject:'Waitron Cloud: visitors turned away',text:`All 400 guest connections were in use. The first visitor was turned away on ${time}.\n${venue}`};
     }
     if(validAutomaticNotice(message))return {
       subject:locale==='es'?'Waitron Cloud: nuevos códigos de error':'Waitron Cloud: new error codes',

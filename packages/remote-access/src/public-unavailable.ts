@@ -32,12 +32,16 @@ export function venueUnreachable(contact:{name:string|null;phone:string|null}|un
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 
+// A new navigation loses the table's fragment and can start a different visit.
+const reload="document.querySelector('a').onclick=e=>{e.preventDefault();location.reload()}";
+const busyPolicy=policy+"; script-src 'sha256-"+createHash('sha256').update(reload).digest('base64')+"'";
+
 export function menuUnreachable(language:string|undefined,busy=false){
  const locale=chosenLocale(language);
- const title=busy?(locale==='es'?'Demasiadas personas están usando el servicio en este momento.':'Too many people are using this at the moment.'):locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
+ const title=busy?(locale==='es'?'Hay demasiadas personas conectadas ahora mismo.':'Too many people are using this right now.'):locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
  const retry=locale==='es'?'Volver a intentar':'Try again';
- return {body:card(locale,title,`<a href="">${retry}</a>`),type:'text/html; charset=utf-8',
-  headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
+ return {body:card(locale,title,`<a href="">${retry}</a>`+(busy?`<script>${reload}</script>`:'')),type:'text/html; charset=utf-8',
+  headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':busy?busyPolicy:policy}};
 }
 
 export function publicUnavailable(accept:string|undefined,language:string|undefined){
@@ -56,8 +60,10 @@ export function busyServer(routes:()=>readonly GatewayRoute[],report:(route:Gate
  const server=createServer({maxHeaderSize:8192,requestTimeout:3000,headersTimeout:3000,connectionsCheckingInterval:250},(req,res)=>{
   const host=req.headers.host?.toLowerCase().replace(/:443$/,'');
   const route=routes().find(r=>r.publicHostname===host);
-  const headers={'Cache-Control':'no-store',Connection:'close','Retry-After':'60'};
+  const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cache-Control':'no-store',Connection:'close','Retry-After':'10'};
   if(!route||req.headers['x-waitron-sni']!==host){res.writeHead(404,headers).end();return;}
+  // The menu readiness probe treats 429 as inconclusive. It is not a guest.
+  if(req.method==='HEAD'){res.writeHead(429,headers).end();return;}
   report(route);
   if(req.url?.startsWith('/_order/api/')){
    res.writeHead(429,{...headers,'Content-Type':'application/json'}).end('{"error":{"code":"limit.reached","params":{}}}');

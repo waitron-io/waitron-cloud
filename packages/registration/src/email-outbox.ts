@@ -210,7 +210,7 @@ export class EmailOutbox {
       if (kind === 'operator_notice' && 'event' in message) {
         if (!validOperatorWarning(message)) throw new Error('Invalid queued email');
         const {email, accountId} = message;
-        content = message.event==='gateway_full'?{email,accountId,event:message.event,venueId:message.venueId,at:message.at}
+        content = message.event==='gateway_full'?{email,accountId,event:message.event,venueId:message.venueId,venueName:message.venueName,at:message.at}
           : message.event==='automatic_codes'
           ? {email,accountId,event:message.event,codes:message.codes.map(({country,environment,code})=>({country,environment,code}))}
           : message.event==='signup_volume'

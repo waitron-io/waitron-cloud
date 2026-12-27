@@ -6,7 +6,7 @@ export const guestConnections=400;
 const staffConnectionsPerVenue=80;
 // A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
 const requestsPerConnection=4,requestsPerAddress=250;
-export const guestMenuAuthority={host:'10.79.0.3',port:3445};
+export const guestMenuAuthority={host:'10.79.0.3',port:3445,gateway:'10.79.0.4'};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;retryNames?:string[];hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
@@ -119,7 +119,8 @@ ${busy?`frontend busy_guest
   timeout http-request 3s
   tcp-request connection reject unless { src ${o.proxySource} }
   tcp-request connection expect-proxy layer4
-  tcp-request content reject unless { ssl_fc_sni -m str ${routes.map(r=>r.publicHostname).join(' ')} }
+${routes.map(r=>'  acl busy_name ssl_fc_sni -m str '+r.publicHostname).join('\n')}
+  tcp-request content reject unless busy_name
   http-request set-header X-Waitron-SNI %[ssl_fc_sni]
   option httpclose
   default_backend busy_answer
