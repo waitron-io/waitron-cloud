@@ -53,7 +53,7 @@ CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID=pilot
 CLOUD_MAIL_RECIPIENT_KEYS={"pilot":"<generated-hex-key>"}
 ```
 
-The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. Only the email worker receives these settings. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
+The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. The optional feedback reader shares the Paris file and recipient keys. Only the email worker gets the sending password. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
 
 The address opens the signup pages. `--profile email` on the same `up` command starts the email worker, and without it nobody receives the link. Keep the profile on every later command: `down` without it leaves the worker and its network running. If the [guest menu](#add-the-guest-menu) is on, set `COMPOSE_PROFILES=menu,email` in the settings file instead and leave the flag off: the flag replaces that setting, so the command would leave out the gateway and menu worker.
 
@@ -75,6 +75,117 @@ Cloud sends a signup link, or an emailed code for connecting a box, to that addr
 While the address is set, a person invited to take over a business cannot create an account. You can name one address only.
 
 Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in policy](../../docs/superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy). Without it, a correct password in a new browser gets a 503 because Cloud cannot send the sign-in code. An account service older than the sample gives the same 503, so [update it before you change this line](../../docs/authenticator-app.md#configure-a-local-account-worker).
+
+## Read returned mail in Paris
+
+**Owner only, after separate approval.** Leave the pilot mailbox subscribed and the
+reader off. Starting it can block addresses. The current Paris file covers account
+mail only. Restaurant mail needs a separately released fingerprint for both purposes,
+the venue sender and [live qualification](../../docs/ses-feedback-qualification.md).
+D779 changed who can send. It did not qualify that file.
+
+Budget about **US$1 extra per month** for [one queue encryption key](https://aws.amazon.com/kms/pricing/).
+Assume an existing machine and [topic](https://aws.amazon.com/sns/pricing/), no retries,
+1,000 small notices, unused monthly allowances of 20,000 key operations and
+[one million queue requests](https://aws.amazon.com/sqs/pricing/). Two idle readers
+waiting ten seconds each make at most 518,400 such waits in 30 days
+(`ses-feedback-service.ts:34`, `ses-feedback-queue.ts:42`). Check account-wide use first.
+
+### Prepare private files
+
+Work outside the checkout with `umask 077`. Use the Paris file's exact topic and
+reserved queue names. Use [the document template](../../packages/registration/test/fixtures/ses-feedback-policy.ts)
+for `documents.json`, the normalized bundle in the [offline check](../../docs/ses-feedback-qualification.md).
+Replace all sample values with your private bindings. Keep the pilot sending restrictions.
+The template describes future permissions. Do not apply its sending policy to the pilot.
+
+Choose a new reader role without a path. Set `HOST_ROLE` to the machine role's full
+Amazon resource name and `READER` to the new role's short name. Use that role's full
+name in `identities.consumer`. The machine role needs permission to assume only that
+reader role for this job. Check which workloads can use the machine role before proceeding.
+Use an existing, separate key administrator for `identities.keyAdministrator` and
+create the key as that administrator. The key policy gives the topic service access
+for this topic and account only, and the reader only decryption.
+
+```sh
+export AWS_REGION=eu-west-3
+jq -n --arg host "$HOST_ROLE" '{Version:"2012-10-17",Statement:[{Effect:"Allow",
+  Principal:{AWS:$host},Action:"sts:AssumeRole"}]}' > trust.json
+jq '.key.Policy' documents.json > key.json
+aws iam create-role --role-name "$READER" --assume-role-policy-document file://trust.json
+aws kms create-key --policy file://key.json --query KeyMetadata.Arn --output text
+```
+
+Put the returned key name in `key.Arn`, both `KmsMasterKeyId` fields and the reader's
+decrypt statement. Our proposal is five receives before moving a message aside
+(`queue.RedrivePolicy.maxReceiveCount`). From the repository root check your private
+files offline with Node 26. Set `SETTINGS` and `BUNDLE` to their absolute paths.
+
+```sh
+node --input-type=module - "$SETTINGS" "$BUNDLE" <<'JS'
+import {readFileSync} from 'node:fs';
+import {spainAccountMailPolicy} from './packages/registration/src/ses-feedback-pinned-policy.ts';
+import {validateSesFeedbackConfig} from './packages/registration/src/ses-feedback-config.ts';
+import {validateSesFeedbackPolicies} from './packages/registration/src/ses-feedback-policy.ts';
+const [input, documents] = process.argv.slice(2).map(file => JSON.parse(readFileSync(file, 'utf8')));
+validateSesFeedbackPolicies(validateSesFeedbackConfig(spainAccountMailPolicy(input), input), documents);
+JS
+```
+
+Stop on any error. This checks the proposed documents only. Back in the private folder,
+create the queue for failed messages first. Leave its direct publisher policy unset.
+
+```sh
+jq '.consumerPolicy' documents.json > reader.json
+jq '.dlq | {KmsMasterKeyId,RedriveAllowPolicy:(.RedriveAllowPolicy|tojson)}' documents.json > dead.json
+jq '.queue | {KmsMasterKeyId,Policy:(.Policy|tojson),RedrivePolicy:(.RedrivePolicy|tojson),
+  RedriveAllowPolicy:(.RedriveAllowPolicy|tojson)}' documents.json > main.json
+DLQ_URL=$(aws sqs create-queue --queue-name "$(jq -r '.dlq.QueueArn|split(":")[-1]' documents.json)" \
+  --attributes file://dead.json --query QueueUrl --output text)
+aws sqs create-queue --queue-name "$(jq -r '.queue.QueueArn|split(":")[-1]' documents.json)" \
+  --attributes file://main.json
+aws iam put-role-policy --role-name "$READER" --policy-name ReadFeedback --policy-document file://reader.json
+aws sns subscribe --topic-arn "$(jq -r .subscription.TopicArn documents.json)" --protocol sqs \
+  --notification-endpoint "$(jq -r .subscription.Endpoint documents.json)" --attributes RawMessageDelivery=false
+```
+
+### Start and check the reader
+
+Mount this private [role profile](https://docs.aws.amazon.com/sdkref/latest/guide/feature-assume-role-credentials.html)
+read-only. Check from the container that it can obtain and renew short-lived credentials
+from the machine role. Keep the sending password out of the file.
+
+```ini
+[profile feedback]
+role_arn = <full reader role name>
+credential_source = Ec2InstanceMetadata
+region = eu-west-3
+```
+
+Set `CLOUD_SES_READER_PROFILE_FILE` to its absolute host path. Keep the sender's
+`CLOUD_SES_SETTINGS_FILE` and recipient keys. For restaurant mail set
+`CLOUD_OPERATOR_ACCOUNT_ID` to the verified operator account and
+`CLOUD_PAID_MAIL_COMPLAINT_MINIMUM=2` (two complaints is our proposal).
+Keep **all** active profiles in `COMPOSE_PROFILES=email,feedback` (add `,menu` if used).
+Omit explicit profile flags on later commands, including updates and shutdown.
+Stop the reader alongside the worker before a database upgrade.
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+compose config --quiet
+compose up -d email-worker feedback
+compose logs --tail 5 feedback
+aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names All
+```
+
+Check repeated polls (`lastPollAgeMs` below 35000 and no failure), a new commit
+after an authorised account delivery and an empty failure queue. Without a trusted
+health sample the reader reports `stale` even while polling. Keep the mailbox until
+you have independently qualified delivery, blocking, replay and alerts and the owner
+releases the pilot restriction. Then remove only the pilot email subscription with
+`aws sns unsubscribe --subscription-arn "$PILOT_MAILBOX_SUBSCRIPTION"`.
+To stop reading, run `compose stop feedback` before removing its profile. Keep the
+queues and key. Stopping does not undo a block.
 
 ## Rehearse demo and preparation venues
 

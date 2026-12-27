@@ -26,7 +26,7 @@ import {seedRelayProviderHistory as seedPaidHistory} from './fixtures/paid-histo
 import {EmailWorker} from '../src/email-outbox.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
 import {captured} from './fixtures/captured-mail.ts';
-import {testOutbox as outbox} from './fixtures/delivery.ts';
+import {testEmailKeys, testOutbox as outbox} from './fixtures/delivery.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Run through scripts/test-postgres.mjs');
@@ -768,9 +768,10 @@ test('a paid pause queues both Mailpit notices in the same transaction as the fe
     assert.equal(await resumePaidMail(client, venueId, pauseId,
       {organisationId, id: installationId, kind: 'installation'}), true);
   });
-  const worker = new EmailWorker(pool, outbox, createLocalAccountMailer({port: Number(process.env.MAILPIT_TEST_SMTP_PORT)}),
-    {paidMailPauseOperatorId: operator});
-  while (await worker.runOnce()) {}
+  const env = {...process.env, DATABASE_URL: cliDatabaseUrl(), CLOUD_OPERATOR_ACCOUNT_ID: operator,
+    CLOUD_EMAIL_KEYS: JSON.stringify(testEmailKeys), CLOUD_EMAIL_ACTIVE_KEY_ID: 'test',
+    CLOUD_MAIL_TRANSPORT: 'local', CLOUD_MAIL_PROVIDER: 'generic', MAILPIT_SMTP_PORT: process.env.MAILPIT_TEST_SMTP_PORT};
+  for (let i = 0; i < 2; i++) await execute(process.execPath, ['src/email-worker-cli.ts', '--once'], {env, timeout: 10000});
   const inbox = process.env.MAILPIT_TEST_URL!;
   const owner = await captured(inbox, 'Se pausó el correo de pago', ownerEmail);
   const alert = await captured(inbox, 'Waitron Cloud: paid venue mail was paused', operatorEmail);

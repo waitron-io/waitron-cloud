@@ -134,8 +134,7 @@ unmapped or differently scoped blockers remain a production gate. Do not discard
 or assign them a country to make enablement pass. Retain the approved separate
 key-retirement/recovery design as another open gate.
 
-The standalone command is `packages/registration/src/ses-feedback-cli.ts`. Normal
-services do not start it. Later, qualified supervision must explicitly opt in with
+The standalone command is `packages/registration/src/ses-feedback-cli.ts`. The [one-host profile](../deploy/one-host/README.md#read-returned-mail-in-paris) starts it only when selected. The default command checks the same Paris fingerprint as the sender. Later, qualified supervision must explicitly opt in with
 `CLOUD_SES_FEEDBACK_CONSUMER=enabled`, the bounded
 `CLOUD_SES_FEEDBACK_CONFIG_FILE`, `DATABASE_URL`,
 `CLOUD_MAIL_RECIPIENT_KEYS` and `CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID`.

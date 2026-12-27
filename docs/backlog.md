@@ -164,7 +164,7 @@ the external vault archive format, sealing and deletion, slice 5's production en
 lawyer questions. AI sending and the final destruction step stay disabled.
 [Decisions, limits and open work](backlog/data-protection.md).
 
-**Email bounces and complaints (D102).** Built locally and off. Before a second customer, Cloud needs an
+**Email bounces and complaints (D102).** The [one-host reader](../deploy/one-host/README.md#read-returned-mail-in-paris) is off. Before a second customer, Cloud needs an
 approved design for retiring and recovering keys, and must delete each send-attempt record when its time
 is up, at the latest December 2029; today the database refuses to delete them. Provider samples,
 permissions, live qualification and independent alerts are open. The

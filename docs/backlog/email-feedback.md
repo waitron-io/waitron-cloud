@@ -11,7 +11,7 @@ handoff. The owner approved the late-feedback rule (Task 3 retains the original 
 across later policy or configuration revisions when country, provider account, region,
 purpose and configuration set still match) on 5 November, and accepted for that task that
 any revoked retained key closes feedback and admission across its entire scope, with no
-supported recovery path yet. Open:
+supported recovery path yet. The [optional Paris reader](../../deploy/one-host/README.md#read-returned-mail-in-paris) shares the sender’s recipient keys. Restaurant mail still needs a released two-purpose settings file. Open:
 
 - A separately approved key-retirement and recovery design, including whether an unrelated
   revoked key should exceed the design's required-key refusal. On 22 December 2026 the owner
