@@ -412,7 +412,7 @@ export class PortalApp {
     if (token === null) {
       this.turnstileUnavailable = true;
       this.error = 'browserCheckFailed';
-      // On the page of the code, "Send another code" starts the next check.
+      // On the page of the code, "Resend code" starts the next check.
       this.connectEmail.resending = false;
     }
     this.draw();

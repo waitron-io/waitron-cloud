@@ -102,7 +102,7 @@ test('a code that is empty, malformed, wrong or ended is marked under its field'
 
 test('another code waits for the seconds left, also after a reload, and is sent in the language of the box', async t => {
   const kit = await setup(t), {f} = kit, {page} = await kit.open(), c = translations.es, sent = asks(page);
-  const resend = page.getByRole('button', {name: /^Enviar otro código/}), seconds = async () => Number(/(\d+) s$/.exec((await resend.textContent())!.trim())?.[1]);
+  const resend = page.getByRole('button', {name: /^Reenviar código/}), seconds = async () => Number(/(\d+) s$/.exec((await resend.textContent())!.trim())?.[1]);
   await openBox(page, (await kit.start()).authorizationUrl, {box: 'box-cfac', email: ana, lang: 'es'});
   await page.clock.install();
   await page.reload();
@@ -116,7 +116,7 @@ test('another code waits for the seconds left, also after a reload, and is sent 
   await heading(page, 'Revisa tu correo');
   assert.ok(await seconds() > 20 && await seconds() <= 40, 'the seconds left');
   await page.clock.fastForward(41_000);
-  await button(page, 'Enviar otro código').and(page.locator(':enabled')).waitFor();
+  await button(page, 'Reenviar código').and(page.locator(':enabled')).waitFor();
   assert.equal(sent.length, 1);
 
   const {token} = (await readRecord(page))!, code = await mailed(f);
@@ -143,7 +143,7 @@ test('a new code replaces an ended one and empties the field', async t => {
   await page.reload();
   await codeField(page).fill('418');
   const before = (await readRecord(page))!.token;
-  await press(page, 'Send another code');
+  await press(page, 'Resend code');
   await page.getByText('Check your spam folder too.', {exact: true}).waitFor();
   await codeFocused(page);
   assert.equal(await codeField(page).inputValue(), '');
@@ -154,7 +154,7 @@ test('a new code replaces an ended one and empties the field', async t => {
 });
 
 test('the browser check starts only once another code is asked for, and the code then goes by itself', async t => {
-  const {page, f, c, sent} = await atCode(t, {browserCheck: true}), verify = button(page, 'Verify (stand-in)'), resend = page.getByRole('button', {name: /^Send another code/});
+  const {page, f, c, sent} = await atCode(t, {browserCheck: true}), verify = button(page, 'Verify (stand-in)'), resend = page.getByRole('button', {name: /^Resend code/});
   await page.clock.install();
   await page.reload();
   await heading(page, c.checkEmail);
@@ -227,7 +227,7 @@ test('while checking a code is limited, another one can still be asked for, with
 });
 
 test('a refusal of another code stands on the red line, and the code already sent still works', async t => {
-  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Enviar otro código/}), code = await mailed(f);
+  const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Reenviar código/}), code = await mailed(f);
   await page.clock.install();
   await page.reload();
   await heading(page, c.checkEmail);
@@ -247,7 +247,7 @@ test('a refusal of another code stands on the red line, and the code already sen
     assert.deepEqual([await redLines(page), await codeField(page).inputValue(), await button(page, 'Continuar').isEnabled()], [[sentence], code, true]);
     assert.equal(await page.getByText('Revisa también la carpeta de spam.').count(), 0);
   }
-  assert.match((await resend.textContent())!.trim(), /^Enviar otro código en (2\d|30) s$/);
+  assert.match((await resend.textContent())!.trim(), /^Reenviar código en (2\d|30) s$/);
   assert.equal(await resend.isDisabled(), true, 'only the refused button waits');
   await press(page, 'Continuar');
   await heading(page, c.connectCreateTitle);
