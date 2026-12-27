@@ -2,28 +2,28 @@
 
 ## Reuse search
 
-Under `packages/remote-access`, I traced `menuPagePath`, `location` and `matchOrderPath`.
-Extend `src/public-gate.ts:87–114` once. Its page check already covers `/`, one
-and two parts, and feeds the report form’s return link (`src/guest-menu.ts:30–36`)
-and retry page (`public-gate.ts:435`). Reuse it for redirects (`public-gate.ts:360–365`) and the one redirect
-in `src/probe.ts:221–223`. Leave `src/order-paths.ts:6–28` alone. It handles
-`/_order/`, including submissions.
+Under `packages/remote-access` I traced `menuPagePath`, `location` and `matchOrderPath`.
+Extend the page check in `src/public-gate.ts:87–114` once for forwarding, report
+links, retries and clean local redirects there and in `src/probe.ts:221–223`.
+Keep `src/order-paths.ts` for `/_order/`, including submissions.
 
 ## One rule for A2523, parts 4 and 5
 
-Keep today’s links. Add only `/<language>/<word>/<name>`, optionally followed
-by `/dish/<id>` checked with `isUuid`. Use two lowercase letters plus optional
-hyphenated groups of 2–8 letters or digits, as in `ca-valencia`. This excludes
-three-letter codes like `fil` as well as `bar`. Use 4–63 lowercase letters for
-the fixed word and the existing menu rule for the name. Keep staff and system
-prefixes reserved, including after the language. Forward GET and HEAD unchanged
-to guest port 8443. Waitron decides which words exist and what `/carta/en` means.
+Keep today’s links. Accept a language alone, then optionally a fixed word,
+then optionally a name. Only a named page in the new three-part form adds `/dish/<id>` checked by `isUuid`.
+Use two or three lowercase language letters with optional hyphenated groups of
+2–8 letters (either case) or digits. Use 4–63 plain lowercase letters for the
+word and the first menu segment’s 1–63 lowercase letters, digits and internal
+hyphens for the name. Reserve production system and staff prefixes first and
+immediately after a language, including on two-part paths. Pass GET and HEAD
+unchanged to guest port 8443. Waitron interprets the words and `/carta/en`.
 
 ## One pull request
 
-- [ ] In `test/public-gate.test.ts`, check `/carta`, `/carta/comida`, `/carta/en`, `/pedir`, `/pedir/deli`, `/en`, `/en/menu`, `/en/menu/comida` and its dish, `/en/order/deli` and an unfamiliar word. Test D’s agreed pairs of words, `carta` and `demanar` for Catalan and Valencian, `carta` and `pedir` for Galician. Check raw queries and clean redirects. Require zero box calls for staff paths, extra parts, encoded slashes, bad IDs and page POSTs.
-- [ ] In `test/menu-address.test.ts`, strip only the dish suffix. Move `/bar/lunch/more` to accepted shapes (Node’s `Intl.DisplayNames` recognises `bar` as Bavarian). Refuse `/bars/lunch/more` and test `/fil/menu/deli`. In `test/probe.test.ts`, follow `/` to `/en/menu/comida`. Both redirect checks require local paths without queries. Keep `/_order/collect` reachable by redirect only from `/`.
-- [ ] See each missing behaviour fail first. Extend the page check in `src/public-gate.ts`, share it with `src/probe.ts` and rerun all three files to green. Record the rule in `docs/waitron-integration-contract.md` and local results in `docs/backlog.md`. No screens, hostname changes or deployment.
+- [ ] In `test/public-gate.test.ts` exercise the production matcher. Check `/carta`, `/carta/comida`, `/pedir/deli`, `/en/order/deli`, `/fil/menu/deli`, an unfamiliar word and `pt-BR` from front page through dish. Check Catalan and Valencian `carta` and `demanar`, Galician `carta` and `pedir` (watcher, 27 Dec 21:43). Expect no box calls for `/pos/menu/x`, `/en/pos`, `/en/pos/x`, extra parts, encoded slashes, bad IDs or page POSTs.
+- [ ] Preserve the box’s Content-Security-Policy on guest pages when supplied. Check an ordering reply blocks framing and a read-only menu without that header stays frameable (replace the injected-header expectation at line 1509). Keep existing order defaults.
+- [ ] Test raw queries and clean local redirects only, including `/` to `/en/menu/comida` in `test/probe.test.ts`. Only `/` may redirect to `/_order/collect`. In `test/menu-address.test.ts` strip only the dish suffix. Accept `/bar/lunch/more` (Node recognises Bavarian), refuse `/bars/lunch/more`.
+- [ ] See missing behaviour fail first, then extend the checks and rerun those files and `packages/account-http/test/contact-forms.test.ts`. Record local results in the backlog and release order in the contract (lines 4684 and 4739). Upgrade the gateway before boxes use these links. Before A2523 moves ordering, settle how Cloud keeps the offline Call button and collection number when `/` stops redirecting. No deployment or screen changes here.
 
 Land-check:
 product: 15-35
