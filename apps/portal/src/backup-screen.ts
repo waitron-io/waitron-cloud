@@ -24,19 +24,20 @@ import type {AccountInstallation} from './installation-types.ts';
 import type {BackupDownload} from './backup-types.ts';
 
 export function continuousCopyCard(app:PortalApp,i:AccountInstallation){
- const c=app.copy,page=app.backups.page,stream=page?.continuousRecovery;
- if(!page&&!app.backups.pending||i.revokedAt||page?.exitRecovery?.expired)return nothing;
+ const c=app.copy,b=app.backups,stream=b.page?.continuousRecovery;
+ if(i.revokedAt||b.downloadsEnded)return nothing;
  const state=i.services.find(s=>s.service==='continuous_backup')?.state;
  return html`<wt-card><div class="continuous-copy"><h2>${c.continuousCopy}</h2><b>
-  ${!page?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
+  ${!b.page&&!b.error?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
 }
 
 export function backupScreen(app:PortalApp,i:AccountInstallation){
  const c=app.copy,b=app.backups,page=b.page,exit=page?.exitRecovery;
  const points=page?.points??[],ordinary=points.filter(p=>!p.practiceUntil),practice=points.filter(p=>p.practiceUntil);
  const latest=ordinary[0];
- // The newest seven, or as far as the newest verified backup, or the one being downloaded.
- const shown=b.showAll?ordinary.length:Math.max(7,ordinary.findIndex(p=>p.verification==='verified'&&!p.deleting)+1,ordinary.findIndex(p=>p.id===b.selected)+1);
+ // The newest seven, or as far as the newest verified backup, or the one last chosen to download.
+ const verified=ordinary.findIndex(p=>p.verification==='verified'&&!p.deleting);
+ const shown=b.showAll?ordinary.length:Math.max(7,verified+1,ordinary.findIndex(p=>p.id===b.selected)+1);
  const captures=formatCaptureTimes(points.map(p=>p.capturedAt),app.locale);
  const disabled=app.installations.pending||b.pending||b.downloading||!!b.waiting||app.actionProof.pending;
  const refusal=b.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:b.error&&(!page||!b.downloadError)?html`<wt-form-actions class="in-place" .error=${c[b.error]}></wt-form-actions>`:nothing;
@@ -77,7 +78,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.retry}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
   ${backupAlerts(app,i,latest?.verification==='failed'&&!latest.deleting)}
-  ${latest&&!i.overview?.verifiedSnapshotAt?html`<p>${c.noVerifiedFile}</p>`:nothing}
+  ${latest&&verified<0?html`<p>${c.noVerifiedFile}</p>`:nothing}
   ${latest?ordinary.slice(0,shown).map(row):page?html`<p>${c.noFile}</p>`:nothing}
   ${ordinary.length>shown?html`<div class="more-files"><wt-button @click=${()=>{
    const added=ordinary[shown]!.id;

@@ -30,7 +30,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function open(points: Point[], options: {locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>} = {}) {
+async function open(points: Point[], options: {locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>; overview?: Record<string, unknown>} = {}) {
   const {locale = 'en', stream = true} = options;
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}});
   page.setDefaultTimeout(4000);
@@ -39,7 +39,7 @@ async function open(points: Point[], options: {locale?: 'en' | 'es'; stream?: bo
   const installation = {installationId: venue, venueId: venue, organisationId: venue, legalBusinessId: venue, environment: 'production',
     revision: 0, revokedAt: null, lastContactAt: now, leaseExpiresAt: late, canRevoke: true,
     overview: {organisationName: 'Sol SL', businessName: 'Sol SL', venueName: 'Café Sol', countryCode: 'ES',
-      latestSnapshotAt: points[0]?.capturedAt ?? null, verifiedSnapshotAt: good?.capturedAt ?? null},
+      latestSnapshotAt: points[0]?.capturedAt ?? null, verifiedSnapshotAt: good?.capturedAt ?? null, ...options.overview},
     services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service,
       state: service === 'continuous_backup' && !stream ? 'unconfigured' : 'ready', health: 'healthy', failure: null, observedAt: now})),
     monitoring: {enabled: false, fresh: false, checkedAt: null, incidents: [], remoteChecks: null}};
@@ -88,6 +88,49 @@ test('the Backups card stays where it is while the page reads the list again', a
   await page.close();
 });
 
+test('a failed read keeps the continuous copy, and Try again does not move the Backups card', async () => {
+  for (const stream of [true, false]) {
+    const {page, c} = await open(list(1), {stream});
+    const top = async () => (await page.locator('.backup-list h2').boundingBox())!.y, before = await top();
+    const copy = page.locator('.continuous-copy b'), retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
+    await page.route('**/api/account/backups/list', route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
+    await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
+    await retry.waitFor();
+    assert.equal(await copy.innerText(), stream ? 'Time unavailable' : 'Not configured');
+    assert.equal(await top(), before);
+    await page.route('**/api/account/backups/list', () => {}, {times: 1});
+    await retry.click();
+    await page.locator('.backup-list').getByText(c.wait, {exact: true}).waitFor();
+    assert.equal(await copy.innerText(), '');
+    assert.equal(await top(), before);
+    await page.close();
+  }
+});
+
+test('once downloads have ended, the continuous copy stays away through a refresh, a failed read and a retry', async () => {
+  const exitRecovery = {effectiveEndAt: '2026-01-01T12:00:00.000Z', deadlineAt: '2026-04-01T12:00:00.000Z', expired: true};
+  const {page, c} = await open(list(1), {answer: {exitRecovery}});
+  const copy = page.locator('.continuous-copy'), wait = page.locator('.backup-list').getByText(c.wait, {exact: true});
+  const retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
+  const hold = async () => {
+    let fail!: () => void;
+    const held = new Promise<void>(resolve => {fail = resolve;});
+    await page.route('**/api/account/backups/list', async route => {await held; await route.fulfill({status: 503, json: {error: 'unavailable'}});}, {times: 1});
+    return fail;
+  };
+  assert.equal(await copy.count(), 0);
+  for (const press of [page.getByRole('button', {name: c.refreshStatus, exact: true}), retry]) {
+    const fail = await hold();
+    await press.click();
+    await wait.waitFor();
+    assert.equal(await copy.count(), 0);
+    fail();
+    await retry.waitFor();
+    assert.equal(await copy.count(), 0);
+  }
+  await page.close();
+});
+
 test('no backups: the list says so, without Show more', async () => {
   const {page, c, ids, more} = await open([]);
   await page.locator('.backup-list').getByText(c.noFile, {exact: true}).waitFor();
@@ -108,7 +151,7 @@ test('seven backups are all shown, newest first, each only by its date and time'
 });
 
 test('eight backups show seven; Show more shows the rest and puts the keyboard on the first one it adds', async () => {
-  const points = list(9), {page, ids, more, row} = await open(points);
+  const points = list(8), {page, ids, more, row} = await open(points);
   assert.deepEqual(await ids(), idsOf(points.slice(0, 7)));
   await more.press('Enter');
   assert.deepEqual(await ids(), idsOf(points));
@@ -127,6 +170,13 @@ test('the list goes on as far as the newest verified backup', async () => {
   assert.equal(await page.getByText(c.noVerifiedFile, {exact: true}).count(), 0);
   await more.click();
   assert.deepEqual(await ids(), idsOf(points));
+  await page.close();
+});
+
+test('a verified backup in the list is enough, whatever the older venue summary says', async () => {
+  const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt: null}});
+  await row(point(0)).getByText(c.snapshotVerified, {exact: true}).waitFor();
+  assert.equal(await page.getByText(c.noVerifiedFile, {exact: true}).count(), 0);
   await page.close();
 });
 
@@ -153,7 +203,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: a backup being dele
   await page.close();
 });
 
-test('a download under way keeps its backup in sight', async () => {
+test('the list opens as far as the backup chosen for download', async () => {
   const points = [...list(12), point(20, trial)], {page, ids, more, row} = await open(points);
   const choose = (id: string) => page.evaluate(id => (window as any).app.backups.select(id), id);
   await choose(points[8]!.id);
@@ -166,12 +216,11 @@ test('a download under way keeps its backup in sight', async () => {
   await page.close();
 });
 
-for (const [locale, names] of [['en', ['Download backup from 25 Dec 2026 03:50', 'Download Preparation 5 Dec 2026 03:50']],
-  ['es', ['Descargar copia del 25 dic 2026 03:50', 'Descargar Preparación 5 dic 2026 03:50']]] as const)
-test(`${locale}: Download is heard with the full date and time`, async () => {
+for (const [locale, name] of [['en', 'Download Preparation 5 Dec 2026 03:50'], ['es', 'Descargar Preparación 5 dic 2026 03:50']] as const)
+test(`${locale}: Download on a preparation backup is heard with the full date and time`, async () => {
   const {page, c} = await open([point(0), point(20, trial)], {locale});
   await page.getByRole('button', {name: new RegExp(c.practiceFiles)}).click();
-  for (const name of names) await page.getByRole('button', {name, exact: true}).waitFor();
+  await page.getByRole('button', {name, exact: true}).waitFor();
   await page.close();
 });
 

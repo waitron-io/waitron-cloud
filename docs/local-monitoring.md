@@ -62,7 +62,7 @@ The local monitor checks configured services for preparation venues and engineer
 
 - **Missing contact:** Cloud has not heard from the installation for 15 minutes. If it
   has never contacted Cloud, the grace starts when monitoring first sees a configured
-  service. Check the venue's internet connection and Waitron server.
+  service. Check the venue's internet connection and Waitron box.
 - **Old snapshots:** no currently verified snapshot was captured in the last 48 hours.
   A newly monitored snapshot service with no verified copy gets 48 hours to produce one.
   Check the server's backup configuration. A successful verification of an old archive

@@ -5,7 +5,7 @@ import type {Copy} from './locale.ts';
 import type {BackupDownload,BackupExport,BackupPage} from './backup-types.ts';
 export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
- exporting=false;downloadProof=false;showAll=false;downloadError:keyof Copy|undefined;
+ exporting=false;downloadProof=false;showAll=false;downloadsEnded=false;downloadError:keyof Copy|undefined;
  #listError:keyof Copy|undefined;
  #exportManifest:BackupExport['manifest']|undefined;
  #download:AbortController|undefined;
@@ -18,7 +18,7 @@ export class BackupController {
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
- close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
+ close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.downloadsEnded=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
  pendingDownload:(()=>void)|undefined;
  cancelDownload(){
   this.pendingDownload=undefined;
@@ -36,7 +36,7 @@ export class BackupController {
    (action!=='download-manifest'||this.page.exportAvailable===true));
  }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
- // The catalogue default covers older pages without binding the recovery to a copy.
+ // The server's default can be a backup beyond the 400 sent, so this does not bind the recovery to a copy.
  get hasCheckedSnapshot(){return !!this.page?.defaultPointId;}
  selectSnapshot(){if(this.hasCheckedSnapshot){this.cancelDownload();this.selectedSource='snapshot';this.#changed();}}
  select(id:string){if(this.page?.points.some(p=>p.id===id)){
@@ -100,6 +100,7 @@ export class BackupController {
   const result=await this.#request<BackupPage>('/backups/list',{venueId});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&result.value.venueId===venueId){
+   this.downloadsEnded=!!result.value.exitRecovery?.expired;
    if(this.#restaurant){this.page=result.value;this.#changed();return;}
    const previousSource=this.selectedSource,previous=this.page?.points.find(p=>p.id===this.selected);
    this.page=result.value;

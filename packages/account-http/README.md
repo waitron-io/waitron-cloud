@@ -733,6 +733,7 @@ adapters must supply actual measurements and separately scoped authority.
 
 If you own the organisation, open the restaurant to see its backups, newest first. The page shows seven,
 or more if it takes more to reach the newest verified one. Choose **Show more** for the rest.
+The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
 Choose **Download** on the row with the time you need. The continuous copy
 shows how far you could recover and has no download button.
@@ -757,7 +758,8 @@ the response omits the dates and download flags. Each point includes `id`, `capt
 and `deleting:true` for one being deleted. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention. `fallback` follows the backup's latest check; `verification` can also return to `pending` when the checker changes.
 The catalogue omits archive locations and keys.
-The list holds scheduled backups that are not yet deleted, up to 400 in one answer. An unprovisioned venue has an empty list.
+The list holds up to 400 backups in one answer, preparation backups included. It leaves out deleted ones
+and any that an unfinished clean-up is hiding. An unprovisioned venue has an empty list.
 
 With storage and a private staging directory configured, the list includes
 `exportAvailable:true` while downloads are open. As the venue owner, confirm your

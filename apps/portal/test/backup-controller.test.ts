@@ -32,6 +32,16 @@ test('changing account or venue fences delayed catalogue replies and clears priv
  const first=c.open(venue);c.account('different');finish({ok:true,value:page});await first;assert.equal(c.venueId,undefined);assert.equal(c.page,undefined);
  const second=c.open(other);finish({ok:true,value:page});await second;assert.equal(c.page,undefined);assert.equal(c.error,'unavailable');
 });
+test('ended downloads are remembered until a later answer or another venue',async()=>{
+ const exitRecovery={effectiveEndAt:'2026-01-01T12:00:00.000Z',deadlineAt:'2026-04-01T12:00:00.000Z',expired:true};
+ let reply:Record<string,unknown>|undefined={...page,exitRecovery};
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>reply?{ok:true,value:reply as T}:{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0},'restaurant');
+ c.account('owner');await c.open(venue);assert.equal(c.downloadsEnded,true);
+ reply=undefined;await c.load();assert.equal(c.page,undefined);assert.equal(c.downloadsEnded,true);
+ reply=page;await c.load();assert.equal(c.downloadsEnded,false);
+ reply={...page,exitRecovery};await c.load();assert.equal(c.downloadsEnded,true);
+ reply=undefined;await c.open(other);assert.equal(c.downloadsEnded,false);
+});
 test('a refresh replaces the page; failures retain it and Retry-After survives reopening',async()=>{
  const calls:unknown[]=[];let mode='first';
  const c=new BackupController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{calls.push({path,body});return mode==='limited'?{ok:false,status:429,code:'rate_limited',retryAfterMs:60000}:mode==='failed'?{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0}:{ok:true,value:(mode==='first'?page:{...page,points:[{...point,id:other}],nextCursor:null}) as T};});

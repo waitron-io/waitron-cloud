@@ -41,9 +41,9 @@ for (const locale of ['en', 'es'] as const) test(`${locale} backup alerts identi
   const render = (issue: 'snapshot_stale' | 'verification_failed') =>
     accountMail(new URL('https://cloud.example.test'), 'service_alert', {...base, locale, issue}).text;
   assert.ok(render('snapshot_stale').includes(locale === 'en'
-    ? 'Backup age\nThere is no verified backup from the last 48 hours. Check the server’s backups.'
+    ? 'Backup age\nThere is no verified backup from the last 48 hours. Check the box’s backups.'
     : 'Antigüedad de las copias de seguridad\nNo hay ninguna copia verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.'));
   assert.ok(render('verification_failed').includes(locale === 'en'
-    ? 'Backup verification\nThe latest backup failed its restore check.'
-    : 'Verificación de copias de seguridad\nLa comprobación de restauración de la última copia de seguridad ha fallado.'));
+    ? 'Backup verification\nThe latest backup failed its restore check. Cloud retries automatically.\n'
+    : 'Verificación de copias de seguridad\nLa comprobación de restauración de la última copia de seguridad ha fallado. Cloud vuelve a intentarlo automáticamente.\n'));
 });
