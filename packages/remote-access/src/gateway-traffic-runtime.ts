@@ -75,7 +75,7 @@ export class GatewayTrafficRuntime {
    this.#entries.set(start.processId,entry);
    try{await entry.child.start();}catch{await entry.child.stop();unavailable();}
   });
-  // Queue the wait ahead of the first reading, but let the gateway take route withdrawals.
+  // Resolve start after spawn so the apply loop can continue while the first reading waits.
   this.#pending=started.then(async()=>{
    const child=this.#entries.get(start.processId)?.child;
    // The sampler owns the actual read and records a gap if the socket stays unavailable.

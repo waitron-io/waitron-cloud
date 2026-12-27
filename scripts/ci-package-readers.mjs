@@ -25,7 +25,7 @@ export const reviewedDirectoryReaders = Object.freeze({
   "packages/backups/test/waitron-verifier.test.ts": {"mode":"100644","type":"blob","id":"98f96f41e5210ef80bdb5d8b73ef78c8676bcb24","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/challenge-files.ts": {"mode":"100644","type":"blob","id":"f23d1b3dbc79150e9d385c5c8635739d64282f8e","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/gateway-cli.ts": {"mode":"100644","type":"blob","id":"cb9ba5fcc9f99550eac1180f14c2f82def3dfa89","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
-  "packages/remote-access/src/gateway-traffic-runtime.ts": {"mode":"100644","type":"blob","id":"49268a224555a70c44fd17225ca154e93745fc49","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
+  "packages/remote-access/src/gateway-traffic-runtime.ts": {"mode":"100644","type":"blob","id":"ce571d7f519c6215c731b526f5f4e426dfce5645","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/traffic-collector.ts": {"mode":"100644","type":"blob","id":"9842ef9c0a02c6cc7bced63c37146ea93055e1af","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/traffic-spool.ts": {"mode":"100644","type":"blob","id":"8c4dd9f6f5123a92d2316e7fea0f6cc2ca341c38","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/test/alpn-reconciler.test.ts": {"mode":"100644","type":"blob","id":"e6d334d19d7277ce76fd3a9f69755ca1c6993e38","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
