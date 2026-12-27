@@ -50,7 +50,9 @@ export async function installationResponse(c:Context,options:{addressRefusal?:Ac
   try{return c.json(await store.execute(action as MachineAction,body));}
   catch(error){
    if(error instanceof EmergencyInstallationRevoked)return c.json({error:'revoked',emergencyChart:error.chart},403);
-   if(error instanceof ReplacedInstallationWentLive)return c.json({error:'revoked',wentLive:true},403);
+   if(error instanceof ReplacedInstallationWentLive)return c.json({
+    error:'revoked',wentLive:true,...(error.replacementChart?{replacementChart:error.replacementChart}:{})
+   },403);
    throw error;
   }
  }

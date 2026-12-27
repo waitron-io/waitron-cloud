@@ -82,6 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
           await page.emulateMedia({colorScheme});
           await page.setViewportSize({width,height:900});
+          if(state==='replacement')await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           await page.screenshot({path:`${dir}/${locale}-${colorScheme}-${width}-${state}.png`,fullPage:true});
         }
@@ -110,12 +111,17 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
       await recovery.target(target.id,'restored',target.envelope('restored',point.digest,Date.now(),f.origin));
-      const next=machineTarget(),proposal={id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
+      const next=machineTarget(),proposal={replacementChart:Buffer.from('signed list').toString('base64url'),id:target.id,nodeId:point.sourceNodeId,environment:'production' as const,publicKey:next.publicKey,peerPublicKey:randomBytes(32).toString('base64')};
       const signed=replacementPayload(f.origin,'prepare',proposal,Date.now());
       await new ReplacementStore(f.db.pool,vault,f.origin,'existing',true).machine('prepare',{id:target.id,payload:signed.toString('base64url'),signature:target.sign(signed),keySignature:next.sign(signed)});
       await page.getByRole('button',{name:c.retry,exact:true}).click();
       const replace=page.getByRole('button',{name:c.recoveryReplacementApprove,exact:true});
       assert.equal(await replace.isDisabled(),true);
+      await f.db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[venue.installationId]);
+      await page.getByRole('button',{name:c.retry,exact:true}).click();
+      await page.getByText(c.pairReplacingActive,{exact:true}).waitFor();
+      await page.getByText(locale==='en'?/old box will stop selling/i:/servidor anterior dejará de vender/i).waitFor();
+      await capturePage('replacement');
       await page.getByLabel(c.recoveryReplacementConfirm,{exact:true}).check();
       const lost=f.loseRecoveryReply('replace');
       await replace.click();

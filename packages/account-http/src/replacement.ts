@@ -12,7 +12,7 @@ export async function replacementResponse(c:Context,options:{pool:Pool;origin:st
  if(c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
  if(!options.captures)throw new AccountHttpError(503,'temporarily_unavailable');
  await options.consume([{scope:'replacement-ip',subject:options.ip,limit:30,windowSeconds:60}]);
- const body=await readAccountBody(c.req.raw,['id','payload','signature','keySignature']);
+ const body=await readAccountBody(c.req.raw,['id','payload','signature','keySignature'],[],action==='status'?16384:65536);
  const envelope={id:body.id!,payload:body.payload!,signature:body.signature!,keySignature:body.keySignature!},store=new ReplacementStore(options.pool,options.captures.vault,options.origin,options.captures.planMode,options.captures.customerSnapshotsOnly);
  try{
   const claims=await store.authenticate(action as 'prepare'|'status'|'reissue',envelope);

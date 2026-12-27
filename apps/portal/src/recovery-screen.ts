@@ -49,6 +49,8 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
     <p role="status">${complete?c.recoveryReplacementComplete:replacement.state==='awaiting_owner'?c.recoveryReplacementReady:c.recoveryReplacementWaiting}</p>
     <dl style="min-width:0;overflow-wrap:anywhere"><dt>${c.recoveryOrganisation}</dt><dd>${replacement.organisationName}</dd><dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.recoveryRestaurantId}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
     ${complete?html`<p>${c.recoveryReplacementCheck}</p><p>${c.recoveryReplacementStopAccess}</p>`:!expired&&op?.status==='restored'&&replacement.state==='awaiting_owner'?html`
+      ${replacement.hasReplacementChart?html`<p>${c.recoveryReplacementStop}</p>`:nothing}
+      ${replacement.recentContact?html`<p role="status"><strong>${c.pairReplacingActive}</strong></p>`:nothing}
       <label class="disclosure"><input type="checkbox" .checked=${r.confirmReplacement} ?disabled=${disabled||r.uncertain} @change=${(e:Event)=>{r.confirmReplacement=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryReplacementConfirm}</label>
       <wt-button variant="primary" .disabled=${disabled||r.uncertain||!r.confirmReplacement} @click=${()=>{app.error=undefined;void r.replace();}}>${c.recoveryReplacementApprove}</wt-button>`:nothing}
    </section>`:nothing}

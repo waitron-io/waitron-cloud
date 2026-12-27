@@ -547,6 +547,8 @@ The [ownership map](documentation-ownership.md) records what remains in Waitron.
   `current.json` generation through Waitron's cold restore. It does not activate the
   replacement or prove that the replacement begins streaming a new generation. Add
   that promotion proof to the production handover and activation work.
+  Cloud now [passes the signed list of boxes after a confirmed Live restore](waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks)
+  to the old box. Sending the list and stopping sales after verifying it belong to Waitron A2550.
 - **Remote support.** On-prem SSH support is a candidate capability requiring
   explicit customer approval for a specific server and limited period, separately
   from cloud data access. Scope the connection mechanism, server permissions, audit,

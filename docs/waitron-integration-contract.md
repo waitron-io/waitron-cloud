@@ -546,6 +546,15 @@ as `true`, only when the box is revoked and replaced and its venue is now in the
 it too. The box's own saved environment tells the two apart: on a `test` box the venue
 went live on another box; on a `production` box Waitron can say "Another box has
 replaced this one in Waitron Cloud."
+
+When the owner confirms a Live backup replacement with a signed list of boxes,
+Cloud adds `replacementChart` to that refusal. It returns the list unchanged to the
+registration replaced, even after recovery history cleanup. The old box must verify
+the list itself. Pairing a key, taking a practice venue live and replacing a box
+without a list leave the field absent. See the successive restores in
+`packages/backups/test/replacement.test.ts` and the pairing case in
+`packages/account-http/test/installations.test.ts`.
+
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
@@ -683,6 +692,10 @@ A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
 
 Replacement signs compact UTF-8 JSON
 `["waitron-cloud-replacement-v2",origin,id,action,nodeId,environment,publicKey,peerPublicKey,issuedAt]`.
+For Live `prepare` and `reissue` only, you can append a tenth element after
+`issuedAt`. It carries the signed list as an unpadded base64url string, up to 32,768
+decoded bytes. Both signatures cover it. Keep nine elements for `status`.
+Cloud checks the encoding and length. It does not interpret the list.
 Sign `"production"` for a Live restaurant and `"test"` for a test or Preparation restaurant.
 Customer mode accepts only snapshot replacements. Trial mode requires a test restaurant.
 Its two signatures, owner approval, source node, installation and activation checks
