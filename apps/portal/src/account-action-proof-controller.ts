@@ -4,17 +4,19 @@ export type ActionProofStatus={methods:('email'|'app'|'passkey'|'recovery')[];fr
 type Request=<T>(path:string,body?:Record<string,unknown>)=>Promise<ApiResult<T>>;
 export class AccountActionProofController{
   status:ActionProofStatus|undefined;challengeToken:string|undefined;code='';pending=false;loaded=false;error:keyof Copy|undefined;
+  /** What a passkey prompt came to when nothing went wrong, such as being cancelled. */
+  notice:keyof Copy|undefined;
   /** Cloud's last refusal was of the proof itself, so the emailed code may be dead. */
   refused=false;
   #reading:Promise<void>|undefined;#account:string|undefined;#generation=0;#changed:()=>void;#request:Request;#retryUntil=0;
   constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
-  fence(){this.#generation++;this.#reading=undefined;this.status=undefined;this.challengeToken=undefined;this.code='';this.pending=false;this.loaded=false;this.error=undefined;this.refused=false;}
+  fence(){this.#generation++;this.#reading=undefined;this.status=undefined;this.challengeToken=undefined;this.code='';this.pending=false;this.loaded=false;this.error=this.notice=undefined;this.refused=false;}
   account(account:string|undefined){if(account===this.#account)return;this.#account=account;this.fence();}
-  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':'actionProofUnavailable';}
+  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':r.status===401?'pairSession':'actionProofUnavailable';}
   async load(){
     if(!this.#account||this.pending||this.waiting)return;
-    const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
+    const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.#changed();
     const reading=this.#request<ActionProofStatus>('/action-proof').then(result=>{
       if(generation!==this.#generation)return;this.pending=false;this.loaded=true;
       if(result.ok)this.status=result.value;else{this.status=undefined;this.#failure(result);}this.#changed();
@@ -24,7 +26,7 @@ export class AccountActionProofController{
   async ensure(){const generation=this.#generation;await(this.#reading??this.load());return generation===this.#generation&&!!this.status?.freshUntil&&!this.pending&&!this.waiting;}
   async email(locale?:'en'|'es'){
     if(!this.#account||this.pending||this.waiting)return;
-    const generation=this.#generation;this.pending=true;this.error=undefined;this.code='';this.challengeToken=undefined;this.refused=false;this.#changed();
+    const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.code='';this.challengeToken=undefined;this.refused=false;this.#changed();
     const result=await this.#request<{challengeToken:string}>('/action-proof/email',locale?{locale}:{});
     if(generation!==this.#generation)return;this.pending=false;
     if(result.ok)this.challengeToken=result.value.challengeToken;else this.#failure(result);this.#changed();
@@ -33,10 +35,10 @@ export class AccountActionProofController{
     if (!this.#account || this.pending || this.waiting || !this.code) return false;
     const code = this.code.replace(/\s/g, '');
     if (!(method === 'recovery' ? /^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{8}){3})$/ : /^\d{6}$/).test(code)) {
-      this.error = 'factorCodeInvalid'; this.#changed(); return false;
+      this.error = 'factorCodeInvalid'; this.notice = undefined; this.#changed(); return false;
     }
     const generation = this.#generation;
-    this.code = ''; this.pending = true; this.error = undefined; this.#changed();
+    this.code = ''; this.pending = true; this.error = this.notice = undefined; this.#changed();
     const result = await this.#request<void>(method === 'email' ? '/action-proof/email/verify' : '/action-proof/factor',
       method === 'email' ? {challengeToken: this.challengeToken, code} : {kind: method === 'app' ? 'totp' : 'recovery', code});
     if (generation !== this.#generation) return false;

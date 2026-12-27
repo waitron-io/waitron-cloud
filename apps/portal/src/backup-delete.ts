@@ -6,6 +6,10 @@ export interface BackupDeletion {
  /** The list as it stood when `ids` was fixed. */
  points:BackupPointView[];
  error?:keyof Copy;
+ sending?:boolean;
+ notice?:keyof Copy;
+ codeError?:keyof Copy;
+ passkeyFailed?:boolean;
  /** Every backup asked about went into use, so there is nothing left to press. */
  blocked?:boolean;
 }

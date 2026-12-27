@@ -21,6 +21,12 @@ export function formatDateTime(value: string | Date, locale: Locale, timeZone?: 
  return `${formatDate(value, locale, timeZone)} ${formatters(locale, timeZone).time.format(new Date(value))}`;
 }
 
+/** For inside a sentence: "24 Dec 03:50", with the year only when it is not this one. Its spaces do not break. */
+export function formatSentenceMinute(value: string | Date, locale: Locale): string {
+ const year = formatDate(new Date(), locale).slice(-4);
+ return formatDateTime(value, locale).replace(` ${year} `, ' ').replaceAll(' ', '\u00a0');
+}
+
 export function formatCaptureTimes(times: string[], locale: Locale): string[] {
  const minutes = times.map(time => formatDateTime(time, locale));
  const seen = new Set<string>(), repeated = new Set<string>();

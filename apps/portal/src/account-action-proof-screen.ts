@@ -9,7 +9,7 @@ export function accountActionProofScreen(app:PortalApp,headingLevel:2|3=3,cancel
  const retry=html`<wt-button .disabled=${disabled} @click=${retryProof??(()=>{void p.load();})}>${c.retry}</wt-button>`;
  const stop=cancel?html`<wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button>`:nothing;
  return html`<section class="action-proof" aria-labelledby="action-proof-heading">${headingLevel===2?html`<h2 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h2>`:html`<h3 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h3>`}
-  ${passkeyOnly?nothing:html`<p>${p.status?.freshUntil ? c.actionProofReady : app.verifyingToAddPasskey ? c.actionProofAddPasskey : c.actionProofHelp}</p>`}${p.error?html`<p role="alert">${c[p.error]}</p>`:nothing}
+  ${passkeyOnly?nothing:html`<p>${p.status?.freshUntil ? c.actionProofReady : app.verifyingToAddPasskey ? c.actionProofAddPasskey : c.actionProofHelp}</p>`}${p.error?html`<p role="alert">${c[p.error]}</p>`:p.notice?html`<p role="status">${c[p.notice]}</p>`:nothing}
   ${p.status?.freshUntil?nothing:html`
    ${passkeyOnly?html`<wt-form-actions class="in-place">${stop}${passkey}</wt-form-actions>`:p.status?.methods.includes('passkey')?passkey:nothing}
    ${p.status?.methods.includes('email')&&(!p.challengeToken||p.refused)?html`<wt-button .disabled=${disabled} @click=${()=>{void p.email(app.locale);}}>${c.actionProofEmail}</wt-button>`:nothing}

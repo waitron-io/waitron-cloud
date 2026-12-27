@@ -593,6 +593,7 @@ export class PortalApp {
     const venue=this.venueRoute?.[2];
     const base='/account/venues/'+venue;
     if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.close();
+    this.backups.stopSelecting();
     if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
@@ -1221,21 +1222,28 @@ export class PortalApp {
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     await this.#continuePasskeyAdd(add, proved);
   }
-  async proveWithPasskey() {
+  async proveWithPasskey(): Promise<boolean> {
     const current = this.sameView();
     const add = this.#passkeyAddRequest;
     const result = await this.passkeys.signIn(false, true);
-    if (!current()) return;
+    if (!current()) return false;
+    const {error, notice, waiting} = this.passkeys;
     this.passkeys.error = undefined;
     this.passkeys.notice = undefined;
     await this.actionProof.load();
-    if (!current()) return;
+    if (!current()) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
-    if (!proved) this.actionProof.error = 'actionProofUnavailable';
+    if (!proved && this.actionProof.status) {
+      if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
+      // Cloud refuses a passkey here with the same code as a missing check.
+      else this.actionProof.error = error === 'actionProofUnavailable' || error === 'passkeyNotAccepted' ? 'passkeyNotAccepted'
+        : error === 'limited' || waiting ? 'limited' : notice === 'passkeyUnsupported' ? 'passkeyUnavailable' : 'requestFailed';
+    }
     this.draw();
     if(proved&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     await this.#continuePasskeyAdd(add, proved);
+    return proved;
   }
   async #continuePasskeyAdd(add: PasskeyAddRequest | undefined, proved: boolean) {
     if (!proved || !add || add !== this.#passkeyAddRequest) return;

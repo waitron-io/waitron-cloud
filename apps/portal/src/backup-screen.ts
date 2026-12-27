@@ -1,5 +1,6 @@
 import {backupAlerts} from './alert-screen.ts';
 import '@waitron-io/ui-core/components/wt-banner';
+import {deleteWindow} from './backup-delete-window.ts';
 import {permissionActions} from './permission-actions.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {formatCaptureTimes,formatDateTime} from './dates.ts';
@@ -89,5 +90,6 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${practice.length?html`<wt-disclosure class="preparation" .open=${practice.some(p=>p.id===b.selected)?true:noChange}
    ><span slot="heading">${c.practiceFiles}<span class="deadline">${c.snapshotKeptUntil} ${formatDateTime(practice[0]!.practiceUntil!,app.locale)}</span></span>${practice.map(row)}
   </wt-disclosure>`:nothing}
+  ${deleteWindow(app)}
  </section>`;
 }
