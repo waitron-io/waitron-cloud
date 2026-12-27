@@ -74,20 +74,8 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${backupAlerts(app,i,latest?.verification==='failed')}
   ${latest?row(latest):page?html`<p>${c.noFile}</p>`:nothing}
   ${latest&&latest.verification!=='verified'?html`<p>${i.overview?.verifiedSnapshotAt?html`${c.lastVerifiedFile} · ${recent(i.overview.verifiedSnapshotAt)}`:c.noVerifiedFile}</p>`:nothing}
-  ${older.length||page?.nextCursor?html`<wt-disclosure heading=${c.olderSnapshots} .open=${older.some(p=>p.id===b.selected)?true:noChange}>
+  ${older.length?html`<wt-disclosure heading=${c.olderSnapshots} .open=${older.some(p=>p.id===b.selected)?true:noChange}>
     ${older.map(row)}
-    ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
-    ${refusal}
-    ${page?.nextCursor?html`<div class="more-files"><wt-button aria-label=${c.loadOlder} .disabled=${disabled||b.downloadProof} @click=${async(e:Event)=>{
-     const group=(e.currentTarget as HTMLElement).closest('wt-disclosure');
-     await b.load(true);
-     if(b.page&&!b.page.nextCursor){
-      const first=b.page.points[points.length];
-      if(first?.practiceUntil)app.root.querySelector('wt-disclosure.preparation')?.setAttribute('open','');
-      if(first)focusDownload(first.id);
-     }
-     group?.querySelector(':scope > wt-form-actions')?.scrollIntoView({block:'center',behavior:'instant'});
-    }}>${c.olderSnapshots}</wt-button></div>`:nothing}
   </wt-disclosure>`:nothing}
   ${practice.length?html`<wt-disclosure class="preparation" .open=${practice.some(p=>p.id===b.selected)?true:noChange}
    ><span slot="heading">${c.practiceFiles}<span class="deadline">${c.snapshotKeptUntil} ${formatDateTime(practice[0]!.practiceUntil!,app.locale)}</span></span>${practice.map(row)}

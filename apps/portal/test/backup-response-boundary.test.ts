@@ -62,7 +62,7 @@ const invalid = [
   {name: 'unknown protection', path: 'points.0.protection', value: 'locked'},
   {name: 'a deletion mark that is not true', path: 'points.0.deleting', value: false},
   {name: 'duplicate snapshot IDs', path: 'points', value: [catalogue().points[0], catalogue().points[0]]},
-  {name: '51 distinct snapshots', path: 'points', value: points(51)},
+  {name: '401 distinct snapshots', path: 'points', value: points(401)},
   {name: 'empty cursor', path: 'nextCursor', value: ''},
   {name: 'cursor with path characters', path: 'nextCursor', value: '../private'},
   {name: 'overlong cursor', path: 'nextCursor', value: 'a'.repeat(257)},
@@ -76,7 +76,7 @@ const invalid = [
 ];
 
 for (const entry of invalid) {
-  test(`backup HTTP reply rejects ${entry.name} and preserves accepted recovery choices on older-page failure`, async t => {
+  test(`backup HTTP reply rejects ${entry.name} and preserves accepted recovery choices on a failed refresh`, async t => {
     browser(t);
     const malformed = replace(entry.path, entry.value);
     let response: unknown = malformed;
@@ -103,29 +103,29 @@ for (const entry of invalid) {
     assert.equal(controller.selectedSource, 'snapshot');
 
     response = malformed;
-    await controller.load(true);
-    assert.deepEqual(controller.page, catalogue(), 'a refused older page must keep the accepted catalogue');
+    await controller.load();
+    assert.deepEqual(controller.page, catalogue(), 'a refused refresh must keep the accepted catalogue');
     assert.equal(controller.selected, pointId);
     assert.equal(controller.selectedSource, 'snapshot');
     assert.equal(controller.error, 'unavailable');
     assert.equal(controller.pending, false);
     assert.equal(controller.waiting, 0);
 
-    const older = {...catalogue(), points: [{...catalogue().points[0]!, id: nextPointId}],
+    const newer = {...catalogue(), points: [{...catalogue().points[0]!, id: nextPointId}],
       nextCursor: null, defaultPointId: nextPointId};
-    response = older;
-    await controller.load(true);
-    assert.deepEqual(controller.page, older);
+    response = newer;
+    await controller.load();
+    assert.deepEqual(controller.page, newer);
     assert.equal(controller.selected, nextPointId);
     assert.equal(controller.selectedSource, 'snapshot');
     assert.equal(controller.error, undefined);
     assert.equal(controller.pending, false);
     assert.equal(requests.length, 4, 'each user action makes one HTTP attempt');
-    for (const [index, {url, init}] of requests.entries()) {
+    for (const {url, init} of requests) {
       assert.equal(url, '/api/account/backups/list');
       assert.equal(init?.method, 'POST');
       assert.equal(init?.credentials, 'same-origin');
-      assert.deepEqual(JSON.parse(String(init?.body)), index < 2 ? {venueId} : {venueId, cursor: 'older_page-1'});
+      assert.deepEqual(JSON.parse(String(init?.body)), {venueId});
       assert.equal(new Headers(init?.headers).get('X-CSRF-Token'), 'browser-proof');
     }
   });
@@ -171,11 +171,11 @@ test('a page keeps its copies being deleted, practice ones too', async t => {
   assert.equal(controller.error, undefined);
 });
 
-test('50 distinct snapshots and a 256-character cursor remain usable through HTTP pagination', async t => {
+for (const count of [51, 400]) test(`${count} distinct snapshots and a 256-character cursor remain usable over HTTP`, async t => {
   browser(t);
-  const offered = points(50);
+  const offered = points(count);
   let response: BackupPage = {...catalogue(), points: offered,
-    nextCursor: 'a'.repeat(256), defaultPointId: offered[49]!.id};
+    nextCursor: 'a'.repeat(256), defaultPointId: offered.at(-1)!.id};
   const requests: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
     requests.push(JSON.parse(String(init?.body)));
@@ -185,15 +185,15 @@ test('50 distinct snapshots and a 256-character cursor remain usable through HTT
   controller.account('owner');
   await controller.open(venueId);
   assert.deepEqual(controller.page, response);
-  assert.equal(controller.selected, '00000050-1234-4234-8234-123456789abc');
+  assert.equal(controller.selected, `${String(count).padStart(8, '0')}-1234-4234-8234-123456789abc`);
   assert.equal(controller.selectedSource, 'continuous');
   response = {venueId, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null};
-  await controller.load(true);
+  await controller.load();
   assert.deepEqual(controller.page, response);
   assert.equal(controller.selected, undefined);
   assert.equal(controller.selectedSource, undefined);
   assert.equal(controller.error, undefined);
-  assert.deepEqual(requests, [{venueId}, {venueId, cursor: 'a'.repeat(256)}]);
+  assert.deepEqual(requests, [{venueId}, {venueId}]);
 });
 
 for (const [verification, protection] of [['pending', null], ['failed', 'recovery']] as const) {

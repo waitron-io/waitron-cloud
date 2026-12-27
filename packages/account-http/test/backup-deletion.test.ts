@@ -135,13 +135,13 @@ test('an order that cannot write its history or its email, or is held up for twe
 });
 
 test('copies being deleted keep their place across the pages, until they are gone',async()=>{
- const f=await recoveryFixture(db),web=browser(f),ids=[f.point.id,...await manyCopies(f,52)],ordered=[ids[0]!,ids[49]!,ids[50]!];
+ const f=await recoveryFixture(db),web=browser(f),ids=[f.point.id,...await manyCopies(f,402)],ordered=[ids[0]!,ids[399]!,ids[400]!];
  assert.equal((await web.remove(ordered)).status,204);
  const pages=async()=>{const first=await web.list(),second=await web.list(first.nextCursor);assert.equal(second.nextCursor,null);return [first,second].map(page=>page.points.map((p:{id:string;deleting?:true})=>p.deleting?p.id+' deleting':p.id));};
  const shown=ids.map(id=>ordered.includes(id)?id+' deleting':id);
- assert.deepEqual(await pages(),[shown.slice(0,50),shown.slice(50)]);
- await sql('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1',[ids[49]]);
- const left=shown.filter((_,n)=>n!==49);assert.deepEqual(await pages(),[left.slice(0,50),left.slice(50)]);
+ assert.deepEqual(await pages(),[shown.slice(0,400),shown.slice(400)]);
+ await sql('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1',[ids[399]]);
+ const left=shown.filter((_,n)=>n!==399);assert.deepEqual(await pages(),[left.slice(0,400),left.slice(400)]);
 });
 
 test('no date in Venue details comes from a copy being deleted',async()=>{

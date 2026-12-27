@@ -92,19 +92,15 @@ export class BackupController {
    }
   }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}
  }
- async load(next=false){
-  if(!this.#account||!this.venueId||this.pending||this.waiting||(next&&!this.page?.nextCursor))return;
+ async load(){
+  if(!this.#account||!this.venueId||this.pending||this.waiting)return;
   this.cancelDownload();
-  if(this.#restaurant&&!next){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
+  if(this.#restaurant){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
   const generation=this.#generation,venueId=this.venueId;this.pending=true;this.#listError=undefined;this.#changed();
-  const result=await this.#request<BackupPage>('/backups/list',{venueId,...(next?{cursor:this.page!.nextCursor!}:{})});
+  const result=await this.#request<BackupPage>('/backups/list',{venueId});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&result.value.venueId===venueId){
-   if(this.#restaurant){
-    this.page=next&&this.page?{...result.value,points:[...this.page.points,...result.value.points]}:result.value;
-    this.selected=undefined;this.selectedSource=undefined;
-    this.#changed();return;
-   }
+   if(this.#restaurant){this.page=result.value;this.#changed();return;}
    const previousSource=this.selectedSource,previous=this.page?.points.find(p=>p.id===this.selected);
    this.page=result.value;
    const ordinary=this.page.points.filter(p=>!p.practiceUntil);
