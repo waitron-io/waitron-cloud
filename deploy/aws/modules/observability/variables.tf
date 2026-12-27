@@ -15,7 +15,7 @@ variable "kms_key_arn" {
 variable "resources" {
   type = object({ vpc_id = string, database_identifier = string, cell_names = set(string), replication = map(object({ source_bucket = string, destination_bucket = string, rule_id = string })) })
   validation {
-    condition     = !contains(["global", "es"], var.scope) || (can(regex("^vpc-[a-f0-9]{17}$", var.resources.vpc_id)) && var.resources.database_identifier == "waitron-${var.scope}" && length(var.resources.cell_names) > 0 && alltrue([for name in var.resources.cell_names : can(regex("^waitron-${var.scope}-[0-9]{2}$", name))]) && toset(keys(var.resources.replication)) == (var.scope == "es" ? toset(["stream", "snapshot"]) : toset([])) && alltrue([for v in var.resources.replication : v.rule_id == "cold"]))
+    condition     = !contains(["global", "es"], var.scope) || (can(regex("^vpc-[a-f0-9]{17}$", var.resources.vpc_id)) && var.resources.database_identifier == "waitron-${var.scope}" && length(var.resources.cell_names) > 0 && alltrue([for name in var.resources.cell_names : can(regex("^waitron-${var.scope}-[0-9]{2}$", name))]) && toset(keys(var.resources.replication)) == (var.scope == "es" ? toset(["snapshot"]) : toset([])) && alltrue([for v in var.resources.replication : v.rule_id == "cold"]))
     error_message = "Supply this scope's VPC, database, exact cell names and its complete country-only cold rules"
   }
 }

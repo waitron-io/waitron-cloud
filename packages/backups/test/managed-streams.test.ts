@@ -182,7 +182,7 @@ test("configuration retries preserve one venue-scoped authority and reject chang
     b = await installed("Stream B"),
     aSigner = signer(),
     bSigner = signer(),
-    streams = new ManagedStreams(db.pool, vault, authority),
+    streams = new ManagedStreams(db.pool, new BackupKeyVault(randomBytes(32)), authority),
     aInput = input(a, aSigner.publicKey),
     bInput = input(b, bSigner.publicKey);
   const configured = await streams.configure(a.installationId, a.revision, aInput);
@@ -192,6 +192,7 @@ test("configuration retries preserve one venue-scoped authority and reject chang
   assert.equal(configured.bucket.accessKeyId, `write-${a.venueId}`);
   assert.equal(configured.configurationRevision, a.revision + 1);
   assert(!("readerReference" in configured));
+  assert.equal("recoveryKey" in configured, false);
   assert(!JSON.stringify(configured).includes(`writer:${a.venueId}`));
   assert(!JSON.stringify(configured).includes(`reader:${a.venueId}`));
   assert(!JSON.stringify(await db.pool.query("SELECT * FROM backup_managed_streams")).includes(configured.bucket.secretAccessKey));
@@ -199,6 +200,11 @@ test("configuration retries preserve one venue-scoped authority and reject chang
     streams.configure(a.installationId, a.revision, { ...aInput, sourceNodeId: bInput.sourceNodeId }),
     /backup.conflict/,
   );
+  await db.pool.query("UPDATE backup_managed_streams SET installation_id=$2 WHERE venue_id=$1", [a.venueId, b.installationId]);
+  provisionFailure = new Error("unexpected provider call");
+  await assert.rejects(streams.configure(a.installationId, a.revision, aInput), /backup.conflict/);
+  provisionFailure = undefined;
+  await db.pool.query("UPDATE backup_managed_streams SET installation_id=$2 WHERE venue_id=$1", [a.venueId, a.installationId]);
   const other = await streams.configure(b.installationId, b.revision, bInput);
   assert.notEqual(other.bucket.prefix, configured.bucket.prefix);
   assert.notEqual(other.bucket.accessKeyId, configured.bucket.accessKeyId);
@@ -301,6 +307,34 @@ test("observation accepts only the registered venue, node and signer and never m
   );
 });
 
+test("observation accepts signed recovery fields only for the registered signer and numbered key", async () => {
+  const item = await installed("Recovery"),
+    key = signer(),
+    streams = new ManagedStreams(db.pool, vault, authority),
+    desired = input(item, key.publicKey),
+    configured = await streams.configure(item.installationId, item.revision, desired);
+  const recovery = { keyNumber: 1, masterKeyId: "0123456789abcdef", signerPublicKey: key.publicKey };
+  const observe = (fields: typeof recovery) => {
+    const body = {
+      generation: `gen-2-${desired.sourceNodeId}-20260925T175500Z`,
+      nodeId: desired.sourceNodeId,
+      recovery: fields,
+      streamId: item.venueId,
+      term: 2,
+      writtenAt: "2026-09-25T18:00:00.000Z",
+    };
+    const message = JSON.stringify({ pointer: body, purpose: "waitron.stream.pointer.v1" });
+    const signature = sign(null, Buffer.from(message), key.privateKey).toString("base64");
+    storePointer(configured, Buffer.from(JSON.stringify({ body, signature })));
+    return streams.observe(item.installationId, configured.configurationRevision);
+  };
+  assert.equal((await observe(recovery)).recoverableAt, "2026-09-25T18:00:00.000Z");
+  for (const change of [{ signerPublicKey: signer().publicKey }, { keyNumber: 0 },
+    { keyNumber: 4294967296 }, { keyNumber: 1.5 }, { masterKeyId: "bad" }]) {
+    await assert.rejects(observe({ ...recovery, ...change }), /backup.invalid_stream_pointer/);
+  }
+});
+
 test("a late observation cannot commit after revocation or configuration replacement", async () => {
   for (const change of ["revoked", "revision"] as const) {
     const item = await installed(`Late ${change}`),
@@ -344,4 +378,36 @@ test('fresh signed stream health and ready configuration cannot qualify an archi
  const {venuePoints}=await import('../src/catalogue.ts');
  assert.equal((await transaction(db.pool,c=>venuePoints(c,item.venueId)))[0]?.verification,'pending');
  assert.equal((await db.pool.query('SELECT count(*) FROM backup_verification_attempts WHERE point_id=$1',[point])).rows[0].count,'0');
+});
+
+test("renewal returns fresh temporary credentials for the same live copy and checks revocation", async () => {
+  const item = await installed("Temporary"), key = signer(), desired = input(item, key.publicKey);
+  const bucket = "waitron-es-stream-333333333333-eu-south-2";
+  await db.pool.query("UPDATE backup_locations SET bucket=$2,region='eu-south-2',endpoint='https://s3.eu-south-2.amazonaws.com' WHERE venue_id=$1",
+    [item.venueId, bucket.replace("-stream-", "-snapshot-")]);
+  let calls = 0;
+  const streams = new ManagedStreams(db.pool, vault, {
+    ...authority,
+    async provision(request) {
+      assert.equal(request.location.bucket, bucket);
+      const issued = await authority.provision(request);
+      return {...issued, writerCredentials: {...issued.writerCredentials,
+        sessionToken: "session-" + ++calls, expiresAt: new Date(Date.now()+900000).toISOString()}};
+    },
+  });
+  const first = await streams.configure(item.installationId, item.revision, desired);
+  assert.equal(first.bucket.bucket, bucket);
+  assert.equal(first.bucket.sessionToken, "session-1");
+  assert.ok(Date.parse(first.bucket.expiresAt!) > Date.now());
+  const renewed = await streams.configure(item.installationId, item.revision, desired);
+  assert.equal(renewed.bucket.sessionToken, "session-2");
+  assert.equal(renewed.configurationRevision, first.configurationRevision);
+  storePointer(renewed, pointer(item.venueId, desired.sourceNodeId, key.privateKey));
+  assert.equal((await streams.observe(item.installationId, renewed.configurationRevision)).location.bucket, bucket);
+  await db.pool.query("UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1", [item.installationId]);
+  await assert.rejects(streams.configure(item.installationId, item.revision, desired), /backup.conflict/);
+  assert.equal(calls, 2, "stale configuration must not issue another session");
+  await db.pool.query("UPDATE installations SET revoked_at=now() WHERE id=$1", [item.installationId]);
+  await assert.rejects(streams.configure(item.installationId, item.revision, desired), /backup.revoked/);
+  assert.equal(calls, 2);
 });

@@ -54,8 +54,8 @@ run "retained_keys_have_recovery_copy" {
 run "replication_service_trust" {
   command = plan
   assert {
-    condition     = try(jsondecode(aws_iam_role.replication["storage"].assume_role_policy).Statement == [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "s3.amazonaws.com" }, Condition = { StringEquals = { "aws:SourceAccount" = "333333333333" }, ArnEquals = { "aws:SourceArn" = ["arn:aws:s3:::waitron-es-stream-333333333333-eu-south-2", "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2"] } } }], false)
-    error_message = "REPLICATION_TRUST: only S3 from these exact source buckets/account may assume the shell"
+    condition     = try(jsondecode(aws_iam_role.replication["storage"].assume_role_policy).Statement == [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "s3.amazonaws.com" }, Condition = { StringEquals = { "aws:SourceAccount" = "333333333333" }, ArnEquals = { "aws:SourceArn" = ["arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2"] } } }], false)
+    error_message = "REPLICATION_TRUST: only S3 from the snapshot bucket in this account may assume the shell"
   }
 }
 run "country_cannot_read_global" {
@@ -195,8 +195,7 @@ run "alarm_key_use_keeps_exact_account_and_sources" {
           "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-connections",
           "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-storage",
           "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-nodes-waitron-es-01",
-          "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-snapshot",
-          "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-stream"
+          "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-snapshot"
         ] }
       }
     }), false)

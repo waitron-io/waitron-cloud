@@ -4,13 +4,13 @@ import {after,before,test} from 'node:test';
 import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Agent} from 'node:https';
-import {S3Client} from '@aws-sdk/client-s3';
+import {DeleteObjectCommand,GetObjectCommand,ListObjectsV2Command,PutObjectCommand,S3Client} from '@aws-sdk/client-s3';
 import {AssumeRoleCommand,STSClient} from '@aws-sdk/client-sts';
 import {createLeaseIssuer,encodeMachine,InstallationStore,type MachineAction} from '@waitron-cloud/registration';
 import {createAccountApp} from '../../account-http/src/app.ts';
 import {database} from '../../account-http/test/fixtures.ts';
 import {BackupCatalogue} from '../src/catalogue.ts';
-import {BackupObjects,receipt,RestoreRole} from '../src/storage.ts';
+import {BackupObjects,receipt,RestoreRole,StreamRole} from '../src/storage.ts';
 import {recoveryFixture} from './fixtures/recovery-v2.ts';
 import {amazon,arn,attempts,everythingRefused,region,upload,withAwsSettings,type Right} from './fixtures/amazon.ts';
 const API='waitron-es-a-api',RESTORE='waitron-es-a-restore',declaredBucket='waitron-es-snapshot-333333333333-eu-south-2';
@@ -126,4 +126,50 @@ test('a box is told to try again when the server cannot renew its own key for an
    }finally{objects.close();}
   });
  }finally{fake.life=life;close();}
+});
+
+test('live copy sessions last fifteen minutes and separate writing, observation and recovery by venue',async()=>{
+ const role='waitron-es-a-stream',bucket='waitron-es-stream-333333333333-eu-south-2';
+ const place={endpoint:fake.endpoint,region,bucket},venue=randomUUID(),prefix='streams/'+venue+'/';
+ const other='streams/'+randomUUID()+'/';
+ fake.roles.set(role,{trust:{principal:arn(API)},rights:declared(3)});
+ const issuer=new StreamRole(arn(role),key);
+ for(const access of ['writer','pointer','recovery'] as const){
+  const before=Date.now();
+  const issued=await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>issuer.grant(place,venue,access,fake.ca));
+  assert.equal(fake.asked.at(-1)?.seconds,900);
+  assert.equal(issued.credentials.sessionToken,'t');
+  assert.ok(Date.parse(issued.expiresAt)>=before+900000&&Date.parse(issued.expiresAt)<=Date.now()+900000);
+  const client=new S3Client({endpoint:fake.endpoint,region,credentials:issued.credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca:fake.ca})}});
+  const get=async(Key:string)=>(await client.send(new GetObjectCommand({Bucket:bucket,Key}))).Body!.transformToString();
+  const put=(Key:string)=>client.send(new PutObjectCommand({Bucket:bucket,Key,Body:'data'}));
+  const remove=(VersionId?:string)=>client.send(new DeleteObjectCommand({Bucket:bucket,Key:prefix+'base',VersionId}));
+  const list=(Prefix:string)=>client.send(new ListObjectsV2Command({Bucket:bucket,Prefix}));
+  const denied={name:'AccessDenied'};
+  try{
+   for(const name of [prefix+'current.json',prefix+'base',other+'current.json','snapshots/one'])fake.files.set(bucket+'/'+name,Buffer.from('copy'));
+   assert.equal(await get(prefix+'current.json'),'copy');
+   await assert.rejects(get(other+'current.json'),denied);
+   await assert.rejects(get('snapshots/one'),denied);
+   await assert.rejects(put(other+'base'),denied);
+   await assert.rejects(remove('v1'),denied);
+   await assert.rejects(list('streams/'),denied);
+   if(access==='pointer'){
+    await assert.rejects(get(prefix+'base'),denied);
+    await assert.rejects(list(prefix),denied);
+   }else{
+    assert.equal(await get(prefix+'base'),'copy');
+    await list(prefix);
+   }
+   if(access==='writer'){
+    await put(prefix+'base');
+    await remove();
+   }else{
+    await assert.rejects(put(prefix+'base'),denied);
+    await assert.rejects(remove(),denied);
+   }
+  }finally{client.destroy();}
+ }
+ await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>assert.rejects(issuer.grant(place,'*','writer',fake.ca),/backup.storage_scope/));
+ await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>assert.rejects(issuer.grant({...place,bucket:declaredBucket},venue,'writer',fake.ca),/backup.storage_scope/));
 });

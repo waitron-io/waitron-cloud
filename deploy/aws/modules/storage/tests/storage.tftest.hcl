@@ -61,14 +61,26 @@ run "paris_encrypted_replication" {
     error_message = "Each source must copy only its own prefix to the corresponding Paris Standard bucket using the exact role, without delete markers"
   }
   assert {
-    condition     = try(one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).destination).encryption_configuration).replica_kms_key_id == var.kms.backup && one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).source_selection_criteria).sse_kms_encrypted_objects).status == "Enabled" && length(one(aws_s3_bucket_replication_configuration.cold["stream"].rule).source_selection_criteria) == 0 && length(one(one(aws_s3_bucket_replication_configuration.cold["stream"].rule).destination).encryption_configuration) == 0, false)
-    error_message = "KMS snapshots need an explicit destination key and opt-in; customer-key streams must keep their encryption"
+    condition     = try(one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).destination).encryption_configuration).replica_kms_key_id == var.kms.backup && one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).source_selection_criteria).sse_kms_encrypted_objects).status == "Enabled" && toset(keys(aws_s3_bucket_replication_configuration.cold)) == toset(["snapshot"]), false)
+    error_message = "Only snapshots replicate to Paris with an explicit destination key and opt-in"
+  }
+}
+run "live_versions" {
+  command = plan
+  assert {
+    condition = try(length(aws_s3_bucket_lifecycle_configuration.primary["stream"].rule) == 2 && alltrue([
+      for rule in aws_s3_bucket_lifecycle_configuration.primary["stream"].rule :
+      rule.status == "Enabled" && length(rule.transition) == 0 && length(rule.noncurrent_version_transition) == 0 &&
+      (rule.id == "incomplete-uploads" ? one(rule.abort_incomplete_multipart_upload).days_after_initiation == 7 && one(rule.filter).prefix == "" && length(rule.expiration) == 0 && length(rule.noncurrent_version_expiration) == 0 :
+      one(rule.filter).prefix == "streams/" && one(rule.noncurrent_version_expiration).noncurrent_days == 1 && one(rule.expiration).expired_object_delete_marker && one(rule.expiration).days == 0 && one(rule.expiration).date == null)
+    ]), false)
+    error_message = "Keep current live files, expire older versions after one day and clear empty delete markers"
   }
 }
 run "no_age_only_snapshot_deletion" {
   command = plan
   assert {
-    condition     = try(alltrue([for config in concat(values(aws_s3_bucket_lifecycle_configuration.primary), values(aws_s3_bucket_lifecycle_configuration.backup)) : length(config.rule) == 1 && one(config.rule).status == "Enabled" && one(one(config.rule).abort_incomplete_multipart_upload).days_after_initiation == 7 && length(one(config.rule).expiration) == 0 && length(one(config.rule).noncurrent_version_expiration) == 0 && length(one(config.rule).transition) == 0 && length(one(config.rule).noncurrent_version_transition) == 0 && one(one(config.rule).filter).prefix == ""]), false)
+    condition     = try(alltrue([for config in concat([aws_s3_bucket_lifecycle_configuration.primary["snapshot"]], values(aws_s3_bucket_lifecycle_configuration.backup)) : length(config.rule) == 1 && one(config.rule).status == "Enabled" && one(one(config.rule).abort_incomplete_multipart_upload).days_after_initiation == 7 && length(one(config.rule).expiration) == 0 && length(one(config.rule).noncurrent_version_expiration) == 0 && length(one(config.rule).transition) == 0 && length(one(config.rule).noncurrent_version_transition) == 0 && one(one(config.rule).filter).prefix == ""]), false)
     error_message = "Bucket lifecycle may only abort incomplete uploads after seven days, never delete or transition completed versions"
   }
 }

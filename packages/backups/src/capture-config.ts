@@ -1,7 +1,8 @@
+import type {ManagedStreamAuthority} from './managed-streams.ts';
 import {createPrivateKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {BackupKeyVault} from './keys.ts';
-import {RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
+import {BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
 import {workerObjects} from './worker-config.ts';
 import type {CaptureOptions} from './captures.ts';
 export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;signIn():Promise<unknown>;close():void}|undefined{
@@ -10,19 +11,21 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
  const config=JSON.parse(env.CLOUD_BACKUP_AUTHORITY??'null');
  const ca=env.CLOUD_BACKUP_CA_FILE?readFileSync(env.CLOUD_BACKUP_CA_FILE,'utf8'):undefined;
  const objects=workerObjects(env,ca),clients=new Map<string,ReturnType<typeof objects.objects>>();
+ const streams=objects.amazon&&config?.streamRole!==undefined
+  ?streamAuthority(new StreamRole(config.streamRole,objects.credentials),env.CLOUD_BACKUP_ENDPOINT!,ca):undefined;
  const authority=objects.amazon?roleAuthority(config,objects.credentials):tokenAuthority(config);
  function clientFor(location:Parameters<typeof objects.objects>[0]){
   const key=JSON.stringify(location);let client=clients.get(key);
   if(!client){client=objects.objects(location);clients.set(key,client);}
   return client;
  }
- return {options:{signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
+ return {options:{...(streams?{managedStreams:streams}:{}),signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
   validateLocation(location);if(new URL(location.endpoint).href!==new URL(env.CLOUD_BACKUP_ENDPOINT!).href||location.region!==env.CLOUD_BACKUP_REGION)throw Error('backup.storage_configuration');
   return authority.grant(location,scope,ca);
  }},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }
 function roleAuthority(config:any,credentials:StorageSignIn){
- if(!config||Object.keys(config).join()!=='restoreRole')throw Error('backup.storage_configuration');
+ if(!config||!['restoreRole','restoreRole,streamRole'].includes(Object.keys(config).sort().join()))throw Error('backup.storage_configuration');
  return new RestoreRole(config.restoreRole,credentials);
 }
 /** For imitation storage only: Amazon knows nothing of these signed tokens. */
@@ -30,4 +33,29 @@ function tokenAuthority(config:any){
  if(!config||typeof config!=='object'||'restoreRole' in config||typeof config.issuer!=='string'||new URL(config.issuer).protocol!=='https:'||typeof config.audience!=='string'||!config.audience||typeof config.keyId!=='string'||!config.keyId||!config.roles||['capture','stream','restore'].some(k=>typeof config.roles[k]!=='string'||!config.roles[k]))throw Error('backup.storage_configuration');
  const privateKey=createPrivateKey(config.privateKey);if(privateKey.asymmetricKeyType!=='rsa'||(privateKey.asymmetricKeyDetails?.modulusLength??0)<2048)throw Error('backup.storage_configuration');
  return new StorageAuthority({...config,privateKey});
+}
+
+function streamAuthority(role:StreamRole,endpoint:string,ca?:string):ManagedStreamAuthority{
+ async function issue(location:StorageLocation,venueId:string,prefix:string,access:'writer'|'recovery'|'pointer'){
+  if(new URL(location.endpoint).href!==new URL(endpoint).href||prefix!=='streams/'+venueId+'/')throw Error('backup.storage_scope');
+  const {credentials,expiresAt}=await role.grant(location,venueId,access,ca);
+  return {...credentials,expiresAt};
+ }
+ return {
+  async provision({venueId,location,prefix}){
+   const writerCredentials=await issue(location,venueId,prefix,'writer');
+   return {writerReference:'writer:'+venueId,readerReference:venueId,writerCredentials};
+  },
+  async reader({reference,venueId,location,prefix}){
+   if(reference!==venueId)throw Error('backup.storage_scope');
+   return issue(location,venueId,prefix,'recovery');
+  },
+  async read(venueId,location,key){
+   const prefix='streams/'+venueId+'/';
+   if(key!==prefix+'current.json')throw Error('backup.storage_scope');
+   const credentials=await issue(location,venueId,prefix,'pointer');
+   const objects=new BackupObjects(location,credentials,ca);
+   try{return await objects.read(key);}finally{objects.close();}
+  },
+ };
 }

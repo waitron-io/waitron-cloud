@@ -12,5 +12,5 @@ const [{openVenueDatabase},{loadKeyRing},{establishNodeIdentity},{seedTermZeroMe
  import(pathToFileURL(join(waitron,'apps/server/src/membership-seed.ts'))),
 ]);
 const db=await openVenueDatabase(join(input.root,'venue')),ring=loadKeyRing(input.env);
-try{await establishNodeIdentity({ownerDb:db.venue,ring},input.nodeId);await seedTermZeroMembership({db:db.venue,ring},input.nodeId,input.env.WAITRON_MANAGEMENT_ORIGIN);}finally{await db.close();}
+try{await establishNodeIdentity({ownerDb:db.venue,node:db.node,ring},input.nodeId);await seedTermZeroMembership({db:db.venue,node:db.node,ring},input.nodeId,input.env.WAITRON_MANAGEMENT_ORIGIN);}finally{await db.close();}
 console.log(JSON.stringify({prepared:true}));

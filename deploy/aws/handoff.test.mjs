@@ -28,7 +28,7 @@ function expected(scope, cell, count) {
   const signals = {
     'database-storage': alarm, 'database-connections': alarm,
     ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`nodes-waitron-${prefix}-0${i + 1}`, alarm])),
-    ...(country ? { 'replication-stream': alarm, 'replication-snapshot': alarm } : {}),
+    ...(country ? { 'replication-snapshot': alarm } : {}),
     operator: `arn:aws:sns:${region}:${account}:waitron-${prefix}-operator`,
   };
   return {

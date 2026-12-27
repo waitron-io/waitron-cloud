@@ -78,7 +78,7 @@ test('venue stream explicit reprovision preserves keys reader and observed data'
   await set(f,'registered');await assert.rejects(f.configure(),{message:'backup.permission_denied'});assert.deepEqual(await state(f),before);
   await set(f);assert.equal((await f.pool.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",[f.installation])).rows[0].state,'unconfigured');
   await f.catalogue.provision(f.installation,f.location);f.replaceWriter();const revision=await f.revision(),next=await f.configure();
-  assert.equal(next.configurationRevision,revision+1);assert.equal(next.recoveryKey,first.recoveryKey);assert.equal(next.bucket.accessKeyId,'synthetic-access-two');
+  assert.equal(next.configurationRevision,revision+1);assert(!('recoveryKey' in first));assert(!('recoveryKey' in next));assert.equal(next.bucket.accessKeyId,'synthetic-access-two');
   const row=(await f.pool.query('SELECT * FROM backup_managed_streams WHERE venue_id=$1',[f.venues[0]])).rows[0];
   assert.equal(row.reader_reference,'reader-one');assert.equal(row.writer_reference,'writer-two');assert.equal(row.generation,observed.generation);assert.equal(row.recoverable_at.toISOString(),observed.recoverableAt);
   assert.deepEqual((await state(f)).backup_key_versions,before.backup_key_versions);
@@ -121,7 +121,7 @@ test(`venue stream explicit reprovision after ${gap} preserves recovery and its 
   assert.deepEqual(await state(f),before);
   await f.catalogue.provision(f.installation,f.location);f.replaceWriter();const revision=await f.revision();
   await assert.rejects(f.streams.configure(f.installation,revision,{...f.input,sourceNodeId:randomUUID()}),{message:'backup.conflict'});
-  const next=await f.configure();assert.equal(next.configurationRevision,revision+1);assert.equal(next.recoveryKey,first.recoveryKey);
+  const next=await f.configure();assert.equal(next.configurationRevision,revision+1);assert(!('recoveryKey' in first));assert(!('recoveryKey' in next));
   assert.equal(next.bucket.accessKeyId,'synthetic-access-two');assert.equal(next.bucket.secretAccessKey,'synthetic-secret-two');
   assert.equal(next.bucket.prefix,first.bucket.prefix);assert.equal(next.streamId,first.streamId);assert.equal(next.sourceNodeId,first.sourceNodeId);
   const saved=(await f.pool.query('SELECT * FROM backup_managed_streams WHERE venue_id=$1',[f.venues[0]])).rows[0];
@@ -191,4 +191,33 @@ test('venue stream policy wait rechecks installation scope before provisioning',
   await assert.rejects(pending,{message:'backup.permission_denied'});
   assert.deepEqual(f.calls,{provision:[],read:[]});assert.deepEqual(await state(f),before);
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});holder.release();await f.close();}
+});
+
+test('overlapping refresh can retry at the resulting revision after losing the reply',async()=>{
+ const f=await fixture();try{
+  await ready(f);await set(f,'hosted');
+  const current=await f.revision();
+  f.blockProvision(async()=>{
+   f.blockProvision(async()=>{});
+   await f.configure();
+  });
+  await assert.rejects(f.configure(),/backup.conflict/);
+  const retry=await f.configure();
+  assert.equal(retry.configurationRevision,current+1);
+  assert.equal(await f.revision(),current+1);
+ }finally{await f.close();}
+});
+
+for(const change of ['revision','clear'])test('refresh waits recheck '+change+' before releasing credentials',async()=>{
+ const f=await fixture();try{
+  await ready(f);await set(f,'hosted');
+  const before=await state(f);
+  f.blockProvision(async()=>{
+   if(change==='revision')await f.peer.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[f.installation]);
+   else await f.peer.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE installation_id=$1 AND service='continuous_backup'",[f.installation]);
+  });
+  await assert.rejects(f.configure(),/backup.conflict/);
+  assert.equal(f.calls.provision.length,2);
+  assert.deepEqual(await state(f),before);
+ }finally{await f.close();}
 });

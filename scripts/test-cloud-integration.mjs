@@ -1282,7 +1282,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                 const kit=JSON.parse(Buffer.from(input.kit.split(':')[1],'base64url').toString());
                 const child=spawnSync('pnpm',['exec','vitest','run','src/cloud-paired-continuous-recovery.test.ts','--maxWorkers=1'],{encoding:'utf8',timeout:100000,maxBuffer:2*1024*1024});
                 let output=(child.stdout??'')+'\\n'+(child.stderr??'');
-                for(const secret of [input.kit,input.authority.secret,kit.recoveryKey,kit.bucket.secretAccessKey,kit.bucket.accessKeyId])output=output.replaceAll(secret,'[redacted]');
+                for(const secret of [input.kit,input.authority.secret,kit.bucket.secretAccessKey,kit.bucket.accessKeyId])output=output.replaceAll(secret,'[redacted]');
                 const matches=[...output.matchAll(/CLOUD_PAIRED_CONTINUOUS_RECOVERY=(\\{[^\\n]+)$/gm)];
                 const refused=[...output.matchAll(/CLOUD_CONTINUOUS_REFUSAL_STATE=(\\{[^\\n]+)$/gm)];
                 console.log(JSON.stringify({exit:child.status,report:matches.length===1?JSON.parse(matches[0][1]):null,

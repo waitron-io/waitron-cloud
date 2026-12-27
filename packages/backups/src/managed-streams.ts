@@ -1,14 +1,28 @@
 import { createPublicKey, verify } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { type PlanMode, transaction } from "@waitron-cloud/registration";
-import { backupPlan, backupFail, location, pointKeys, uuid } from "./catalogue.ts";
+import { backupPlan, backupFail, location, uuid } from "./catalogue.ts";
 import type { BackupKeyVault } from "./keys.ts";
-import type { StorageCredentials, StorageLocation } from "./storage.ts";
+import { MAX_RESTORE_KEY_MS, type StorageCredentials, type StorageLocation } from "./storage.ts";
+
+type StreamCredentials = StorageCredentials & { expiresAt?: string };
+
+export function validStreamCredentials(value: StreamCredentials): boolean {
+  if (!value || typeof value.accessKeyId !== "string" || !value.accessKeyId ||
+      typeof value.secretAccessKey !== "string" || !value.secretAccessKey) return false;
+  const fields = ["accessKeyId", "secretAccessKey"];
+  if (exactObject(value, fields)) return true;
+  if (!exactObject(value, [...fields, "sessionToken", "expiresAt"]) ||
+      typeof value.sessionToken !== "string" || !value.sessionToken ||
+      typeof value.expiresAt !== "string") return false;
+  const expires = Date.parse(value.expiresAt), now = Date.now();
+  return expires > now && expires <= now + MAX_RESTORE_KEY_MS;
+}
 
 export interface ManagedStreamProvision {
   writerReference: string;
   readerReference: string;
-  writerCredentials: Pick<StorageCredentials, "accessKeyId" | "secretAccessKey">;
+  writerCredentials: StreamCredentials;
 }
 
 export interface ManagedStreamAuthority {
@@ -22,7 +36,7 @@ export interface ManagedStreamAuthority {
     location: StorageLocation,
     key: string,
   ): Promise<Buffer>;
-  reader?(input:{reference:string;venueId:string;location:StorageLocation;prefix:string}):Promise<Pick<StorageCredentials,"accessKeyId"|"secretAccessKey">>;
+  reader?(input:{reference:string;venueId:string;location:StorageLocation;prefix:string}):Promise<StreamCredentials>;
 }
 
 export interface ManagedStreamInput {
@@ -37,12 +51,7 @@ export interface ManagedStreamConfiguration {
   configurationRevision: number;
   streamId: string;
   sourceNodeId: string;
-  bucket: StorageLocation & {
-    prefix: string;
-    accessKeyId: string;
-    secretAccessKey: string;
-  };
-  recoveryKey: string;
+  bucket: StorageLocation & StreamCredentials & { prefix: string };
 }
 
 export interface ManagedStreamRecovery {
@@ -142,21 +151,26 @@ function validProvision(value: ManagedStreamProvision) {
     typeof value.readerReference !== "string" ||
     !value.readerReference ||
     value.readerReference.length > 512 ||
-    !exactObject(value.writerCredentials, ["accessKeyId", "secretAccessKey"]) ||
-    typeof value.writerCredentials.accessKeyId !== "string" ||
-    !value.writerCredentials.accessKeyId ||
-    typeof value.writerCredentials.secretAccessKey !== "string" ||
-    !value.writerCredentials.secretAccessKey
+    !validStreamCredentials(value.writerCredentials)
   )
     backupFail("storage_grant");
 }
 
-function sameInput(row: StreamRow, revision: number, input: ManagedStreamInput) {
-  return (
-    row.requested_revision === revision &&
-    row.source_node_id === input.sourceNodeId &&
-    row.pointer_signer_public_key === input.pointerSignerPublicKey
-  );
+function sameSource(row: StreamRow, installationId: string, input: ManagedStreamInput) {
+  return row.installation_id === installationId && row.source_node_id === input.sourceNodeId &&
+    row.pointer_signer_public_key === input.pointerSignerPublicKey;
+}
+
+function canRenew(row: StreamRow, install: { configuration_revision: number; managed: boolean }, revision: number) {
+  return row.configuration_revision === install.configuration_revision &&
+    (row.requested_revision === revision || (install.managed && row.configuration_revision === revision));
+}
+
+export function streamLocation(row: StorageLocation): StorageLocation {
+  const place = location(row);
+  if (place.region === "eu-south-2" && /^waitron-es-snapshot-[0-9]{12}-eu-south-2$/.test(place.bucket))
+    place.bucket = place.bucket.replace("-snapshot-", "-stream-");
+  return place;
 }
 
 function decodeRow(row: StreamRow): ManagedStreamRecovery {
@@ -168,7 +182,7 @@ function decodeRow(row: StreamRow): ManagedStreamRecovery {
     streamId: row.venue_id,
     sourceNodeId: row.source_node_id,
     pointerSignerPublicKey: row.pointer_signer_public_key,
-    location: location(row),
+    location: streamLocation(row),
     prefix: row.object_prefix,
     readerReference: row.reader_reference,
     generation: row.generation,
@@ -195,8 +209,12 @@ async function lockedInstallation(client: PoolClient, installationId: string, mo
   if (row.revoked_at || row.superseded_by) backupFail("revoked");
   if (row.environment !== "test") backupFail("local_integration_only");
   if (row.id !== installationId) backupFail("conflict");
-  if(mode==='test-venue-levels' && (await client.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",[installationId])).rows[0]?.configuration.testCloudEnabled===false)backupFail('permission_denied');
-  return row;
+  const service = (await client.query(
+    "SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",
+    [installationId],
+  )).rows[0];
+  if (mode === "test-venue-levels" && service?.configuration.testCloudEnabled === false) backupFail("permission_denied");
+  return { ...row, serviceState: service?.state, managed: service?.configuration.managed === true && service.state !== "unconfigured" };
 }
 
 async function streamRow(client: PoolClient, venueId: string, lock = false) {
@@ -212,7 +230,6 @@ async function streamRow(client: PoolClient, venueId: string, lock = false) {
 function configuration(
   row: StreamRow,
   provision: ManagedStreamProvision,
-  recoveryKey: string,
 ): ManagedStreamConfiguration {
   return {
     venueId: row.venue_id,
@@ -221,11 +238,10 @@ function configuration(
     streamId: row.venue_id,
     sourceNodeId: row.source_node_id,
     bucket: {
-      ...location(row),
+      ...streamLocation(row),
       prefix: row.object_prefix,
       ...provision.writerCredentials,
     },
-    recoveryKey,
   };
 }
 
@@ -239,8 +255,23 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
   if (!exactObject(value, ["body", "signature"]) || typeof value.signature !== "string")
     backupFail("invalid_stream_pointer");
   const body = value.body;
+  const fields = ["streamId", "term", "nodeId", "generation", "writtenAt"];
+  if (!exactObject(body, fields) && !exactObject(body, [...fields, "recovery"]))
+    backupFail("invalid_stream_pointer");
+  if ("recovery" in body) {
+    const recovery = body.recovery;
+    if (
+      !exactObject(recovery, ["signerPublicKey", "keyNumber", "masterKeyId"]) ||
+      recovery.signerPublicKey !== expected.pointer_signer_public_key ||
+      typeof recovery.keyNumber !== "number" ||
+      !Number.isInteger(recovery.keyNumber) ||
+      recovery.keyNumber < 1 ||
+      recovery.keyNumber > 0xffffffff ||
+      typeof recovery.masterKeyId !== "string" ||
+      !/^[a-f0-9]{16}$/.test(recovery.masterKeyId)
+    ) backupFail("invalid_stream_pointer");
+  }
   if (
-    !exactObject(body, ["streamId", "term", "nodeId", "generation", "writtenAt"]) ||
     typeof body.streamId !== "string" ||
     !Number.isSafeInteger(body.term) ||
     Number(body.term) < 0 ||
@@ -287,13 +318,11 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
 export class ManagedStreams {
   readonly #planMode: PlanMode;
   readonly #pool: Pool;
-  readonly #vault: BackupKeyVault;
   readonly #authority: ManagedStreamAuthority;
 
-  constructor(pool: Pool, vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing') {
+  constructor(pool: Pool, _vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing') {
     this.#planMode = planMode;
     this.#pool = pool;
-    this.#vault = vault;
     this.#authority = authority;
   }
 
@@ -309,38 +338,46 @@ export class ManagedStreams {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
       const existing = await streamRow(client, install.venue_id);
-      const cleared=(this.#planMode==='test-free-paid'||this.#planMode==='test-venue-levels') && existing && install.configuration_revision===revision
-        && (await client.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",[installationId])).rows[0]?.state==='unconfigured';
-      if (existing && !sameInput(existing, revision, input) && !(cleared && existing.source_node_id===input.sourceNodeId && existing.pointer_signer_public_key===input.pointerSignerPublicKey)) backupFail("conflict");
-      if (!existing && install.configuration_revision !== revision) backupFail("conflict");
-      return { install, existing, cleared };
+      const current = install.configuration_revision === revision;
+      const cleared = existing && current && install.serviceState === "unconfigured" &&
+        (this.#planMode === "test-free-paid" || this.#planMode === "test-venue-levels");
+      const refresh = existing && current && existing.configuration_revision < revision && install.managed;
+      if (existing) {
+        if (!sameSource(existing, installationId, input)) backupFail("conflict");
+        if (!cleared && !refresh && !canRenew(existing, install, revision)) backupFail("conflict");
+      } else if (!current) backupFail("conflict");
+      return { install, existing, cleared, refresh };
     });
     const prefix = `streams/${initial.install.venue_id}/`;
     const provision = await this.#authority.provision({
       venueId: initial.install.venue_id,
-      location: location(initial.install),
+      location: streamLocation(initial.install),
       prefix,
     });
     validProvision(provision);
     return transaction(this.#pool, async (client) => {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
-      if (this.#planMode === 'test-venue-levels' &&
+      if ((initial.refresh || this.#planMode === 'test-venue-levels') &&
           (install.venue_id !== initial.install.venue_id || install.endpoint !== initial.install.endpoint ||
            install.bucket !== initial.install.bucket || install.region !== initial.install.region)) backupFail('conflict');
       let row = await streamRow(client, install.venue_id, true);
-      if (row && initial.cleared) {
+      if (initial.cleared || initial.refresh) {
+        if (!row || !sameSource(row, installationId, input))
+          backupFail("conflict");
+        if (initial.refresh && (!install.managed ||
+            row.reader_reference !== provision.readerReference)) backupFail("conflict");
         if(install.configuration_revision!==revision || row.configuration_revision!==initial.existing!.configuration_revision)backupFail('conflict');
         row=(await client.query<StreamRow>(`UPDATE backup_managed_streams SET requested_revision=$2,configuration_revision=$2+1,writer_reference=$3,reader_reference=$4
           WHERE venue_id=$1 RETURNING *,$5::text AS endpoint,$6::text AS bucket,$7::text AS region`,[install.venue_id,revision,provision.writerReference,provision.readerReference,install.endpoint,install.bucket,install.region])).rows[0]!;
-        await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
+        if (initial.cleared) await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
         await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
       } else if (row) {
         if (
-          !sameInput(row, revision, input) ||
+          !sameSource(row, installationId, input) ||
+          !canRenew(row, install, revision) ||
           row.writer_reference !== provision.writerReference ||
-          row.reader_reference !== provision.readerReference ||
-          row.configuration_revision !== install.configuration_revision
+          row.reader_reference !== provision.readerReference
         )
           backupFail("conflict");
       } else {
@@ -380,8 +417,7 @@ export class ManagedStreams {
           [installationId],
         );
       }
-      const keys = await pointKeys(client, this.#vault, row.venue_id, row.key_version);
-      return configuration(row, provision, keys.recoveryKey);
+      return configuration(row, provision);
     });
   }
 
@@ -398,7 +434,7 @@ export class ManagedStreams {
     });
     const bytes = await this.#authority.read(
       initial.reader_reference,
-      location(initial),
+      streamLocation(initial),
       `${initial.object_prefix}current.json`,
     );
     const observed = pointer(bytes, initial);

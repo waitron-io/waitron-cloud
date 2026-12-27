@@ -72,12 +72,12 @@ test('ManagedStreams persists the adapter references and reprovisions a fresh wr
  const input={sourceNodeId:randomUUID(),pointerSignerPublicKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64')};
  const first=await streams.configure(installationId,await revision(),input),client=new S3Client({endpoint:storage.endpoint,region:'local',credentials:{accessKeyId:first.bucket.accessKeyId,secretAccessKey:first.bucket.secretAccessKey},forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca:storage.ca})}});t.after(()=>client.destroy());
  const write=key=>client.send(new PutObjectCommand({Bucket:location.bucket,Key:first.bucket.prefix+key,Body:'retained stream data'}));await write('before');
- const initial=(await db.pool.query('SELECT reader_reference,writer_reference FROM backup_managed_streams WHERE venue_id=$1',[venueId])).rows[0];
+ const initial=(await db.pool.query('SELECT reader_reference,writer_reference,key_version FROM backup_managed_streams WHERE venue_id=$1',[venueId])).rows[0];
  await plans.set(organisationId,'free');await authority.reconcile();await assert.rejects(write('downgrade'),denied);
  await assert.rejects(streams.configure(installationId,await revision(),input),/permission_denied/);
  await plans.set(organisationId,'paid');await catalogue.provision(installationId,location);const next=await streams.configure(installationId,await revision(),input);
- const refreshed=(await db.pool.query('SELECT reader_reference,writer_reference FROM backup_managed_streams WHERE venue_id=$1',[venueId])).rows[0];
- assert.equal(refreshed.reader_reference,initial.reader_reference);assert.notEqual(refreshed.writer_reference,initial.writer_reference);assert.equal(next.recoveryKey===first.recoveryKey,true,'reprovisioning must retain the recovery key');assert.ok(next.bucket.accessKeyId!==first.bucket.accessKeyId,'the consumer must receive a fresh writer');
+ const refreshed=(await db.pool.query('SELECT reader_reference,writer_reference,key_version FROM backup_managed_streams WHERE venue_id=$1',[venueId])).rows[0];
+ assert.equal(refreshed.reader_reference,initial.reader_reference);assert.notEqual(refreshed.writer_reference,initial.writer_reference);assert(!('recoveryKey' in first));assert(!('recoveryKey' in next));assert.equal(refreshed.key_version,initial.key_version);assert.ok(next.bucket.accessKeyId!==first.bucket.accessKeyId,'the consumer must receive a fresh writer');
  assert.equal((await authority.read(refreshed.reader_reference,location,first.bucket.prefix+'before')).toString(),'retained stream data');
  await assert.rejects(write('old-after-upgrade'),denied);
  const upgraded=new S3Client({endpoint:storage.endpoint,region:'local',credentials:{accessKeyId:next.bucket.accessKeyId,secretAccessKey:next.bucket.secretAccessKey},forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca:storage.ca})}});t.after(()=>upgraded.destroy());

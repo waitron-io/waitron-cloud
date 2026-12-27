@@ -1,3 +1,4 @@
+import {validStreamCredentials} from '@waitron-cloud/backups/managed-streams';
 import type {RecoveryCodeKeys} from '@waitron-cloud/backups/recovery-codes';
 import {ReplacementStore} from '@waitron-cloud/backups/replacement';
 import type {Context} from 'hono';
@@ -102,8 +103,8 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    const reader=captures.managedStreams?.reader;if(!reader)throw new AccountHttpError(503,'temporarily_unavailable');
    const credentials=await reader({reference:first.stream.readerReference,venueId:first.stream.venueId,location:first.stream.location,prefix:first.stream.prefix});
    const current=await read();
-   if(!('stream' in current)||!credentials||Object.keys(credentials).sort().join(',')!=='accessKeyId,secretAccessKey'||!credentials.accessKeyId||!credentials.secretAccessKey)throw new AccountHttpError(503,'temporarily_unavailable');
-   const recoveryKit='WAITRON-RECOVERY-KIT-2:'+Buffer.from(JSON.stringify({version:2,streamId:current.stream.streamId,bucket:{...current.stream.location,prefix:current.stream.prefix,...credentials},recoveryKey:current.stream.recoveryKey,pointerSignerPublicKey:current.stream.pointerSignerPublicKey})).toString('base64url');
+   if(!('stream' in current)||!validStreamCredentials(credentials))throw new AccountHttpError(503,'temporarily_unavailable');
+   const recoveryKit='WAITRON-RECOVERY-KIT-2:'+Buffer.from(JSON.stringify({version:2,streamId:current.stream.streamId,bucket:{...current.stream.location,prefix:current.stream.prefix,...credentials},pointerSignerPublicKey:current.stream.pointerSignerPublicKey})).toString('base64url');
    return machineJson({source:current.source,recoveryKit,operationExpiresAt:current.operationExpiresAt});
   }
   const grant=await captures.grant(first.location,{kind:'restore',bucket:first.location.bucket,scope:first.point.objectKey});

@@ -186,38 +186,70 @@ export class RestoreRole {
     if (scope.kind !== "restore" || !scopeValid(scope) || scope.bucket !== location.bucket)
       throw new Error("backup.storage_scope");
     const file = `arn:aws:s3:::${scope.bucket}/${scope.scope}`;
-    // Given no address, the library asks the region's own one, which Spain needs.
-    const client = new STSClient({
-      region: location.region,
-      credentials: this.#credentials,
-      maxAttempts: 1,
-      requestHandler: { httpsAgent: new Agent({ ca }) },
-    });
-    try {
-      const result = await client.send(
-        new AssumeRoleCommand({
-          RoleArn: this.#role,
-          RoleSessionName: "waitron-restore",
-          DurationSeconds: 900,
-          Policy: JSON.stringify({
-            Version: "2012-10-17",
-            Statement: [
-              { Effect: "Allow", Action: "s3:GetObject", Resource: file },
-              {
-                Effect: "Allow",
-                Action: "kms:Decrypt",
-                Resource: "*",
-                Condition: { StringEquals: { "kms:EncryptionContext:aws:s3:arn": file } },
-              },
-            ],
-          }),
-        }),
-        { abortSignal: AbortSignal.timeout(10000) },
-      );
-      return issued(result.Credentials, MAX_RESTORE_KEY_MS);
-    } finally {
-      client.destroy();
-    }
+    return assume(this.#role, this.#credentials, location.region, "waitron-restore", [
+      { Effect: "Allow", Action: "s3:GetObject", Resource: file },
+      {
+        Effect: "Allow",
+        Action: "kms:Decrypt",
+        Resource: "*",
+        Condition: { StringEquals: { "kms:EncryptionContext:aws:s3:arn": file } },
+      },
+    ], ca);
+  }
+}
+
+export class StreamRole {
+  readonly #role: string;
+  readonly #credentials: StorageSignIn;
+  readonly bucket: string;
+
+  constructor(role: string, credentials: StorageSignIn) {
+    const account = typeof role === "string" && /^arn:aws:iam::([0-9]{12}):role\/[a-zA-Z0-9-]{1,64}$/.exec(role);
+    if (!account) throw new Error("backup.storage_configuration");
+    this.#role = role;
+    this.#credentials = credentials;
+    this.bucket = "waitron-es-stream-" + account[1] + "-eu-south-2";
+  }
+
+  async grant(location: StorageLocation, venueId: string, access: "writer" | "pointer" | "recovery", ca?: string) {
+    validateLocation(location);
+    if (location.bucket !== this.bucket || location.region !== "eu-south-2" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(venueId) ||
+        !["writer", "pointer", "recovery"].includes(access)) throw new Error("backup.storage_scope");
+    const resource = "arn:aws:s3:::" + this.bucket;
+    const prefix = "streams/" + venueId + "/";
+    const actions = access === "writer" ? ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] : ["s3:GetObject"];
+    const statements = access === "pointer"
+      ? [{Effect: "Allow", Action: actions, Resource: resource + "/" + prefix + "current.json"}]
+      : [
+          {Effect: "Allow", Action: actions, Resource: resource + "/" + prefix + "*"},
+          {Effect: "Allow", Action: "s3:ListBucket", Resource: resource, Condition: {StringLike: {"s3:prefix": prefix + "*"}}},
+        ];
+    return assume(this.#role, this.#credentials, location.region, "waitron-stream-" + access, statements, ca);
+  }
+}
+
+async function assume(role: string, credentials: StorageSignIn, region: string, name: string, statements: object[], ca?: string) {
+  // Given no address, the library asks the region's own one, which Spain needs.
+  const client = new STSClient({
+    region,
+    credentials,
+    maxAttempts: 1,
+    requestHandler: { httpsAgent: new Agent({ ca }) },
+  });
+  try {
+    const result = await client.send(
+      new AssumeRoleCommand({
+        RoleArn: role,
+        RoleSessionName: name,
+        DurationSeconds: 900,
+        Policy: JSON.stringify({Version: "2012-10-17", Statement: statements}),
+      }),
+      { abortSignal: AbortSignal.timeout(10000) },
+    );
+    return issued(result.Credentials, MAX_RESTORE_KEY_MS);
+  } finally {
+    client.destroy();
   }
 }
 export class BackupObjects {

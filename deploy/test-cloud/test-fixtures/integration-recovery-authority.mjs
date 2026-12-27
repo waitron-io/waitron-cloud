@@ -29,7 +29,7 @@ export async function prepareIntegrationRecoveryAuthority(root) {
       const {mintBreakGlassKey} = await import('/waitron/apps/server/src/break-glass.ts');
       key = await mintBreakGlassKey(currentRecovery ? store : store.venue, sourceIdentity.nodeId);
     }
-    if (process.env.CLOUD_INTEGRATION_LARGE_EXIT === '1') {
+    if (process.env.CLOUD_INTEGRATION_LARGE_EXIT === '1' || process.env.CLOUD_TEST_STREAM === '1') {
       const {sealingPublicKey, masterKeyId} = require('@waitron/credentials');
       const {decodeMasterKeyCode} = require('@waitron/shared');
       const {writeBackupKeyOne} = await import('/waitron/apps/server/src/backup-key-record.ts');

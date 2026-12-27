@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync, createPrivateKey, createHash, randomUUID, randomInt, sign} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {request} from 'node:https';
-import {parseRecoveryKit} from '/waitron/packages/stream/src/kit.ts';
 
 const root = '/tmp/cloud-integration-continuous-target', origin = 'https://waitron.local:3000';
 let text = ''; for await (const part of process.stdin) {text += part; assert(text.length < 16384);}
@@ -49,7 +48,10 @@ if (input.phase === 'start') {
   assert.equal(info.source.sourceDigest, digest);
   const access = await target('read', digest);
   assert.deepEqual(access.source, info.source);
-  const kit = parseRecoveryKit(access.recoveryKit);
+  assert.match(access.recoveryKit, /^WAITRON-RECOVERY-KIT-2:[A-Za-z0-9_-]+$/);
+  const kit = JSON.parse(Buffer.from(access.recoveryKit.split(':')[1], 'base64url').toString());
+  assert.equal(kit.version, 2);
+  assert(!('recoveryKey' in kit));
   assert.equal(kit.streamId, input.selected.streamId);
   assert.equal(kit.bucket.prefix, 'streams/' + input.selected.venueId + '/');
   assert.equal(kit.bucket.bucket, 'venue-' + input.selected.venueId);

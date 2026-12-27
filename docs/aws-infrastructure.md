@@ -517,7 +517,7 @@ primary region alone does not establish regional recovery access.
 ## Keep venue storage encrypted and its retained versions recoverable
 
 Spain has separate stream and snapshot buckets in Spain, with matching cold-copy
-buckets in Paris. Global has no venue storage; its root must omit this module.
+buckets in Paris. Only snapshots have a replication rule. Global has no venue storage; its root must omit this module.
 Check the declarations locally:
 
 ```sh
@@ -533,8 +533,7 @@ country account and region. The handoff returns those names and key references.
 Streams retain customer-provided server-side encryption, called SSE-C. Both
 stream buckets explicitly unblock it through `blocked_encryption_types = ["NONE"]`,
 as required by the [pinned provider's encryption configuration](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.70.0/website/docs/r/s3_bucket_server_side_encryption_configuration.html.markdown).
-Their policies require no KMS upload header. AWS documents that [replication
-preserves SSE-C without extra SSE-C permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html).
+Their policies require no KMS upload header.
 No customer encryption key enters OpenTofu. The stream's bucket default is S3's
 AES256 encryption; callers still supply their customer key for stream requests.
 
@@ -543,16 +542,18 @@ without encryption headers, which use that default, and deny explicit other
 algorithms, keys or customer-key encryption. Bucket keys stay disabled so later
 permissions can restrict encryption contexts to object prefixes. Snapshot
 replication explicitly includes KMS-encrypted objects and names the Paris key.
-Both copy rules select only their own adapter prefix, use S3 Standard storage
-and leave delete-marker replication disabled.
+The rule copies only `snapshots/` to S3 Standard storage and leaves delete-marker
+replication disabled.
 
 All four buckets block public access, deny insecure connections and foreign
-accounts, retain versions and refuse ordinary OpenTofu bucket deletion. The only bucket
-age rule aborts incomplete multipart uploads after seven days. Completed and
-noncurrent versions have no expiration or storage-class transition. The existing
+accounts, retain versions and refuse ordinary OpenTofu bucket deletion. All four
+abort incomplete multipart uploads after seven days. The live copy changes
+frequently, so Spain’s stream bucket expires superseded or deleted versions
+under `streams/` after one day and clears empty delete markers. It keeps current
+files. The snapshot buckets have no age rule for completed files. The existing
 catalogue selects daily snapshots for 30 days, monthly snapshots for 12 calendar
 months and protects the last verified snapshot; bucket age alone cannot make
-that decision. So no bucket rule destroys an expired copy: the
+that decision. So no bucket rule destroys an expired snapshot: the
 [backup worker does, by name](authenticated-captures.md#delete-expired-copies-for-good), with
 [its own rights](#what-the-backup-worker-may-do-in-storage). These declarations enable neither Object Lock nor automatic
 venue deletion. D101 owns the exit policy; P1 must qualify worker wiring to the
@@ -631,7 +632,7 @@ Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
 an application user. The console's admin-only database reduction belongs to D112-S.
 
-S3's replication shell trusts only the source account's exact source buckets.
+S3's replication role trusts only the Spanish snapshot bucket in the named account.
 Its attached policy reads source metadata and versions, writes only the matching
 cold prefixes and explicitly denies source writes. KMS permissions name the
 source-decrypt and destination-encrypt keys, regional S3 services and snapshot
@@ -646,7 +647,8 @@ roles and runtime policies. Instantiate `scope-permissions` once per scope for
 recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
 runtime policies and eight roles in each country cell, plus two shared policies. Each country cell with
-storage also has a ninth role, for [restores](#what-the-account-server-may-do-in-storage), with a policy of its own.
+storage also has two roles with their own policies, one for
+[restores](#what-the-account-server-may-do-in-storage) and one for live copies.
 The policy tests check actions, resource references and encryption contexts for
 both sets. Global outputs an empty policy attachment map.
 
@@ -663,9 +665,16 @@ the matching application keys.
 P1 must mount the existing runtime contracts through authenticated integration:
 a KMS reference cannot replace the 64 hexadecimal characters expected in
 `CLOUD_BACKUP_MASTER_KEY`, and an email-key-ring reference cannot replace
-`CLOUD_EMAIL_KEYS` and `CLOUD_EMAIL_ACTIVE_KEY_ID`. The managed-stream credential
-handoff still lacks STS session-token fields; extend that contract before
-issuing temporary credentials rather than creating long-lived IAM access keys.
+`CLOUD_EMAIL_KEYS` and `CLOUD_EMAIL_ACTIVE_KEY_ID`. Leave `streamRole` out of `CLOUD_BACKUP_AUTHORITY` until the box
+can renew its session and the paid restart has passed. With that role alongside
+`restoreRole`, the server asks for 15 minutes under `streams/<venue id>/`.
+The writer can list, read, put and delete current objects. The observer reads
+only `current.json`. Recovery can list and read. The account server supplies
+these limits on each request. The role itself covers all venues in the stream
+bucket, so a compromised account server could omit those limits. Once you apply
+the roles, this risk exists even if you leave `streamRole` unset. A deletion can
+become permanent when the old version expires under the one-day rule. Paris
+receives no live copy.
 RDS manages its separate administrator secret; P7 must restore or reissue
 credentials during recovery instead of assuming that secret is replicated.
 
@@ -701,7 +710,7 @@ file here makes one.
 **Somebody who takes over the account server can read every restaurant's backups.** Its role reads every copy, and
 also the backup master key that opens them, because the server needs that key to start.
 
-These are the server's requests to Amazon, and the rights that its role, `waitron-es-<cell>-api`, has in the bucket in
+For snapshots, these are the server's requests to Amazon and the rights that its role, `waitron-es-<cell>-api`, has in the bucket in
 Spain. They are declared, checked only as mocked plans and against imitation storage on one computer, and in force
 nowhere.
 
@@ -715,9 +724,9 @@ nowhere.
 
 "Only if the name is free" is the condition `"Null": {"s3:if-none-match": "false"}` on the right
 ([Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)). The server
-always asks for this, in the box's link too. With the condition, a stolen server cannot put a new file over a good copy.
-It cannot hide or destroy a finished copy through storage either. Through the shared database it can still order the
-worker to destroy copies.
+always asks for this, in the box's link too. With the condition, a stolen server cannot overwrite a finished snapshot.
+It cannot hide or destroy a finished snapshot through storage either. Through the shared database it can still order the
+worker to destroy copies. The stream role can overwrite or delete current live files.
 
 **For a restore** the server takes on a second role, `waitron-es-<cell>-restore`, for 15 minutes, with a rule that names
 one file, and gives the box that key. The role reads finished copies and nothing else, and only that cell's `api` role
@@ -725,7 +734,7 @@ may take it. If the `api` role is ever deleted and made again, apply the set-up 
 [Amazon does not recognise the new one](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html).
 Put the restore role's full name in [`CLOUD_BACKUP_AUTHORITY`](authenticated-captures.md#enable-the-local-adapter).
 
-**To stop a thief, take the rights off both roles.** Stopping the server is not enough. The cluster gives it a sign-in
+**To stop a thief, remove permissions from all three roles**, `api`, `restore` and `stream`. Stopping the server is not enough. The cluster gives it a sign-in
 file that lasts [24 hours by default](https://github.com/aws/amazon-eks-pod-identity-webhook). Whoever copied the file can
 go on for about 26 hours: until it ends, then an hour for each role (read, not tried). Amazon's "Revoke active sessions" is
 not enough either: it [does not touch](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html)
@@ -983,8 +992,8 @@ when that threshold is exceeded. This is no cost estimate or spending stop.
 Named alarms observe database free space below 1 GiB, at least 80 database
 connections, failed EKS nodes and failed S3 replication operations. They send only
 to that topic, take no repair action and leave missing metrics unknown. One bad minute
-raises the two copy alarms, because a failed copy may show only once; the others need
-two. Review those engineering thresholds against measured capacity before deployment.
+raises the snapshot replication alarm because a failed copy may show only once. The
+other alarms need two. Review those engineering thresholds against measured capacity before deployment.
 
 [Failed replication metrics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/repl-metrics.html)
 belong to the source region and identify the exact source bucket, destination and

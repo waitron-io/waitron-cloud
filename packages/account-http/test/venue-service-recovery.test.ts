@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {BillingStore,createLeaseIssuer,type BillingLevel} from '@waitron-cloud/registration';
+import {RemoteAccessStore} from '../../remote-access/src/placement.ts';
 import {database} from './fixtures.ts';
 import {recoveryFixture,machineTarget,origin} from '../../backups/test/fixtures/recovery-v2.ts';
 import {ManagedStreams,type ManagedStreamAuthority} from '../../backups/src/managed-streams.ts';
@@ -17,7 +18,7 @@ before(async()=>{template=await createVenueServiceTemplate();});
 after(async()=>{await template?.close();});
 
 type Source='snapshot'|'continuous';
-async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='connected'){
+async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='connected',temporary?:{sessionToken:string;expiresAt:string},change?:"remote"|"hosted"){
  const db=await database(template.name);
  try{
   const f=await recoveryFixture(db),venueId=f.installed.venueId;
@@ -34,16 +35,37 @@ async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='co
   const pointerKey=generateKeyPairSync('ed25519'),sourceNodeId=randomUUID();
   const pointer={streamId:venueId,term:2,nodeId:sourceNodeId,generation:`gen-2-${sourceNodeId}-20261029T090000Z`,writtenAt:'2026-10-29T09:00:00.000Z'};
   const message=`{"pointer":{"generation":"${pointer.generation}","nodeId":"${pointer.nodeId}","streamId":"${pointer.streamId}","term":2,"writtenAt":"${pointer.writtenAt}"},"purpose":"waitron.stream.pointer.v1"}`;
+  let issues=0;
   const authority:ManagedStreamAuthority={
-   async provision(){return {writerReference:'writer-one',readerReference:'reader-one',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-writer-secret'}};},
+   async provision(){issues++;return {writerReference:'writer-one',readerReference:'reader-one',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-writer-secret'}};},
    async read(){return Buffer.from(JSON.stringify({body:pointer,signature:sign(null,Buffer.from(message),pointerKey.privateKey).toString('base64')}));},
-   async reader(input){assert.deepEqual(input,{reference:'reader-one',venueId,location,prefix:`streams/${venueId}/`});calls.reader++;await wait?.();return {accessKeyId:'synthetic-reader',secretAccessKey:'synthetic-reader-secret'};},
+   async reader(input){assert.deepEqual(input,{reference:'reader-one',venueId,location,prefix:`streams/${venueId}/`});calls.reader++;await wait?.();return {accessKeyId:'synthetic-reader',secretAccessKey:'synthetic-reader-secret',...temporary};},
   };
   if(source==='continuous'){
    const streams=new ManagedStreams(db.pool,f.vault,authority,'test-venue-levels');
    const revision=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.installed.installationId])).rows[0].configuration_revision);
-   const configured=await streams.configure(f.installed.installationId,revision,{sourceNodeId,pointerSignerPublicKey:pointerKey.publicKey.export({type:'spki',format:'der'}).toString('base64')});
+   const input={sourceNodeId,pointerSignerPublicKey:pointerKey.publicKey.export({type:'spki',format:'der'}).toString('base64')};
+   const configure=(at:number)=>streams.configure(f.installed.installationId,at,input);
+   const configured=await configure(revision);
    await streams.observe(f.installed.installationId,configured.configurationRevision);
+   if(change){
+    if(change==='hosted')await level('hosted');
+    else{
+     const store=new RemoteAccessStore(db.pool,'test-venue-levels'),cellId=randomUUID();
+     await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'test',suffix:'remote-boundary.example.test',subnet:83,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.example.test:51820'});
+     await store.provision(f.installed.installationId,cellId,randomBytes(32).toString('base64'));
+    }
+    const current=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.installed.installationId])).rows[0].configuration_revision);
+    assert(current>configured.configurationRevision);
+    await assert.rejects(configure(revision),/backup.conflict/);
+    await assert.rejects(configure(configured.configurationRevision),/backup.conflict/);
+    await assert.rejects(streams.configure(f.installed.installationId,current,{...input,sourceNodeId:randomUUID()}),/backup.conflict/);
+    assert.equal(issues,1);
+    const fresh=await configure(current);
+    assert.equal(fresh.configurationRevision,current+1);
+    assert.deepEqual(await configure(current),fresh);
+    assert.equal((await streams.observe(f.installed.installationId,fresh.configurationRevision)).recoverableAt,pointer.writtenAt);
+   }
   }
   const target=machineTarget(),version=source==='snapshot'?2:1,digest=source==='snapshot'?f.point.digest:streamRecoveryDigest(pointer.generation);
   const requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'test-venue-levels');
@@ -66,7 +88,7 @@ async function fixture(source:Source,asTrial=false,initialLevel:BillingLevel='co
    }
    return before;
   }
-  return {...f,db,billing,scope,today,source,sourceNodeId,venueId,location,target,version,digest,requests,recovery,calls,level,proof,read,state,stateAfterRead,block(hook:()=>Promise<void>){wait=hook;},close:()=>db.close()};
+  return {...f,app,bindings,db,billing,scope,today,source,sourceNodeId,venueId,location,target,version,digest,requests,recovery,calls,level,proof,read,state,stateAfterRead,block(hook:()=>Promise<void>){wait=hook;},close:()=>db.close()};
  }catch(error){await db.close();throw error;}
 }
 
@@ -137,5 +159,32 @@ for(const source of ['snapshot','continuous'] as const)test(`venue ${source} rec
   assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:'proof_required'});
   assert.deepEqual(f.calls,{grant:source==='snapshot'?1:0,reader:source==='continuous'?1:0});
   assert.deepEqual(await f.state(),f.stateAfterRead(before));
+ }finally{await f.close();}
+});
+
+test('continuous recovery includes temporary reader credentials and refuses expired ones',async()=>{
+ const temporary={sessionToken:'reader-only',expiresAt:new Date(Date.now()+900000).toISOString()};
+ const f=await fixture('continuous',false,'connected',temporary);
+ try{
+  const response=await f.read();
+  assert.equal(response.status,200);
+  const {recoveryKit}=await response.json();
+  const kit=JSON.parse(Buffer.from(recoveryKit.slice('WAITRON-RECOVERY-KIT-2:'.length),'base64url').toString());
+  assert.equal(kit.bucket.sessionToken,temporary.sessionToken);
+  assert.equal(kit.bucket.expiresAt,temporary.expiresAt);
+  temporary.expiresAt=new Date(Date.now()+3600000).toISOString();
+  assert.equal((await f.read()).status,503);
+  temporary.expiresAt=new Date(0).toISOString();
+  assert.equal((await f.read()).status,503);
+ }finally{await f.close();}
+});
+
+for(const change of ['remote','hosted'] as const)test('live copy refresh after '+change+' keeps catalogue and recovery available',async()=>{
+ const f=await fixture('continuous',false,'connected',undefined,change);
+ try{
+  const response=await f.app.request(origin+'/api/account/backups/list',{method:'POST',headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken},body:JSON.stringify({venueId:f.venueId})},f.bindings);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).continuousRecovery.sourceNodeId,f.sourceNodeId);
+  assert.equal((await f.read()).status,200);
  }finally{await f.close();}
 });

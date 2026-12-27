@@ -9,7 +9,7 @@ data "aws_region" "backup" { provider = aws.backup }
 locals {
   trail_arn              = "arn:aws:cloudtrail:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:trail/waitron-${var.scope}-audit"
   operational_log_arns   = [for name in sort(concat(["/aws/rds/instance/waitron-${var.scope}/postgresql", "/waitron/${var.scope}/vpc-flow"], [for cell in var.observability_cells : "/aws/eks/${cell}/cluster"], [for cell in var.observability_cells : "/aws/containerinsights/${cell}/performance"])) : "arn:aws:logs:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:log-group:${name}"]
-  operational_alarm_arns = [for name in sort(concat(["database-connections", "database-storage"], [for cell in var.observability_cells : "nodes-${cell}"], var.scope == "es" ? ["replication-snapshot", "replication-stream"] : [])) : "arn:aws:cloudwatch:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:alarm:waitron-${var.scope}-${name}"]
+  operational_alarm_arns = [for name in sort(concat(["database-connections", "database-storage"], [for cell in var.observability_cells : "nodes-${cell}"], var.scope == "es" ? ["replication-snapshot"] : [])) : "arn:aws:cloudwatch:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:alarm:waitron-${var.scope}-${name}"]
   purposes               = toset(["storage", "database", "secrets", "logs"])
   secret_names           = var.scope == "global" ? toset([]) : toset(["backup-master-key", "email-key-ring", "gateway-signing", "wireguard", "installation-signing"])
 }
@@ -92,7 +92,7 @@ resource "aws_iam_role" "replication" {
       Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "s3.amazonaws.com" }
       Condition = {
         StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.primary.account_id }
-        ArnEquals    = { "aws:SourceArn" = [for kind in ["stream", "snapshot"] : "arn:aws:s3:::waitron-${var.scope}-${kind}-${data.aws_caller_identity.primary.account_id}-${var.region_pair.primary}"] }
+        ArnEquals    = { "aws:SourceArn" = [for kind in ["snapshot"] : "arn:aws:s3:::waitron-${var.scope}-${kind}-${data.aws_caller_identity.primary.account_id}-${var.region_pair.primary}"] }
       }
     }]
   })

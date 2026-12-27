@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes} from 'node:crypto';
+import {BackupObjects} from '../src/storage.ts';
 import {captureRuntime} from '../src/capture-config.ts';
 import {amazon as imitationAmazon,arn,storageKey,withAwsSettings} from './fixtures/amazon.ts';
 test('capture configuration is opt-in and refuses partial settings',()=>{
@@ -77,5 +78,45 @@ test('one sign-in serves the start, every storage place and every restore',async
    }finally{runtime.close();}
   });
   assert.deepEqual(fake.asked.map(({action,role})=>`${action} ${role}`),['AssumeRoleWithWebIdentity api','AssumeRole restore','AssumeRole restore']);
+ }finally{await fake.close();}
+});
+
+test('only an explicitly configured stream role grants temporary writer and recovery credentials',async t=>{
+ const fake=await imitationAmazon(),streamRole=arn('waitron-es-a-stream');
+ const env={...amazon,...key,CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_CA_FILE:fake.caFile};
+ const open=(authority:object)=>captureRuntime({...env,CLOUD_BACKUP_AUTHORITY:JSON.stringify(authority)})!;
+ try{
+  const off=open({restoreRole});
+  assert.equal(off.options.managedStreams,undefined);
+  off.close();
+  fake.keys.set('operator',{role:'api',ends:Infinity});
+  fake.roles.set('waitron-es-a-stream',{trust:{principal:arn('api')},rights:[]});
+  const runtime=open({restoreRole,streamRole});
+  try{
+   const streams=runtime.options.managedStreams!;
+   const venueId='11111111-2222-3333-4444-555555555555',prefix='streams/'+venueId+'/';
+   const location={endpoint:amazon.CLOUD_BACKUP_ENDPOINT,region:'eu-south-2',bucket:'waitron-es-stream-333333333333-eu-south-2'};
+   await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},async()=>{
+    const writer=await streams.provision({venueId,location,prefix});
+    assert.equal(writer.writerCredentials.sessionToken,'t');
+    const read=streams.reader!;
+    const reader=await read({venueId,location,prefix,reference:writer.readerReference});
+    assert.equal(reader.sessionToken,'t');
+    assert.notEqual(writer.writerCredentials.accessKeyId,reader.accessKeyId);
+    await assert.rejects(streams.provision({venueId,location:{...location,endpoint:'https://other.invalid'},prefix}),/storage_scope/);
+    await assert.rejects(read({venueId,location,prefix:'streams/',reference:writer.readerReference}),/storage_scope/);
+    await assert.rejects(streams.read(writer.readerReference,location,prefix+'base'),/storage_scope/);
+    t.mock.method(BackupObjects.prototype,'read',async()=>Buffer.from('pointer'));
+    await streams.read(writer.readerReference,location,prefix+'current.json');
+    const policies=fake.asked.map(request=>JSON.parse(request.policy!).Statement);
+    assert.deepEqual(policies.map(policy=>policy.flatMap((rule:{Action:string|string[]})=>rule.Action)),[
+     ['s3:GetObject','s3:PutObject','s3:DeleteObject','s3:ListBucket'],
+     ['s3:GetObject','s3:ListBucket'],
+     ['s3:GetObject'],
+    ]);
+    assert.equal(policies[2][0].Resource,'arn:aws:s3:::'+location.bucket+'/'+prefix+'current.json');
+    await streams.provision({venueId,location:{...location,endpoint:location.endpoint+'/'},prefix});
+   });
+  }finally{runtime.close();}
  }finally{await fake.close();}
 });

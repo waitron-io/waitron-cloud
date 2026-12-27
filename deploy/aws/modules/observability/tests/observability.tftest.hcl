@@ -48,9 +48,6 @@ variables {
   kms_key_arn = "arn:aws:kms:eu-south-2:333333333333:key/11111111-1111-1111-1111-111111111111"
   resources = {
     vpc_id = "vpc-00000000000000001", database_identifier = "waitron-es", cell_names = ["waitron-es-01"], replication = {
-      stream = {
-        source_bucket = "waitron-es-stream-333333333333-eu-south-2", destination_bucket = "waitron-es-stream-333333333333-eu-west-3", rule_id = "cold"
-      },
       snapshot = {
         source_bucket = "waitron-es-snapshot-333333333333-eu-south-2", destination_bucket = "waitron-es-snapshot-333333333333-eu-west-3", rule_id = "cold"
       }
@@ -239,15 +236,15 @@ run "regional_alarm_metrics" {
     error_message = "Node health alarm consumes the explicit Container Insights metric for this cell"
   }
   assert {
-    condition = try(alltrue([for k in ["stream", "snapshot"] : aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].namespace == "AWS/S3" && aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].metric_name == "OperationsFailedReplication" && aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].dimensions == tomap({
+    condition = try(alltrue([for k in ["snapshot"] : aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].namespace == "AWS/S3" && aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].metric_name == "OperationsFailedReplication" && aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].dimensions == tomap({
       SourceBucket = "waitron-es-${k}-333333333333-eu-south-2", DestinationBucket = "waitron-es-${k}-333333333333-eu-west-3", RuleId = "cold"
       })
     && aws_cloudwatch_metric_alarm.infrastructure["replication-${k}"].statistic == "Sum"]), false)
     error_message = "Replication failure alarms use source-region metrics and the exact source destination and rule"
   }
   assert {
-    condition     = try(length(aws_cloudwatch_metric_alarm.infrastructure) == 5 && alltrue([for k, a in aws_cloudwatch_metric_alarm.infrastructure : a.alarm_name == "waitron-es-${k}" && a.actions_enabled && toset(a.alarm_actions) == toset([aws_sns_topic.operator.arn]) && length(a.ok_actions) == 0 && length(a.insufficient_data_actions) == 0 && a.treat_missing_data == "missing" && a.period == 60 && a.evaluation_periods == (startswith(k, "replication-") ? 1 : 2)]), false)
-    error_message = "Only the five named alarms emit operator signals, one bad minute is enough for a failed copy to Paris, and missing metrics remain unknown"
+    condition     = try(length(aws_cloudwatch_metric_alarm.infrastructure) == 4 && alltrue([for k, a in aws_cloudwatch_metric_alarm.infrastructure : a.alarm_name == "waitron-es-${k}" && a.actions_enabled && toset(a.alarm_actions) == toset([aws_sns_topic.operator.arn]) && length(a.ok_actions) == 0 && length(a.insufficient_data_actions) == 0 && a.treat_missing_data == "missing" && a.period == 60 && a.evaluation_periods == (startswith(k, "replication-") ? 1 : 2)]), false)
+    error_message = "Only the four named alarms emit operator signals, one bad minute is enough for a failed copy to Paris, and missing metrics remain unknown"
   }
 }
 run "reference_only_handoff" {
@@ -351,7 +348,7 @@ run "rejects_foreign_cell" {
   command = plan
   variables {
     resources = {
-      vpc_id = "vpc-00000000000000001", database_identifier = "waitron-es", cell_names = ["waitron-global-01"], replication = { stream = { source_bucket = "waitron-es-stream-333333333333-eu-south-2", destination_bucket = "waitron-es-stream-333333333333-eu-west-3", rule_id = "cold" }, snapshot = { source_bucket = "waitron-es-snapshot-333333333333-eu-south-2", destination_bucket = "waitron-es-snapshot-333333333333-eu-west-3", rule_id = "cold" } }
+      vpc_id = "vpc-00000000000000001", database_identifier = "waitron-es", cell_names = ["waitron-global-01"], replication = { snapshot = { source_bucket = "waitron-es-snapshot-333333333333-eu-south-2", destination_bucket = "waitron-es-snapshot-333333333333-eu-west-3", rule_id = "cold" } }
     }
   }
   expect_failures = [var.resources]
@@ -360,7 +357,7 @@ run "rejects_foreign_database" {
   command = plan
   variables {
     resources = {
-      vpc_id = "vpc-00000000000000001", database_identifier = "waitron-global", cell_names = ["waitron-es-01"], replication = { stream = { source_bucket = "waitron-es-stream-333333333333-eu-south-2", destination_bucket = "waitron-es-stream-333333333333-eu-west-3", rule_id = "cold" }, snapshot = { source_bucket = "waitron-es-snapshot-333333333333-eu-south-2", destination_bucket = "waitron-es-snapshot-333333333333-eu-west-3", rule_id = "cold" } }
+      vpc_id = "vpc-00000000000000001", database_identifier = "waitron-global", cell_names = ["waitron-es-01"], replication = { snapshot = { source_bucket = "waitron-es-snapshot-333333333333-eu-south-2", destination_bucket = "waitron-es-snapshot-333333333333-eu-west-3", rule_id = "cold" } }
     }
   }
   expect_failures = [var.resources]
@@ -370,9 +367,6 @@ run "rejects_unbound_replication" {
   variables {
     resources = {
       vpc_id = "vpc-00000000000000001", database_identifier = "waitron-es", cell_names = ["waitron-es-01"], replication = {
-        stream = {
-          source_bucket = "foreign", destination_bucket = "foreign", rule_id = "cold"
-        },
         snapshot = {
           source_bucket = "foreign", destination_bucket = "foreign", rule_id = "cold"
         }
@@ -453,7 +447,7 @@ run "scoped_log_key_service_permissions" {
     error_message = "Budget service key delivery requires this account and exact budget ARN"
   }
   assert {
-    condition     = try(jsondecode(aws_kms_key.primary["logs"].policy).Statement[6] == { Sid = "AlarmSignals", Effect = "Allow", Principal = { Service = "cloudwatch.amazonaws.com" }, Action = ["kms:GenerateDataKey*", "kms:Decrypt"], Resource = "*", Condition = { StringEquals = { "aws:SourceAccount" = "333333333333" }, ArnEquals = { "aws:SourceArn" = ["arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-connections", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-storage", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-nodes-waitron-es-01", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-snapshot", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-stream"] } } }, false)
+    condition     = try(jsondecode(aws_kms_key.primary["logs"].policy).Statement[6] == { Sid = "AlarmSignals", Effect = "Allow", Principal = { Service = "cloudwatch.amazonaws.com" }, Action = ["kms:GenerateDataKey*", "kms:Decrypt"], Resource = "*", Condition = { StringEquals = { "aws:SourceAccount" = "333333333333" }, ArnEquals = { "aws:SourceArn" = ["arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-connections", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-database-storage", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-nodes-waitron-es-01", "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:waitron-es-replication-snapshot"] } } }, false)
     error_message = "Alarm key delivery requires only the named regional infrastructure alarms"
   }
   assert {

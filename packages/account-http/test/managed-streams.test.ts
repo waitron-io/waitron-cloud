@@ -44,7 +44,7 @@ beforeEach(async()=>{
 test("signed configuration is exact, retryable and returns only Waitron writer material",async()=>{
  const revision=Number((await db.pool.query("SELECT configuration_revision FROM installations WHERE id=$1",[installationId])).rows[0].configuration_revision),desired=configuration(revision),operationId=randomUUID();
  const first=await request("backup-stream-configure",proof("backup-stream-configure",desired,operationId));assert.equal(first.status,200,await first.clone().text());assert.equal(first.headers.get("cache-control"),"no-store");const result=await first.json();
- assert.equal(result.configurationRevision,revision+1);assert.equal(result.bucket.accessKeyId,`write-${venueId}`);assert.match(result.recoveryKey,/^[A-Za-z0-9_-]{43}$/);for(const hidden of ["writerReference","readerReference",`writer:${venueId}`,`reader:${venueId}`])assert(!JSON.stringify(result).includes(hidden));
+ assert.equal(result.configurationRevision,revision+1);assert.equal(result.bucket.accessKeyId,`write-${venueId}`);assert.equal("recoveryKey" in result,false);for(const hidden of ["writerReference","readerReference",`writer:${venueId}`,`reader:${venueId}`])assert(!JSON.stringify(result).includes(hidden));
  assert.deepEqual(await(await request("backup-stream-configure",proof("backup-stream-configure",desired,operationId))).json(),result);
  assert.equal((await request("backup-stream-configure",proof("backup-stream-configure",{...desired,sourceNodeId:randomUUID()},operationId))).status,409);
  assert.equal((await request("backup-stream-configure",proof("backup-stream-configure",{...desired,extra:true}))).status,400);
