@@ -100,7 +100,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  child.stderr?.resume();
  child.once('exit',(code,signal)=>{
   children.delete(child);
-  if(!child.killed&&!draining.has(child))console.error(`gateway.proxy_exit code=${code} signal=${signal}`);
+  if(!child.killed&&(!draining.has(child)||signal==='SIGKILL'))console.error(`gateway.proxy_exit code=${code} signal=${signal}`);
  });
  await new Promise<void>((resolve,reject)=>{child.once('error',reject);const timer=setTimeout(resolve,200);child.once('exit',()=>{clearTimeout(timer);reject(new Error('gateway_start_failed'));});});
  current=child;lastRoutes=fingerprint;

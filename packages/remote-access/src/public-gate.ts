@@ -463,7 +463,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     const length=req.headers['content-length'];
     const badBody=req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0);
     if(busyFor){
-     if(!order?.send&&!badMethod&&!badBody&&lane.buckets.has(source))options.warn?.(route,order?'ordering':'menus');
+     if(!order?.send&&req.method==='GET'&&!badMethod&&!badBody&&lane.buckets.has(source))options.warn?.(route,order?'ordering':'menus');
      refuse(429,Math.ceil(busyFor/1000));return;
     }
     if(badMethod){refuse(405);return;}

@@ -71,10 +71,15 @@ test('the gateway reports an unexpected proxy death once and stays quiet on repl
  assert.deepEqual(second.args.slice(-2),['-sf',String(first.pid)]);
  process.kill(first.pid,'SIGTERM');
  await waitFor(async()=>assert.throws(()=>process.kill(first.pid,0),/ESRCH/));
+ await writeFile(join(certificates,'venue.pem'),'next public certificate');
+ const third=await waitFor(async()=>{const cs=await f.children();assert.equal(cs.length,3,f.output());return cs[2]!;});
+ assert.deepEqual(third.args.slice(-2),['-sf',String(second.pid)]);
  process.kill(second.pid,'SIGKILL');
- await waitFor(async()=>assert.equal((await f.children()).length,3,f.output()));
+ await waitFor(async()=>assert.throws(()=>process.kill(second.pid,0),/ESRCH/));
+ process.kill(third.pid,'SIGKILL');
+ await waitFor(async()=>assert.equal((await f.children()).length,4,f.output()));
  gateway.kill('SIGTERM');await waitFor(async()=>assert.equal(gateway.exitCode,0,f.output()));
- assert.deepEqual(f.output().split('\n').filter(line=>line.includes('gateway.proxy_exit')),['gateway.proxy_exit code=null signal=SIGKILL']);
+ assert.deepEqual(f.output().split('\n').filter(line=>line.includes('gateway.proxy_exit')),Array(2).fill('gateway.proxy_exit code=null signal=SIGKILL'));
 });
 
 test('a mistyped staff switch stops the gateway before starting a proxy',async t=>{

@@ -1415,6 +1415,15 @@ test('box replies that are not usable become Cloud’s own refusals',async t=>{
  }
 });
 
+test('a full menu address table does not report a single guest address reaching its rate',async t=>{
+ const warnings:string[]=[];
+ const f=await fixture(undefined,{warn:(_,limit)=>warnings.push(limit),respond:(_req,res)=>res.end()});
+ t.after(()=>f.close());
+ for(let i=0;i<4096;i++)assert.equal((await f.send(menuPath,{'x-waitron-client-ip':'2001:db8:'+i.toString(16)+'::1'},'POST')).status,405);
+ assert.equal((await f.send(menuPath)).status,429);
+ assert.deepEqual(warnings,[]);
+});
+
 test('ordering has its own allowance of 1,200 requests a minute for one address',async t=>{
  const warnings:string[]=[];
  const f=await fixture(undefined,{warn:(_,limit)=>warnings.push(limit),respond:(_req,res)=>res.writeHead(200,pageCache).end('ok')});
@@ -1430,6 +1439,8 @@ test('ordering has its own allowance of 1,200 requests a minute for one address'
  assert.equal((await f.send(menuPath)).status,200);
  f.advance(40_000);
  for(let attempt=2;attempt<=1200;attempt++)assert.equal((await f.send(menuPath)).status,200);
+ assert.equal((await f.send(menuPath,{},'HEAD')).status,429);
+ assert.deepEqual(warnings,['ordering']);
  assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(orderLive)).status,200);

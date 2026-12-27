@@ -142,7 +142,8 @@ It also refused the 61st collection price check in a minute from one address and
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. One address can tie up available collection times with unpaid orders. Several can use up the box’s collection price checks. No production trial yet.
 The [two-proxy check](../packages/remote-access/test/fixtures/one-address-haproxy.ts) fills two places locally and checks the guest retry card and order retries.
 The [operator check](../packages/account-http/test/limit-notices.test.ts) checks the first refusal per gateway and UTC day for each of five limits, including [four request rates](superpowers/plans/2026-12-27-d792-warnings.md).
-The unmetered gateway logs unexpected proxy exits with the exit code and signal.
+The unmetered gateway logs exit codes and signals outside planned stops and replacements. During replacement it still reports a proxy killed by SIGKILL.
+Keep the warnings working when outside staff access is enabled. Today only the guest-only gateway sends them.
 [Protection for tills, memory under full load, early warning, connection limits, address tables and the 240 sends per minute](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
