@@ -33,7 +33,7 @@ import { chooseLocale, translations, type Copy, type Locale } from './locale.ts'
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
-import { focusRedLine } from './page-parts.ts';
+import { focusControl, focusRedLine } from './page-parts.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -1220,6 +1220,8 @@ export class PortalApp {
     const proved = await this.actionProof.verify(method);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
+    if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
+      await focusControl(this.root, '.action-proof wt-input[name=actionProofCode]');
     await this.#continuePasskeyAdd(add, proved);
   }
   async proveWithPasskey(): Promise<boolean> {

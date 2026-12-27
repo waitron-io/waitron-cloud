@@ -395,12 +395,13 @@ test('the identity check on other pages also says what became of the passkey', a
 });
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check on other pages says only at the box that a code was refused`, async () => {
-  const {page, c} = await open({locale, fresh: null, factors: [no(403, 'proof_required'), 'lost']});
+  const {page, c, focused} = await open({locale, fresh: null, factors: [no(403, 'proof_required'), 'lost']});
   await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
   const panel = page.locator('.action-proof'), field = panel.locator('wt-input[name=actionProofCode]'), wrong = field.getByText(c.connectCodeWrong, {exact: true});
   const once = async (words: string) => assert.deepEqual([await field.getByText(words, {exact: true}).count(), await panel.getByText(words, {exact: true}).count(), await panel.getByRole('alert').count()], [1, 1, 0]);
   await field.locator('input').fill('12'); await field.locator('input').press('Enter'); await field.getByText(c.factorCodeInvalid, {exact: true}).waitFor(); await once(c.factorCodeInvalid);
   await field.locator('input').fill('123456'); await field.locator('input').press('Enter'); await wrong.waitFor(); await once(c.connectCodeWrong);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'actionProofCode'); assert.equal(await focused(), 'actionProofCode', 'the keyboard goes back to the box');
   await field.locator('input').fill('654321'); await wrong.waitFor({state: 'detached'});
   await field.locator('input').press('Enter');
   await panel.locator('.form-message').filter({hasText: c.actionProofUnavailable}).waitFor();
@@ -408,10 +409,10 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check 
   await page.close();
 });
 
-for (const locale of ['en', 'es'] as const) test(`${locale}: an identity check that finds the session over says so in red, and the page goes to Sign in`, async () => {
+for (const locale of ['en', 'es'] as const) test(`${locale}: an identity check or an order that finds the session over says so in red, and the page goes to Sign in`, async () => {
   const words = locale === 'en' ? 'Your session has ended.' : 'Tu sesión ha terminado.';
-  for (const windowed of [false, true]) {
-    const {page, c, cloud, ask, del, dialog, sent} = await open({locale, fresh: null, methods: ['passkey']});
+  for (const from of ['panel', 'window', 'order'] as const) {
+    const windowed = from !== 'panel', {page, c, cloud, ask, del, dialog, sent} = await open({locale, fresh: from === 'order' ? late : null, methods: ['passkey'], orders: [no(401, 'session_expired')]});
     let release!: () => void; const ended = new Promise<void>(resolve => {release = resolve;});
     if (windowed) await ask(1); else await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
     const place = windowed ? dialog : page.locator('.action-proof');
@@ -421,7 +422,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: an identity check t
     await place.locator('.form-message').getByText(words, {exact: true}).waitFor();
     release();
     await page.waitForURL('**/login');
-    assert.deepEqual([await dialog.count(), sent()], [0, []]);
+    assert.deepEqual([await dialog.count(), sent()], [0, from === 'order' ? [[id(1)]] : []]);
     await page.close();
   }
 });

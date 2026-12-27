@@ -154,6 +154,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await code.fill('123');
   await confirm.click();
   await page.locator('.action-proof wt-input[name=actionProofCode]').getByText(c.factorCodeInvalid,{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
   assert.equal(exportsStarted,0);
   await verified.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
   await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
