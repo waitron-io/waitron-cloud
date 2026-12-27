@@ -166,12 +166,16 @@ test('staff connections are shared by '+(front?'IPv6 /64 behind the front':meter
   socket.once('secureConnect',()=>resolve(true));
   socket.once('error',()=>resolve(false));
  });
- for(let i=0;i<12;i++)assert.equal(await accepted(2,i),true);
- assert.equal(await accepted(2,12),false,'a thirteenth connection must not reach the venue');
- assert.equal(await accepted(2,13,second.staffHostname),true,'another venue has its own allowance');
+ for(let i=0;i<64;i++)assert.equal(await accepted(2,i),true);
+ assert.equal(await accepted(2,64),false,'the 65th connection must not reach the venue');
+ assert.equal(await accepted(2,65,second.staffHostname),true,'another venue has its own allowance');
  assert.equal(await accepted(3,0),true);
+ if(metered){
+  for(let i=1;i<16;i++)assert.equal(await accepted(3,i),true);
+  assert.equal(await accepted(4,0),false,'both traffic groups share the venue limit');
+ }
  if(!front&&!metered){
-  for(let i=1;i<12;i++)assert.equal(await accepted(3,i),true);
+  for(let i=1;i<8;i++)assert.equal(await accepted(3,i),true);
   for(let i=0;i<8;i++)assert.equal(await accepted(4,i),true);
   const last=sockets.at(-1)!;
   const started=Date.now();
@@ -184,7 +188,7 @@ test('staff connections are shared by '+(front?'IPv6 /64 behind the front':meter
   last.destroy();
   assert.equal(await next,true,'a free place admits the waiting connection');
  }
- assert.ok(sockets.slice(0,12).every(socket=>!socket.destroyed));
+ assert.ok(sockets.slice(0,64).every(socket=>!socket.destroyed));
 });
 
 test('the proxy closes incomplete openings and idle sessions while a longer transfer finishes',{timeout:90000},async t=>{

@@ -140,7 +140,7 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. One address can tie up available collection times with unpaid orders. Several can use up the box’s collection price checks. No production trial yet.
-[Dashboard limits, protection for tills, memory under full load, busy replies and operator warnings](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
+[Protection for tills, memory under full load, busy replies and operator warnings](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
@@ -174,11 +174,17 @@ until release qualification. Recheck active migration reservations before new da
 Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
 forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
 Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
-downloads through the paired gateway. Each outside address shares 12 staff connections per venue
-(an IPv6 network shares them across its /64). A thirteenth connection from that address is refused
-immediately. Three addresses can fill all 32 places. In the local unmetered proxy test,
-a caller still within its own allowance got a place when one opened after 1.5 seconds.
-When none opened, the proxy closed the connection after about three seconds.
+downloads through the paired gateway. Finish the [D792 till and memory checks](superpowers/plans/2026-12-27-d792-office-limits.md)
+before switching staff access on. In a local proxy trial with four restaurants holding 80 staff
+connections each, 20 of 400 guests waited over a second. A reload briefly let one restaurant
+reach 158 connections across two proxy processes. If an office loses Wi-Fi, silent connections
+can count against its allowance for a minute.
+
+The [proxy test](../packages/remote-access/test/fixtures/one-address-haproxy.ts)
+checks that one address can open 64 staff connections to one venue and the gateway refuses
+the 65th. An IPv6 network shares that allowance across its /64. Each venue has 80 places per proxy process,
+so two addresses can fill them. In the unmetered test, a caller within its own allowance
+waits for a free place. The proxy closes the connection after about three seconds if none opens.
 
 ## Public customer menus (D643)
 

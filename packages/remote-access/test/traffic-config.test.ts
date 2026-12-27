@@ -51,7 +51,7 @@ test('traffic backend splitting retains shared staff and public connection ceili
  const value=renderHaproxy([route],{...options,traffic});
  assert.match(value,/backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur/);
  assert.ok(value.includes(`tcp-request content track-sc1 str(staff_${id}) table traffic_connection_limits if { req.ssl_sni -m str ${route.staffHostname} }`));
- assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 32 } { req.ssl_sni -m str ${route.staffHostname} }`));
+ assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 80 } { req.ssl_sni -m str ${route.staffHostname} }`));
  assert.ok(value.includes(`tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${route.publicHostname} }`));
  assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${route.publicHostname} }`));
  assert.ok(value.indexOf('track-sc1')<value.indexOf('tcp-request content accept if { req.ssl_hello_type 1 }'));

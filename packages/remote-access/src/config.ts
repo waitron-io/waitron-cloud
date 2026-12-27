@@ -3,6 +3,7 @@ import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
 export const guestConnections=400;
+const staffConnectionsPerVenue=80;
 // A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
 const requestsPerConnection=4,requestsPerAddress=250;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
@@ -62,25 +63,25 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
   return '  use_backend public_tls if { req.ssl_sni -m str '+name+' }\n';
  }).join('');
  const backends=o.traffic?routes.map(r=>(['user','ops'] as const).map(kind=>`backend ${name(r,kind,'staff')}
-  server venue ${r.address}:${r.port} maxconn 32
+  server venue ${r.address}:${r.port} maxconn ${staffConnectionsPerVenue}
 backend ${name(r,kind,'public')}
   server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn 128`).join('\n')).join('\n'):o.guestOnly?'':routes.map(r=>`backend venue_${r.installationId.replaceAll('-','')}
-  server venue ${r.address}:${r.port} maxconn 32`).join('\n');
+  server venue ${r.address}:${r.port} maxconn ${staffConnectionsPerVenue}`).join('\n');
  // Count the original source separately for each staff name, before it takes a venue slot.
  const staffRoutes=o.guestOnly?[]:routes;
  const staffTable=(r:GatewayRoute)=>'staff_sources_'+r.installationId.replaceAll('-','');
  const staffLimits=staffRoutes.map(r=>`  tcp-request content track-sc2 src,ipmask(32,64) table ${staffTable(r)} if { req.ssl_sni -m str ${r.staffHostname} }
-  tcp-request content reject if { sc2_conn_cur gt 12 } { req.ssl_sni -m str ${r.staffHostname} }
+  tcp-request content reject if { sc2_conn_cur gt 64 } { req.ssl_sni -m str ${r.staffHostname} }
 `).join('');
  const staffTables=staffRoutes.map(r=>`backend ${staffTable(r)}
   stick-table type ipv6 size 2048 expire 1m store conn_cur
 `).join('');
  // Split counters share the original destination ceilings across user and operational backends.
  const limits=o.traffic?routes.map(r=>`  tcp-request content track-sc1 str(staff_${r.installationId.replaceAll('-','')}) table traffic_connection_limits if { req.ssl_sni -m str ${r.staffHostname} }
-  tcp-request content reject if { sc1_conn_cur gt 32 } { req.ssl_sni -m str ${r.staffHostname} }
+  tcp-request content reject if { sc1_conn_cur gt ${staffConnectionsPerVenue} } { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${r.publicHostname} }
   tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${r.publicHostname} }`).join('\n')+'\n':'';
- // Every guest connection counts twice, at ingress and at public_https; the other 300 keep room for staff where the gateway carries them.
+ // Every guest connection counts twice, at ingress and at public_https. Staff share the same total.
  return `global
   maxconn ${2*guestConnections+300}
   hard-stop-after 5s

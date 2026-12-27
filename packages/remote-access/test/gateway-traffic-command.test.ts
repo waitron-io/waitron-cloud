@@ -57,7 +57,7 @@ for(const enabled of [false,true])test('production menu gateway '+(enabled?'forw
  assert.match(config,/use_backend public_tls if [^\n]+str sol\.example\.test/);
  if(enabled){
   assert.match(config,/use_backend venue_\w+ if [^\n]+str staff\.sol\.example\.test/);
-  assert.match(config,/server venue 10\.77\.0\.2:443 maxconn 32/);
+  assert.match(config,/server venue 10\.77\.0\.2:443 maxconn 80/);
  }else assert.doesNotMatch(config,/staff\.sol\.example\.test|server venue 10\.77\.0\.2/);
 });
 
