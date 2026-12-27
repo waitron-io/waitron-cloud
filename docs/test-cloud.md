@@ -1066,7 +1066,7 @@ same copy passes another compatible check. You can continue without approving a
 new operation. Replacement preparation, completion and retrieval of the completed
 result also require the copy to be currently verified and compatible with the box.
 Policy locks precede venue locks. A final check after database and provider waits
-prevents expired approval or a change of copy from releasing archive credentials.
+blocks release if approval expires, the chosen copy changes or it no longer qualifies.
 A restored report alone changes no installation, backup key or route.
 You can exercise these boundaries with
 `node scripts/test-postgres.mjs exec pnpm --dir packages/backups exec node --test test/recovery-qualification.test.ts`

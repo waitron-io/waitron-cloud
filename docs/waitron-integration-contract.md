@@ -1544,13 +1544,14 @@ operation even if the copy failed its latest check. A closed operation omits a
 pending replacement from Close and inspection replies (`replacement: null`).
 If the copy no longer qualifies, Close also returns `replacement: null` for a
 completed replacement. A null result alone cannot tell you whether the box was
-replaced.
+replaced. If a replacement was prepared and the copy no longer qualifies,
+inspection returns `410 unavailable` even after Close succeeds.
 
 Continue to sign the archive digest for `read` and `restored` after selection.
 If `info` or `read` returns `400 unverified` before a read of the selected copy
-was admitted, select the copy again. After an admitted read of that copy, choose
-another copy if the selected copy no longer qualifies, or close the request and
-start another.
+was admitted, select the copy again. After an admitted read, you can wait for
+another compatible pass or close the request and start another. Until Cloud
+accepts `restored`, you can also choose another copy.
 
 `points` and `select` return `409 approval_required` for an authenticated
 request awaiting owner approval, or `410 unavailable` when it expires or

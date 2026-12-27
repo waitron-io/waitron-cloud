@@ -98,7 +98,9 @@ venue whose copies have not passed again can also count as having no checked cop
 
 An open recovery pauses until the same copy passes again. If the box accepts the new
 checker’s result, it can then report the restore and finish replacing the old box while
-the recovery is still open. Before you switch, wait until this lists nothing:
+the recovery is still open. Cloud uses the box description saved at approval.
+If it is incompatible with the new checker, that recovery stays blocked under
+that checker even if you update the box. Before you switch, wait until this lists nothing:
 
 ```sql
 SELECT id, venue_id, status, expires_at FROM backup_recoveries
@@ -106,7 +108,7 @@ WHERE source_kind='snapshot' AND status<>'closed' AND expires_at>now();
 ```
 
 A finished recovery stays listed until its hour is up. Also check that any box just replaced shows
-that it is connected. A switch can delay collection of its new registration until the copy passes a compatible check.
+that it is connected. A switch can delay or block collection of its new registration.
 
 ### Change the worker with the checker
 
