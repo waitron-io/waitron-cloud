@@ -210,7 +210,7 @@ test('owner replay cannot substitute a newer verification attempt for the approv
  const f=await recoveryFixture(db),t=machineTarget();await f.requests.machine('start',t.envelope('start'));await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
  const saved=(await db.pool.query('SELECT verification_attempt_id FROM backup_recoveries WHERE id=$1',[t.id])).rows[0];
  await verifyPointFixture(db.pool,f.catalogue,f.point.id);
- await assert.rejects(f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input),/conflict/);
+ assert.equal((await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input)).operationId,t.id);
  assert.deepEqual((await db.pool.query('SELECT verification_attempt_id FROM backup_recoveries WHERE id=$1',[t.id])).rows[0],saved);
 });
 test('v2 snapshot negotiation cannot silently select the continuous protocol',async()=>{
@@ -320,9 +320,8 @@ test('another checked copy can be chosen after a download until the restore is r
  await assert.rejects(approve(f.input),/conflict/);
  assert.equal((await approve(venueApproval)).operation?.pointId,other.id);
  await verifyPointFixture(db.pool,f.catalogue,other.id);
- await assert.rejects(f.recovery.target(t.id,'read',t.envelope('read',other.digest)),/unverified/);
- await f.recovery.select(t.id,t.envelope('select',other.id));
  const downloaded=await f.recovery.target(t.id,'read',t.envelope('read',other.digest));
+ assert.deepEqual(downloaded.verification,selected.verification);
  assert.equal('point' in downloaded&&downloaded.point.id,other.id);
  assert.equal(downloaded.operationExpiresAt,expiresAt);
  await f.recovery.target(t.id,'restored',t.envelope('restored',other.digest));
@@ -392,12 +391,11 @@ test('an explicit selection can refresh a superseded check until the first admit
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
  const original=await f.recovery.select(t.id,t.envelope('select',f.point.id));
  await verifyPointFixture(db.pool,f.catalogue,f.point.id);
- await assert.rejects(f.recovery.target(t.id,'read',t.envelope('read',f.point.digest)),/unverified/);
  const updated=await f.recovery.select(t.id,t.envelope('select',f.point.id));
  assert.equal(updated.point.id,original.point.id);
  assert.equal(updated.operationExpiresAt,original.operationExpiresAt);
  assert.notEqual(updated.verification?.requestDigest,original.verification?.requestDigest);
  assert.deepEqual((await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest))).verification,updated.verification);
  await verifyPointFixture(db.pool,f.catalogue,f.point.id);
- await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/invalid_input/);
+ assert.deepEqual(await f.recovery.select(t.id,t.envelope('select',f.point.id)),updated);
 });

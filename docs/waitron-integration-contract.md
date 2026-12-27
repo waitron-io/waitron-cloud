@@ -1535,11 +1535,23 @@ copies hold identical bytes, a `restored` signed for one is accepted for the
 other, and a new `read` returns the chosen one. Storage access already issued for
 the earlier copy can last up to 15 minutes, and data already downloaded cannot be
 recalled.
+A later pass for the same copy leaves the saved check in place. Cloud checks that
+the copy's details still match and that the box can take both the saved and current
+checks. A failed or missing copy remains unavailable. If that same copy passes
+again while the recovery is open, a compatible box can resume it.
+Close returns the closed
+operation even if the copy failed its latest check. A closed operation omits a
+pending replacement from Close and inspection replies (`replacement: null`).
+If the copy no longer qualifies, Close also returns `replacement: null` for a
+completed replacement. A null result alone cannot tell you whether the box was
+replaced. If a replacement was prepared and the copy no longer qualifies,
+inspection returns `410 unavailable` even after Close succeeds.
+
 Continue to sign the archive digest for `read` and `restored` after selection.
 If `info` or `read` returns `400 unverified` before a read of the selected copy
-was admitted, select the copy again. After an admitted read of that copy, choose
-another copy if its saved check becomes unverified, or close the request and
-start another.
+was admitted, select the copy again. After an admitted read, you can wait for
+another compatible pass or close the request and start another. Until Cloud
+accepts `restored`, you can also choose another copy.
 
 `points` and `select` return `409 approval_required` for an authenticated
 request awaiting owner approval, or `410 unavailable` when it expires or
@@ -1552,8 +1564,7 @@ request to see its current choice before repeating a named approval. A named
 approval for a different copy returns `409 conflict`. So after the box changes
 copy, repeating an approval that named the earlier copy returns `409 conflict`,
 while repeating an approval of the venue alone succeeds and keeps the box's
-choice. If approval still returns a conflict because the selected copy's saved
-check was superseded, close the request and start another.
+choice. A new compatible pass for the same copy does not require fresh approval.
 
 ### External vault archive compatibility dependency
 

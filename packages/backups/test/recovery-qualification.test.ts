@@ -29,11 +29,10 @@ async function noReplacement(f:Awaited<ReturnType<typeof replacement>>){
  assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE event_type='replacement.approved' AND source_id=$1",[f.t.id])).rows[0].count,'0');
 }
 // Removing the current qualification/evidence check would disclose keys or register a replacement in these cases.
-for(const fault of ['release','policy','new-success','unavailable','invalid','deleting','metadata','legacy-operation'] as const)test(`all snapshot access rechecks ${fault} after approval`,async context=>{
+for(const fault of ['release','policy','unavailable','invalid','deleting','metadata','legacy-operation'] as const)test(`all snapshot access rechecks ${fault} after approval`,async context=>{
  const f=await approved();let unseals=0;const unseal=f.vault.open.bind(f.vault);context.mock.method(f.vault,'open',(...args:Parameters<typeof unseal>)=>{unseals++;return unseal(...args);});
  if(fault==='release')await db.pool.query('UPDATE backup_verification_policy SET release_ready=false');
  if(fault==='policy')await transaction(db.pool,c=>setVerificationPolicy(c,otherTarget(),fixtureImage,true));
- if(fault==='new-success')await verifyPointFixture(db.pool,f.catalogue,f.point.id);
  if(fault==='unavailable')await verifyPointFixture(db.pool,f.catalogue,f.point.id,async()=>{throw Error('storage unavailable');});
  if(fault==='invalid')await verifyPointFixture(db.pool,f.catalogue,f.point.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
  if(fault==='deleting')await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1',[f.point.id]);
@@ -74,9 +73,23 @@ for(const stage of ['prepare','prepared-status','complete','completed-status','c
  await assert.rejects(call,/unavailable|unverified/);assert.equal(rotations,0);
  if(!completed)await noReplacement(f);
 });
-test('replacement cannot silently adopt a newer success for the same target',async()=>{
- const f=await replacement();await f.store.machine('prepare',f.envelope('prepare'));await verifyPointFixture(db.pool,f.catalogue,f.point.id);
- await assert.rejects(f.store.complete(f.t.id,f.session.token,f.session.csrfToken,f.confirmation),/unavailable|unverified/);await noReplacement(f);
+test('all snapshot access keeps the approved evidence after another success',async()=>{
+ const {recovery,t,point,catalogue,session}=await approved();
+ const original=await recovery.target(t.id,'info',t.envelope('info'));
+ await verifyPointFixture(db.pool,catalogue,point.id);
+ for(const action of ['info','read','restored'] as const){
+  const reply=await recovery.target(t.id,action as 'read',t.envelope(action,action==='info'?'':point.digest));
+  assert.deepEqual(reply.verification,original.verification);
+ }
+ assert.equal((await recovery.status(session.token,t.id)).status,'restored');
+});
+test('replacement completes without adopting a newer success for the same target',async()=>{
+ const f=await replacement();await f.store.machine('prepare',f.envelope('prepare'));
+ const saved=async()=>(await db.pool.query('SELECT verification_attempt_id FROM backup_recoveries WHERE id=$1',[f.t.id])).rows[0];
+ const original=await saved();
+ await verifyPointFixture(db.pool,f.catalogue,f.point.id);
+ assert.equal((await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,f.confirmation)).state,'complete');
+ assert.deepEqual(await saved(),original);
 });
 test('restored report changes no registration, keys, routing, or activation state',async()=>{
  const f=await approved();
@@ -230,4 +243,21 @@ test('wait observation refreshes activity after acknowledging the blocker',async
   await holder.query(`DROP FUNCTION IF EXISTS ${db.schema}.pg_blocking_pids(integer)`);
   holder.release();waiter.release();observer.release();
  }
+});
+
+for(const change of ['compatible','incompatible','metadata'] as const)test(`another pass checks the selected copy and box: ${change}`,async()=>{
+ const {backupVerificationTargetDigests}=await import('../src/verification-protocol.ts');
+ const {t,point,catalogue,recovery}=await approved();
+ const original=await recovery.target(t.id,'info',t.envelope('info'));
+ const checker=structuredClone(fixtureTarget);
+ checker.runtime.revision='d'.repeat(40);
+ if(change==='incompatible')checker.modules[0].schema++;
+ Object.assign(checker,backupVerificationTargetDigests(checker));
+ await transaction(db.pool,c=>setVerificationPolicy(c,checker,fixtureImage,true));
+ if(change==='metadata')await db.pool.query("UPDATE backup_points SET retention='monthly' WHERE id=$1",[point.id]);
+ await verifyPointFixture(db.pool,catalogue,point.id);
+ assert.equal((await db.pool.query('SELECT qualified_target_digest FROM backup_point_qualification WHERE point_id=$1',[point.id])).rows[0].qualified_target_digest,checker.digest);
+ const read=recovery.target(t.id,'read',t.envelope('read',point.digest));
+ if(change==='compatible')assert.deepEqual((await read).verification,original.verification);
+ else await assert.rejects(read,/unverified/);
 });
