@@ -1537,10 +1537,14 @@ the earlier copy can last up to 15 minutes, and data already downloaded cannot b
 recalled.
 A later pass for the same copy leaves the saved check in place. Cloud checks that
 the copy's details still match and that the box can take both the saved and current
-checks. A failed or missing copy remains unavailable. Close returns the closed
+checks. A failed or missing copy remains unavailable. If that same copy passes
+again while the recovery is open, a compatible box can resume it.
+Close returns the closed
 operation even if the copy failed its latest check. A closed operation omits a
 pending replacement from Close and inspection replies (`replacement: null`).
-A completed replacement keeps its registration details when available.
+If the copy no longer qualifies, Close also returns `replacement: null` for a
+completed replacement. A null result alone cannot tell you whether the box was
+replaced.
 
 Continue to sign the archive digest for `read` and `restored` after selection.
 If `info` or `read` returns `400 unverified` before a read of the selected copy

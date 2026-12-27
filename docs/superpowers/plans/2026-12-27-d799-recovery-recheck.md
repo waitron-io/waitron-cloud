@@ -30,6 +30,14 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 - [ ] Before Close in account-http `recovery.ts`, inspect replacement, treating only `backup.unavailable` as absent. Return the closed operation from the authorised update in `BackupRecovery.close`. Reply with it in the checked request view without another read. Preserve completed registration (`replacement.test.ts:306`). Subject to watcher clearance, return null for pending replacements on Close for both sources (`venue-service-replacement.test.ts:84`). The portal accepts pending only while restored (`recovery-types.ts:43`). Leave later inspection alone.
 - [ ] Correct the retry advice in `docs/waitron-integration-contract.md:1524–1556` and record local results in `docs/backlog.md:165`. No migration, Waitron, portal, continuous copy verification, expiry or deployment changes. Allow up to 60 product and 220 test lines.
 
+## As built on 27 December
+
+The watcher cleared Close and reload at 21:43. Both omit a pending replacement
+after closure. The HTTP cases use the existing fixture in `venue-service-replacement.test.ts`.
+Two callbacks in `recovery-request.test.ts` await Close and discard its result.
+The checker and test Cloud guides describe when the box can resume.
+The focused PostgreSQL runs passed 156 backup and 67 account tests.
+
 Land-check:
 product: 1-60
 tests: 1-220
@@ -39,7 +47,9 @@ files:
 - packages/backups/test/recovery-qualification.test.ts
 - packages/backups/test/recovery-v2.test.ts
 - packages/account-http/test/recovery-qualification.test.ts
-- packages/account-http/test/recovery-v2.test.ts
+- packages/backups/test/recovery-request.test.ts
+- docs/backup-verifier-containment.md
+- docs/test-cloud.md
 - packages/account-http/test/venue-service-replacement.test.ts
 - docs/waitron-integration-contract.md
 - docs/backlog.md

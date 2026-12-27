@@ -96,9 +96,9 @@ offered until it has passed. A restaurant that needs a copy from Cloud meanwhile
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
 
-A recovery already under way is affected too. If its download has not started, the person can
-choose the copy again once it has passed. After that, the box cannot report the restore or finish
-replacing the old box, even when the copy passes again. Before you switch, wait until this lists nothing:
+An open recovery pauses until the same copy passes again. If the box accepts the new
+checker’s result, it can then report the restore and finish replacing the old box while
+the recovery is still open. Before you switch, wait until this lists nothing:
 
 ```sql
 SELECT id, venue_id, status, expires_at FROM backup_recoveries
@@ -106,7 +106,7 @@ WHERE source_kind='snapshot' AND status<>'closed' AND expires_at>now();
 ```
 
 A finished recovery stays listed until its hour is up. Also check that any box just replaced shows
-that it is connected, because it cannot collect its new registration after a switch.
+that it is connected. A switch can delay collection of its new registration until the copy passes a compatible check.
 
 ### Change the worker with the checker
 

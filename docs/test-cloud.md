@@ -1061,11 +1061,12 @@ so a retry cannot silently change targets or downgrade to version 1. Owner forms
 keep their existing limits; only the machine route accepts the larger descriptor.
 These tests use synthetic archive-verification evidence in disposable databases.
 Every snapshot approval requires a persisted v2 request and current qualification.
-Metadata, key delivery and restored reports require the exact evidence you approved;
-if a newer check replaces it, approve a new operation. Replacement preparation,
-completion and retrieval of its completed result enforce the same binding.
+Metadata, key delivery and restored reports keep the selected evidence when the
+same copy passes another compatible check. You can continue without approving a
+new operation. Replacement preparation, completion and retrieval of the completed
+result also require the copy to be currently verified and compatible with the box.
 Policy locks precede venue locks. A final check after database and provider waits
-prevents expired approval or changed evidence from releasing archive credentials.
+prevents expired approval or a change of copy from releasing archive credentials.
 A restored report alone changes no installation, backup key or route.
 You can exercise these boundaries with
 `node scripts/test-postgres.mjs exec pnpm --dir packages/backups exec node --test test/recovery-qualification.test.ts`
