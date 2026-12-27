@@ -160,8 +160,8 @@ covers practice and real venues in account tests. After go-live you can download
 practice backups for 30 days. In local English and Spanish browser tests, the selected backup
 or database downloads when you confirm your sign-in (D769). If Cloud could not check your
 sign-in and you used **Try again**, press Download again after confirming.
-**Open [D793](superpowers/plans/2026-12-27-d793-live-recovery.md).** Restore a live restaurant with the
-new box’s code. Before landing, rehearse reconnecting, selling and backing up again by this route (D795).
+**Open [D793](superpowers/plans/2026-12-27-d793-live-recovery.md).** Waitron can land when green.
+Only the portal waits for D795 to restore Live by code, reconnect, sell, back up again and try Connect after expiry.
 Deployment configuration and the joint restore
 rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
 deadline, it saves the older of two backups in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
