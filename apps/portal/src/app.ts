@@ -750,12 +750,12 @@ export class PortalApp {
     this.draw();
   }
   async downloadBackup(action:BackupDownload){
-    const b=this.backups,page=b.page,point=b.selected;
+    const b=this.backups,{listing}=b,point=b.selected;
     if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
     b.pendingDownload=undefined;
     b.downloadProof=true;
     const route=this.#route,proved=await this.#requireActionProof();
-    if(route!==this.#route||page!==b.page||point!==b.selected||!b.downloadProof)return;
+    if(route!==this.#route||listing!==b.listing||point!==b.selected||!b.downloadProof)return;
     if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
     else if(!proved){
       b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
@@ -767,7 +767,7 @@ export class PortalApp {
       const transfer=b.download(action,()=>this.#requireActionProof());
       if(action!=='download')await transfer;
       else await Promise.resolve();
-      if(route===this.#route&&page===b.page&&point===b.selected&&document.activeElement===document.body)
+      if(route===this.#route&&listing===b.listing&&point===b.selected&&document.activeElement===document.body)
         this.root.querySelector<HTMLElement>(`[data-point="${point}"] [data-download="${action}"]`)?.focus({preventScroll:true});
       return transfer;
     }
