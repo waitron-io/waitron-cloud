@@ -3,7 +3,7 @@ import test from 'node:test';
 import {emailOn} from '../../registration/test/fixtures/relay-connection.ts';
 import {relayFixture} from './fixtures/relay.ts';
 
-test('a box hears that email is on wherever a relay is set up, with no price plan and nothing agreed',async t=>{
+test('a box that states its address hears that email is on wherever a relay is set up, with no price plan and nothing agreed',async t=>{
  const f=await relayFixture();t.after(()=>f.close());
  const box=await f.venue();
  const ask=async(body:object)=>{

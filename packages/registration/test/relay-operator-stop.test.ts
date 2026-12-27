@@ -303,9 +303,9 @@ for (const change of ['replacement', 'going live']) test(`a stopped restaurant s
   await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
   await control.stopVenue(venueId);
   await losses[change]!(f, box);
-  // A box made by going live has no pass until its first call.
-  const {rows: [next]} = await f.pool.query(`UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour'
-    WHERE venue_id=$1 AND revoked_at IS NULL RETURNING id`, [venueId]);
+  // A box made by going live has no pass or address until its first calls.
+  const {rows: [next]} = await f.pool.query(`UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour',
+    management_origin='https://waitron.local' WHERE venue_id=$1 AND revoked_at IS NULL RETURNING id`, [venueId]);
   assert.notEqual(next.id, box.installation);
   const answer = () => transaction(f.pool, client => readRelayConfiguration(client, next.id, true));
   assert.deepEqual(await answer(), {version: 1, grant: null});

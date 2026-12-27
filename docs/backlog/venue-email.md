@@ -8,9 +8,9 @@ holds for the sending domain, the blocked addresses and the pause.
 
 **Open, in this order (D779):**
 
-- **The box's side, in Waitron.** Remove the buttons that ask for approval in
-  **System → Email** and the tick in setup, then let live boxes use Cloud. Afterwards remove
-  Cloud's `email-grant` setup route.
+- **The box's side, in Waitron.** Make the box's regular refresh state its address, because
+  Cloud answers "off" until it does, and let live boxes use Cloud. Afterwards remove
+  Cloud's `email-grant` setup route, which Waitron no longer calls.
 - **Real sending stays off.** Switching it on is the owner's step, after the adviser confirms
   that the Cloud terms cover email to guests. Before that, a worker in mode `existing` must
   use the venue's saved name and reply address; today it does not read them.

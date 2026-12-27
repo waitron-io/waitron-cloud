@@ -1,6 +1,6 @@
 import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
-import {emailOn} from '../../registration/test/fixtures/relay-connection.ts';
+import {emailOff} from '../../registration/test/fixtures/relay-connection.ts';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
 import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
@@ -483,7 +483,7 @@ test('setup’s email question is answered from the connection and stores nothin
   await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1", [foreign]);
 
   const before = await saved();
-  assert.deepEqual(await ask(question()), {status: 200, body: {emailRelay: emailOn(installationId)}});
+  assert.deepEqual(await ask(question()), {status: 200, body: {emailRelay: emailOff(installationId)}});
   for (const named of [foreign, randomUUID()])
     assert.deepEqual(await ask(question(named)), {status: 400, body: {error: 'pairing_unavailable'}});
   assert.deepEqual(await ask({...question(), signature: question(foreign).signature}), {status: 401, body: {error: 'invalid_proof'}});
