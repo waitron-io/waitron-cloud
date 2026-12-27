@@ -96,7 +96,7 @@ test('setup box and Cloud staff mail reach Mailpit with the Stockholm switch on 
     const {lease} = await post('/api/installations/renew', proof('renew', {}), 200);
     const managementOrigin = 'https://waitron.local:3000';
     const configuration = () => proof('configuration', {servicesVersion: 2, managementOrigin}, lease);
-    const setupAnswer = await post('/api/pairing/email-grant', proof('configuration', {}, lease), 200);
+    const setupAnswer = await post('/api/installations/configuration', proof('configuration', {servicesVersion: 2}, lease), 200);
     assert.deepEqual(setupAnswer.emailRelay, emailOff(installationId));
     assert.equal((await pairing.status({...base, action: 'status', args: []})).state, 'account_bound');
     await transaction(db.pool, client => endSession(client, session.token));

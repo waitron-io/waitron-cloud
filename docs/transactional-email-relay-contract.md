@@ -177,12 +177,6 @@ reply, so do not submit until a fresh read succeeds. Repeating a configuration r
 the current answer; `emailRelay` is outside the service array and is never stored with the
 operation's result. A body of `{}` and ordinary renewal keep their existing shapes.
 
-On a Cloud with a configured setup key, the box can also ask at
-`POST /api/pairing/email-grant`, during setup. It sends `{payload,signature}` for a `configuration` action,
-signed with that key, without browser Origin or cookies. Cloud answers
-`{"emailRelay":{…}}` in the shape above. It ignores the signed body and stores nothing, not
-even an address. An installation whose own key is not the setup key gets `400 pairing_unavailable`.
-
 ## Proposed wire exchange
 
 The proposed routes are `POST /v1/installations/email/submit`, `/status` and `/cancel`.

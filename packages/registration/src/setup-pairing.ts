@@ -6,7 +6,6 @@ import type {Pool, PoolClient} from 'pg';
 import {isPairingUuid, PairingError, type PairingV4Claims} from './pairing-proof.ts';
 import {BillingStore} from './billing-store.ts';
 import {RegistrationError, RegistrationStore, type Registration} from './index.ts';
-import {readRelayConfiguration} from './relay-connection.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
 import {transaction} from './transaction.ts';
 
@@ -354,15 +353,6 @@ export class SetupPairingStore {
         AND absolute_expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-$2*interval '1 millisecond'`,
       [row.cloud_session_id, IDLE_TIMEOUT_MS])).rowCount;
       return returnToBox(row, requestId, {error: expired || sessionEnded ? 'expired' : 'access_denied'});
-    });
-  }
-
-  /** The caller has checked the box's signature against the setup key, so only that key's own box is answered. */
-  emailGrant(installationId: string, publicKey: string, sending: boolean) {
-    return transaction(this.#pool, async client => {
-      if (!(await client.query('SELECT 1 FROM installations WHERE id=$1 AND public_key=$2', [installationId, publicKey])).rowCount)
-        throw unavailable();
-      return readRelayConfiguration(client, installationId, sending);
     });
   }
 

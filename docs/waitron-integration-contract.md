@@ -549,9 +549,9 @@ replaced this one in Waitron Cloud."
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
-After the switch, a configuration request with `managementOrigin`, or a renewal that
-names a spare, gets `401 {"error":"invalid_proof"}`, because Cloud accepts them only
-from a test venue. The box's next plain renewal, with the body `{}`, gets the field.
+After the switch, a renewal that names a spare gets `401 {"error":"invalid_proof"}`,
+because Cloud accepts it only from a test venue. The box's next plain renewal, with the
+body `{}`, gets the field.
 
 Other endpoints never send the field, and several answer a replaced box with a plain
 `{"error":"revoked"}`. A `tunnel-provision` call can get that answer when it overlaps
