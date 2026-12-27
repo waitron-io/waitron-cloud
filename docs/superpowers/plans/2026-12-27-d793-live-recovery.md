@@ -14,8 +14,9 @@ Source `~/waitron-campaign-j/queue.md:51–53`. Read lane B’s `a2322-d760-plan
 
 ## Pieces used
 
-- In `recovery-screen.ts` and `locale.ts`, scope “test venues only” to the code. Before code entry, including a signed-in visit without a request, show owners with a listed live restaurant **Restaurant backups** / **Copias de seguridad del restaurante**. Reuse the Account link pattern (`app.follow`, line 75) to open `/account/venues`. Pass no request or code. One restaurant opens directly (`app.ts:472–504`).
-- Name **Restore from backup → Upload a file** in both languages beside the link. Keep the restaurant chooser, dated Download, loss warning, sign-in and errors (`installation-screen.ts:93–97,153`, `backup-screen.ts:38–61,77`). Only the box takes the master key or recovery pack (Waitron `apps/server/src/guide/en/backup-recovery.md:116–120`).
+- Owners can already go through Account → Restaurants (`recovery-scope-server-browser.test.ts:63–66`). In `recovery-screen.ts` and `locale.ts`, scope “test venues only” to the code. Above code entry show **Restaurant backups** / **Copias de seguridad del restaurante** only to signed-in owners with a live restaurant still visible in Account (`canRevoke`, production, no `portalRemovedAt`, `installation-controller.ts:13`). Include an already signed-in visit without a request. Keep sign-in without a request returning to Account (`app.ts:885`).
+- Reuse `app.follow` (screen line 75) for `/account/venues` without request or code. Keep the existing chooser for several restaurants and direct opening for one (`app.ts:472–504`). Keep dated Download, warning, proof and errors (`backup-screen.ts:38–61,77`). Proposed drawing text from the file steps (Waitron guides en:108–116, es:115–125)
+  “On the new box, choose Restore from backup, then Upload a file.” / “En el servidor nuevo, elige Restaurar desde una copia de seguridad y después Subir un archivo.”
 
 ## What the server allows
 
@@ -24,9 +25,18 @@ Source `~/waitron-campaign-j/queue.md:51–53`. Read lane B’s `a2322-d760-plan
 
 ## Local checks for the build
 
-1. First watch “Live owner reaches dated backups without approving recovery” fail in `recovery-scope-server-browser.test.ts`, then pass. Cover both sources, missing request, multiple restaurants, staff, Back and no approval sent. Check English and Spanish, light and dark, 390 and 1280. Preserve existing refusal checks.
-2. Reuse `packages/account-http/test/backups.test.ts:488–554` and `pairing.test.ts:1272–1303`. With synthetic data, local storage and Mailpit, stop the old box, download a live file after proof, reject the wrong key, review mode, date and lost sales, then restore on an empty box. Approve **Connect** for the same venue. Check old access fails and the next scheduled copy appears beside the old one. D762 can finish Connect even if storage transfer fails (`docs/authenticated-captures.md:83–89`).
-3. Record results in `docs/backlog.md`. Keep deployment closed pending provider permissions, restore credentials, box identity, release and fiscal checks. Continuous recovery still needs the failed restart and refresh journey to pass. Cloud approval cannot stop the old box or authorise trading (`docs/backlog.md:429–439`, `docs/backlog/data-lifecycle.md:29–32,111–119`, `docs/backlog/deployment-qualification.md:14–30`). No live step or deployment.
+1. **Before building**, require D101’s joint local rehearsal (`docs/backlog.md:155–156`). With synthetic production data, local storage and Mailpit, stop the old box, download after proof, reject a wrong key, check date and loss, restore on an empty box, reconnect to the same restaurant and verify old access fails and the next copy arrives. Connect alone does not prove storage transferred (`docs/authenticated-captures.md:83–89`). This PR adds no rehearsal tooling.
+2. Watch “Live owner reaches dated backups without approving recovery” fail in `recovery-scope-server-browser.test.ts`, then pass. Pass optional local `exitRanges` through `fixtures.ts:46` so Download appears. Check missing request, multiple restaurants, staff, removed restaurants, Back and no approval sent. Keep code refusals. Inspect English and Spanish, light and dark, 390 and 1280. Rerun Cloud export and reconnect cases (`packages/account-http/test/backups.test.ts:488–554`, `pairing.test.ts:1272–1303`). Record results in `docs/backlog.md`.
+
+## Why deployment stays closed
+
+| Limit | Still needed |
+| --- | --- |
+| Storage (`docs/backlog/data-lifecycle.md:26–32`) | Grant provider rights, request restore credentials at the separate service address and verify scheduled upload and restore. |
+| Box identity (same file, 111–119) | Qualify current runtime, time, released image and fiscal authority. Cloud approval cannot stop the old box or authorise trading. |
+| Continuous recovery (`docs/backlog/deployment-qualification.md:22–31`) | Diagnose the failed refresh and pass restart and refresh together. |
+
+No live step or deployment.
 
 ```
 Land-check:
@@ -36,6 +46,7 @@ files:
 - apps/portal/src/recovery-screen.ts
 - apps/portal/src/locale.ts
 - apps/portal/test/recovery-scope-server-browser.test.ts
+- apps/portal/test/fixtures.ts
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-27-d793-live-recovery.md
 ```
