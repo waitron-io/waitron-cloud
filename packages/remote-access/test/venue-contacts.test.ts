@@ -139,3 +139,24 @@ test('the gateway program serves the busy port and reports the guest route on it
  assert.match(await gateway.page(solRoute.publicHostname),/^429/);
  await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/ordering$/m));
 });
+
+test('collection survives restart separately and a missing or invalid number clears it',()=>{
+ const contacts=new VenueContacts();
+ contacts.load(JSON.stringify(both));
+ contacts.setTakesCollection(sol,true,'922 888 999');
+ const restored=new VenueContacts();
+ restored.load(contacts.text);
+ assert.equal(restored.get(sol)?.collectionPhone,'922 888 999');
+ assert.deepEqual(restored.get(luna),both[luna]);
+ for(const value of ['invalid',undefined]){
+  restored.setTakesCollection(sol,true,'922 888 999');
+  restored.setTakesCollection(sol,true,value);
+  assert.equal(restored.get(sol)?.collectionPhone,null);
+ }
+ restored.setTakesCollection(sol,true,'922 888 999');
+ restored.setTakesCollection(sol,false,null);
+ assert.equal(restored.get(sol)?.collectionPhone,null);
+ restored.setTakesCollection(sol,true);
+ restored.learn(sol,true,Buffer.from(JSON.stringify({venue:{name:'Legacy',phone:'922 333 444'}})));
+ assert.deepEqual(restored.get(sol),contact('Legacy','922 333 444'));
+});

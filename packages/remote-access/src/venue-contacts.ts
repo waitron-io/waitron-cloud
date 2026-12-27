@@ -1,6 +1,6 @@
 import {isUuid} from './manifest.ts';
-/** What Cloud shows for a venue whose box cannot be reached. `takesCollection` is null until `/` has given a good answer. */
-export interface VenueContact {name:string|null;phone:string|null;takesCollection:boolean|null;fromCollection:boolean}
+/** An absent collectionPhone means the box still uses redirects. Null means no number to call. */
+export interface VenueContact {name:string|null;phone:string|null;takesCollection:boolean|null;fromCollection:boolean;collectionPhone?:string|null}
 function nameFrom(value:unknown):string|null{
  const name=typeof value==='string'?value.trim():'';
  return name&&name.length<=200?name:null;
@@ -21,11 +21,21 @@ export class VenueContacts {
   try{venue=JSON.parse(body.toString())?.venue;}catch{return;}
   if(typeof venue?.name!=='string')return;
   const known=this.#venues.get(venueId),takesCollection=known?.takesCollection??null;
+  if(known?.collectionPhone!==undefined){
+   if(!collection)this.#venues.set(venueId,{...known,name:nameFrom(venue.name),phone:phoneFrom(venue.phone)});
+   return;
+  }
   if(!collection&&known?.fromCollection&&takesCollection!==false)return;
   this.#venues.set(venueId,{name:nameFrom(venue.name),phone:phoneFrom(venue.phone),takesCollection,fromCollection:collection});
  }
- setTakesCollection(venueId:string,takesCollection:boolean){
-  this.#venues.set(venueId,{name:null,phone:null,fromCollection:false,...this.#venues.get(venueId),takesCollection});
+ setTakesCollection(venueId:string,takesCollection:boolean,...signal:[]|[phone:unknown]){
+  const known=this.#venues.get(venueId);
+  const contact:VenueContact={name:null,phone:null,fromCollection:false,...known,takesCollection};
+  if(signal.length){
+   if(contact.fromCollection)Object.assign(contact,{name:null,phone:null,fromCollection:false});
+   contact.collectionPhone=takesCollection?phoneFrom(signal[0]):null;
+  }else delete contact.collectionPhone;
+  this.#venues.set(venueId,contact);
  }
  /** An expired list empties the routes, so they are read before asking whether the list is still in force. */
  keepListed(authority:{readonly routes:{venueId:string}[];readonly hasAuthority:boolean}){
@@ -38,7 +48,8 @@ export class VenueContacts {
   for(const [venueId,saved] of Object.entries(JSON.parse(text) as Record<string,Partial<VenueContact>|null>)){
    const name=nameFrom(saved?.name),phone=phoneFrom(saved?.phone),takesCollection=saved?.takesCollection,fromCollection=saved?.fromCollection;
    if(isUuid(venueId)&&name===saved?.name&&phone===saved?.phone&&(takesCollection===null||typeof takesCollection==='boolean')&&typeof fromCollection==='boolean')
-    this.#venues.set(venueId,{name,phone,takesCollection,fromCollection});
+    this.#venues.set(venueId,{name,phone,takesCollection,fromCollection,
+     ...saved.collectionPhone!==undefined&&{collectionPhone:takesCollection?phoneFrom(saved.collectionPhone):null}});
   }
  }
 }
