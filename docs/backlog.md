@@ -174,9 +174,15 @@ until release qualification. Recheck active migration reservations before new da
 Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
 forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
 Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
-downloads through the paired gateway. The [proxy test](../packages/remote-access/test/fixtures/one-address-haproxy.ts)
+downloads through the paired gateway. Finish the [D792 till and memory checks](superpowers/plans/2026-12-27-d792-office-limits.md)
+before switching staff access on. In a local proxy trial with four restaurants holding 80 staff
+connections each, 20 of 400 guests waited over a second. A reload briefly let one restaurant
+reach 158 connections across two proxy processes. If an office loses Wi-Fi, silent connections
+can count against its allowance for a minute.
+
+The [proxy test](../packages/remote-access/test/fixtures/one-address-haproxy.ts)
 checks that one address can open 64 staff connections to one venue and the gateway refuses
-the 65th. An IPv6 network shares that allowance across its /64. Each venue has 80 places,
+the 65th. An IPv6 network shares that allowance across its /64. Each venue has 80 places per proxy process,
 so two addresses can fill them. In the unmetered test, a caller within its own allowance
 waits for a free place. The proxy closes the connection after about three seconds if none opens.
 
