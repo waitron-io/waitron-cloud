@@ -518,16 +518,16 @@ const orderUrl = `https://${publicName}/_order/o/${orderKey}`;
 const ownAddress = 'https://manage.example.test', remoteAddress = 'https://staff-' + publicName;
 const reportPath = '/sales/daily-report/2026-11-29';
 const linkLines = {
- invitation: (origin: string) => `\nDashboard: ${origin}\n`,
+ invitation: (origin: string) => `Enter it in Password at ${origin} or enter these six digits on your till.`,
  email_change: (origin: string) => `\n${origin}/\n`,
  daily_report: (origin: string) => `\n\nView full report:\n${origin}${reportPath}`,
  monthly_hours_reminder: (origin: string) => `\nOpen Hours\n${origin}/hours`,
- box_alert: (origin: string) => `: ${origin}/backup\n`,
+ box_alert: (origin: string) => `\n\nOpen Backups: ${origin}/backup`,
 };
 type LinkKind = keyof typeof linkLines;
 const linkKinds = Object.keys(linkLines) as LinkKind[];
 const opens = (text: string, kind: LinkKind, origin: string) =>
- kind === 'daily_report' || kind === 'monthly_hours_reminder' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
+ kind === 'daily_report' || kind === 'monthly_hours_reminder' || kind === 'box_alert' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
 
 async function collection(t: test.TestContext, bounds = {}) {
  const f = await relayFixture();

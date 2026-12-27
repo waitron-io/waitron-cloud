@@ -94,14 +94,14 @@ Hosted test setup, an owner can save a reply address. Test Cloud's venue-level m
 uses that address for Reply-To and the venue name as the display
 name when available, also after the venue drops to Registered. Clearing the address or
 accepting an ownership transfer restores the standard sender. The box supplies the template fields. Cloud reads the sender
-settings separately. The invitation code email shows the box's
-Dashboard address as plain text. It labels the code as a temporary password and
-tells you to enter the six digits on your till, or to sign in to the Dashboard with your
-email and the temporary password in the **Password** field. The Dashboard then asks you
-to choose your own password. You can ignore an unexpected invitation. The password reset
+settings separately. An invitation shows the six digits as a temporary
+password. You can enter it on your till or in **Password** at the linked Dashboard
+address. You can ignore an unexpected invitation. The password reset
 email also labels the six digits as a temporary password and names the Dashboard’s
 **Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till and never links to the Dashboard.
+
+Cloud leaves the venue’s privacy link out of code emails because it cannot verify that address.
 
 For a password reset, send the box’s own Dashboard address in `dashboardOrigin`.
 Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
@@ -219,16 +219,22 @@ Every code is a string of six ASCII digits, including any leading zero.
 
 | Class | Exact additional fields |
 | --- | --- |
-| `invitation` | `code` and optional [`dashboardOrigin`](#version-1-account-actions). |
+| `invitation` | `code` and optional `greetingName`, `roles` and [`dashboardOrigin`](#version-1-account-actions). |
 | `password_reset` | `code` with optional `dashboardOrigin`, or `code` with `purpose: "pin_recovery"`. |
 | `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin`. The earlier code or action deadline controls delivery. |
 
 A new `invitation` or `password_reset` with the older link `token` returns
 `400 invalid_message`. One already waiting is still sent.
 
-Waitron issues and redeems the codes. Put the recipient's name in `displayName`
-and the code's deadline in `expiresAt` for invitation, password reset and PIN
-recovery codes. Cloud prints that deadline in the supplied language and time zone
+For an invitation, put the venue in `displayName` and the person in `greetingName`.
+Use a nonblank name on one line, up to 80 Unicode code points, without angle brackets
+or control or format characters. You can include a `roles` array with each of
+`staff`, `supervisor`, `manager` and `admin` at most once. Cloud translates the roles
+in the order you send them. For other codes and invitations without `greetingName`,
+put the person in `displayName`.
+
+Waitron issues and redeems the codes. Put the deadline in `expiresAt` for
+invitation, password reset and PIN recovery codes. Cloud prints that deadline in the supplied language and time zone
 and uses it to stop delivery.
 
 Proposed protocol bounds: at most 4,096 UTF-8 bytes for the serialized body within
@@ -286,7 +292,7 @@ to the earlier of its notice deadline and 24 hours after signing.
 Editor and custom role labels must be nonblank, single-line strings of at most
 80 Unicode code points. A role can include angle brackets or emoji with joiners.
 Cloud writes these labels literally in the plain-text part and escapes them in
-the HTML part. Cloud writes the subject and message in English or Spanish and
+the HTML part. Cloud writes the subject and message in the requested language and
 shows account notice times in the venue's time zone. The old-address warning has no field
 for the new address, and Cloud adds no action link. All kinds share the
 [hourly limits](#limits-records-and-abuse), so a burst of notices can delay a password
@@ -535,7 +541,7 @@ Cloud accepts the two additions below. An older Cloud never sends it: leave out
 | Class | Addition |
 | --- | --- |
 | `invoice` | Optional `facts.orderUrl`, the address of the customer’s order. |
-| `collection_ready` | Version 2 and paid. `facts` holds only `orderNumber`, a whole number of 1 or more. `locale` is `en`, `es`, `ca` or `gl`; the other classes keep their own languages. A field with a link is refused like any other extra field. |
+| `collection_ready` | Version 2 and paid. `facts` holds only `orderNumber`, a whole number of 1 or more. Use `en-GB`, `es-ES`, `ca-ES`, `ca-ES-valencia` or `gl-ES` for `locale`. Ready also accepts `en`, `es`, `ca` and `gl`. A field with a link is refused like any other extra field. |
 
 `orderUrl` must be `https://`, the venue’s current public name in Cloud,
 `/_order/o/` and a key of 16 to 512 letters, digits, `.`, `_` or `-`:
@@ -927,8 +933,9 @@ inside the worker, also supply `ses: {config, recipientKeys}` and
 venue-email admission configuration, passes its committed attempt and saves the
 optional provider receipt after settling the queue outcome. Invalid SMTP settings
 refuse construction as `relay_unavailable`. These internal settings are not selected
-by the test email entrypoint yet. Version 1 templates are
-plain text in English or Spanish.
+by the test email entrypoint yet. Version 1 emails include plain text
+and HTML in English, Spanish, Catalan, Valencian or Galician. Password resets
+without a Dashboard address still use plain text in English or Spanish.
 The version 2 sections above describe the other emails.
 
 Claims last 60 seconds and at most four can be live across worker instances in one

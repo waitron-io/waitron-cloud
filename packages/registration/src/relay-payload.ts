@@ -22,7 +22,7 @@ interface RelayRequest {
 type RelayV1Body = RelayRequest & {version: 1} & (
   | {class: 'invitation' | 'password_reset'; token: string}
   | {class: 'password_reset'; code: string; dashboardOrigin?: string}
-  | {class: 'invitation'; code: string; dashboardOrigin?: string}
+  | {class: 'invitation'; code: string; dashboardOrigin?: string; greetingName?: string; roles?: (keyof typeof builtInRoles)[]}
   | {class: 'password_reset'; purpose: 'pin_recovery'; code: string}
   | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string}
 );
@@ -438,10 +438,8 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
     || typeof value.locale !== 'string' || !(value.class === 'collection_ready'
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
-      : Object.hasOwn(value, 'token') || (value.class === 'password_reset' && (value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')))
-        || value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
-        || value.class === 'certificate_reminder' || value.class === 'role_membership_changed'
-        || value.class === 'box_alert' || value.class === 'email_change' || value.class === 'email_changed' || value.class === 'security_change'
+      : value.class !== 'password_reset' || Object.hasOwn(value, 'token')
+        || value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')
         ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {
@@ -477,6 +475,17 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
       ? [...submitFields, 'code', 'purpose']
       : [...submitFields, 'code', ...dashboardField(value)];
+    if (value.class === 'invitation') {
+      if (Object.hasOwn(value, 'greetingName')) {
+        if (!noticeLabel(value.greetingName) || !validRelayDisplayName(value.greetingName)) messageError('invalid_message');
+        fields.push('greetingName');
+      }
+      if (Object.hasOwn(value, 'roles')) {
+        if (!Array.isArray(value.roles) || new Set(value.roles).size !== value.roles.length
+          || !value.roles.every(key => typeof key === 'string' && Object.hasOwn(builtInRoles, key))) messageError('invalid_message');
+        fields.push('roles');
+      }
+    }
     if (!exact(value, fields) || !sixDigitCode(value.code)) {
       messageError('invalid_message');
     }

@@ -25,32 +25,18 @@ const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
-for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections] of [
-  ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password'],
-    ['Temporary password', 'Temporary password'], 'Expires: 1 Jan 2026 20:15 (GMT-5)',
-    '\nEnter these six digits on your till.\n\n' +
-    'Dashboard: https://manage.example.test\n' +
-    'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n\nIf you weren’t expecting this invitation, you can ignore it.\n',
-    '\nOn the Dashboard, enter these six digits in the “Password” field.\n'],
-  ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron'],
-    ['Contraseña temporal', 'Contraseña temporal'], 'Caduca: 1 ene 2026 20:15 (GMT-5)',
-    '\nIntroduce estos seis dígitos en tu caja.\n\n' +
-    'Panel: https://manage.example.test\n' +
-    'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n\nSi no esperabas esta invitación, puedes ignorarla.\n',
-    '\nEn el Panel, introduce estos seis dígitos en el campo «Contraseña».\n'],
+for (const [locale, subject, label, expiry, directions] of [
+  ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)',
+    'On the Dashboard, enter these six digits in the “Password” field.'],
+  ['es-ES', 'Restablece tu contraseña de Waitron', 'Contraseña temporal', 'Caduca: 1 ene 2026 20:15 (GMT-5)',
+    'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'],
 ] as const) {
-  const directions = [invitationDirections, resetDirections];
-  for (const [i, payload] of [inviteCode, resetCode].entries()) {
-    const action = payload.class;
-    test(`Cloud renders the free ${action} email in ${locale}`, () => {
-      const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
-      assert.equal(paidRelayMessage(body), false);
-      const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-      assert.equal(subject, subjects[i]);
-      assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n${directions[i]}`);
-      assert.equal(html, undefined);
-    });
-  }
+  test(`Cloud renders the free password reset without a link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...resetCode}), true);
+    assert.equal(paidRelayMessage(body), false);
+    assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}),
+      {subject, text: `Bea\n\n${subject}\n${label}: 014529\n${expiry}\n\n${directions}\n`});
+  });
 }
 
 for (const [locale, subject, greeting, label, expiry, instruction] of [
@@ -105,6 +91,9 @@ test('account codes and the manager notice refuse additional content and misshap
       Object.entries(extraFields).map(([field, value]) => ({...payload, [field]: value}))),
     ...[inviteCode, resetCode, pinCode].flatMap(payload =>
       [undefined, 14529, '14529', '0145290', '０１４５２９', '014529\n'].map(code => ({...payload, code}))),
+    ...[['owner'], ['toString'], ['staff', 'My role'], ['manager', 'manager'], 'admin'].map(roles => ({...inviteCode, roles})),
+    {...resetCode, roles: ['staff']},
+    ...['', 'a'.repeat(81), 'Mar\nBcc: extra', '<b>Mar</b>'].map(greetingName => ({...inviteCode, greetingName})),
     {...inviteCode, purpose: 'pin_recovery'},
     {...resetCode, purpose: 'other'},
     {...resetCode, purpose: null},
@@ -175,6 +164,29 @@ for (const [locale, invitation, reset] of [
   ['ca-ES-valencia', 'Configura el teu compte de Waitron', 'Restablix la teua contrasenya de Waitron'],
   ['gl-ES', 'Configura a túa conta de Waitron', 'Restablece o teu contrasinal de Waitron'],
 ] as const) {
+  test(`a free invitation greets the person and translates the assigned roles in ${locale}`, () => {
+    const managementOrigin = 'https://manage.example.test';
+    const body = relayBody(JSON.stringify({...common, locale, ...inviteCode, greetingName: 'Mar & Bo', roles: ['manager']}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const mail = relayTemplate({...body, managementOrigin});
+    const manager = locale === 'en-GB' ? 'Manager' : locale === 'es-ES' ? 'Encargado' : 'Responsable';
+    assert.equal(mail.subject, invitation);
+    assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
+    assert.ok(mail.text.includes(`Mar & Bo\n`) && mail.text.includes(`${manager}.\n`));
+    assert.match(mail.text, /: 014529\n.*2026 20:15 GMT-5/);
+    assert.ok(mail.text.includes(managementOrigin));
+    if (locale === 'en-GB') assert.equal(mail.text, 'Cafe Norte\n\nHello Mar & Bo\nYour roles: Manager.\n' +
+      'Temporary password: 014529\nExpires: 1 Jan 2026 20:15 GMT-5\n\n' +
+      `Enter it in Password at ${managementOrigin} or enter these six digits on your till.\n\n` +
+      'If you did not expect this email, you can ignore it.');
+    if (locale === 'es-ES') assert.equal(mail.text, 'Cafe Norte\n\nHola, Mar & Bo\nTus roles: Encargado.\n' +
+      'Contraseña temporal: 014529\nCaduca: 1 ene 2026 20:15 GMT-5\n\n' +
+      `Introdúcela en el campo Contraseña en ${managementOrigin} o introduce estos seis dígitos en tu caja.\n\n` +
+      'Si no esperabas este correo, puedes ignorarlo.');
+    for (const part of [`lang="${locale}"`, 'Mar &amp; Bo', manager, '014529', `href="${managementOrigin}"`]) {
+      assert.ok(mail.html?.includes(part), part);
+    }
+  });
   test(`a reset code names the verified Dashboard in ${locale}`, () => {
     const managementOrigin = 'https://manage.example.test';
     const body = relayBody(JSON.stringify({...common, locale, ...resetCode, dashboardOrigin: managementOrigin}), true);
