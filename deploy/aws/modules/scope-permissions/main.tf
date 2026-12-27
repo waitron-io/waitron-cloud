@@ -10,9 +10,9 @@ resource "aws_iam_role_policy" "replication" {
   name     = "waitron-${var.scope}-replication"
   role     = reverse(split("/", var.custody_refs.replication_role_arn))[0]
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Sid = "ReadSourceMetadata", Effect = "Allow", Action = ["s3:GetReplicationConfiguration", "s3:ListBucket"], Resource = local.source_buckets },
-    { Sid = "ReadSourceVersions", Effect = "Allow", Action = ["s3:GetObjectVersionForReplication", "s3:GetObjectVersionAcl", "s3:GetObjectVersionTagging"], Resource = local.source_objects },
-    { Sid = "WriteCopies", Effect = "Allow", Action = ["s3:ReplicateObject", "s3:ReplicateTags"], Resource = local.backup_objects },
+    { Sid = "ReadSourceMetadata", Effect = "Allow", Action = ["s3:GetReplicationConfiguration", "s3:ListBucket"], Resource = [local.source_buckets[1]] },
+    { Sid = "ReadSourceVersions", Effect = "Allow", Action = ["s3:GetObjectVersionForReplication", "s3:GetObjectVersionAcl", "s3:GetObjectVersionTagging"], Resource = [local.source_objects[1]] },
+    { Sid = "WriteCopies", Effect = "Allow", Action = ["s3:ReplicateObject", "s3:ReplicateTags"], Resource = [local.backup_objects[1]] },
     { Sid = "DecryptSource", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } },
     { Sid = "EncryptCopies", Effect = "Allow", Action = ["kms:Encrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } },
     { Sid = "DenySourceWrites", Effect = "Deny", Action = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"], Resource = local.source_objects }

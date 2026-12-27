@@ -116,6 +116,8 @@ The [table of local checks and limits](backlog/deployment-qualification.md) has 
 
 Start with the isolated restart and refresh check. Keep continuous recovery unavailable
 until the [full pairing journey](backlog/deployment-qualification.md#pairing-and-continuous-recovery) passes.
+The older two-restaurant run stops at `scripts/test-local-backups.mjs:523` because it expects `secrets/backup.env` among the unpacked files while Waitron reports sealed recovery data (`apps/server/scripts/cloud-backup-fixture.ts:133–152` at `126e901474`).
+
 Before public deployment, check [gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191)
 under pressure and with real IPv6 traffic.
 
@@ -415,9 +417,8 @@ implementation or production evidence.
 - **Provider integration.** Storage, compute, email, notifications, jobs, keys and
   telemetry, with AWS and Google implementations where needed. The local SeaweedFS contract
   and the [Stockholm AWS sandbox rehearsal](aws-storage-rehearsal.md) pass. New S3 buckets need
-  explicit SSE-C enablement for the existing stream format. Cloud must extend its
-  managed-stream credential contract to carry and renew session tokens, coordinated
-  with Waitron, before using assumed roles through that adapter. Repeat the deployment
+  explicit SSE-C enablement for the existing stream format. Before enabling live copies, prove that Waitron
+  renews temporary credentials and resumes the same copy after an ordinary restart. Repeat the deployment
   qualification in Spain and separately for Google; production custody, credential
   delivery and renewal, web identity, the recovery journey, retention, monitoring and activation
   remain open. The Stockholm rehearsal makes no claim about Spain or a production deployment. The

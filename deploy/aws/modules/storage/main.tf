@@ -37,6 +37,16 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "primary" {
 resource "aws_s3_bucket_lifecycle_configuration" "primary" {
   for_each = local.kinds
   bucket   = aws_s3_bucket.primary[each.key].bucket
+  dynamic "rule" {
+    for_each = each.key == "stream" ? [1] : []
+    content {
+      id     = "old-live-versions"
+      status = "Enabled"
+      filter { prefix = var.prefixes.stream }
+      noncurrent_version_expiration { noncurrent_days = 1 }
+      expiration { expired_object_delete_marker = true }
+    }
+  }
   rule {
     id     = "incomplete-uploads"
     status = "Enabled"

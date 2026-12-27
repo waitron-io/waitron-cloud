@@ -66,8 +66,8 @@ test('storage declares only two stores per region and no secret values or Object
       'aws_s3_bucket_policy'].flatMap(kind => ['primary', 'backup'].map(side => `${kind}.${side}`)),
     'aws_s3_bucket_replication_configuration.cold',
   ].sort());
-  for (const [, , body] of resources) {
-    assert.equal(body.for_each, '${local.kinds}');
+  for (const [kind, , body] of resources) {
+    assert.equal(body.for_each, kind === 'aws_s3_bucket_replication_configuration' ? '${toset(["snapshot"])}' : '${local.kinds}');
     assert.equal(body.count, undefined);
   }
   assert.deepEqual(blocks('data').map(([kind]) => kind).sort(), [
@@ -83,5 +83,5 @@ test('replication starts after both version histories, encryption configurations
   ]);
 });
 test('storage plans retain encrypted version histories and exact country-only replication boundaries', async () => {
-  assert.match(await runSuite('storage'), /Success! 24 passed, 0 failed/);
+  assert.match(await runSuite('storage'), /Success! 25 passed, 0 failed/);
 });

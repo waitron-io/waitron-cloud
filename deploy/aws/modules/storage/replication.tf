@@ -1,5 +1,5 @@
 resource "aws_s3_bucket_replication_configuration" "cold" {
-  for_each = local.kinds
+  for_each = toset(["snapshot"])
   bucket   = aws_s3_bucket.primary[each.key].bucket
   role     = var.replication_role_arn
   depends_on = [
@@ -13,20 +13,14 @@ resource "aws_s3_bucket_replication_configuration" "cold" {
     status   = "Enabled"
     filter { prefix = var.prefixes[each.key] }
     delete_marker_replication { status = "Disabled" }
-    dynamic "source_selection_criteria" {
-      for_each = each.key == "snapshot" ? [1] : []
-      content {
-        sse_kms_encrypted_objects { status = "Enabled" }
-      }
+    source_selection_criteria {
+      sse_kms_encrypted_objects { status = "Enabled" }
     }
     destination {
       bucket        = "arn:aws:s3:::${aws_s3_bucket.backup[each.key].bucket}"
       storage_class = "STANDARD"
       metrics { status = "Enabled" }
-      dynamic "encryption_configuration" {
-        for_each = each.key == "snapshot" ? [1] : []
-        content { replica_kms_key_id = var.kms.backup }
-      }
+      encryption_configuration { replica_kms_key_id = var.kms.backup }
     }
   }
 }

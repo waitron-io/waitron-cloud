@@ -263,7 +263,7 @@ for (const [scope, label] of [['global', 'global'], ['country', 'es']]) {
       vpc_id: '${module.network.network.vpc_id}',
       database_identifier: JSON.stringify(`waitron-${label}`),
       cell_names: '${toset([for name in keys(var.deployment.cells) : "waitron-${name}"])}',
-      replication: scope === 'global' ? {} : '${{for kind in ["stream", "snapshot"] : kind => {source_bucket = kind == "stream" ? local.storage_refs.stream_bucket : local.storage_refs.snapshot_bucket, destination_bucket = local.storage_refs.backup_buckets[kind], rule_id = "cold"}}}',
+      replication: scope === 'global' ? {} : '${{for kind in ["snapshot"] : kind => {source_bucket = local.storage_refs.snapshot_bucket, destination_bucket = local.storage_refs.backup_buckets[kind], rule_id = "cold"}}}',
     });
     assert.equal(evidence.for_each, undefined);
     assert.equal(evidence.count, undefined);

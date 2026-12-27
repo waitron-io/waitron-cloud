@@ -9,8 +9,8 @@ module "observability" {
     vpc_id              = module.network.network.vpc_id
     database_identifier = "waitron-es"
     cell_names          = toset([for name in keys(var.deployment.cells) : "waitron-${name}"])
-    replication = { for kind in ["stream", "snapshot"] : kind => {
-      source_bucket      = kind == "stream" ? local.storage_refs.stream_bucket : local.storage_refs.snapshot_bucket
+    replication = { for kind in ["snapshot"] : kind => {
+      source_bucket      = local.storage_refs.snapshot_bucket
       destination_bucket = local.storage_refs.backup_buckets[kind]
       rule_id            = "cold"
     } }

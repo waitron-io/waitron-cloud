@@ -44,11 +44,10 @@ activation.
   ten minutes of the last check (owner, 2026-12-26). For "all" it sends the ids of the list, which comes whole in one answer of up to 400.
   Before unpaid plans or ended service apply to customers, the clean-up must also put back a
   [hidden copy](../authenticated-captures.md#delete-the-copies-an-owner-orders) there when no copy is listed.
-- **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
-  In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
-  It takes its bucket from the restaurant's backup location, but the shared snapshot buckets are declared to refuse its
-  encryption (`DenyCustomerKey`), so it must use the
-  separate stream buckets that the set-up declares, and the code cannot name them yet. Settle all three before it opens to restaurants.
+- **The continuous copy (D779).** Before enabling it, prove the box renews its 15-minute
+  permissions and restarts without sending a second full copy. Check recovery after a writer
+  replaces or deletes a file. The proposed Spain rules keep old versions for one day and
+  send only snapshots to Paris. See [storage](../aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable).
 - **An account that is switched off.** Today only a change typed into the database can switch one off.
   The box can still save copies, and nobody can sign in to list or download them. Whoever builds this
   must keep the copies downloadable and tell the restaurant when new ones stop. **Closure:** new copies stop

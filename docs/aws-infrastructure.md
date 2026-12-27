@@ -517,7 +517,7 @@ primary region alone does not establish regional recovery access.
 ## Keep venue storage encrypted and its retained versions recoverable
 
 Spain has separate stream and snapshot buckets in Spain, with matching cold-copy
-buckets in Paris. Global has no venue storage; its root must omit this module.
+buckets in Paris. Only snapshots have a replication rule. Global has no venue storage; its root must omit this module.
 Check the declarations locally:
 
 ```sh
@@ -533,8 +533,7 @@ country account and region. The handoff returns those names and key references.
 Streams retain customer-provided server-side encryption, called SSE-C. Both
 stream buckets explicitly unblock it through `blocked_encryption_types = ["NONE"]`,
 as required by the [pinned provider's encryption configuration](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.70.0/website/docs/r/s3_bucket_server_side_encryption_configuration.html.markdown).
-Their policies require no KMS upload header. AWS documents that [replication
-preserves SSE-C without extra SSE-C permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html).
+Their policies require no KMS upload header.
 No customer encryption key enters OpenTofu. The stream's bucket default is S3's
 AES256 encryption; callers still supply their customer key for stream requests.
 
@@ -543,16 +542,18 @@ without encryption headers, which use that default, and deny explicit other
 algorithms, keys or customer-key encryption. Bucket keys stay disabled so later
 permissions can restrict encryption contexts to object prefixes. Snapshot
 replication explicitly includes KMS-encrypted objects and names the Paris key.
-Both copy rules select only their own adapter prefix, use S3 Standard storage
-and leave delete-marker replication disabled.
+The rule copies only `snapshots/` to S3 Standard storage and leaves delete-marker
+replication disabled.
 
 All four buckets block public access, deny insecure connections and foreign
-accounts, retain versions and refuse ordinary OpenTofu bucket deletion. The only bucket
-age rule aborts incomplete multipart uploads after seven days. Completed and
-noncurrent versions have no expiration or storage-class transition. The existing
+accounts, retain versions and refuse ordinary OpenTofu bucket deletion. All four
+abort incomplete multipart uploads after seven days. The live copy changes
+frequently, so Spain’s stream bucket expires superseded or deleted versions
+under `streams/` after one day and clears empty delete markers. It keeps current
+files. The snapshot buckets have no age rule for completed files. The existing
 catalogue selects daily snapshots for 30 days, monthly snapshots for 12 calendar
 months and protects the last verified snapshot; bucket age alone cannot make
-that decision. So no bucket rule destroys an expired copy: the
+that decision. So no bucket rule destroys an expired snapshot: the
 [backup worker does, by name](authenticated-captures.md#delete-expired-copies-for-good), with
 [its own rights](#what-the-backup-worker-may-do-in-storage). These declarations enable neither Object Lock nor automatic
 venue deletion. D101 owns the exit policy; P1 must qualify worker wiring to the
@@ -631,7 +632,7 @@ Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
 an application user. The console's admin-only database reduction belongs to D112-S.
 
-S3's replication shell trusts only the source account's exact source buckets.
+S3's replication role trusts only the Spanish snapshot bucket in the named account.
 Its attached policy reads source metadata and versions, writes only the matching
 cold prefixes and explicitly denies source writes. KMS permissions name the
 source-decrypt and destination-encrypt keys, regional S3 services and snapshot
@@ -663,9 +664,13 @@ the matching application keys.
 P1 must mount the existing runtime contracts through authenticated integration:
 a KMS reference cannot replace the 64 hexadecimal characters expected in
 `CLOUD_BACKUP_MASTER_KEY`, and an email-key-ring reference cannot replace
-`CLOUD_EMAIL_KEYS` and `CLOUD_EMAIL_ACTIVE_KEY_ID`. The managed-stream credential
-handoff still lacks STS session-token fields; extend that contract before
-issuing temporary credentials rather than creating long-lived IAM access keys.
+`CLOUD_EMAIL_KEYS` and `CLOUD_EMAIL_ACTIVE_KEY_ID`. Leave `streamRole` out of `CLOUD_BACKUP_AUTHORITY` until the box
+can renew its session and the paid restart has passed. With that role alongside
+`restoreRole`, the server asks for 15 minutes under `streams/<venue id>/`.
+The writer can list, read, put and delete current objects. The observer reads
+only `current.json`. Recovery can list and read. The account server supplies
+these limits on each request. The role itself covers all venues in the stream
+bucket, so a compromised account server could omit those limits.
 RDS manages its separate administrator secret; P7 must restore or reissue
 credentials during recovery instead of assuming that secret is replicated.
 
@@ -983,8 +988,8 @@ when that threshold is exceeded. This is no cost estimate or spending stop.
 Named alarms observe database free space below 1 GiB, at least 80 database
 connections, failed EKS nodes and failed S3 replication operations. They send only
 to that topic, take no repair action and leave missing metrics unknown. One bad minute
-raises the two copy alarms, because a failed copy may show only once; the others need
-two. Review those engineering thresholds against measured capacity before deployment.
+raises the snapshot replication alarm because a failed copy may show only once. The
+other alarms need two. Review those engineering thresholds against measured capacity before deployment.
 
 [Failed replication metrics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/repl-metrics.html)
 belong to the source region and identify the exact source bucket, destination and
