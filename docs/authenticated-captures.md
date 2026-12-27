@@ -216,7 +216,7 @@ This is a live step that nobody has run: the owner approves it first. Keep this 
 2. [Back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
    refuses to set up a database that has a newer migration, so this copy is the way back.
 3. Stop the older backup worker. It ignores orders and can put an ordered copy back on the page.
-4. Run migration 133 (`pnpm db:migrate`), **before anything of the new version**: the backup worker, the monitor
+4. Run migration 134 (`pnpm db:migrate`), **before anything of the new version**: the backup worker, the monitor
    (`pnpm monitor:worker`), the email worker, the account server and `pnpm operations:status` all read `ordered_at` or
    need what the migration allows.
 5. Start the new backup worker, then the monitor and the email worker, then the account server. An older email worker
