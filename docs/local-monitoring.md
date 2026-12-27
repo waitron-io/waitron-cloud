@@ -26,8 +26,8 @@ The wait starts at the later of last contact and the start of uninterrupted Clou
 checks. With warnings enabled, the monitor checks the public HTTPS address in
 `CLOUD_PORTAL_ORIGIN` at `/api/health/ready` each minute. Only successful checks count.
 A gap of more than ten minutes between successes restarts the wait. Shorter
-outages count towards silence. This
-tests the public readiness page. It can miss a failure specific to box calls.
+outages count towards silence. If box calls fail while the readiness page still
+answers, every restaurant with alerts enabled can get a warning.
 
 The monitor still checks each restaurant every minute. After two hours it reads
 history on the first eligible check and when another quarter hour of silence has

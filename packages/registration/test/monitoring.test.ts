@@ -772,7 +772,6 @@ test('live boxes wait through a Cloud outage and its recovery',async()=>{
  monitor=new MonitorWorker(db.pool,db.outbox,liveOptions);
  assert.equal(await monitor.schedule(true),50);
  await db.pool.query("UPDATE cloud_listening SET listening_since=now()-interval '4 hours',checked_at=now()-interval '3 hours'");
- await monitor.schedule(false);
  async function checkAll(){
   await due();
   for(let n=0;n<50;n++)assert.equal(await monitor.runOnce(),true);
@@ -825,7 +824,7 @@ test('monitor command records only successful public checks',async()=>{
  for(const code of [503,200]){
   const probe="globalThis.fetch=async url=>{console.log(url);return Response.json({status:'ready'},{status:"+code+"})}";
   const {stdout}=await promisify(execFile)(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(probe),'src/monitor-cli.ts','--once'],{
-   env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',
+   cwd:new URL('../',import.meta.url),env:{PATH:process.env.PATH,DATABASE_URL:url.href,CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',
     CLOUD_SILENT_BOX_ALERTS:'1',CLOUD_PORTAL_ORIGIN:'https://cloud.example.test'}});
   assert.equal(stdout.split('\n')[0],'https://cloud.example.test/api/health/ready');
   assert.equal((await db.pool.query('SELECT * FROM cloud_listening')).rowCount,code===200?1:0);
