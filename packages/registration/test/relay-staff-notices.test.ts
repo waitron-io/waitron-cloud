@@ -767,6 +767,9 @@ test('Ready highlights the pickup number in the guest language', () => {
  for (const [locale, label, title] of [
   ['en', 'Your number', 'Your order is ready'], ['es', 'Tu número', 'Tu pedido está listo'],
   ['ca', 'El teu número', 'La teva comanda està a punt'], ['gl', 'O teu número', 'O teu pedido está listo'],
+  ['en-GB', 'Your number', 'Your order is ready'], ['es-ES', 'Tu número', 'Tu pedido está listo'],
+  ['ca-ES', 'El teu número', 'La teva comanda està a punt'], ['gl-ES', 'O teu número', 'O teu pedido está listo'],
+  ['ca-ES-valencia', 'El teu número', 'La teua comanda està a punt'],
  ] as const) {
   const ready = relayTemplate({...common, version: 2, class: 'collection_ready', locale,
    facts: {orderNumber: 42}, managementOrigin: 'https://manage.example.test'});

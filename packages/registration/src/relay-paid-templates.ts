@@ -1,4 +1,4 @@
-import {renderEmail} from '@waitron-io/ui-core/email';
+import {collectionReadyEmail, renderEmail} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDay} from './mail-dates.ts';
 import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay-payload.ts';
@@ -106,26 +106,8 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string, logo?: {widt
  };
 }
 
-const readyCopy = {
- en: ['Your order is ready', 'Your number'],
- es: ['Tu pedido está listo', 'Tu número'],
- ca: ['La teva comanda està a punt', 'El teu número'],
- gl: ['O teu pedido está listo', 'O teu número'],
-} as const;
-
-const readySubject: Record<string, (number: number) => string> = {
- en: number => `Your order ${number} is ready`,
- es: number => `Tu pedido ${number} está listo`,
- ca: number => `La teva comanda ${number} està a punt`,
- gl: number => `O teu pedido ${number} está listo`,
-};
-
 export function relayCollectionReady(body: RelayCollectionReady) {
- const subject = readySubject[body.locale]!(body.facts.orderNumber);
- const [title, label] = readyCopy[body.locale as keyof typeof readyCopy];
- const {html} = renderEmail(WAITRON_DEFAULTS, {
-  sender: body.displayName, title, language: body.locale,
-  highlight: {label, value: String(body.facts.orderNumber)},
- });
- return {subject, html, text: subject + '\n' + body.displayName};
+ const {subject, text, mail} = collectionReadyEmail(body.locale, 'es', body.facts.orderNumber, body.displayName);
+ const {html} = renderEmail(WAITRON_DEFAULTS, {...mail, language: body.locale});
+ return {subject, html, text};
 }
