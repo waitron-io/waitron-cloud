@@ -40,8 +40,11 @@ test('all three templates use the box’s address, fixed sender and bounded stru
   const body=await v.submit({class:kind,locale:kind==='invitation'?'en':'es'});await worker.runOnce();const raw=readable(s.captured.at(-1)!);
   assert.match(raw,/From: Waitron <relay@example.test>/);assert.ok(raw.includes(body.recipient));
   assert.ok(raw.includes(body.code));
-  assert.deepEqual(raw.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/']}[kind]);
-  assert.ok(!raw.includes('Content-Type: text/html'));
+  if(kind==='email_change'){
+   assert.match(raw,/Content-Type: text\/html/);
+   assert.deepEqual(raw.match(/href="[^"]*"/g),['href="https://manage.example.test/"']);
+  }else assert.ok(!raw.includes('Content-Type: text/html'));
+  assert.deepEqual(raw.split('Content-Type: text/html')[0]!.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/']}[kind]);
  }
 });
 test('password codes accept only the verified Dashboard and refuse a Dashboard for PIN recovery',async t=>{

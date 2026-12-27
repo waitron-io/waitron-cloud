@@ -213,12 +213,27 @@ test('link invitations show the zone at the deadline and can be ignored', () => 
   }
 });
 
-test('email change prints the code deadline when it differs from the message deadline', () => {
-  const body = relayBody(JSON.stringify({...common, locale: 'en-GB', version: 1,
-    class: 'email_change', code: '014529', codeExpiresAt: at}), true);
-  const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-  assert.match(rendered.text, /Expires: 1 Jan 2026 19:15 \(GMT-5\)\n$/);
-});
+for (const [locale, title] of [
+  ['en-GB', 'Confirm your new Waitron email'],
+  ['es-ES', 'Confirma tu nuevo correo de Waitron'],
+  ['ca-ES', 'Confirma el teu nou correu de Waitron'],
+  ['ca-ES-valencia', 'Confirma el teu nou correu de Waitron'],
+  ['gl-ES', 'Confirma o teu novo correo de Waitron'],
+] as const) {
+  test(`email change shows the code deadline and Account settings link in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, version: 1,
+      class: 'email_change', code: '014529', codeExpiresAt: at}), true);
+    const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(subject, title);
+    assert.ok(html?.includes(`lang="${locale}"`));
+    assert.deepEqual(html?.match(/href="[^"]*"/g), ['href="https://manage.example.test/"']);
+    for (const part of [text, html!]) {
+      assert.ok(part.includes('014529') && part.includes('19:15'));
+      if (locale === 'en-GB') assert.ok(part.includes('1 Jan 2026 19:15 GMT-5'));
+    }
+    assert.ok(text.includes('\nhttps://manage.example.test/\n'));
+  });
+}
 
 for (const [locale, added, removed, manager] of [
   ['en-GB', 'Role added', 'Role removed', 'Manager'],

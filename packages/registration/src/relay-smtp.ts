@@ -71,37 +71,34 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   return accountEmail(WAITRON_DEFAULTS,{purpose:pin?body.purpose:body.class,locale:body.locale,displayName:body.displayName,
    code:body.code,codeExpiresAt:body.expiresAt,actionUrl:pin?'':managementOrigin},{timeZone:body.timeZone});
  }
+ if(body.class==='email_change'){
+  return accountEmail(WAITRON_DEFAULTS,{purpose:body.class,locale:body.locale,displayName:body.displayName,
+   code:body.code,codeExpiresAt:body.codeExpiresAt,actionUrl:origin.href},{timeZone:body.timeZone});
+ }
  const spanish=body.locale.startsWith('es');
  const subject=body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')
-  :body.class==='password_reset'?(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password')
-  :(spanish?'Confirma tu correo en Waitron':'Confirm your Waitron email');
- const expiryDate=body.class==='email_change'?body.codeExpiresAt:body.expiresAt;
+  :(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password');
+ const expiryDate=body.expiresAt;
  const expiry=mailDayTime(expiryDate,body.locale,body.timeZone);
  const zone=new Intl.DateTimeFormat(spanish?'es-ES':'en-GB',{timeZone:body.timeZone,timeZoneName:'short'})
   .formatToParts(new Date(expiryDate)).find(part=>part.type==='timeZoneName')!.value;
  const expiryLine=`${spanish?'Caduca':'Expires'}: ${expiry} (${zone})\n`;
- const codeLabel=spanish?'Código':'Code';
  const invitationNote=body.class==='invitation'
   ?(spanish?'\nSi no esperabas esta invitación, puedes ignorarla.\n':'\nIf you weren’t expecting this invitation, you can ignore it.\n'):'';
  const heading=`${body.displayName}\n\n${subject}\n`;
- if(body.class!=='email_change'){
-  const label=spanish?'Contraseña temporal':'Temporary password';
-  const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
-  if(body.class==='password_reset'){
-   const directions=spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
-     :'On the Dashboard, enter these six digits in the “Password” field.';
-   return {subject,text:`${text}\n${directions}\n`};
-  }
-  const directions=spanish
-   ?'Introduce estos seis dígitos en tu caja.\n\n'+
-    `Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
-   :'Enter these six digits on your till.\n\n'+
-    `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
-  return {subject,text:`${text}\n${directions}\n${invitationNote}`};
+ const label=spanish?'Contraseña temporal':'Temporary password';
+ const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
+ if(body.class==='password_reset'){
+  const directions=spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
+    :'On the Dashboard, enter these six digits in the “Password” field.';
+  return {subject,text:`${text}\n${directions}\n`};
  }
- const link=new URL('/',origin);
- const codeLine=`${codeLabel}: ${body.code}\n`;
- return {subject,text:`${heading}${link.href}\n${codeLine}${expiryLine}${invitationNote}`};
+ const directions=spanish
+  ?'Introduce estos seis dígitos en tu caja.\n\n'+
+   `Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
+  :'Enter these six digits on your till.\n\n'+
+   `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
+ return {subject,text:`${text}\n${directions}\n${invitationNote}`};
 }
 
 /** The disposable loopback capture uses the sender supplied by the relay worker. */

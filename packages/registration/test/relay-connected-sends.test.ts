@@ -51,7 +51,7 @@ for(const live of [false,true])test(`a connected ${live?'live':'practice'} box s
  assert.equal((await a.submit(box,body)).created,true);
  assert.equal(await a.work(),true);
  assert.equal((await a.status(box,body)).status.state,'accepted');
- assert.match((await inbox(body,'Confirma tu correo en Waitron')).Text,/https:\/\/caja\.local\//);
+ assert.match((await inbox(body,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/caja\.local\//);
 });
 
 for(const name of ['going live','removal','replacement','becoming a Demo','a disabled owner account','an ended pass'])
@@ -107,8 +107,8 @@ test('an address changed while an email waits leaves that email its own link',as
  await f.pool.query("UPDATE installations SET management_origin='https://nueva.local' WHERE id=$1",[box.installation]);
  await a.submit(box,after);
  assert.equal(await a.work(),true);assert.equal(await a.work(),true);
- assert.match((await inbox(before,'Confirma tu correo en Waitron')).Text,/https:\/\/manage\.example\.test\//);
- assert.match((await inbox(after,'Confirma tu correo en Waitron')).Text,/https:\/\/nueva\.local\//);
+ assert.match((await inbox(before,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/manage\.example\.test\//);
+ assert.match((await inbox(after,'Confirma tu nuevo correo de Waitron')).Text,/https:\/\/nueva\.local\//);
 });
 
 test('a pass that ends while the handoff waits for a lock cancels the email',async t=>{
