@@ -99,7 +99,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       'mail_unblock_provider_attempts', 'mail_unblock_provider_results',
       'installation_error_reports', 'country_feature_requests', 'country_feature_request_votes', 'country_feature_request_comments', 'guest_menus', 'menu_blocks', 'menu_block_emails', 'contact_messages',
       'cloud_action_requests', 'cloud_action_events', 'owner_transfers',
-      'cloud_country_release',
+      'cloud_country_release', 'cloud_listening',
       'country_policy_versions', 'country_policy_heads', 'venue_country_bindings', 'venue_country_binding_heads',
       'setup_pairing_attempts', 'address_lookup_calls', 'address_lookup_stopped_venues', 'venue_mail_signing',
     ]) {
