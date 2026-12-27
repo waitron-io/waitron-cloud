@@ -212,6 +212,21 @@ ${link.href}`};
   if(kind==='operator_notice'){
     if(validGatewayNotice(message)){
       const time=mailDateTime(message.at,locale),venue=venueLabel(message);
+      if(message.limit){
+        const {limit}=message;
+        const [name,rate]=locale==='es'
+          ?limit==='menus'?['consultas de menú','1200 consultas de menú por minuto']
+          :limit==='ordering'?['consultas de pedidos','1200 consultas de pedidos por minuto']
+          :limit==='checks'?['consultas de precios', '60 consultas de precios para recogida por minuto']
+          :['pedidos para recoger',limit.slice(7)+' pedidos para recoger en 10 minutos']
+          :limit==='menus'?['menu request','1,200 menu requests per minute']
+          :limit==='ordering'?['ordering page','1,200 ordering page requests per minute']
+          :limit==='checks'?['price check','60 collection price checks per minute']
+          :['collection order',limit.slice(7)+' collection orders in 10 minutes'];
+        return locale==='es'
+          ?{subject:`Waitron Cloud: límite de ${name}`,text:`Se alcanzó el límite de ${rate} por dirección de internet. Primera solicitud rechazada el ${time}.\n${venue}`}
+          :{subject:`Waitron Cloud: ${name} limit`,text:`One internet address reached the limit of ${rate}. First request refused on ${time}.\n${venue}`};
+      }
       return locale==='es'
         ?{subject:'Waitron Cloud: visitas rechazadas',text:`Las 400 conexiones para clientes estaban ocupadas. La primera visita se rechazó el ${time}.\n${venue}`}
         :{subject:'Waitron Cloud: visitors turned away',text:`All 400 guest connections were in use. The first visitor was turned away on ${time}.\n${venue}`};

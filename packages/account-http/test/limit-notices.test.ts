@@ -41,11 +41,30 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  assert.deepEqual(await notices(),[{email,accountId:owner.accountId,locale:'en',event:'gateway_full',venueId,venueName:'Cafe Sun',at:'2026-12-27T23:59:59.000Z'}]);
  assert.equal(await report(route,'2026-12-28T00:00:00.000Z'),204);
  assert.equal((await notices()).length,2);
+ const at='2026-12-27T23:59:59.000Z';
+ for(const bad of ['other','orders-0','orders-9007199254740992','checks/more'])assert.equal(await report(route,at+'/'+bad),404);
+ const other=await guestMenuFixture(db);
+ await db.pool.query("INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,'10.77.7.3','second-peer',443)",[other.venueId,other.installationId,cell]);
+ const name='second.menu.example.test';
+ await db.pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'public',$1)",[name,other.venueId]);
+ const second=[other.venueId,other.installationId,cell,name].join('/');
+ for(const limit of ['orders-72','checks','menus','ordering']){
+  assert.deepEqual(await Promise.all([report(route,at+'/'+limit),report(route,at+'/'+limit)]),[204,204]);
+  assert.equal(await report(second,at+'/'+limit),204);
+ }
+ assert.equal(await report(second,at+'/orders-60'),204);
+ assert.equal(await report(second,'2026-12-28T00:00:00.000Z/checks'),204);
+ const rates=(await notices()).flatMap(m=>'limit' in m&&'venueId' in m?[[m.limit,m.venueId]]:[]);
+ assert.deepEqual(rates,[['orders-72',venueId],['checks',venueId],['menus',venueId],['ordering',venueId],['checks',other.venueId]]);
  const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
- for(let i=0;i<5&&await worker.runOnce();i++){}
+ for(let i=0;i<12&&await worker.runOnce();i++){}
  const inbox=process.env.MAILPIT_TEST_URL;
  const {messages}=await (await fetch(inbox+'/api/v1/messages')).json() as {messages:{ID:string;Subject:string;To:{Address:string}[]}[]};
  const mail=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: visitors turned away');
+ const order=messages.find(m=>m.To.some(to=>to.Address===email)&&m.Subject==='Waitron Cloud: collection order limit');
+ assert.ok(order);
+ const body=await (await fetch(inbox+'/api/v1/message/'+order.ID)).json() as {Text:string};
+ assert.match(body.Text,/72 collection orders in 10 minutes/);assert.match(body.Text,/Cafe Sun/);assert.match(body.Text,/Central European Time/);
  assert.ok(mail,JSON.stringify(messages.map(m=>m.Subject)));
  const {Text}=await (await fetch(inbox+'/api/v1/message/'+mail.ID)).json() as {Text:string};
  assert.match(Text,/Cafe Sun/);assert.match(Text,/400/);assert.match(Text,/Central European Time/);

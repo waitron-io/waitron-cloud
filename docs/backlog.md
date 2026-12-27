@@ -141,8 +141,9 @@ the gateway refused the 61st collection attempt in ten minutes without an ID fro
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
 Guests who share an address on Wi-Fi or a mobile network share both limits across venues on that gateway. One address can tie up available collection times with unpaid orders. Several can use up the box’s collection price checks. No production trial yet.
 The [two-proxy check](../packages/remote-access/test/fixtures/one-address-haproxy.ts) fills two places locally and checks the guest retry card and order retries.
-The [operator check](../packages/account-http/test/limit-notices.test.ts) sends the first refusal to Mailpit.
-[Protection for tills, memory under full load, early warning and alerts for other limits](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
+The [operator check](../packages/account-http/test/limit-notices.test.ts) checks the first refusal per gateway and UTC day for each of five limits, including [four request rates](superpowers/plans/2026-12-27-d792-warnings.md).
+The unmetered gateway logs unexpected proxy exits with the exit code and signal.
+[Protection for tills, memory under full load, early warning, connection limits, address tables and the 240 sends per minute](superpowers/plans/2026-12-27-d792-office-limits.md) remain open.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway

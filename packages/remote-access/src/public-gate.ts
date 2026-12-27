@@ -20,10 +20,17 @@ interface MenuForward<R> {
  authorize:(route:Readonly<R>,signal:AbortSignal)=>Promise<boolean>;
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
+ warn?:(route:R,limit:string)=>void;
  collectionLimit?:number;
  key:Buffer;ca?:string|Buffer;routes:()=>R[];difficulty?:number;now?:()=>number;
  menu?:MenuForward<R>;production?:boolean;retryName?:(host:string)=>boolean;contacts?:VenueContacts;
  beginForward?:(route:Readonly<R>,startedAt:number)=>((category:ForwardCause|null,observedAt:number)=>void)|undefined;
+}
+function reportableCollection(body:Buffer){
+ try{
+  const value=JSON.parse(body.toString());
+  return value?.collection!==null&&typeof value?.collection==='object'&&!Array.isArray(value.collection)&&!Object.hasOwn(value,'table');
+ }catch{return false;}
 }
 function collectionKey(body:Buffer,venue:string):string|false|undefined{
  try{
@@ -285,12 +292,16 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     const wait=id===false?0:admissionWait(collections,source,limit,600000,id);
     if(wait){
      if(collections.get(source)!.count===limit+1)console.error('gateway.collection_limit_reached');
+     if(reportableCollection(sent))options.warn?.(route,'orders-'+limit);
      refuse(429,Math.ceil(wait/1000));return;
     }
    }
    if(sent&&order?.path==='/_order/api/check'&&namesCollection(sent)){
     const wait=admissionWait(collectionChecks,source,collectionChecksPerMinute);
-    if(wait){refuse(429,Math.ceil(wait/1000));return;}
+    if(wait){
+     if(collectionChecks.has(source)&&reportableCollection(sent))options.warn?.(route,'checks');
+     refuse(429,Math.ceil(wait/1000));return;
+    }
    }
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
@@ -448,12 +459,17 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      }
     };
     const busyFor=admissionWait(lane.buckets,source,lane.perMinute);
-    if(busyFor){refuse(429,Math.ceil(busyFor/1000));return;}
-    if(order?.send?req.method!=='POST':req.method!=='GET'&&(req.method!=='HEAD'||order?.api)){refuse(405);return;}
+    const badMethod=order?.send?req.method!=='POST':req.method!=='GET'&&(req.method!=='HEAD'||order?.api);
+    const length=req.headers['content-length'];
+    const badBody=req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0);
+    if(busyFor){
+     if(!order?.send&&!badMethod&&!badBody&&lane.buckets.has(source))options.warn?.(route,order?'ordering':'menus');
+     refuse(429,Math.ceil(busyFor/1000));return;
+    }
+    if(badMethod){refuse(405);return;}
     if(order?.send&&req.headers.origin!==`https://${route.publicHostname}`){refuse(403);return;}
     if(order?.send&&!jsonType.test(req.headers['content-type']??'')){refuse(400);return;}
-    const length=req.headers['content-length'];
-    if(req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0)){refuse(413);return;}
+    if(badBody){refuse(413);return;}
     // Read before waiting for a place, so a slow phone holds none.
     const sent=order?.send?await buffer(req):undefined;
     await forwardMenu(menu,route,{source,lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;

@@ -61,6 +61,22 @@ for(const enabled of [false,true])test('production menu gateway '+(enabled?'forw
  }else assert.doesNotMatch(config,/staff\.sol\.example\.test|server venue 10\.77\.0\.2/);
 });
 
+test('the gateway reports an unexpected proxy death once and stays quiet on replacement and shutdown',async t=>{
+ const f=await fixture(t),gateway=f.launch({},false);
+ await waitFor(async()=>assert.equal((await f.status()).ready,true,f.output()));
+ const first=(await f.children())[0]!;
+ const certificates=join(f.root,'public-certificates');await mkdir(certificates);
+ await writeFile(join(certificates,'venue.pem'),'replacement public certificate');
+ const second=await waitFor(async()=>{const cs=await f.children();assert.equal(cs.length,2,f.output());return cs[1]!;});
+ assert.deepEqual(second.args.slice(-2),['-sf',String(first.pid)]);
+ process.kill(first.pid,'SIGTERM');
+ await waitFor(async()=>assert.throws(()=>process.kill(first.pid,0),/ESRCH/));
+ process.kill(second.pid,'SIGKILL');
+ await waitFor(async()=>assert.equal((await f.children()).length,3,f.output()));
+ gateway.kill('SIGTERM');await waitFor(async()=>assert.equal(gateway.exitCode,0,f.output()));
+ assert.deepEqual(f.output().split('\n').filter(line=>line.includes('gateway.proxy_exit')),['gateway.proxy_exit code=null signal=SIGKILL']);
+});
+
 test('a mistyped staff switch stops the gateway before starting a proxy',async t=>{
  const f=await fixture(t);
  const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_STAFF:'true'},false);
