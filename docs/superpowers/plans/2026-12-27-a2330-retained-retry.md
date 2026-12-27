@@ -1,5 +1,10 @@
 # A2330 · Cloud step 2 · Retry after a lost store reply
 
+> 27 December 2026, 05:22. The lane H watcher split the retry from the
+> larger-file trial. This branch keeps 512 MiB and the existing deadlines.
+> The measurements below concern the separate trial. A retained file that
+> differs from the signed metadata returns HTTP 409 through the capture route.
+
 ## Reuse search
 
 Searching for `#publishVenue`, `stageReadable` and `putStaged` found the two admission
@@ -45,6 +50,7 @@ Land-check:
 product: 10-120
 tests: 20-200
 files:
+- packages/account-http/src/captures.ts
 - packages/backups/src/catalogue.ts
 - packages/backups/src/storage.ts
 - packages/backups/test/venue-service-backups.test.ts
