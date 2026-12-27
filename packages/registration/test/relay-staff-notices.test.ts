@@ -56,8 +56,8 @@ for (const [locale, subjects, labels, expiry, invitationDirections, resetDirecti
 }
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026 19:15.'],
-  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026 19:15.'],
+  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026 19:15 GMT-5.'],
+  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026 19:15 GMT-5.'],
 ] as const) {
   test(`Cloud names the manager in the free PIN change notice in ${locale}`, () => {
     const body = relayBody(JSON.stringify({...common, locale, ...managerPin}), true);
@@ -65,7 +65,8 @@ for (const [locale, subject, sentence] of [
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.equal(rendered.subject, subject);
     assert.equal(rendered.text.trimEnd(), sentence);
-    assert.equal(rendered.html, '<p>' + sentence.replace('<admin>', '&lt;admin&gt;') + '</p>');
+    assert.ok(rendered.html?.includes(sentence.replace('<admin>', '&lt;admin&gt;')));
+    assert.doesNotMatch(rendered.html!, /<admin>/);
   });
 }
 
@@ -123,6 +124,24 @@ for (const [locale, emailSubject, securityText, roleText, date] of [
         assert.equal(rendered.subject, locale === 'es-ES' ? 'Rol añadido: Encargado' : 'Role added: Manager');
       }
       if (notice.class === 'email_changed') assert.equal(rendered.subject, emailSubject);
+    }
+  });
+}
+
+for (const [locale, address, removed, pin] of [
+  ['ca-ES', 'amb què accedeixes', 'S’ha eliminat una clau', 'ha canviat el teu PIN'],
+  ['ca-ES-valencia', 'amb què accedixes', 'S’ha eliminat una clau', 'ha canviat el teu PIN'],
+  ['gl-ES', 'correo co que accedes', 'Eliminouse unha clave', 'cambiou o teu PIN'],
+] as const) {
+  test(`account changes retain the selected language and venue time in ${locale}`, () => {
+    for (const [notice, phrase] of [[warning, address], [security, removed], [managerPin, pin]] as const) {
+      const body = relayBody(JSON.stringify({...common, locale, ...notice}), true);
+      const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+      assert.ok(mail.html?.includes(`lang="${locale}"`));
+      for (const part of [mail.text, mail.html]) {
+        assert.ok(part?.includes(phrase));
+        assert.ok(part?.includes('19:15 GMT-5'));
+      }
     }
   });
 }
@@ -945,7 +964,12 @@ test('a stored order link is formatted only in the exact order address shape', (
 });
 
 test('Spanish security notices translate passkeys', () => {
-  for (const change of Object.values(securityChanges)) assert.doesNotMatch(change.es, /\bpasskeys?\b/i);
+  for (const change of Object.keys(securityChanges)) {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', ...security, facts: {change, at}}), true);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(mail.subject, 'Cambió la seguridad de tu cuenta');
+    assert.doesNotMatch(mail.text, /\bpasskeys?\b/i);
+  }
 });
 
 test('the original simplified invoice omits the copy badge and personal details', () => {
