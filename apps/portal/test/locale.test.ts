@@ -33,3 +33,9 @@ test('Spanish translates passkeys, including the fallback name', () => {
   assert.deepEqual(words.filter(text => /\bpasskeys?\b/i.test(text)), []);
   assert.equal(translations.es.passkeyUnnamed, 'Llave de acceso {number}');
 });
+
+test('Spanish calls the box a servidor, never an equipo', () => {
+  const words = Object.values(translations.es).flatMap(text => typeof text === 'string' ? text : Object.values(text));
+  assert.deepEqual(words.filter(text => /\bequipos?\b/i.test(text)), []);
+  assert.equal(translations.es.ownerRecoveryBox, 'Servidor vinculado');
+});
