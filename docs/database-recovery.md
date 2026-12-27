@@ -249,7 +249,8 @@ the new machine, and the `aws` commands on a computer signed in to the Amazon ac
 target_cloud exec -T postgres psql -U cloud -d cloud -c 'SELECT venue_id, bucket FROM backup_locations'
 ```
 
-Set the venue's bucket, and ask Amazon's copy rule for the one in Paris. The name is what follows `arn:aws:s3:::`.
+**Venues share these buckets, so a list also holds other venues' files.** Set the venue's bucket, and ask Amazon's copy
+rule for the one in Paris. The name is what follows `arn:aws:s3:::`.
 
 ```sh
 venue_spain='<bucket from the list>'
@@ -265,33 +266,47 @@ aws s3api list-object-versions --region eu-west-3 --bucket "$venue_paris" --pref
 aws s3api list-object-versions --region eu-south-2 --bucket "$venue_spain" --prefix incoming/ --query 'Versions[].[Key]' --output text
 ```
 
-Compare the names with Cloud's list, where the last part of each name is the `id`:
+Compare the names with Cloud's list of every venue, where the last part of each name is the `id`:
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud <<'SQL'
-SELECT c.id, p.captured_at, p.id IS NOT NULL AS recorded, p.deleting, p.ordered_at, p.deleted_at
+SELECT c.venue_id, c.id, p.captured_at, p.id IS NOT NULL AS recorded, p.deleting, p.ordered_at, p.deleted_at
 FROM backup_captures c LEFT JOIN backup_points p ON p.id = c.id
-WHERE c.venue_id = '<venue id>' ORDER BY c.created_at;
+ORDER BY c.venue_id, c.created_at;
 SQL
 ```
 
 **If a command fails, or either `snapshots/` list says `None` or holds none of the venue's copies, stop and mark
-nothing:** the bucket is probably wrong. The one exception, for an empty list only, is an owner who says they deleted
-every backup that Cloud's list shows. Then check both bucket names again, against `backup_locations` and the copy rule, and go on only if they are
-right. A copy marked by mistake disappears from the venue's page, and no email says so.
+nothing:** the bucket is probably wrong. If a command failed, there is no exception: go on only
+once every command has worked. If a list is empty or holds none of the venue's copies, the one exception is an owner who
+says they deleted every backup that Cloud's list shows for this venue; other venues' files can still stand in the lists.
+Then check both bucket names again, against `backup_locations` and the copy rule, and go on only if they are right.
+A copy marked by mistake disappears from the venue's page, and no email says so.
 A venue with no copies in Cloud's list has nothing to mark.
 
-1. **Find the files that Cloud forgot:** the file is there, and `recorded` is false or its `id` is not in the list.
-   One may be the venue's newest good copy. Cloud never deletes these files and never offers them. Its daily email
-   names only those whose `id` is in the list, so write the others down now. Once the box has saved a newer copy that
-   passed its check, remove them by hand: every version of `snapshots/<id>` in both places, and, when the `id` is not
-   in the list, every version of `incoming/<id>` in Spain. An ordinary delete only hides a file. For each name and
+Never touch a file whose `id` stands in the list beside another venue.
+
+1. **Find the files that Cloud forgot:** the file is there, and either `recorded` is false beside this venue, or its `id`
+   is nowhere in the list. **Leave a file of the second kind where it is**, also when every venue in the list has newer
+   copies: it can be the only copy of a venue that is missing from the restored database, and nothing in the bucket says
+   whose it is.
+   A forgotten file may be a venue's newest good copy. Cloud never deletes these files and never offers them. Its daily email
+   names only those whose `id` is in the list, so write down now the name and place of every forgotten file, of both kinds.
+
+   Once this venue's box has saved a newer copy that passed its check, run Cloud's list again. Remove by hand only the
+   files that you wrote down now and that still show `recorded` as false beside this venue: every version of
+   `snapshots/<id>` in both places. Never remove a file only because its `id` is not in the list. If you have since learned
+   for certain whose such a file is, and that venue has a newer copy that passed its check, remove every version of
+   `snapshots/<id>` in both places and of `incoming/<id>` in Spain. An ordinary delete only hides a file. For each name and
    place, list the versions and deletion markers, then delete each one by its version, for good:
 
    ```sh
    aws s3api list-object-versions --region '<region>' --bucket '<bucket>' --prefix '<name>' --query '[Versions,DeleteMarkers][] | [?Key].[Key,VersionId]' --output text
    aws s3api delete-object --region '<region>' --bucket '<bucket>' --key '<name>' --version-id '<version>'
    ```
+
+   Only the writing down comes before opening traffic. The removal comes later, and a file that you leave in place does
+   not hold up the opening.
 
 2. **Mark as deleted the copies whose file is gone.** `recorded` is true, `deleted_at` is empty and neither
    place holds the file. Otherwise Cloud can offer a destroyed copy as the venue's newest. If one place still holds the file,

@@ -30,9 +30,8 @@ activation.
   Amazon for a 15-minute key to one file for each restore. The code and
   [the declared rights](../aws-infrastructure.md#what-the-account-server-may-do-in-storage) are proved only against
   imitation storage on one computer. Open:
-  - Every venue is to use the one declared pair of buckets (watcher, 27 December 2026). The database still refuses a
-    second venue there (`UNIQUE(endpoint,bucket)`).
-  - For the owner, before anything is switched on: whoever takes over this server can read every restaurant's backups;
+  - For the owner, before anything is switched on: all restaurants share one pair of buckets, so a wrong setting there
+    hurts every one (chosen by the watcher, 27 December 2026); whoever takes over this server can read every restaurant's backups;
     where backups run first, since these roles work only in the cluster; and a try in Staging with two throwaway
     roles, one bucket and one key.
   - The cluster files give the server no backup settings yet.
@@ -47,7 +46,9 @@ activation.
   [hidden copy](../authenticated-captures.md#delete-the-copies-an-owner-orders) there when no copy is listed.
 - **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
   In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
-  Settle both before it opens to restaurants.
+  It takes its bucket from the restaurant's backup location, but the shared snapshot buckets are declared to refuse its
+  encryption (`DenyCustomerKey`), so it must use the
+  separate stream buckets that the set-up declares, and the code cannot name them yet. Settle all three before it opens to restaurants.
 - **An account that is switched off.** Today only a change typed into the database can switch one off.
   The box can still save copies, and nobody can sign in to list or download them. Whoever builds this
   must keep the copies downloadable and tell the restaurant when new ones stop. **Closure:** new copies stop

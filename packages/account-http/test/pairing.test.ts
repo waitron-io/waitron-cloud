@@ -1284,10 +1284,12 @@ test('the operator assigns a snapshot place only to an active real venue and rep
   assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:"venue-one"}]);
   const practice=await connectBox('test');
   assert.equal(provision(practice.venueId,'practice-test').status,1);
-  const second=await connectBox();
-  assert.equal(provision(second.venueId).status,1);
+  const second=await connectBox(),sharing=await connectBox(),alone=await connectBox();
   const slash={CLOUD_BACKUP_ENDPOINT:storageEnv.CLOUD_BACKUP_ENDPOINT+'/'};
-  assert.equal(provision(second.venueId,undefined,true,slash).status,1);
+  assert.equal(provision(sharing.venueId,undefined,true,slash).status,0);
+  assert.equal(provision(sharing.venueId).status,0);
+  assert.equal(provision(sharing.venueId,'venue-two').status,1);
+  assert.equal(provision(alone.venueId,'venue-alone').status,0);
   assert.equal(provision(first.venueId,undefined,true,slash).status,0);
   assert.ok(result.stdout.includes(first.installationId)&&result.stdout.includes('venue-one'));
   assert.equal(provision(second.venueId,'venue-two',false).status,1);
@@ -1296,7 +1298,9 @@ test('the operator assigns a snapshot place only to an active real venue and rep
   assert.equal((await db.pool.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[first.installationId])).rows[0].state,'failed');
   await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[second.installationId]);
   assert.equal(provision(second.venueId,'venue-two').status,1);
-  assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'}]);
+  assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'},
+    {installation_id:sharing.installationId,active_key_version:1,bucket:'venue-one'},
+    {installation_id:alone.installationId,active_key_version:1,bucket:'venue-alone'}]);
 });
 
 import {accountMail} from '../../registration/src/account-mail.ts';
