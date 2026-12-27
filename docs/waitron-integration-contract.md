@@ -3724,7 +3724,7 @@ sending (`payFirst`) and [bill links](#bill-link).
 
 ### Rules for every ordering request
 
-- Everything is under `/_order/` on the venue's public hostname. A menu address cannot start with an
+- The existing ordering pages and all ordering requests from those pages are under `/_order/` on the venue's public hostname. A menu address cannot start with an
   underscore, so no menu can collide with it. Nothing here uses a query. Email tools and SumUp may add one, so
   Cloud and the box ignore it and serve the address as if it were not there. They never redirect or refuse because of it.
 - **Cloud passes requests to the box and keeps no order.** The box decides everything: prices,
@@ -4684,6 +4684,8 @@ with the last known name and number.
 The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
 answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
 with the number it already has. Other menu pages get the same retry card as a withdrawn menu.
+Before ordering moves away from `/_order/collect`, agree how the gateway will recognise collection
+orders and keep the right number for the offline **Call** button.
 
 - **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
   each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
@@ -4735,6 +4737,16 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/payments` | Key or Visit | `PayBody`, or `PayQuestion` with a visit | `{payment}`, or `{toBill}` for a question | Passes on |
 | `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}`, or `{"leave": true}` with a key | `{payment}` | Passes on |
 | `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Not built yet; will pass on without the body |
+
+Upgrade the guest gateway before boxes start using the new links. Alongside existing links, Cloud
+passes guest page reads (`GET` and `HEAD`) unchanged, including the query. Waitron interprets
+`/carta/en`, the language and the words for menus and ordering. Cloud accepts a language alone
+(`/en`), a page word (`/en/menu`), a named page (`/en/order/deli`) and a dish
+(`/en/menu/comida/dish/<uuid>`). The language has two or three lowercase letters and optional
+hyphenated groups of 2–8 letters or digits, as in `pt-BR`. A page word has 4–63 lowercase letters.
+A name has 1–63 lowercase letters, digits or internal hyphens. Production reserves staff and system
+prefixes both at the start and immediately after a language. The gateway passes on the box's
+`Content-Security-Policy` for these pages, including its rule against framing an ordering page.
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
 `/_order/collect` with a 302, which Cloud must accept as it does a menu address, both when it passes the reply on and in its

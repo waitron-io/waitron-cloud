@@ -1050,6 +1050,39 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
 
 const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
 
+test('production passes language-first guest links unchanged and follows only clean local redirects',async t=>{
+ const seen:string[]=[];
+ let location='/en/menu/comida';
+ const f=await fixture(undefined,{match:gatewayGuestMenu(productionMenuEnabled,false)!.match,respond:(req,res)=>{
+  seen.push(req.method+' '+req.url);
+  if(req.url==='/')return res.writeHead(302,{location}).end();
+  res.writeHead(200,{'content-type':'text/html'}).end('page');
+ }});
+ t.after(()=>f.close());
+ for(const path of ['/carta','/carta/comida','/carta/en','/pedir/deli','/en/order/deli?from=a%2Fb','/fil/menu/deli',
+  '/ca/carta','/ca/demanar/deli','/ca-valencia/carta','/ca-valencia/demanar/deli','/gl/carta','/gl/pedir/deli',
+  '/pt-BR','/pt-BR/cardapio','/pt-BR/cardapio/deli',`/pt-BR/cardapio/deli/dish/${dishId}`]){
+  for(const method of ['GET','HEAD']){
+   assert.equal((await f.send(path,menuAccept,method)).status,200,path);
+   assert.equal(seen.pop(),method+' '+path);
+  }
+ }
+ const redirect=await f.send('/');
+ assert.equal(redirect.headers.get('location'),location);
+ for(location of ['/en/menu/comida?x=1','/en/menu/comida#dish','//en/menu/comida','relative/en/menu','/en/setup/x'])
+  assert.equal((await f.send('/')).status,503,location);
+});
+
+test('production keeps staff paths, malformed guest links and page submissions off the box',async t=>{
+ const f=await fixture(undefined,{match:gatewayGuestMenu(productionMenuEnabled,false)!.match,respond:(_req,res)=>res.end()});
+ t.after(()=>f.close());
+ for(const path of ['/pos/menu/x','/en/pos','/en/pos/x','/en/setup/x','/pt-BR/health','/en/menu/x/extra',
+  '/en/menu/x%2Fy','/en/menu/x/dish/bad','/en/menu/-x','/en/abc/x','/bars/lunch/more'])
+  assert.equal((await f.send(path)).status,404,path);
+ assert.equal((await f.send('/en/order/deli',menuAccept,'POST','{}')).status,405);
+ assert.equal(f.count(),0);
+});
+
 test('production gate forwards only menu and ordering traffic',async t=>{
  const gateKey=randomBytes(32);
  const legacy=await fixture(undefined,{gateKey,respond:(_req,res)=>res.end()});
@@ -1506,6 +1539,8 @@ test('ordering pages carry the box’s security policy, or the agreed one when i
   assert.equal(page.headers.get('content-security-policy'),policy);
   assert.equal(page.headers.get('referrer-policy'),'no-referrer');
  }
+ assert.equal((await f.send(menuPath)).headers.get('content-security-policy'),policy);
+ headers={};
  assert.equal((await f.send(menuPath)).headers.get('content-security-policy'),null);
 });
 
