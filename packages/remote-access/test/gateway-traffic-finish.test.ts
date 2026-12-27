@@ -29,7 +29,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  const options={directory,mapping,lifetimeSocket,maxBytes:32768,reporterKey:reporter.privateKey};
  let now=began+1000;const runtimes:GatewayTrafficRuntime[]=[],pids:number[]=[];
  const runtime=()=>{const r=new GatewayTrafficRuntime(options,issuer.publicKey,()=>now);runtimes.push(r);return r;};
- const child=async()=>{
+ const child=async(listen:'late'|'never'|'normal'='normal')=>{
   const processId=randomUUID(),home=join(directory,processId),socket=join(root,processId+'.sock'),ready=join(root,processId+'.ready'),control=join(root,processId+'.control'),requests=join(root,processId+'.requests');
   const csv=(ingress='10',egress='25',active=false)=>`# pxname,svname,bin,bout,type,scur,qcur,status\ningress,FRONTEND,0,0,0,${active?1:0},,PAUSED\npublic_https,FRONTEND,0,0,0,0,,PAUSED\ntraffic_user_staff_${route.installationId.replaceAll('-','')},BACKEND,${ingress},${egress},1,0,0,UP\ntraffic_user_public_${route.installationId.replaceAll('-','')},BACKEND,0,0,1,0,0,UP\n`;
   await writeFile(control,JSON.stringify({csv:csv()}));
@@ -37,7 +37,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
   const spool=()=>new TrafficSpool({directory:join(home,'spool'),maxBytes:32768});
   const identity=()=>waitFor(async()=>{const id=JSON.parse(await readFile(ready,'utf8'));if(!pids.includes(id.pid)){pids.push(id.pid);t.diagnostic(`owned child PID ${id.pid}`);}return id;});
   return {processId,home,socket,ready,control,requests,csv,journal,spool,identity,start:{manifest:signManifest(manifest,issuer.privateKey,began),processId,startedAt:new Date(began).toISOString(),predecessorId:null as string|null,socket,command:process.execPath,
-   args:[fileURLToPath(new URL('./fixtures/traffic-quiescent-child.ts',import.meta.url)),JSON.stringify({socket,prepared:join(home,'journal','prepared.json'),ready,control,requests})]}};
+   args:[fileURLToPath(new URL('./fixtures/traffic-quiescent-child.ts',import.meta.url)),JSON.stringify({listen,socket,prepared:join(home,'journal','prepared.json'),ready,control,requests})]}};
  };
  t.after(async()=>{
   try{for(const r of runtimes)try{await r.stop();}catch{t.diagnostic('runtime cleanup refused');}}
@@ -96,4 +96,28 @@ test('changed state root refuses final closure and still reaps its captured chil
  try{await assert.rejects(f.finish(r,c.processId),unavailable);assert.throws(()=>process.kill(id.pid,0),/ESRCH/);await assert.rejects(readFile(c.requests),/ENOENT/);}
  finally{await rm(f.directory,{recursive:true});await rename(previous,f.directory);}
  assert.equal((await c.journal().restore())?.end,null);assert.equal((await c.spool().restore()).complete,false);
+});
+
+for(const listen of ['late','never'] as const)test('the first traffic reading when the socket opens '+listen,{timeout:5000},async t=>{
+ const f=await fixture(t),r=f.runtime(),c=await f.child(listen);
+ const server=await serveTrafficLifetimes({socket:f.lifetimeSocket,mappings:[f.mapping],store:{async recordLifecycle(){}}});
+ try{
+  await r.recover();
+  const started=r.start(c.start),first=r.tick();
+  if(listen==='never'){
+   await Promise.all([started,assert.rejects(first,unavailable)]);
+   assert.equal(await readFile(join(c.home,'spool','gap'),'utf8'),'incomplete\n');
+   await assert.rejects(f.finish(r,c.processId),unavailable);
+   assert.equal((await c.journal().restore())?.end,null);
+   return;
+  }
+  await Promise.all([started,first]);
+  const report=JSON.parse(await readFile(join(f.reports,c.processId+'.1.json'),'utf8'));
+  assert.equal(verifyTrafficReport(report,f.reporter.publicKey).complete,true);
+  f.setNow(began+2000);
+  await f.finish(r,c.processId);
+  const end=(await c.journal().restore())?.end;
+  assert.ok(end);
+  assert.equal(verifyTrafficLifecycle(end,f.reporter.publicKey).finalSequence,2);
+ }finally{await server.close();}
 });

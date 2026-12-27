@@ -136,6 +136,8 @@ moves between workers; the running-backup check and the Test Cloud till sale; re
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
+**Metered gateway (D792).** With up to one second for the proxy to open its socket, the [local metering check](../packages/remote-access/test/gateway-traffic-finish.test.ts) kept the first reading and signed end with a 350 ms socket delay and recorded a gap when the socket never opened.
+
 **Online orders (D761, D792).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
