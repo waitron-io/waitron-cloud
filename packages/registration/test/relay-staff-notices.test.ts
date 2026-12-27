@@ -363,6 +363,12 @@ for (const [locale, subject] of [
   });
 }
 
+function alertBody(text: string) {
+  const name = 'Cafe Norte\n\n';
+  assert.ok(text.startsWith(name), text);
+  return text.slice(name.length);
+}
+
 for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
   test(`Cloud renders box alerts and certificate reminders in ${locale}`, () => {
     const cases = [
@@ -398,11 +404,11 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
         const heading = english ? 'Backup not made: low disk space' : 'Copia no hecha: poco espacio en disco';
         assert.equal(subject, heading);
         assert.ok(html?.includes('>' + heading + '</h3>'));
-        assert.ok(html?.includes(text));
+        assert.ok(html?.includes(alertBody(text)));
       } else {
         assert.ok(html?.includes('>Cafe Norte</h2>'));
         assert.ok(html?.includes('>' + subject + '</h3>'));
-        assert.ok(html?.includes(text));
+        assert.ok(html?.includes(alertBody(text)));
       }
       assert.ok(subject.length > 0);
       assert.doesNotMatch(text, /https?:\/\//);
@@ -415,7 +421,7 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       return relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     };
     const {text, html} = render(clock);
-    assert.match(text, /Ana & Bea/);
+    assert.match(alertBody(text), /Ana & Bea/);
     assert.match(text, /Till <2>/);
     assert.ok(html?.includes('Ana &amp; Bea'));
     assert.ok(html?.includes('Till &lt;2&gt;'));
@@ -446,7 +452,7 @@ for (const [locale, low, full, deleted, rollback] of [
       const mail = renderPaid({class: 'box_alert', facts}, locale);
       assert.ok(mail.text.includes(phrase), mail.text);
       assert.ok(mail.html?.includes('lang="' + locale + '"'));
-      assert.ok(mail.html?.includes(mail.text));
+      assert.ok(mail.html?.includes(alertBody(mail.text)));
     }
   });
 }
@@ -461,7 +467,7 @@ for (const [locale, phrase] of [
     const mail = renderPaid({class: 'box_alert', facts}, locale);
     assert.ok(mail.text.includes(phrase));
     assert.ok(mail.html?.includes('lang="' + locale + '"'));
-    assert.ok(mail.html?.includes(mail.text));
+    assert.ok(mail.html?.includes(alertBody(mail.text)));
   });
 }
 
@@ -485,7 +491,7 @@ for (const [locale, subject, sentence] of [
     assert.deepEqual(body, submitted);
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     assert.equal(rendered.subject, subject);
-    assert.equal(rendered.text, sentence);
+    assert.equal(alertBody(rendered.text), sentence);
     assert.ok(rendered.html?.includes('lang="' + locale + '"'));
     assert.ok(rendered.html?.includes('>Cafe Norte</h2>'));
     assert.ok(rendered.html?.includes(sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')));
@@ -620,7 +626,7 @@ for (const [name, facts, english, spanish] of [
       assert.equal(paidRelayMessage(body), false);
       const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
       assert.equal(mail.subject, subject);
-      assert.equal(mail.text, [...lines, `${label}: ${backupsUrl}`].join('\n\n'));
+      assert.equal(alertBody(mail.text), [...lines, `${label}: ${backupsUrl}`].join('\n\n'));
       assert.ok(mail.html);
       assert.ok(mail.html.includes('>Cafe Norte</h2>'));
       assert.ok(mail.html.includes('>' + subject + '</h3>'));
@@ -644,7 +650,7 @@ for (const [locale, stopped, working, label] of [
     for (const facts of [overdue, resumed]) {
       const mail = renderPaid({class: 'box_alert', facts}, locale);
       const heading = facts === overdue ? stopped : working;
-      assert.ok(mail.text.startsWith(heading));
+      assert.ok(alertBody(mail.text).startsWith(heading));
       assert.ok(mail.text.endsWith(label + ': ' + backupsUrl));
       assert.ok(mail.html?.includes(heading));
       checkBackupLink(mail.html, backupsUrl, label);
@@ -786,6 +792,7 @@ for (const [locale, stop, upload, start, bank, paused] of [
       }[facts.code];
       const mail = renderPaid({class: 'box_alert', facts}, locale);
       assert.ok(mail.subject.includes(phrase), mail.subject);
+      assert.ok(mail.text.startsWith('Cafe Norte\n\n'));
       assert.ok(mail.html?.includes('lang="' + locale + '"'));
     }
   });

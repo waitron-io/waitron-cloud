@@ -310,7 +310,10 @@ Editor and custom role labels must be nonblank, single-line strings of at most
 80 Unicode code points. A role can include angle brackets or emoji with joiners.
 Cloud writes these labels literally in the plain-text part and escapes them in
 the HTML part. Cloud writes the subject and message in the requested language and
-shows account notice times in the venue's time zone. The old-address warning has no field
+shows account notice times in the venue's time zone. For security changes other
+than a manager replacing a PIN, the email asks the recipient to remove
+unrecognised login methods, change their password or request a reset if locked out.
+The old-address warning has no field
 for the new address, and Cloud adds no action link. All kinds share the
 [hourly limits](#limits-records-and-abuse), so a burst of notices can delay a password
 reset until the next hour.
@@ -600,10 +603,12 @@ queue’s size limit and the paid-mail pause, so
 
 **Live Cloud.** Upgrade Cloud before boxes start sending the new languages,
 greetings, roles, reset addresses or cancellation details. The flags above do
-not identify this release. Before rolling back, stop new email submissions,
-leave the current workers running until the queue is empty, then switch the
-service and workers together. Resume only with boxes sending fields and
-languages the older Cloud accepts.
+not identify this release. Before rolling back, stop the account service to
+block new submissions. Leave the current email workers running. Avoid
+`relay:control --stop` here because it also stops workers claiming queued mail.
+Wait until `SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns zero,
+then switch the service and workers together. Resume only with boxes sending
+fields and languages the older Cloud accepts.
 
 Before upgrading or rolling back on Test Cloud, use the Compose helper in the
 next section, with the Amazon override on Amazon Test Cloud. Stop the account

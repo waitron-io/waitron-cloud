@@ -40,7 +40,7 @@ function relayBoxNotice({displayName: sender, locale: language, facts}: BoxNotic
     const mail = renderNotice(WAITRON_DEFAULTS, {sender, language, ...message, action});
     // The box supplies the sender name. Keep it in the body only.
     const heading = mail.subject.startsWith(sender + ': ') ? mail.subject.slice(sender.length + 2) : mail.subject;
-    return {...mail, subject: heading.charAt(0).toUpperCase() + heading.slice(1)};
+    return {...mail, text: sender + '\n\n' + mail.text, subject: heading.charAt(0).toUpperCase() + heading.slice(1)};
   }
   if ('backupsUrl' in facts) {
     const {backupsUrl, ...params} = facts;
