@@ -51,7 +51,13 @@ test('guest menu readiness checks uncached HTML with HEAD and follows one menu r
  assert.deepEqual(requests.splice(0),['HEAD / text/html','HEAD /lunch/en text/html']);
  location='/en/menu/comida';
  assert.equal((await check())?.status,'healthy');
- assert.deepEqual(requests,['HEAD / text/html','HEAD /en/menu/comida text/html']);
+ assert.deepEqual(requests.splice(0),['HEAD / text/html','HEAD /en/menu/comida text/html']);
+ location='/en/menu/comida?x=1';
+ assert.equal((await check())?.status,'failed');
+ assert.deepEqual(requests.splice(0),['HEAD / text/html']);
+ location='/help/en';
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests,['HEAD / text/html','HEAD /help/en text/html']);
 });
 
 test('guest readiness stays healthy through the gate when the main address leads to the collection page',async t=>{

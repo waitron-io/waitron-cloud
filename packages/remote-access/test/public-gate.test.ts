@@ -1050,6 +1050,15 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
 
 const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
 
+test('a redirect keeps the same reserved names as a direct guest page read',async t=>{
+ for(const [env,expected] of [[menuEnabled,302],[productionMenuEnabled,503]] as const){
+  const f=await fixture(undefined,{match:gatewayGuestMenu(env,false)!.match,
+   respond:(_req,res)=>res.writeHead(302,{location:'/help/en'}).end()});
+  t.after(()=>f.close());
+  assert.equal((await f.send('/')).status,expected);
+ }
+});
+
 test('production passes language-first guest links unchanged and follows only clean local redirects',async t=>{
  const seen:string[]=[];
  let location='/en/menu/comida';

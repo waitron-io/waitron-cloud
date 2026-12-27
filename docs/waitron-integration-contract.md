@@ -3724,7 +3724,8 @@ sending (`payFirst`) and [bill links](#bill-link).
 
 ### Rules for every ordering request
 
-- The existing ordering pages and all ordering requests from those pages are under `/_order/` on the venue's public hostname. A menu address cannot start with an
+- The existing ordering pages and all order submissions and API requests from any page are under
+  `/_order/` on the venue's public hostname. A menu address cannot start with an
   underscore, so no menu can collide with it. Nothing here uses a query. Email tools and SumUp may add one, so
   Cloud and the box ignore it and serve the address as if it were not there. They never redirect or refuse because of it.
 - **Cloud passes requests to the box and keeps no order.** The box decides everything: prices,
@@ -4684,8 +4685,9 @@ with the last known name and number.
 The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
 answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
 with the number it already has. Other menu pages get the same retry card as a withdrawn menu.
-Before ordering moves away from `/_order/collect`, agree how the gateway will recognise collection
-orders and keep the right number for the offline **Call** button.
+New links such as `/pedir/deli` get the menu retry card even when Cloud knows the number.
+Before moving ordering, agree how to show the offline **Call** button with the collection number
+both on those pages and at `/` when it stops redirecting to `/_order/collect`.
 
 - **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
   each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
@@ -4745,8 +4747,12 @@ passes guest page reads (`GET` and `HEAD`) unchanged, including the query. Waitr
 (`/en/menu/comida/dish/<uuid>`). The language has two or three lowercase letters and optional
 hyphenated groups of 2–8 letters or digits, as in `pt-BR`. A page word has 4–63 lowercase letters.
 A name has 1–63 lowercase letters, digits or internal hyphens. Production reserves staff and system
-prefixes both at the start and immediately after a language. The gateway passes on the box's
-`Content-Security-Policy` for these pages, including its rule against framing an ordering page.
+prefixes both at the start and immediately after a language. Redirect with a 302 to a plain guest
+path on the same host, without a query, fragment or trailing slash. From `/`, redirect straight to
+the final page because the readiness check follows only one redirect.
+
+Waitron must send a `Content-Security-Policy` that forbids framing on every new ordering page.
+Cloud passes that header through and adds no policy of its own outside `/_order/`.
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
 `/_order/collect` with a 302, which Cloud must accept as it does a menu address, both when it passes the reply on and in its
@@ -4781,7 +4787,7 @@ A menu blocked by its owner or by Waitron stops sends as it stops reads: `404 or
 Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 404 that is not JSON becomes `ordering.not_offered`, and a
 429 that is not JSON becomes `limit.reached`. Any 5xx, and any other reply that is not a 200, is cut off or is over 2 MiB, becomes
 `503 venue.unavailable`. Only a 200 to `live`, `menu` or `collect` is ever shared; every other reply is sent on with
-`Cache-Control: no-store`, whatever the box said. A page keeps the box's `Content-Security-Policy`, or gets the one above if the box sent none.
+`Cache-Control: no-store`, whatever the box said. A page under `/_order/` keeps the box's `Content-Security-Policy`, or gets the one above if the box sent none.
 
 ## Planned handover on Test Cloud
 

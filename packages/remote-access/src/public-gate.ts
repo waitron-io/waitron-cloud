@@ -109,6 +109,9 @@ function matchGuestMenu(target:string):MenuKind|undefined{
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
 }
+export function isGuestPageRedirect(location:string):boolean{
+ return !location.includes('?')&&!availabilityPaths.includes(location)&&matchGuestMenu(location)==='page';
+}
 const productionReservedPaths=new Set([
  'api','management-api','setup-api','setup-assets','recovery-api','locked-api','print-api','webhooks','health','help',
  'legal','media','public','handover','carry-on','restore-clock','setup','app','pos','till','assets',
@@ -371,7 +374,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(status===302&&kind==='page'){
     const location=upstream.headers.location;
     const toCollection=location===orderCollectionPath&&root;
-    if(location&&(toCollection||!location.includes('?')&&menuPagePath(location)&&menu.match(location)==='page')){
+    if(location&&(toCollection||isGuestPageRedirect(location)&&menu.match(location)==='page')){
      if(root)contacts.setTakesCollection(venue,toCollection);
      signal.throwIfAborted();
      headers.Location=location;
