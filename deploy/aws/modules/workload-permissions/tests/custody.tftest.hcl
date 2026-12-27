@@ -218,3 +218,13 @@ run "rejects_extra_key_purpose" {
   }
   expect_failures = [var.custody_refs]
 }
+run "live_copy_role" {
+  command = plan
+  assert {
+    condition = try(aws_iam_role.stream["stream"].name == "waitron-es-a-stream" && jsondecode(aws_iam_role.stream["stream"].assume_role_policy).Statement == [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { AWS = "arn:aws:iam::333333333333:role/waitron-es-a-api" } }] && [for st in jsondecode(aws_iam_role_policy.stream["stream"].policy).Statement : jsonencode(st)] == [for st in [
+      { Sid = "StreamObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = "arn:aws:s3:::waitron-es-stream-333333333333-eu-south-2/streams/*" },
+      { Sid = "ListStreams", Effect = "Allow", Action = ["s3:ListBucket"], Resource = "arn:aws:s3:::waitron-es-stream-333333333333-eu-south-2", Condition = { StringLike = { "s3:prefix" = "streams/*" } } },
+    ] : jsonencode(st)], false)
+    error_message = "Only the account server may assume the live copy role, limited to current stream objects in Spain"
+  }
+}

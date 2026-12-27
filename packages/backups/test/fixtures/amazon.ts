@@ -74,12 +74,16 @@ export async function amazon(){
   const path=decodeURIComponent(url.pathname).slice(1),object='arn:aws:s3:::'+path,version=query.has('versionId')?'Version':'',method=request.method!;
   const facts:Record<string,string>={'kms:ViaService':`s3.${region}.amazonaws.com`,'kms:EncryptionContext:aws:s3:arn':object};
   if(request.headers['if-none-match'])facts['s3:if-none-match']=String(request.headers['if-none-match']);
+  if(query.has('prefix'))facts['s3:prefix']=query.get('prefix')!;
   const needs=!path.includes('/')||path.endsWith('/')?['s3:ListBucket']:({GET:['s3:GetObject'+version,'kms:Decrypt'],PUT:['s3:PutObject','kms:GenerateDataKey'],DELETE:['s3:DeleteObject'+version]} as Record<string,string[]>)[method];
   if(!needs)throw Error('not imitated: '+method);
   const may=(action:string,resource:string)=>[state.roles.get(key.role)!.rights,key.narrowed].every(rights=>!rights||allowed(rights,action,resource,facts));
-  const missing=needs.filter(action=>!may(action,action.startsWith('kms:')?storageKey:object));
+  const listBucket='arn:aws:s3:::'+path.split('/')[0];
+  const missing=needs.filter(action=>!path.startsWith('waitron-es-stream-')||!action.startsWith('kms:'))
+    .filter(action=>!may(action,action==='s3:ListBucket'?listBucket:action.startsWith('kms:')?storageKey:object));
   state.calls.push(`${key.role} ${method} ${path} ${missing.length?'refused':'allowed'}`);
   if(missing.length)return refuse(403,'AccessDenied','not authorized to perform '+missing);
+  if(needs.includes('s3:ListBucket'))return reply(200,'<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
   const file=state.files.get(path);
   if(method==='PUT'){
    if(request.headers['if-none-match']==='*'&&file)return refuse(412,'PreconditionFailed');

@@ -10,6 +10,7 @@ locals {
   source_objects  = var.storage_refs == null ? [] : ["arn:aws:s3:::${var.storage_refs.stream_bucket}/${var.prefixes.stream}*", "arn:aws:s3:::${var.storage_refs.snapshot_bucket}/${var.prefixes.snapshot}*"]
   backup_objects  = var.storage_refs == null ? [] : ["arn:aws:s3:::${var.storage_refs.backup_buckets.stream}/${var.prefixes.stream}*", "arn:aws:s3:::${var.storage_refs.backup_buckets.snapshot}/${var.prefixes.snapshot}*"]
   server_objects  = var.storage_refs == null ? [] : [local.source_objects[1], "${local.source_buckets[1]}/incoming/*"]
+  stream          = var.storage_refs != null && contains(keys(var.role_names), "api") ? toset(["stream"]) : toset([])
   restore         = var.storage_refs != null && contains(keys(var.role_names), "api") ? toset(["restore"]) : toset([])
 }
 resource "aws_iam_openid_connect_provider" "cell" {
@@ -64,5 +65,23 @@ resource "aws_iam_role_policy" "restore" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.source_objects[1] },
     { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
+  ] })
+}
+
+resource "aws_iam_role" "stream" {
+  for_each             = local.stream
+  name                 = "waitron-${var.scope}-${var.cell_name}-stream"
+  max_session_duration = 3600
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{
+    Effect = "Allow", Action = "sts:AssumeRole", Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${aws_iam_role.workload["api"].name}" }
+  }] })
+}
+resource "aws_iam_role_policy" "stream" {
+  for_each = local.stream
+  name     = aws_iam_role.stream[each.key].name
+  role     = aws_iam_role.stream[each.key].name
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Sid = "StreamObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = local.source_objects[0] },
+    { Sid = "ListStreams", Effect = "Allow", Action = ["s3:ListBucket"], Resource = local.source_buckets[0], Condition = { StringLike = { "s3:prefix" = "${var.prefixes.stream}*" } } },
   ] })
 }
