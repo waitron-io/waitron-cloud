@@ -267,7 +267,7 @@ test('venue links sort by signed name and show the selected box status before de
   const reads=calls.filter(call=>call==='/installations').length;
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/installations')),refresh.click()]);
   assert.equal(calls.filter(call=>call==='/installations').length,reads+1);
-  const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
+  const detail=venue.getByText('No verified backup',{exact:true});
   const translation=venue.getByRole('group',{name:'Menu translation'});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
   assert.equal(await alerts.count(),0);
@@ -882,7 +882,7 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
     return route.fulfill({json:{venueId:venue.venueId,points:[],nextCursor:null,defaultPointId:null,continuousRecovery:null}});
   });
   await page.goto(origin+'/account/venues');
-  await page.getByText('No backup yet',{exact:true}).waitFor();
+  await page.getByText('No backups',{exact:true}).waitFor();
   assert.deepEqual(requests,[{venueId:venue.venueId}]);
   const refreshed=page.waitForResponse('**/api/account/backups/list');
   await page.getByRole('button',{name:'Refresh status'}).click();

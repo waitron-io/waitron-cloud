@@ -311,17 +311,7 @@ async function completeServicesConnectionProof({api, mailbox, readMail, email, p
   return enrolledBrowser;
 }
 
-export async function showExitFile(page, pointId, older) {
-  const file = page.locator(`[data-point="${pointId}"]`);
-  await file.waitFor({state: 'attached'});
-  assert.equal(await file.isVisible(), !older, 'integration.exit_file_place');
-  if (!older) return {file, olderBackupsPressed: false};
-  await page.getByRole('button', {name: 'Older backups', exact: true}).first().click();
-  await file.waitFor({state: 'visible'});
-  return {file, olderBackupsPressed: true};
-}
-
-async function saveExitFile({origin, port, session, pointId, rangeSize, archive = false, masterKeyName, older = false}) {
+async function saveExitFile({origin, port, session, pointId, rangeSize, archive = false, masterKeyName}) {
   const {chromium} = createRequire(new URL('../apps/portal/package.json', import.meta.url))('playwright');
   const {hostname} = new URL(origin);
   const browser = await chromium.launch({args: [`--host-resolver-rules=MAP ${hostname} 127.0.0.1:${port}`, '--no-proxy-server']});
@@ -337,7 +327,8 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     page.setDefaultTimeout(10_000);
     const response = await page.goto(origin + '/account/venues');
     assert.equal(response.status(), 200, 'integration.exit_portal');
-    const {file, olderBackupsPressed} = await showExitFile(page, pointId, older);
+    const file = page.locator(`[data-point="${pointId}"]`);
+    await file.waitFor({state: 'visible'});
     const requests = new Map();
     if (archive || rangeSize) {
       page.on('request', request => {
@@ -378,14 +369,14 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
       const [reply] = requests.values();
       const exportTransfer = {requests: [...requests].map(([req, row]) => [req.method(), row.route, row.status]),
         firstByteMs: reply.responseAt - reply.at, contentLength: reply.length};
-      return {bytes: await readFile(filename), manifest: parseIntegrationJson(await readFile(await checksum.path(),'utf8')), exportTransfer, olderBackupsPressed};
+      return {bytes: await readFile(filename), manifest: parseIntegrationJson(await readFile(await checksum.path(),'utf8')), exportTransfer};
     }
     const {DatabaseSync} = await import('node:sqlite');
     const database = new DatabaseSync(filename, {readOnly: true});
     try {
       const [{integrity_check: sqliteIntegrity}] = database.prepare('PRAGMA integrity_check').all();
       const bytes = await readFile(filename);
-      return {sqliteIntegrity, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), olderBackupsPressed, ...(rangeTransfer && {rangeTransfer})};
+      return {sqliteIntegrity, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), ...(rangeTransfer && {rangeTransfer})};
     } finally { database.close(); }
   } finally { await browser.close(); }
 }
@@ -1115,8 +1106,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
               assert.ok(Buffer.isBuffer(reply.body) && reply.body.equals(await readFile(join(directory, file))),
                 'integration.exit_window_saved_' + action);
             }
-            // The larger backup is now the newest, so the page keeps this one under Older backups.
-            const olderFile = {origin, port, session: browser, pointId, masterKeyName, older: true};
+            const olderFile = {origin, port, session: browser, pointId, masterKeyName};
             const olderSave = await saveExitFile({...olderFile, archive: request});
             assert.equal(olderSave.manifest.archiveSha256, createHash('sha256').update(olderSave.bytes).digest('hex'));
             assert.equal(olderSave.manifest.capturedAt, request.capturedAt);
@@ -1136,7 +1126,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
             }));
             assert.deepEqual(retained, {retainedSnapshotUnchanged: true});
             publishedSnapshot.exitRecovery = {...window, expiryCheckedAt, cleanupFinishedAt, olderSnapshotRead: true,
-              olderBackups: {pressed: olderSave.olderBackupsPressed, savedAt: olderSavedAt, bytes: olderSave.bytes.length, database: olderDatabase}, ...retained};
+              olderBackup: {savedAt: olderSavedAt, bytes: olderSave.bytes.length, database: olderDatabase}, ...retained};
           }
           if (measured) {
             const original = publishedSnapshot;
