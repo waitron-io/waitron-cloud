@@ -45,9 +45,9 @@ try{
 }catch(error){
  // Provider and database errors can contain credentials; emit only a fixed diagnostic.
  const reason=error instanceof Error?error.message:'';
- if(reason==='backup.private_volume_required')console.error('Production backup checks require a private CLOUD_VERIFIER_SCRATCH_VOLUME');
- else if(reason==='backup.stage_required')console.error('Production backup checks require an absolute CLOUD_BACKUP_STAGE_ROOT');
- else if(reason==='backup.insufficient_scratch')console.error('Production backup checks require 9472 MiB free on the private verifier disk');
+ if(reason==='backup.private_volume_required')console.error('Backup checks and deletions wait until CLOUD_VERIFIER_SCRATCH_VOLUME names an available private disk.');
+ else if(reason==='backup.stage_required')console.error('Backup checks and deletions wait until CLOUD_BACKUP_STAGE_ROOT names an absolute download directory.');
+ else if(reason==='backup.insufficient_scratch')console.error('Backup checks and deletions wait until the private verifier disk has 9472 MiB free.');
  else console.error('Backup worker failed; check database, storage, key and Waitron verifier configuration');
  process.exitCode=1;
 }finally{

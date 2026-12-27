@@ -515,7 +515,10 @@ state. A hosted target that keeps that key externally remains blocked on the
 
 Apply all current migrations. Configure `DATABASE_URL`, a persistent
 64-hex-character `CLOUD_BACKUP_MASTER_KEY`, a built `CLOUD_VERIFIER_IMAGE`, and a stable
-`CLOUD_VERIFIER_OWNER` unique to this worker slot. The worker needs the Docker CLI and
+`CLOUD_VERIFIER_OWNER` unique to this worker slot. With `NODE_ENV=production`, also set
+`CLOUD_VERIFIER_SCRATCH_VOLUME` and `CLOUD_BACKUP_STAGE_ROOT` as described in
+[Prepare a customer worker](backup-verifier-containment.md#prepare-a-customer-worker).
+The worker needs the Docker CLI and
 access to your local Docker daemon. Build the image with the
 [container setup instructions](backup-verifier-containment.md#run-the-boundary-locally). Storage uses `CLOUD_BACKUP_ENDPOINT` (verified HTTPS),
 `CLOUD_BACKUP_REGION`, `CLOUD_BACKUP_ACCESS_KEY` and `CLOUD_BACKUP_SECRET_KEY`.

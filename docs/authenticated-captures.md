@@ -196,6 +196,10 @@ A venue's owner can order copies deleted, the last good one too. Cloud's server 
 [order](../packages/account-http/README.md), but no page sends one yet. Each ordered copy gets a date in
 `backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
 
+Backup checks and deletions, including orders from an owner, wait if the production worker
+cannot start with its [private disk](backup-verifier-containment.md#prepare-a-customer-worker).
+The worker prints the startup error and exits with code 1.
+
 The backup worker carries out orders before the clean-up above. The plan, the copy's age, the ten-day limit and the need
 for another good copy do not hold them back. A wrong clock, or missing or wrong settings for the second place, still
 does. For each copy it destroys every version of three files, in this order: `snapshots/<id>` in Paris,

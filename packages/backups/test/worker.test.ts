@@ -220,6 +220,11 @@ test('production requires a private verifier volume and an absolute download dir
  for(const [volume,stage,reason] of [[undefined,'/stage',/CLOUD_VERIFIER_SCRATCH_VOLUME/],['','/stage',/CLOUD_VERIFIER_SCRATCH_VOLUME/],
   ['private',undefined,/CLOUD_BACKUP_STAGE_ROOT/],['private','relative',/CLOUD_BACKUP_STAGE_ROOT/]] as const){
   await assert.rejects(promisify(execFile)(process.execPath,['src/worker-cli.ts','--once'],{
-   env:{...env,CLOUD_VERIFIER_SCRATCH_VOLUME:volume,CLOUD_BACKUP_STAGE_ROOT:stage}}),{code:1,stderr:reason});
+   env:{...env,CLOUD_VERIFIER_SCRATCH_VOLUME:volume,CLOUD_BACKUP_STAGE_ROOT:stage}}), (error:Error & {code:number;stderr:string})=>{
+    assert.equal(error.code,1);
+    assert.match(error.stderr,reason);
+    assert.match(error.stderr,/backup checks and deletions wait/i);
+    return true;
+   });
  }
 });

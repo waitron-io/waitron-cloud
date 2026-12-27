@@ -193,13 +193,17 @@ With `NODE_ENV=production`, give each worker its own 16 GiB ext4 disk.
 Use the [disk commands below](#use-a-private-disk-for-the-venue-level-trial)
 with a unique path and volume name. Replace the example label value with
 that worker’s unique `CLOUD_VERIFIER_OWNER`. Set `CLOUD_VERIFIER_SCRATCH_VOLUME`
-to the volume name. Keep the work directory private to user and group 1000.
+to the volume name. Run the worker as user 1000, group 1000, and keep the work directory private to that user.
 After a reboot, remount the same disk on the Docker host with the same flags
 and path. The worker must see that directory at the same absolute path.
 Set `CLOUD_BACKUP_STAGE_ROOT` to an absolute directory on a separate 5 GiB
 disk for downloads. You provide the separation.
 
-Before changing the volume or image, stop the worker, resolve unfinished
+Backup checks and deletions wait until the disk is available. The worker
+prints a startup error and exits with code 1. Even a first start refused
+for low space can bind the controller to that volume.
+
+Before adding the first disk or changing the volume or image, stop the worker, resolve unfinished
 checks and set aside its `LOCAL_STACK_CONFIG_DIR/verifier-controller`
 directory. [Match the checker to Waitron](#switch-to-the-checker-from-another-waitron-release).
 For a disk worker the default revision comes from `streamed-target.json`.

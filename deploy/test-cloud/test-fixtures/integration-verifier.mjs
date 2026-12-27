@@ -32,6 +32,9 @@ try {
     const once = settings => execute(process.execPath, ['packages/backups/src/worker-cli.ts', '--once'], {
       env: {...environment, CLOUD_VERIFIER_OWNER:'waitron-cloud-test-backup', CLOUD_VERIFIER_WAITRON_REVISION:expectedRevision,
         CLOUD_BACKUP_STAGE_ROOT:'/run/exit-backup-stage', ...settings}});
+    progress('production-missing-disk');
+    await assert.rejects(once({NODE_ENV:'production', LOCAL_STACK_CONFIG_DIR:'/tmp/missing', CLOUD_VERIFIER_SCRATCH_VOLUME:'absent-'+pointId}),
+      {code:1, stderr:/checks and deletions wait until CLOUD_VERIFIER_SCRATCH_VOLUME/});
     progress('production-small-disk');
     await assert.rejects(once({NODE_ENV:'production', LOCAL_STACK_CONFIG_DIR:'/tmp/small', CLOUD_VERIFIER_SCRATCH_VOLUME:small}),
       {code:1, stderr:/9472 MiB/});

@@ -22,7 +22,7 @@ async function privateState(path){
   return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(0,bytesRead));
  }finally{await file.close();}
 }
-async function scratchDirectory(volume,owner){
+async function scratchDirectory(volume,owner,failure='test_cloud.verifier_configuration'){
  try{
   if(typeof volume!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,63}$/.test(volume))throw Error();
   const [info]=JSON.parse(await docker(['volume','inspect',volume]));
@@ -34,7 +34,7 @@ async function scratchDirectory(volume,owner){
   if(!entry.isDirectory()||entry.uid!==1000||entry.gid!==1000||
      fs.type!==0xef53||fs.blocks*fs.bsize>16*1024**3)throw Error();
   return path;
- }catch{throw Error('test_cloud.verifier_configuration');}
+ }catch{throw Error(failure);}
 }
 async function clearScratchDirectory(path){
  await chmod(path,0o700);
@@ -48,7 +48,8 @@ async function clearScratchDirectory(path){
 }
 export async function openVerifierController({directory,owner,image,scratchVolume,minimumScratchMiB}){
  if(!imagePattern.test(image??'')||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(owner??''))throw Error('test_cloud.verifier_configuration');
- const scratch=scratchVolume===undefined?undefined:await scratchDirectory(scratchVolume,owner);
+ const scratch=scratchVolume===undefined?undefined:await scratchDirectory(scratchVolume,owner,
+  minimumScratchMiB===undefined?undefined:'backup.private_volume_required');
  await mkdir(directory,{recursive:true,mode:0o700});const info=await lstat(directory);
  if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)!==0)throw Error('test_cloud.verifier_configuration');
  const identity=join(directory,'identity.json'),child=join(directory,'child.json');
