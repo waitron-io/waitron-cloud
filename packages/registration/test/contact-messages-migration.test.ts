@@ -16,7 +16,7 @@ const apply=(names:readonly string[])=>(pool:Pool)=>transaction(pool,async clien
  }
 });
 const previous=apply(migrationNames.slice(0,migrationNames.indexOf('122_contact_messages.sql')));
-// Alone: a whole upgrade is one transaction, and migration 132 locks cloud_accounts in it.
+// Alone: a whole upgrade is one transaction, and migration 135 locks cloud_accounts in it.
 const contactMessages=apply(['122_contact_messages.sql']);
 
 test('migration 122 waits for an email worker that is claiming a message, without a deadlock',async()=>{

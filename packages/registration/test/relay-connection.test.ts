@@ -180,7 +180,7 @@ test('the answer is off while the switch is stopped, and empty where nothing is 
 });
 
 test('the upgrade waits for an account write that then asks for the restaurant',async t=>{
- const release=await migrationRelease(131);t.after(()=>release.close());
+ const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await fixture(release),box=await f.venue(),writer=await f.pool.connect();let upgrade:Promise<unknown>|undefined;
  try{
   await writer.query('BEGIN');await writer.query('UPDATE cloud_accounts SET recovery_enrollment_required=true WHERE id=$1',[box.account]);

@@ -124,7 +124,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
         const { policy_version, period_start, period_end, ...kept } = value;
         return { value: { ...kept, paid: false } };
       });
-    // Migration 132 drops the agreement; the email admitted under it stays.
+    // Migration 135 drops the agreement; the email admitted under it stays.
     for (const name of ['relay_account_policies', 'relay_grants', 'relay_policies']) {
       assert.equal((before[name] as unknown[]).length, 1, name);
       delete before[name];

@@ -137,8 +137,8 @@ test('a replaced box gets no new hourly allowance, and another restaurant keeps 
  assert.equal((await a.submit(other,a.mail(other))).created,true);
 });
 
-test('an email waiting in release 131 answers and is sent under its old number, with no monthly record',async t=>{
- const release=await migrationRelease(131);t.after(()=>release.close());
+test('an email waiting in release 134 answers and is sent under its old number, with no monthly record',async t=>{
+ const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
  await box.cancel((await box.submit()).messageId);
  // The upgrade drops the agreement and its hourly period, and nothing else.
@@ -171,8 +171,8 @@ test('an email waiting in release 131 answers and is sent under its old number, 
  assert.ok((await inbox(waiting)).Text.includes(waiting.token));
 });
 
-test('a restaurant at its hourly limit in release 131 is still refused after the upgrade, its boxes counted together',async t=>{
- const release=await migrationRelease(131);t.after(()=>release.close());
+test('a restaurant at its hourly limit in release 134 is still refused after the upgrade, its boxes counted together',async t=>{
+ const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await setup(t,release),old=await f.venue();await old.submit();
  const box=await f.venue(old),other=await f.venue();await box.submit();await other.submit();
  const limit=f.relay.bounds.grantLimit,venue=box.grant.venueId;
@@ -188,14 +188,14 @@ test('a restaurant at its hourly limit in release 131 is still refused after the
 });
 
 test('the upgrade keeps a restaurant stopped by its owner today, and no other',async t=>{
- const release=await migrationRelease(131);t.after(()=>release.close());
+ const release=await migrationRelease(134);t.after(()=>release.close());
  const f=await setup(t,release),stopped=await f.venue(),moved=await f.venue(),expired=await f.venue(),replaced=await f.venue(),next=(await f.venue()).account;
  const {RelayGrantStore}=await release.registrationModule<{RelayGrantStore:new(pool:unknown)=>{revoke(token:string,csrfToken:string,grantId:string):Promise<void>}}>('relay-grants.ts');
  const revoke=(box:Box)=>new RelayGrantStore(f.pool).revoke(box.session.token,box.session.csrfToken,box.grant.id);
  const waiting=await stopped.submit();
  await revoke(stopped);await revoke(replaced);
  const replacement=await f.venue(replaced);
- // Release 131 revoked the former owner's approval when the restaurant changed hands.
+ // Release 134 revoked the former owner's approval when the restaurant changed hands.
  await transaction(f.pool,async client=>{
   await client.query('UPDATE relay_grants SET revoked_at=clock_timestamp(),enabled=false WHERE organisation_id=$1 AND account_id=$2 AND revoked_at IS NULL',[moved.organisation,moved.account]);
   await handOver(client,moved,next);
