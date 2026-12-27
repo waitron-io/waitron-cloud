@@ -8,9 +8,10 @@ import {isDeepStrictEqual} from 'node:util';
 import {ALL_MODULES} from '@waitron/composition';
 import {openVenueDatabase} from '@waitron/db';
 import {createFirstSetupCoordinator} from '@waitron/provisioning';
-import {parseRecoveryKit} from '@waitron/stream';
+import {createS3FolderStore, type BucketConfig} from '@waitron/stream';
+import {bucketRestoreArgs, bucketRestoreEnv} from '../test/bucket-restore-command.js';
 import {parseEnvFile} from './env-file.js';
-import {verifyBreakGlass} from './break-glass.js';
+import {verifySourceKey} from './cloud-integration-current-recovery.mjs';
 import {createInteractiveRecoveryPreparation} from './recovery-preparation.js';
 import {validateDatabaseEntries} from './restore.js';
 import {prepareStreamRestore, restoreFromStream} from './restore-stream.js';
@@ -25,8 +26,8 @@ await vi.hoisted(async () => {
   vi.stubGlobal('__WAITRON_HOUR_RELEASE__', JSON.parse(readFileSync('/waitron/build/hour-release.json', 'utf8')));
 });
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals();});
-vi.mock('@waitron/fiscal-verifactu/src/hour-clock-internet.js', () => ({
-  observeInternetHourClock: async () => ({source: 'internet', result: 'usable', instantMs: Date.now(),
+vi.mock('@waitron/fiscal-verifactu/src/hour-clock-time-service.js', () => ({
+  observeTimeServiceHourClock: async () => ({source: 'internet', result: 'usable', instantMs: Date.now(),
     uncertaintyMs: 0, wallStartedMs: Date.now(), wallFinishedMs: Date.now(),
     monotonicStartedMs: performance.now(), monotonicFinishedMs: performance.now()}),
 }));
@@ -36,13 +37,13 @@ it('restores the native paired stream using its owner-approved kit and separate 
   const {variable: keyVariable, wrongKey} = currentRecovery
     ? await (await import('./cloud-integration-current-recovery.mjs')).integrationRestoreKey(input.authority)
     : {variable: 'WAITRON_NODE_RECOVERY_KEY', wrongKey: 'wrong node key'};
-  const kit = parseRecoveryKit(input.kit);
+  const kit = JSON.parse(Buffer.from(input.kit.split(':')[1], 'base64url').toString());
   expect(kit.streamId).toBe(input.selected.streamId);
   const root = await mkdtemp('/tmp/cloud-integration-stream-restore-');
   try {
     const stateDir = join(root, 'state'), venueDir = join(root, 'venue');
     await mkdir(stateDir); await mkdir(venueDir);
-    const restore = {kit, stateDir, venueDir, stagingDir: root, modules: ALL_MODULES,
+    const restore = {bucket: kit.bucket, masterKey: input.authority.secret, stateDir, venueDir, stagingDir: root, modules: ALL_MODULES,
       migrationsRoot: '/waitron/apps/server/dist/drizzle', environment: 'preproduction' as const,
       oldBoxGone: true, now: () => new Date(), litestreamBin: '/usr/local/bin/litestream', log: () => {}};
     const prepared = await prepareStreamRestore(restore);
@@ -51,8 +52,8 @@ it('restores the native paired stream using its owner-approved kit and separate 
     expect(prepared.generation).toBe(input.selected.generation);
     expect(prepared.venue.taxId).not.toBe('');
     const taxId = prepared.venue.taxId;
-    const sourceId = 'stream:' + kit.streamId + ':' + prepared.generation;
-    const tables = ['sales', 'sale_lines', 'tenders', 'sale_settlements', 'registros_facturacion', 'envios'];
+    const sourceId = prepared.sourceId;
+    const tables = ['sales', 'sale_lines', 'tenders', 'sale_settlements', 'verifactu_records', 'verifactu_submissions'];
     const records = (path: string) => {
       const db = new DatabaseSync(path, {readOnly: true});
       try {return tables.map(table => ({table, rows: db.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()}));}
@@ -70,14 +71,12 @@ it('restores the native paired stream using its owner-approved kit and separate 
           sourceId: copy.sourceId!, targetNodeId: prepared.nodeId};
         const source = await openVenueDatabase(dirname(copy.databasePath));
         try {
-          const verified = keyVariable === 'WAITRON_MASTER_KEY'
-            ? await verifyBreakGlass(source.venue, input.authority.secret)
-            : await verifyBreakGlass(currentRecovery ? source.node : source.venue, prepared.nodeId, input.authority.secret);
+          const verified = await verifySourceKey(source, prepared.nodeId, input.authority, currentRecovery);
           expect(verified).toBe(true);
         } finally {await source.close();}
         const db = new DatabaseSync(copy.databasePath, {readOnly: true});
         let installationCodes: string[];
-        try {installationCodes = db.prepare('SELECT numero_instalacion FROM registro_sif WHERE node_id=?').all(prepared.nodeId).map(row => String(row.numero_instalacion));}
+        try {installationCodes = db.prepare('SELECT numero_instalacion FROM verifactu_identities WHERE node_id=?').all(prepared.nodeId).map(row => String(row.numero_instalacion));}
         finally {db.close();}
         expect(installationCodes.length).toBeGreaterThan(0);
         if (currentRecovery) {
@@ -117,13 +116,12 @@ it('restores the native paired stream using its owner-approved kit and separate 
     expect(await firstStartPending(stateDir)).toBeNull();
     await expect(stat(join(stateDir, 'trading.env'))).rejects.toMatchObject({code: 'ENOENT'});
     for (const name of ['cloud/connection.json','cloud-connection.json','ready.json']) await expect(stat(join(stateDir, name))).rejects.toMatchObject({code: 'ENOENT'});
-    const kitPath = join(root, 'kit.txt'), operationPath = join(root, 'operation.json');
-    await writeFile(kitPath, input.kit, {mode: 0o600});
+    const operationPath = join(root, 'operation.json');
     await writeFile(operationPath, JSON.stringify(operation), {mode: 0o600});
     const env = {WAITRON_ENV: 'dev', WAITRON_STATE_DIR: stateDir, WAITRON_VENUE_DIR: venueDir,
       WAITRON_MIGRATIONS_DIR: restore.migrationsRoot, WAITRON_LITESTREAM_BIN: restore.litestreamBin,
-      WAITRON_RECOVERY_OPERATION_FILE: operationPath, [keyVariable]: input.authority.secret};
-    const argv = ['restore', '--from-bucket', kitPath, '--confirm-venue', taxId, '--confirm-old-box-gone', '--confirm-sole-recovery'];
+      WAITRON_RECOVERY_OPERATION_FILE: operationPath, ...bucketRestoreEnv(kit.bucket, input.authority.secret)};
+    const argv = [...bucketRestoreArgs(kit.bucket), '--confirm-venue', taxId, '--confirm-old-box-gone', '--confirm-sole-recovery'];
     let wrongOutput = '';
     expect(await runRestore({argv, env: {...env, [keyVariable]: wrongKey}, out: line => {wrongOutput += line;}})).toBe(1);
     expect(wrongOutput.includes('promotion.break_glass_invalid')).toBe(true);
@@ -132,10 +130,19 @@ it('restores the native paired stream using its owner-approved kit and separate 
     expect(await firstStartPending(stateDir)).toBeNull();
     for (const name of ['cloud/connection.json','cloud-connection.json','ready.json']) await expect(stat(join(stateDir, name))).rejects.toMatchObject({code: 'ENOENT'});
     let output = '';
-    const exit = await runRestore({argv, env, out: line => {output += line + '\n';}});
+    const opened: string[] = [];
+    const openStore = (bucket: BucketConfig) => {
+      opened.push(bucket.prefix);
+      expect(bucket.bucket).toBe('venue-' + input.selected.venueId);
+      expect(bucket.endpoint).toBe(kit.bucket.endpoint);
+      expect(bucket.region).toBe(kit.bucket.region);
+      return createS3FolderStore(bucket);
+    };
+    const exit = await runRestore({argv, env, openStore, out: line => {output += line + '\n';}});
     const safe = [input.kit, input.authority.secret, kit.recoveryKey, kit.bucket.secretAccessKey].reduce((text, secret) => text.replaceAll(secret, '[redacted]'), output);
     expect(exit, safe).toBe(0);
-    expect(output.includes('restored from the bucket named in ' + kitPath)).toBe(true);
+    expect(opened).toContain('streams/' + input.selected.venueId + '/');
+    expect(safe.trimEnd().split('\n').at(-1)).toBe('restored from the bucket');
     for (const secret of [input.kit, input.authority.secret, kit.recoveryKey, kit.bucket.secretAccessKey]) expect(output.includes(secret)).toBe(false);
     expect(records(join(venueDir, 'venue.db'))).toEqual(originalRecords);
     const db = new DatabaseSync(join(venueDir, 'venue.db'), {readOnly: true});

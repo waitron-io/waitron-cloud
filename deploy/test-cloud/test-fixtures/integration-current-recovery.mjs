@@ -3,6 +3,18 @@ import {createFirstSetupCoordinator} from '@waitron/provisioning';
 import {createInteractiveRecoveryPreparation} from './recovery-preparation.js';
 import {createFakeTimersHourClock, recoverySelectPastWaits} from './testing/hour-test-clock.js';
 
+export async function verifySourceKey(source, nodeId, authority, current) {
+  if (Number.isInteger(authority.number)) {
+    const {checkTypedMasterKey} = await import('./master-key-record.js');
+    const {bytes, current: record} = await checkTypedMasterKey(source.venue, authority.secret);
+    bytes.fill(0);
+    return record.number === authority.number;
+  }
+  const legacy = './break-glass.js';
+  const {verifyBreakGlass} = await import(/* @vite-ignore */ legacy);
+  return verifyBreakGlass(current ? source.node : source.venue, nodeId, authority.secret);
+}
+
 export async function integrationRestoreKey(authority) {
   if (!Number.isInteger(authority.number)) {
     return {variable: 'WAITRON_NODE_RECOVERY_KEY', wrongKey: 'wrong node key'};

@@ -1,15 +1,18 @@
 // Runs in a disposable target, separate from the verifier. No fiscal authority enters this process.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {mkdir,readFile,writeFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {request} from 'node:https';
 import {createCloudRecoveryClient} from '/waitron/apps/server/src/cloud-recovery.ts';
 import {currentBackupVerificationTarget} from '/waitron/apps/server/src/backup-verification-target.ts';
 import {backupVerificationTargetDigests,validateBackupVerificationTarget} from '/waitron/apps/server/src/backup-verification-protocol.ts';
-import {stageRestoreRequest,runStagedRestore} from '/waitron/apps/server/src/restore-request.ts';
+import {ALL_MODULES} from '@waitron/composition';
+import * as restoreRequest from '/waitron/apps/server/src/restore-request.ts';
 import {readRestoreFlow,firstStartPending} from '/waitron/apps/server/src/restore-flow.ts';
 import {CLOUD_RECOVERY_FILE} from '/waitron/packages/store/src/state-layout.ts';
+const {stageRestoreRequest,runStagedRestore}=restoreRequest;
 const root='/tmp/cloud-integration-backup-recovery-d79',origin='https://waitron.local:3000';
 let text='';for await(const bytes of process.stdin){text+=bytes;assert(text.length<65536);}
 const input=JSON.parse(text),phase=input.phase;
@@ -25,6 +28,7 @@ const fetchApi=(url,options)=>new Promise((resolve,reject)=>{
  });req.once('error',reject);req.setTimeout(10000,()=>req.destroy(Error('fixture.api_timeout')));req.end(options.body);
 });
 const client=createCloudRecoveryClient({stateDir:root,origin,environment:'preproduction',snapshotProtocol:2,target:currentBackupVerificationTarget,fetch:fetchApi,storageCa:ca});
+const previewBytes=archive=>archive.artifactPath ? readFile(archive.artifactPath) : Buffer.from(archive.artifact);
 const absent=async name=>{try{await stat(join(root,name));return false;}catch(error){if(error.code==='ENOENT')return true;throw error;}};
 if(phase==='start'){
  const started=await client.start();assert.equal(started.state,'awaiting_owner');assert.deepEqual(actions,['start']);
@@ -33,15 +37,16 @@ if(phase==='start'){
 }else if(phase==='read'||phase==='read-summary'){
  const approved=await client.status();assert.equal(approved.state,'approved');assert.equal(approved.point.id,input.pointId);
  const checked=await client.preview(async archive=>{
+  const artifact=await previewBytes(archive);
   assert.equal(archive.managedCloud.pointId,input.pointId);assert.equal(archive.snapshotVerification.target.digest,currentBackupVerificationTarget().digest);
-  assert.equal(archive.artifact.length,input.bytes);assert.equal(createHash('sha256').update(archive.artifact).digest('hex'),input.digest);
+  assert.equal(artifact.length,input.bytes);assert.equal(createHash('sha256').update(artifact).digest('hex'),input.digest);
   assert.equal(await absent('venue/venue.db'),true);assert.equal(await readRestoreFlow(root),null);
-  return{independentDigest:true,prePlacement:true,...(phase==='read'?{privateDelivery:{archive:Buffer.from(archive.artifact).toString('base64'),recoveryKey:archive.recoveryKey,digest:input.digest}}:{sha256:createHash('sha256').update(archive.artifact).digest('hex'),bytes:archive.artifact.length})};
+  return{independentDigest:true,prePlacement:true,...(phase==='read'?{privateDelivery:{archive:Buffer.from(artifact).toString('base64'),recoveryKey:archive.recoveryKey,digest:input.digest}}:{sha256:createHash('sha256').update(artifact).digest('hex'),bytes:artifact.length})};
  },input.pointId);
  assert(actions.includes('info'));assert(actions.includes('read'));
  console.log(JSON.stringify({...checked,client:'pinned-compiled-waitron',targetDigest:currentBackupVerificationTarget().digest,actions}));
 }else if(phase==='delivery-refusals'){
- const original=await client.preview(async archive=>Buffer.from(archive.artifact),input.pointId);
+ const {original,fileClient}=await client.preview(async archive=>({original:await previewBytes(archive),fileClient:!!archive.artifactPath}),input.pointId);
  assert.equal(createHash('sha256').update(original).digest('hex'),input.digest);
  const saved=await readFile(join(root,CLOUD_RECOVERY_FILE));
  let placementCalls=0,downloads=0;
@@ -55,17 +60,25 @@ if(phase==='start'){
  assert.deepEqual(actions,[],'a changed runtime must refuse before any remote read');
  // Damage a copy at the transport boundary; the unchanged client must check its actual grant.
  const damaged=Buffer.from(original);damaged[damaged.length-1]^=1;
- const broken=createCloudRecoveryClient({stateDir:root,origin,environment:'preproduction',snapshotProtocol:2,target:currentBackupVerificationTarget,fetch:fetchApi,storageCa:ca,download:async grant=>{
-  downloads++;assert.equal(grant.point.id,input.pointId);assert.equal(grant.point.digest,input.digest);return damaged;
+ const broken=createCloudRecoveryClient({stateDir:root,origin,environment:'preproduction',snapshotProtocol:2,target:currentBackupVerificationTarget,fetch:fetchApi,storageCa:ca,download:async (grant,artifactPath)=>{
+  downloads++;assert.equal(grant.point.id,input.pointId);assert.equal(grant.point.digest,input.digest);return artifactPath ? writeFile(artifactPath,damaged,{flag:'wx',mode:0o600}) : damaged;
  }});
- await assert.rejects(broken.restore(stage,input.pointId),/Cloud recovery is unavailable/);
+ await assert.rejects(broken.restore(stage,input.pointId),fileClient ? {name:'AppError',code:'cloud.unavailable'} : /Cloud recovery is unavailable/);
  assert.equal(downloads,1,'the damaged copy must reach the real client integrity check');
  assert(actions.includes('info'));assert(actions.includes('read'));assert(!actions.includes('restored'));
  assert.equal(placementCalls,0);assert.equal(await readRestoreFlow(root),null);assert.equal(await absent('venue/venue.db'),true);
  assert.deepEqual(await readFile(join(root,CLOUD_RECOVERY_FILE)),saved);
  console.log(JSON.stringify({alternateTargetRefused:true,damagedArchiveRefused:true,placementCalls,restoredReports:0,stateUnchanged:true}));
 }else if(phase==='restore-refusal'){
- await client.restore(archive=>stageRestoreRequest(root,archive),input.pointId);
+ await client.restore(async archive=>{
+  const delivery='/tmp/cloud-integration-authorised-input.json';
+  if(!archive.artifactPath||!existsSync(delivery))return stageRestoreRequest(root,archive);
+  const {authority}=JSON.parse(await readFile(delivery,'utf8'));
+  const validateArchiveForStaging=Reflect.get(restoreRequest,'validateArchiveForStaging');
+  return stageRestoreRequest(root,{...archive,masterKey:authority.secret},(candidate,key)=>
+   validateArchiveForStaging(candidate,{stateDir:root,migrationsRoot:'/waitron/apps/server/dist/drizzle',
+    modules:ALL_MODULES,oldBoxGone:true,now:()=>new Date()},key));
+ },input.pointId);
  const staged=await readRestoreFlow(root);assert.equal(staged?.phase,'staged');assert.equal(staged.request?.version,2);assert.equal(staged.request.managedCloud?.pointId,input.pointId);
  let refusal;try{await runStagedRestore({stateDir:root,venueDir:join(root,'venue'),migrationsRoot:'/waitron/apps/server/dist/drizzle',log:()=>{}});}catch(error){refusal=error;}
  if(refusal?.code!=='restore.hook_failed')console.error('fixture-error:restore_refusal:'+String(refusal?.code??'missing').replace(/[^A-Za-z0-9_]/g,'_'));

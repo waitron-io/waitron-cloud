@@ -259,9 +259,28 @@ async function prepareWaitronStreamIdentity(dir, nodeId, env) {
   assert.equal(code, 0, error);
   assert.equal(JSON.parse(output.trim().split("\n").at(-1)).prepared, true);
 }
-async function restoreFromKit(target, kit, litestream, migrationsRoot, interrupt = false) {
-  const kitPath = join(target, "recovery-kit.txt");
-  await writeFile(kitPath, kit + "\n", { mode: 0o600 });
+const { require: loadWaitron } = require("tsx/cjs/api");
+const fromServer = file => loadWaitron(file, require.resolve("./package.json"));
+
+async function prepareSourceKey(root) {
+  const { openVenueDatabase } = fromServer("@waitron/db");
+  const { makeMasterKey, sealingPublicKey } = fromServer("@waitron/credentials");
+  const { mintMasterKey } = fromServer("./src/testing/master-key.ts");
+  const { writeBackupKeyOne } = fromServer("./src/backup-key-record.ts");
+  const store = await openVenueDatabase(join(root, "venue"), { exclusive: false });
+  const bytes = makeMasterKey();
+  try {
+    const {secret, name} = await mintMasterKey(store.venue, {bytes});
+    await writeBackupKeyOne(root, {made: {masterKey: secret, masterKeyName: name}, publicKey: sealingPublicKey(bytes)});
+    return secret;
+  } finally {
+    bytes.fill(0);
+    await store.close();
+  }
+}
+
+async function restoreFromBucket(target, bucket, masterKey, litestream, migrationsRoot, interrupt = false) {
+  const { bucketRestoreArgs, bucketRestoreEnv } = fromServer("./test/bucket-restore-command.ts");
   let bin = litestream;
   if (interrupt) {
     bin = join(target, "slow-litestream");
@@ -274,9 +293,7 @@ async function restoreFromKit(target, kit, litestream, migrationsRoot, interrupt
       "--import",
       require.resolve("tsx"),
       join(waitron, "apps/server/src/bin-restore.ts"),
-      "restore",
-      "--from-bucket",
-      kitPath,
+      ...bucketRestoreArgs(bucket),
       "--confirm-venue",
       "73000001K",
       "--confirm-old-box-gone",
@@ -291,6 +308,7 @@ async function restoreFromKit(target, kit, litestream, migrationsRoot, interrupt
         WAITRON_VENUE_DIR: join(target, "venue"),
         WAITRON_MIGRATIONS_DIR: migrationsRoot,
         WAITRON_LITESTREAM_BIN: bin,
+        ...bucketRestoreEnv(bucket, masterKey),
         SSL_CERT_FILE: join(s3.root, "cert.pem"),
         NODE_EXTRA_CA_CERTS: join(s3.root, "cert.pem"),
       },
@@ -488,9 +506,10 @@ try {
     assert((await readFile(join(venue.root, "cloud/staff.key"))).length > 0);
     await writeFile(
       join(venue.root, "backup.env"),
-      `WAITRON_BACKUP_DIR=/old-backup-target\nWAITRON_BACKUP_RECOVERY_KEY=${randomBytes(32).toString('base64url')}\n`,
+      "WAITRON_BACKUP_DIR=/old-backup-target\n",
       { mode: 0o600 },
     );
+    const masterKey = await prepareSourceKey(venue.root);
     const captureId=randomUUID();
     const reservation=await captureClient(venue.root,'reserve',{id:captureId});
     assert.equal(reservation.installationId,venue.registration.installationId);
@@ -560,7 +579,7 @@ try {
     const target = await root();
     await writeFile(join(target,'input.backup.enc'),bytes,{mode:0o600});
     await worker(target,'restore',{recoveryKey:reservation.recoveryKey,sourceNodeId:point.sourceNodeId,modules:point.modules,expectedVenue:captured.venueName});
-    snapshots.push({ venue, reservation, point, captured, bytes, result,streamKey:internal.keys.streamKey,applicationVault });
+    snapshots.push({ venue, masterKey, reservation, point, captured, bytes, result,streamKey:internal.keys.streamKey,applicationVault });
   }
   record(
     "both encrypted snapshots restored by Waitron with integrity/schema checks and module hooks while network, subprocess, native-addon, host-read and outside-write permissions were denied",
@@ -609,11 +628,6 @@ try {
     );
     saved.WAITRON_LITESTREAM_BIN = litestream;
     await writeFile(envPath, JSON.stringify(saved), { mode: 0o600 });
-    await writeFile(
-      join(snapshot.venue.root, "backup.env"),
-      `WAITRON_BACKUP_RECOVERY_KEY=${randomBytes(32).toString("base64url")}\n`,
-      { mode: 0o600 },
-    );
     snapshot.venue.server = await launch(snapshot.venue.root, {
       SSL_CERT_FILE: join(s3.root, "cert.pem"),
       NODE_EXTRA_CA_CERTS: join(s3.root, "cert.pem"),
@@ -852,10 +866,15 @@ try {
   const continuousAccess = await targetPost("read");
   assert.match(continuousAccess.recoveryKit, /^WAITRON-RECOVERY-KIT-2:/);
 
+  const {bucket, streamId} = JSON.parse(Buffer.from(continuousAccess.recoveryKit.split(':')[1], 'base64url').toString());
+  assert.equal(streamId, continuousEntry.snapshot.venue.streamId);
+  for (const field of ['endpoint', 'region', 'bucket', 'prefix'])
+    assert.equal(bucket[field], continuousEntry.configured.bucket[field]);
   const continuousTarget = await root(),
-    interrupted = await restoreFromKit(
+    interrupted = await restoreFromBucket(
       continuousTarget,
-      continuousAccess.recoveryKit,
+      bucket,
+      continuousEntry.snapshot.masterKey,
       litestream,
       join(continuousEntry.snapshot.venue.root, "migrations"),
       true,
@@ -863,9 +882,10 @@ try {
   assert(interrupted.signal || interrupted.exit !== 0);
   await assert.rejects(readFile(join(continuousTarget, "venue", "venue.db")));
   const continuousRestoreStarted = performance.now(),
-    retried = await restoreFromKit(
+    retried = await restoreFromBucket(
       continuousTarget,
-      continuousAccess.recoveryKit,
+      bucket,
+      continuousEntry.snapshot.masterKey,
       litestream,
       join(continuousEntry.snapshot.venue.root, "migrations"),
     ),
@@ -875,7 +895,8 @@ try {
     join(continuousTarget, "state", "trading.env"),
     "WAITRON_NODE_ID",
   );
-  assert.equal(retried.exit, 0, retried.output);
+  assert.equal(retried.exit, 0, retried.output.replaceAll(continuousEntry.snapshot.masterKey, '[redacted]').replaceAll(bucket.secretAccessKey, '[redacted]'));
+  assert.equal(retried.output.trimEnd().split('\n').at(-1), 'restored from the bucket');
   assert.equal(restoredHead, continuousEntry.sourceHead);
   assert.equal(continuousRestoredNodeId, continuousEntry.snapshot.point.sourceNodeId);
   assert.equal(

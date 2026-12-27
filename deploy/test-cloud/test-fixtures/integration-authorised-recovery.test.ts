@@ -8,7 +8,7 @@ import {ALL_MODULES} from '@waitron/composition';
 import {openVenueDatabase} from '@waitron/db';
 import {createFirstSetupCoordinator} from '@waitron/provisioning';
 import {parseEnvFile} from './env-file.js';
-import {verifyBreakGlass} from './break-glass.js';
+import {verifySourceKey} from './cloud-integration-current-recovery.mjs';
 import {previewRecoveryArchive} from './recovery-backup-preview.js';
 import {createInteractiveRecoveryPreparation} from './recovery-preparation.js';
 import {validateArtifact, restoreFromArtifact} from './restore.js';
@@ -26,8 +26,8 @@ await vi.hoisted(async () => {
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals();});
 
 // The isolated fixture supplies a local clock observation; it never contacts an outside clock.
-vi.mock('@waitron/fiscal-verifactu/src/hour-clock-internet.js', () => ({
-  observeInternetHourClock: async () => ({source: 'internet', result: 'usable', instantMs: Date.now(),
+vi.mock('@waitron/fiscal-verifactu/src/hour-clock-time-service.js', () => ({
+  observeTimeServiceHourClock: async () => ({source: 'internet', result: 'usable', instantMs: Date.now(),
     uncertaintyMs: 0, wallStartedMs: Date.now(), wallFinishedMs: Date.now(),
     monotonicStartedMs: performance.now(), monotonicFinishedMs: performance.now()}),
 }));
@@ -46,13 +46,14 @@ it('prepares ordinary recovery for the privately delivered paired source and pre
     const stateDir = join(root, 'state'), venueDir = join(root, 'venue');
     await mkdir(stateDir); await mkdir(venueDir);
     const restore = {artifact, recoveryKey: input.delivery.recoveryKey, stateDir, venueDir,
+      masterKey: input.authority.secret,
       stagingDir: root, modules: ALL_MODULES, migrationsRoot: '/waitron/apps/server/dist/drizzle',
       environment: 'preproduction' as const, log: () => {}};
     const selected = await previewRecoveryArchive(restore);
     expect(selected.nodeId).toBe(input.authority.sourceNodeId);
     expect(selected.nodeRecoveryKeyName).toBe(input.authority.name);
     const copy = await validateArtifact(restore);
-    const tables = ['sales', 'sale_lines', 'tenders', 'sale_settlements', 'registros_facturacion', 'envios'];
+    const tables = ['sales', 'sale_lines', 'tenders', 'sale_settlements', 'verifactu_records', 'verifactu_submissions'];
     const records = (path: string) => {
       const db = new DatabaseSync(path, {readOnly: true});
       try {return tables.map(table => ({table, rows: db.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()}));}
@@ -66,15 +67,13 @@ it('prepares ordinary recovery for the privately delivered paired source and pre
       originalRecords = records(copy.databasePath);
       const recorded = new DatabaseSync(copy.databasePath, {readOnly: true});
       let installationCodes: string[];
-      try {installationCodes = recorded.prepare('SELECT numero_instalacion FROM registro_sif WHERE node_id=?').all(selected.nodeId).map(row => String(row.numero_instalacion));}
+      try {installationCodes = recorded.prepare('SELECT numero_instalacion FROM verifactu_identities WHERE node_id=?').all(selected.nodeId).map(row => String(row.numero_instalacion));}
       finally {recorded.close();}
       expect(installationCodes.length).toBeGreaterThan(0);
       if (currentRecovery) {
         const source = await openVenueDatabase(dirname(copy.databasePath));
         try {
-          const verified = keyVariable === 'WAITRON_MASTER_KEY'
-            ? await verifyBreakGlass(source.venue, input.authority.secret)
-            : await verifyBreakGlass(source.node, selected.nodeId, input.authority.secret);
+          const verified = await verifySourceKey(source, selected.nodeId, input.authority, currentRecovery);
           expect(verified).toBe(true);
         } finally {await source.close();}
         const {prepareCurrentIntegrationRecovery} = await import('./cloud-integration-current-recovery.mjs');
@@ -85,7 +84,7 @@ it('prepares ordinary recovery for the privately delivered paired source and pre
       vi.useFakeTimers({toFake: ['Date', 'performance']});
       vi.setSystemTime(new Date(sourceHour + 30 * 60 * 1000));
       const source = await openVenueDatabase(dirname(copy.databasePath));
-      try {expect(await verifyBreakGlass(source.venue, selected.nodeId, input.authority.secret)).toBe(true);}
+      try {expect(await verifySourceKey(source, selected.nodeId, input.authority, false)).toBe(true);}
       finally {await source.close();}
       const service = createInteractiveRecoveryPreparation({stateDir, venueDir, migrationsRoot: restore.migrationsRoot,
         modules: ALL_MODULES, coordinator: createFirstSetupCoordinator()});
