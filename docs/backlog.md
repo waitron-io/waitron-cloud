@@ -160,6 +160,8 @@ covers practice and real venues in account tests. After go-live you can download
 practice backups for 30 days. In local English and Spanish browser tests, the selected backup
 or database downloads when you confirm your sign-in (D769). If Cloud could not check your
 sign-in and you used **Try again**, press Download again after confirming.
+As the owner of a live restaurant, you can download a backup from Account and upload it to a new box
+(Cloud D772, Waitron A2323). The recovery page does not mention this route yet (D793).
 Deployment configuration and the joint restore
 rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
 deadline, it saves the older of two backups in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,

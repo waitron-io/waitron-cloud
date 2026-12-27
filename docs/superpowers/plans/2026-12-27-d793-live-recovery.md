@@ -4,7 +4,7 @@
 
 Source `~/waitron-campaign-j/queue.md:51–53`. Read lane B’s `a2322-d760-plan.md` §§4–7 first, then searched for `recoveryBackups`, `exportAvailable`, `requireConnectionProof` and “Upload a file”. Source review only, Cloud `0c33975cb`, Waitron `78949f9192`.
 
-- **Extend only `/recover`.** Reuse lane E’s encrypted download, fresh sign-in and dated rows (D765/D769/D772, Cloud #1732, #1750, #1759) and Waitron’s file upload (A2323, #7315). These are on main. The joint restore remains open (`docs/backlog.md:149–156`).
+- **Extend only `/recover`.** Reuse lane E’s encrypted download, fresh sign-in and dated rows (D765/D769/D772, Cloud #1732, #1750, #1759) and Waitron’s file upload (A2323, #7315). A live restaurant’s owner can already download a backup from Account and upload it to a new box. The recovery page omits this route. Keep eight-digit code approval for practice restaurants. The joint restore remains open (`docs/backlog.md:149–156`).
 - **Keep code approval separate.** The original trial covered checked test copies after box failure (`docs/superpowers/specs/2026-09-24-customer-recovery-design.md:10–22`). The portal filters, clears and rejects live selections or replacement replies (`apps/portal/src/recovery-screen.ts:12`, `app.ts:509`, `recovery-types.ts:38`). Removing the filter alone would strand the owner at reconnect.
 
 ## Current design
@@ -25,7 +25,7 @@ Source `~/waitron-campaign-j/queue.md:51–53`. Read lane B’s `a2322-d760-plan
 
 ## Local checks for the build
 
-1. **Before building**, require D101’s joint local rehearsal (`docs/backlog.md:155–156`). With synthetic production data, local storage and Mailpit, stop the old box, download after proof, reject a wrong key, check date and loss, restore on an empty box, reconnect to the same restaurant and verify old access fails and the next copy arrives. Connect alone does not prove storage transferred (`docs/authenticated-captures.md:83–89`). This PR adds no rehearsal tooling.
+1. **Before landing**, require lane H’s D795 joint local rehearsal for D101 (`docs/backlog.md:155–156`). With synthetic production data, local storage and Mailpit, stop the old box, download after proof, reject a wrong key, check date and loss, restore on an empty box, reconnect to the same restaurant and verify old access fails and the next copy arrives. Connect alone does not prove storage transferred (`docs/authenticated-captures.md:83–89`). This PR adds no rehearsal tooling.
 2. Watch “Live owner reaches dated backups without approving recovery” fail in `recovery-scope-server-browser.test.ts`, then pass. Pass optional local `exitRanges` through `fixtures.ts:46` so Download appears. Check missing request, multiple restaurants, staff, removed restaurants, Back and no approval sent. Keep code refusals. Inspect English and Spanish, light and dark, 390 and 1280. Rerun Cloud export and reconnect cases (`packages/account-http/test/backups.test.ts:488–554`, `pairing.test.ts:1272–1303`). Record results in `docs/backlog.md`.
 
 ## Why deployment stays closed
