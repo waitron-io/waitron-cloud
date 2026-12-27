@@ -135,8 +135,8 @@ test('a replaced box gets no new hourly allowance, and another restaurant keeps 
  assert.equal((await a.submit(other,a.mail(other))).created,true);
 });
 
-test('an email waiting in release 130 answers and is sent under its old number, with no monthly record',async t=>{
- const release=await migrationRelease(130);t.after(()=>release.close());
+test('an email waiting in release 131 answers and is sent under its old number, with no monthly record',async t=>{
+ const release=await migrationRelease(131);t.after(()=>release.close());
  const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
  await box.cancel((await box.submit()).messageId);
  // The upgrade drops the agreement and its hourly period, and nothing else.

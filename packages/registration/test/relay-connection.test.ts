@@ -179,8 +179,8 @@ test('the answer is off while the switch is stopped, and empty where nothing is 
  assert.equal((await c.answer(box)).grant?.enabled,true);
 });
 
-test('release 130 keeps each box’s address, and its waiting email under the number it was sent with',async t=>{
- const release=await migrationRelease(130);t.after(()=>release.close());
+test('release 131 keeps each box’s address, and its waiting email under the number it was sent with',async t=>{
+ const release=await migrationRelease(131);t.after(()=>release.close());
  const f=await fixture(release);t.after(()=>f.close());
  const c=calls(f),box=await f.venue();
  const {messageId}=await box.submit();
@@ -198,7 +198,7 @@ test('release 130 keeps each box’s address, and its waiting email under the nu
 });
 
 test('the upgrade waits for an account write that then asks for the restaurant',async t=>{
- const release=await migrationRelease(130);t.after(()=>release.close());
+ const release=await migrationRelease(131);t.after(()=>release.close());
  const f=await fixture(release),box=await f.venue(),writer=await f.pool.connect();let upgrade:Promise<unknown>|undefined;
  try{
   await writer.query('BEGIN');await writer.query('UPDATE cloud_accounts SET recovery_enrollment_required=true WHERE id=$1',[box.account]);

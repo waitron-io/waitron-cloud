@@ -37,7 +37,7 @@ test('SES upgrade appends empty feedback records and preserves every old row and
     assert.equal(ledger.length,132,'SES persistence and handoff mapping append their own migrations');
     assert.equal(ledger[48].row.name,'049_ses_feedback.sql');
     assert.deepEqual(ledger.slice(0,48),f.before.schema_migrations);
-    // Migration 131 drops these; every other old table stays.
+    // Migration 132 drops these; every other old table stays.
     for(const name of ['relay_account_policies','relay_grants','relay_policies']){
       assert.deepEqual(f.before[name],[],name);delete f.before[name];
       assert.equal((await f.pool.query('SELECT to_regclass($1) AS relation',[name])).rows[0].relation,null,name);

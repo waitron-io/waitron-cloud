@@ -47,7 +47,7 @@ test('044 upgrades preserve retained rows and digests while v2 invalidates old r
   const migrationStart = (await f.pool.query('SELECT clock_timestamp() AS at')).rows[0].at.getTime();
   await Promise.all([migrate(f.pool),migrate(f.pool)]);await migrate(f.pool);
   const migrationEnd = (await f.pool.query('SELECT clock_timestamp() AS at')).rows[0].at.getTime();
-  // Migration 131 drops these; every other prior table stays.
+  // Migration 132 drops these; every other prior table stays.
   for(const name of ['relay_account_policies','relay_grants','relay_policies']){
    assert.deepEqual(before[name],[],name);delete before[name];
    assert.equal((await f.pool.query('SELECT to_regclass($1) AS relation',[name])).rows[0].relation,null,name);
