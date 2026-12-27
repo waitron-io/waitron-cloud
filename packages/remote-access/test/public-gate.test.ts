@@ -2405,3 +2405,145 @@ test('a withdrawn menu gives a localised retry and orders get JSON until the box
  assert.equal(f.count(),1);
  f.replaceBox();assert.equal(await (await f.send(menuPath)).text(),'box 2');
 });
+
+const collectionOn={'X-Waitron-Collection':'1','X-Waitron-Collection-Phone':'+34 922 888 999'};
+const collectionOff={'X-Waitron-Collection':'0'};
+const collectionLink=/href="tel:\+34922888999"/;
+
+test('a front page alone supplies Call and table and collection live replies cannot replace it',async t=>{
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/')res.writeHead(200,collectionOn).end('both lists');
+  else if(req.url===areaLive||req.url===orderLive)res.writeHead(200,json).end(req.url===areaLive?venueSays('Table','922 000 111'):venueSays('Other','922 222 333'));
+  else res.destroy();
+ }});
+ const response=await f.send('/');
+ for(const name of Object.keys(collectionOn))assert.equal(response.headers.has(name),false);
+ assert.match(await without('/en'),collectionLink);
+ await f.send(areaLive);
+ await f.send(orderLive);
+ for(const path of ['/?open','/bar','/pedir','/fil/order/deli','/ca-valencia/demanar/deli',...orderPages]){
+  const body=await without(path);
+  if(path.includes('/t/'))assert.match(body,/href="tel:922000111"/);
+  else {assert.match(body,collectionLink,path);assert.doesNotMatch(body,/Other|Table/);}
+ }
+ for(const path of ['/en/unknown','/menu/pedir','/en/menu/order','/carta'])assert.match(await without(path),/Try again/);
+});
+
+for(const [target,method,status] of [['/fil/order/deli','HEAD',404],['/ca-valencia/demanar/deli','GET',302],['/_order/collect','GET',200]] as const)
+test('a direct visit learns collection until a fresh '+status+' switches it off on '+target,async t=>{
+ let on=true,offline=false;
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(offline||req.url!==target)return res.destroy();
+  if(on)res.writeHead(200,collectionOn).end();
+  else res.writeHead(status,{...collectionOff,location:'/menu'}).end();
+ }});
+ assert.equal((await f.send(target,{},method)).status,200);
+ assert.match(await without('/'),collectionLink);
+ on=false;
+ assert.equal((await f.send(target)).status,status);
+ assert.match(await without('/'),/Try again/);
+ offline=true;
+ assert.doesNotMatch(await without('/_order/collect'),/tel:/);
+});
+
+test('a cached or late page cannot bring Call back after collection stops',async t=>{
+ let start!:(reply:ServerResponse)=>void;
+ const started=new Promise<ServerResponse>(resolve=>{start=resolve;});
+ let reads=0;
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/en')start(res);
+  else if(req.url==='/es'){
+   reads++;
+   res.writeHead(200,{...collectionOn,'cache-control':'public, max-age=60'}).end('both');
+  }else if(req.url==='/pedir')res.writeHead(200,collectionOff).end();
+  else res.destroy();
+ }});
+ await f.send('/es');
+ assert.match(await without('/'),collectionLink);
+ const late=f.send('/en'),reply=await started;
+ await f.send('/pedir');
+ reply.writeHead(200,collectionOn).end();
+ await late;
+ assert.equal(await (await f.send('/es')).text(),'both');
+ assert.equal(reads,1);
+ assert.match(await without('/'),/Try again/);
+});
+
+test('broken, malformed and refused pages leave Call alone',async t=>{
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/en')res.writeHead(200,collectionOn).end();
+  else if(req.url==='/')res.writeHead(200,{'X-Waitron-Collection':'yes'}).end();
+  else if(req.url==='/es')res.writeHead(200,collectionOff).write('part',()=>res.destroy());
+  else if(req.url==='/gl'||req.url==='/ca')res.writeHead(req.url==='/gl'?429:503,collectionOff).end();
+  else res.destroy();
+ }});
+ await f.send('/en');
+ await f.send('/');
+ await assert.rejects(f.send('/es'));
+ await f.send('/gl');
+ await f.send('/ca');
+ assert.match(await without('/pedir'),collectionLink);
+});
+
+for(const code of [302,404])test('an interrupted '+code+' cannot clear the collection number',async t=>{
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/')res.writeHead(200,collectionOn).end();
+  else if(req.url==='/pedir')res.writeHead(code,{...collectionOff,location:'/menu','content-length':'100'}).end('part');
+  else res.destroy();
+ }});
+ await f.send('/');
+ assert.equal((await f.send('/pedir')).status,code);
+ assert.match(await without('/en'),collectionLink);
+});
+
+test('a guest waiting for sharing gets the latest collection choice from the box',async t=>{
+ let release!:()=>void,waiting!:()=>void,first=true;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const entered=new Promise<void>(resolve=>{waiting=resolve;});
+ const {f,without}=await venueBox(t,{async authorize(){
+  if(first){first=false;waiting();await held;}
+  return true;
+ },respond(req,res){
+  if(req.url==='/')res.destroy();
+  else res.writeHead(200,req.url==='/en'?collectionOff:collectionOn).end();
+ }});
+ const early=f.send('/en');
+ await entered;
+ await f.send('/pedir');
+ assert.match(await without('/'),collectionLink);
+ release();
+ await early;
+ assert.match(await without('/'),/Try again/);
+});
+
+test('finishing a page after sharing stops cannot restore the number',async t=>{
+ let finish!:()=>void,allowed=true;
+ const {f,without}=await venueBox(t,{authorize:async()=>allowed,respond(req,res){
+  if(req.url!=='/en')return res.destroy();
+  res.writeHead(200,collectionOn).write('first');
+  finish=()=>res.end('last');
+ }});
+ const [page]=await openPhone(f.bound.port,'/en').headers;
+ const ended=once(page,'end');
+ page.resume();
+ allowed=false;
+ assert.equal((await f.send('/es')).status,404);
+ finish();
+ await ended;
+ allowed=true;
+ assert.match(await without('/'),/Try again/);
+});
+
+test('collection keeps its own name with the matching number and offers retry when the number goes',async t=>{
+ const {f,without}=await venueBox(t,{respond(req,res){
+  if(req.url==='/')res.writeHead(200,collectionOn).end();
+  else if(req.url===orderLive)res.writeHead(200,json).end(venueSays('Casa Sol','+34 922 888 999'));
+  else if(req.url==='/es')res.writeHead(200,{'X-Waitron-Collection':'1'}).end();
+  else res.destroy();
+ }});
+ await f.send('/');
+ await f.send(orderLive);
+ assert.match(await without('/en'),/<h1>Casa Sol<\/h1>.*Call/);
+ await f.send('/es');
+ assert.match(await without('/pedir'),/Try again/);
+});

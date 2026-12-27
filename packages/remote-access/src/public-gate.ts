@@ -86,6 +86,13 @@ const menuRefusals:Record<number,[string,string]>={
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
 const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
 const language=/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/;
+function collectionPage(target:string){
+ const page=target.split('?',1)[0]!;
+ if(page==='/')return true;
+ const parts=page.slice(1).split('/');
+ if(language.test(parts[0]!))parts.shift();
+ return !parts.length||parts.length<=2&&['order','pedir','demanar'].includes(parts[0]!);
+}
 const pageWord=/^[a-z]{4,63}$/;
 const dishPage=/^(\/[^/]+\/[^/]+(?:\/[^/]+)?)\/dish\/([^/]+)$/;
 function matchesPage(path:string):boolean{
@@ -194,6 +201,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
+ // Only outstanding reads need ordering. A newer answer retires older reads for its venue.
+ const pendingPages=new Set<{venue:string}>();
  const contacts=options.contacts??new VenueContacts();
  const silentRoutes=new Map<string,R>();
  let menuCacheBytes=0;
@@ -229,6 +238,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,{source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname,venue=contactKey(route),root=path.split('?',1)[0]==='/';
+  const pageRead={venue};
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
@@ -245,7 +255,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    // This gate owns the slot even if its authority reader fails to settle on cancellation.
    try{
     const allowed=await Promise.race([menu.authorize(route,signal),cancelled]);
-    if(!allowed)contacts.drop(venue);
+    if(!allowed){
+     contacts.drop(venue);
+     for(const read of pendingPages)if(read.venue===venue)pendingPages.delete(read);
+    }
     return allowed;
    }
    finally{signal.removeEventListener('abort',abort);}
@@ -318,6 +331,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
    if(sent)signal=AbortSignal.timeout(10000);
+   if(kind==='page'||order?.api===false)pendingPages.add(pageRead);
    const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
@@ -360,6 +374,22 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    silentRoutes.delete(venue);
    // Refusing now would deny a send the box has already taken.
    if(!sent&&(!await authorized()||!current())){refuse(404);return;}
+   const flag=upstream.headers['x-waitron-collection'];
+   if((status===302||status===404)&&pendingPages.has(pageRead)&&flag!==undefined&&!body&&!upstream.complete){
+    try{for await(const _chunk of bounded(upstream));}
+    catch{pendingPages.delete(pageRead);}
+   }
+   const learnPage=(redirect?:boolean)=>{
+    if(!pendingPages.has(pageRead)||!current()||signal.aborted)return;
+    if(flag==='1'||flag==='0')contacts.setTakesCollection(venue,flag==='1',upstream!.headers['x-waitron-collection-phone']);
+    else if(flag===undefined&&root&&redirect!==undefined)contacts.setTakesCollection(venue,redirect);
+    else return;
+    for(const read of pendingPages){
+     if(read===pageRead)break;
+     if(read.venue===venue)pendingPages.delete(read);
+    }
+   };
+   if(status===404)learnPage();
    if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
    const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:shareSeconds);
    if(order&&!order.api)headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']||orderPagePolicy);
@@ -375,7 +405,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     const location=upstream.headers.location;
     const toCollection=location===orderCollectionPath&&root;
     if(location&&(toCollection||isGuestPageRedirect(location)&&menu.match(location)==='page')){
-     if(root)contacts.setTakesCollection(venue,toCollection);
+     learnPage(toCollection);
      signal.throwIfAborted();
      headers.Location=location;
      res.writeHead(302,headers);
@@ -389,6 +419,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(body&&status===200&&path.startsWith(orderLivePath))contacts.learn(venue,path===orderLivePath+'collect',body);
    signal.throwIfAborted();
    if(body){
+    if(status===200)learnPage();
     // Stored before it is sent, so a slow phone holds nobody else up.
     if(canStore)storeMenu(cacheKey,{route,status:200,headers,body,startedAt,age,expiresAt});
     endFetch();
@@ -399,13 +430,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const chunksToStore:Buffer[]=[];
    res.writeHead(200,headers);
    await pipeline(upstream,chunks=>bounded(chunks,canStore?chunksToStore:undefined),res,{signal});
-   if(root)contacts.setTakesCollection(venue,false);
+   learnPage(false);
    if(canStore&&current())
     storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
    if(!res.destroyed&&!res.headersSent)refuse(503);
    else if(!res.writableFinished)res.destroy();
   }finally{
+   pendingPages.delete(pageRead);
    upstream?.destroy();res.off('close',close);endFetch();
    if(slots){
     releaseBox();
@@ -466,7 +498,11 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
       const contact=status===503?contacts.get(contactKey(route)):undefined;
       if(status===503&&(order||kind==='page')){
        const language=req.headers['accept-language'];
-       const page=order||path.split('?',1)[0]==='/'&&contact?.takesCollection?venueUnreachable(contact,language):menuUnreachable(language);
+       const signalled=contact?.collectionPhone!==undefined;
+       const collection=signalled?(order?!order.path.startsWith('/_order/t/'):collectionPage(path)):path.split('?',1)[0]==='/';
+       const details=signalled&&collection?{name:contact.collectionName??null,phone:contact.collectionPhone}:contact;
+       const showCall=signalled?contact.collectionPhone:contact?.takesCollection;
+       const page=order||collection&&showCall?venueUnreachable(details,language):menuUnreachable(language);
        reply(503,page.body,page.type,{...page.headers,...headers});
       }else reply(status,undefined,undefined,headers,true);
      }

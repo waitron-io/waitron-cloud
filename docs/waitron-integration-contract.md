@@ -4688,37 +4688,47 @@ and no current route, menu pages including `/` get a 503 with a button to retry 
 Ordering pages get the ordering card without contact details. Order API requests get
 `503 venue.unavailable`. These replies use neither a saved menu nor a connection to a box.
 
-Except for the busy reply above, with a current route, whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
-name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, whichever the
-browser prefers, as on Cloud's "Venue unavailable" page. A browser asking for Catalan, Galician or Basque counts as asking for Spanish, and
-one that asks for none of these gets English. It also appears when the box answers badly, and when Cloud's own sharing check is down, still
-with the last known name and number.
-The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
-answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
-with the number it already has. Other menu pages get the same retry card as a withdrawn menu.
-New links such as `/pedir/deli` get the menu retry card even when Cloud knows the number.
-Before moving ordering, agree how to show the offline **Call** button with the collection number
-both on those pages and at `/` when it stops redirecting to `/_order/collect`.
+With a current route, if Cloud answers an ordering page with a 503 other than the busy reply,
+it shows “We can’t take online orders right now.” and **Call** when it knows a number.
+The browser's language selects English or Spanish. Catalan, Galician and Basque get Spanish.
+An open page gets `503 venue.unavailable` from the API and has its own copy of the number.
 
-- **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
-  each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
-  table's department when there is no collection.
+For the new front page, send these private response headers on GET and HEAD for `/`,
+language roots and ordering pages, including direct visits. Cloud reads them on a complete
+200, an accepted 302 or a box 404. It omits them from guest replies. A shared copy of a page
+(up to 60 seconds) or live data (five seconds) does not update the saved contact.
+
+- Send `X-Waitron-Collection: 1` when a department takes collection orders with a valid counter,
+  even when paused or closed. Send `X-Waitron-Collection-Phone` with the public number of the
+  first such department in list order with a number. This is **one number for the whole venue**.
+  An absent or invalid number clears the previous one. Send `X-Waitron-Collection: 0` when off.
+- With this signal, `/_order/collect`, `/_order/o/…` and `/_order/back/…` use the collection number.
+  The card shows a collection name only when a collection live reply supplied the same number. A return from a table payment and a collection payment
+  share the same address pattern. Neither shows a table number, even with collection off.
+  Only `/_order/t/…` uses the last table contact from a live reply. While collection is on and the number is valid,
+  the ordering card also appears at `/`, language roots (including ambiguous names like `/bar`)
+  and `order`, `pedir` or `demanar` with an optional language prefix and department.
+  Other menu pages and unfamiliar ordering words show **Try again**.
+- A successful front page at `/` without the flag returns to the older rule. Show the ordering
+  card at `/` only when it redirects to `/_order/collect`. Older boxes supply the contact for
+  all `/_order/` pages in `live`. A table reply replaces a collection reply only after `/` stops
+  leading to collection.
 - **What Cloud accepts.** A name of up to 200 characters, once trimmed. A number of 6 to 15 digits with spaces, `(`, `)`, `.` or `-` and
   perhaps a `+` in front, at most 30 characters in all. Anything else counts as none. A `live` reply without a `venue` whose name is text
   changes nothing. The guest's phone gets every reply as the box sent it.
-- **What Cloud stores.** `venue.name` and `venue.phone` from the last good `live` reply, and whether `/` leads to the collection page, for
-  each venue rather than each hostname, so a new address keeps the number. A seating area's reply does not replace what a
-  `collect` reply gave, unless the box's last good answer to `/` led elsewhere. They are kept in `contacts.json` in the gateway's own state folder, so a gateway restart keeps them.
+- **What Cloud stores.** The live name and phone, collection availability and, for boxes sending
+  the flag, a separate collection number and matching name. The gateway keeps them by venue in `contacts.json`
+  across restarts and hostname changes.
   Nothing else from any ordering request or reply is stored, apart from the shared public
   copies of `live`, `menu` and `collect` in memory. Names, emails and allergies pass through and are never logged.
 - **When they go.** When the venue leaves the gateway's signed list, though not when the list merely expires; and when the sharing check says no,
   which Cloud learns at the next guest request. Only a running gateway does this: a stopped one's volume
   keeps them until it runs again or the volume is deleted. Replacing a box can cause the same "no" for a moment; the number then returns with the new
-  box's first `live`.
+  box's next contact response.
 - With no name known, the sentence is the heading. With no number known, the page has no **Call**.
 - **Known limit:** a phone that opens the ordering page in the first minute after the box goes can get the shared copy of it, which has no
   number yet. Opening it again after that minute shows Cloud's page.
-- **Known limit:** on the Kubernetes set-up the state folder is lost with the pod, and the number with it until the next `live`. The one
+- **Known limit:** on the Kubernetes set-up the state folder is lost with the pod, and the number with it until the next contact response. The one
   machine for the pilot keeps it through a restart, but not when the gateway changes cell, as at go-live, or after a database restore
   into a new project.
 
@@ -4765,7 +4775,7 @@ the final page because the readiness check follows only one redirect.
 Waitron must send a `Content-Security-Policy` that forbids framing on every new ordering page.
 Cloud passes that header through and adds none to the box’s pages outside `/_order/`.
 
-Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
+Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, an older box sends `/` to
 `/_order/collect` with a 302, which Cloud must accept as it does a menu address, both when it passes the reply on and in its
 own check that guests can reach the venue (a `HEAD` of `/`, then of the address it names).
 
