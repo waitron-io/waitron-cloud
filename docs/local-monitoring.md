@@ -16,8 +16,8 @@ applies to future incident changes; enabling it does not resend older alerts.
 
 A box without power cannot tell you it has stopped. In the automated local tests, Cloud uses
 the last signed contact it received from the restaurant's current box. It waits two hours
-longer than the longest completed gap between contacts in the preceding 14 days, up to
-74 hours in total. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
+longer than the longest gap that ended in the 14 days up to and including that contact, capped at
+74 hours in total. A gap can start before those 14 days. An eight-hour nightly closure gives a ten-hour wait. A 34-hour weekly closure
 makes the wait 36 hours every day of the week, even after a failed overnight upgrade.
 
 Cloud uses whatever history remains after [cleanup](history-cleanup.md). With fewer than

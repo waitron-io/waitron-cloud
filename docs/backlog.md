@@ -246,8 +246,13 @@ order. Remote access matters most because Waitron's customer-facing features wai
    and rehearsing locally; the paging, outside-machine and Anthropic accounts, and any spending, need a
    separate go-ahead. The [silent box warning](local-monitoring.md#when-a-box-stops-calling-cloud)
    stays off pending owner review of both emails, timing and who receives them.
-   Before activation, settle shared Cloud outages, old silences and history retention,
-   measure repeated scans at the intended scale and connect both workers to the switch.
+   **Before it is switched on**, exclude periods when Cloud hears from nobody. Otherwise
+   a Cloud outage can trigger warnings for every restaurant at once. Check the cost of
+   reading history at the intended scale. After two hours of silence the monitor can read
+   it every minute per box until the warning opens or contact resumes. In the local review
+   with 50 boxes calling once a minute for 14 days, repeat scans took 125–311 ms per box
+   before the holiday fix. Measure again with longer histories. Decide how to handle old
+   silences and history cleanup, then connect both workers to the switch.
    The local build pages nobody. Open: Waitron's "can trade" check and updater holding a
    version, the triage agent, hosted measurements and targets, live status publication, accounts,
    suppliers and drills. [Detail](backlog/service-monitoring.md#alerting-paging-and-the-status-page).

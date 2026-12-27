@@ -673,10 +673,11 @@ test('live box settings reads for a day keep it connected without renewal',async
  await contact(7201);await scan();
  assert.equal((await alerts()).length,1);
 });
-for(const [gap,wait] of [[8,10],[34,36],[240,74]] as const)test('live box waits through a closure of '+gap+' hours',async()=>{
+for(const [gap,wait] of [[8,10],[34,36],[240,74],[336,74]] as const)test('live box waits through a closure of '+gap+' hours',async()=>{
  await liveBox(wait*3600-30);
  await db.pool.query(`INSERT INTO installation_operations(installation_id,operation_id,digest,result,created_at)
-  SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 hour' FROM installations CROSS JOIN unnest($1::int[]) n`,[[0,1,gap+1,400]]);
+  SELECT id,gen_random_uuid(),'settings','{}',last_contact_at-n*interval '1 hour' FROM installations
+  CROSS JOIN (SELECT unnest(ARRAY[0,1,500]) UNION ALL SELECT generate_series($1::int,337)) AS calls(n)`,[gap+1]);
  await scan();assert.equal((await alerts()).length,0);
  await db.pool.query("UPDATE installations SET last_contact_at=last_contact_at-interval '60 seconds'");
  await scan();assert.equal((await alerts()).length,1);
