@@ -44,6 +44,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto(`https://portal.test/recover#request=${request}&lang=${locale}`);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const c=translations[locale];
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
+  if(locale==='en')assert.equal(await page.getByText('Enter the matching code shown on your replacement box.',{exact:true}).count(),1);
   await page.locator('wt-input[name="recoveryCode"] input').fill('00123456');
   await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   const venueChoice=page.getByLabel(c.recoveryVenue,{exact:true});
@@ -88,7 +89,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   defaultPointId=first;
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await snapshot.check();
-  assert.match(await page.locator('p').filter({hasText:locale==='en'?/choose.*backup.*replacement server/i:/elige.*copia de seguridad.*servidor de sustitución/i}).innerText(),locale==='en'?/changes.*lost/i:/se perderán.*cambios/i);
+  assert.match(await page.locator('p').filter({hasText:locale==='en'?/choose.*backup.*replacement box/i:/elige.*copia de seguridad.*servidor de sustitución/i}).innerText(),locale==='en'?/changes.*lost/i:/se perderán.*cambios/i);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.RECOVERY_APPROVAL_RECEIPT_DIR){await mkdir(process.env.RECOVERY_APPROVAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_APPROVAL_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});}
   await stopped.check();assert.equal(await approve.isEnabled(),false);await loss.check();

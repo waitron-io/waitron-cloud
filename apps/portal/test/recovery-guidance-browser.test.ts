@@ -22,16 +22,16 @@ const bundle=await build({stdin:{contents:`
 `,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
 const scenarios=[
- {action:'approve',status:400,code:'confirmation_required',key:'recoveryConfirmation',en:/old.server.*data.loss/i,es:/servidor anterior.*pérdida de datos/i},
+ {action:'approve',status:400,code:'confirmation_required',key:'recoveryConfirmation',en:/old.box.*data.loss/i,es:/servidor anterior.*pérdida de datos/i},
  {action:'approve',status:400,code:'unverified',key:'recoveryUnverified',en:/refresh.*replacement box.*backups checked for that box/i,es:/actualiza.*servidor de sustitución.*verificadas para ese servidor/i},
  {action:'approve',status:400,code:'invalid_input',key:'recoveryInput',en:/matching code.*source/i,es:/código.*origen/i},
  {action:'approve',status:409,code:'target_not_fresh',key:'recoveryFreshTarget',en:/fresh replacement/i,es:/sustitución nuevo/i},
  {action:'approve',status:409,code:'recovery_active',key:'recoveryActive',en:/original recovery link.*close/i,es:/enlace.*recuperación.*cierra/i},
  {action:'approve',status:409,code:'recovery_active',key:'recoveryActive',recoveryExpiresAt,
-  en:/open until 20 Nov 2099 22:41\..*original link.*close it sooner.*start a new request on the replacement server.*keep the old server stopped/i,
+  en:/open until 20 Nov 2099 22:41\..*original link.*close it sooner.*start a new request on the replacement box.*keep the old box stopped/i,
   es:/abierta hasta 20 nov 2099 22:41\..*enlace original.*cerrarla antes.*inicia otra solicitud en el servidor de sustitución.*mantén detenido el servidor anterior/i},
  {action:'approve',status:409,code:'conflict',key:'recoveryConflict',en:/request status.*authorised source/i,es:/estado.*origen autorizado/i},
- {action:'replace',status:400,code:'confirmation_required',key:'recoveryReplacementConfirmation',en:/installation.*old server/i,es:/instalación.*servidor anterior/i},
+ {action:'replace',status:400,code:'confirmation_required',key:'recoveryReplacementConfirmation',en:/installation.*old box/i,es:/instalación.*servidor anterior/i},
  {action:'replace',status:409,code:'conflict',key:'recoveryReplacementConflict',en:/replacement details.*request status.*complete.*connection/i,es:/datos.*sustitución.*estado.*completado.*conexión/i},
  {action:'close',status:409,code:'approval_required',key:'recoveryApprovalRequired',en:/not been authorised.*request status.*expire/i,es:/no.*autorizada.*estado.*caduque/i},
 ] as const;
