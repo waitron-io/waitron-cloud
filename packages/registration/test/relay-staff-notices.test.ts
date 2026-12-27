@@ -153,6 +153,19 @@ for (const [locale, invitation, reset] of [
   ['ca-ES-valencia', 'Configura el teu compte de Waitron', 'Restablix la teua contrasenya de Waitron'],
   ['gl-ES', 'Configura a túa conta de Waitron', 'Restablece o teu contrasinal de Waitron'],
 ] as const) {
+  test(`a reset code names the verified Dashboard in ${locale}`, () => {
+    const managementOrigin = 'https://manage.example.test';
+    const body = relayBody(JSON.stringify({...common, locale, ...resetCode, dashboardOrigin: managementOrigin}), true);
+    const mail = relayTemplate({...body, managementOrigin});
+    assert.equal(mail.subject, reset);
+    assert.ok(mail.html && mail.html.includes(`lang="${locale}"`));
+    assert.ok(mail.html.includes(`href="${managementOrigin}"`));
+    for (const part of [mail.text, mail.html]) {
+      assert.ok(part.includes(managementOrigin) && part.includes('014529'));
+      assert.match(part, /2026 20:15 GMT-5/);
+    }
+    assert.throws(() => relayTemplate({...body, managementOrigin: 'https://other.example.test'}));
+  });
   test(`queued account links keep the verified address, action and deadline in ${locale}`, () => {
     const token = 'A'.repeat(43);
     for (const [kind, title] of [['invitation', invitation], ['password_reset', reset]] as const) {

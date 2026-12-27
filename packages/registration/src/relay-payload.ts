@@ -21,7 +21,7 @@ interface RelayRequest {
 }
 type RelayV1Body = RelayRequest & {version: 1} & (
   | {class: 'invitation' | 'password_reset'; token: string}
-  | {class: 'password_reset'; code: string}
+  | {class: 'password_reset'; code: string; dashboardOrigin?: string}
   | {class: 'invitation'; code: string; dashboardOrigin?: string}
   | {class: 'password_reset'; purpose: 'pin_recovery'; code: string}
   | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string}
@@ -438,7 +438,8 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
     || typeof value.locale !== 'string' || !(value.class === 'collection_ready'
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
-      : Object.hasOwn(value, 'token') || value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
+      : Object.hasOwn(value, 'token') || (value.class === 'password_reset' && Object.hasOwn(value, 'dashboardOrigin'))
+        || value.class === 'daily_report' || value.class === 'invoice' || value.class === 'attendance_question' || value.class === 'monthly_hours_reminder'
         || value.class === 'certificate_reminder' || value.class === 'role_membership_changed'
         || value.class === 'box_alert' || value.class === 'email_changed' || value.class === 'security_change'
         ? ['en', 'en-GB', 'en-US', 'es', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
@@ -475,7 +476,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
   } else if (Object.hasOwn(value, 'code')) {
     const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
       ? [...submitFields, 'code', 'purpose']
-      : [...submitFields, 'code', ...(value.class === 'invitation' ? dashboardField(value) : [])];
+      : [...submitFields, 'code', ...dashboardField(value)];
     if (!exact(value, fields) || !sixDigitCode(value.code)) {
       messageError('invalid_message');
     }

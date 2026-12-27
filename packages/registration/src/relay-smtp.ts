@@ -1,7 +1,7 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {ACCOUNT_EMAIL_WORDS,certificateReminderEmail,mailLanguage,mailWords,renderEmail,renderNotice} from '@waitron-io/ui-core/email';
+import {ACCOUNT_EMAIL_WORDS,accountEmail,certificateReminderEmail,mailLanguage,mailWords,renderEmail,renderNotice} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
@@ -64,6 +64,11 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   }).formatToParts(new Date(body.expiresAt)).map(part=>part.type==='timeZoneName'?'('+part.value+')':part.value).join('').replaceAll(',', '');
   return {subject,...renderEmail(WAITRON_DEFAULTS,{sender,language,title:subject,body:copy.codeExpiry(date),
    action:{label:subject,url:link.href},...(invitation?{notice:[copy.ignore]}:{})})};
+ }
+ if(body.class==='password_reset'&&'dashboardOrigin' in body){
+  if(body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
+  return accountEmail(WAITRON_DEFAULTS,{purpose:body.class,locale:body.locale,displayName:body.displayName,
+   code:body.code,codeExpiresAt:body.expiresAt,actionUrl:managementOrigin},{timeZone:body.timeZone});
  }
  const spanish=body.locale.startsWith('es');
  const pinRecovery='purpose' in body && body.purpose==='pin_recovery';

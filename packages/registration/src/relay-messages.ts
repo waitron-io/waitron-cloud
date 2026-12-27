@@ -102,6 +102,7 @@ export class RelayMessages {
     if(expiry<=now)messageError('invalid_message');
     const {managementOrigin}=reservation,linkOrigin=relayLinkOrigin(submitted)??managementOrigin,remote=linkOrigin!==managementOrigin;
     if(remote){
+     if(submitted.class==='password_reset')messageError('invalid_message');
      // The name this box was given, which can differ from the venue's current one.
      const name=(await client.query(`SELECT configuration->>'staffHostname' AS hostname FROM installation_services
       WHERE installation_id=$1 AND service='remote_access' AND state<>'unconfigured'`,[installation.id])).rows[0]?.hostname;

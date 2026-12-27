@@ -101,8 +101,15 @@ email and the temporary password in the **Password** field. The Dashboard then a
 to choose your own password. You can ignore an unexpected invitation. The password reset
 email also labels the six digits as a temporary password and names the Dashboard’s
 **Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
-email names **Forgot PIN?** on the till. Password reset and PIN recovery code emails
-contain no address. Email change carries a code and uses `/`
+email names **Forgot PIN?** on the till and never links to the Dashboard.
+
+For a password reset, send the box’s own Dashboard address in `dashboardOrigin`.
+Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
+empty value, a path or a different address, including the remote Dashboard name.
+When an older box omits the field, Cloud still sends the temporary password with
+the original instructions and no link.
+
+Email change carries a code and uses `/`
 at the same address. Cloud refuses caller-provided
 action URLs. Cloud must not fetch message-supplied links.
 
@@ -213,7 +220,7 @@ Every code is a string of six ASCII digits, including any leading zero.
 | Class | Exact additional fields |
 | --- | --- |
 | `invitation` | `code` and optional [`dashboardOrigin`](#version-1-account-actions). |
-| `password_reset` | `code`, or `code` with `purpose: "pin_recovery"`. |
+| `password_reset` | `code` with optional `dashboardOrigin`, or `code` with `purpose: "pin_recovery"`. |
 | `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin`. The earlier code or action deadline controls delivery. |
 
 A new `invitation` or `password_reset` with the older link `token` returns

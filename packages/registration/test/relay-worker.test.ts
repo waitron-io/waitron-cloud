@@ -44,6 +44,21 @@ test('all three templates use the box’s address, fixed sender and bounded stru
   assert.ok(!raw.includes('Content-Type: text/html'));
  }
 });
+test('password codes accept only the verified Dashboard and refuse a Dashboard for PIN recovery',async t=>{
+ const f=await setup(t),s=await smtp(t),v=await f.venue(),worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ const dashboardOrigin='https://manage.example.test';
+ await f.pool.query(`INSERT INTO installation_services(installation_id,service,state,configuration)
+  VALUES($1,'remote_access','ready',$2)`,[v.installation,{staffHostname:'other.example.test'}]);
+ for(const bad of ['',dashboardOrigin+'/profile','https://other.example.test'])
+  await assert.rejects(v.submit({dashboardOrigin:bad}),{code:'invalid_message'});
+ await assert.rejects(v.submit({purpose:'pin_recovery',dashboardOrigin}),{code:'invalid_message'});
+ const body=await v.submit({dashboardOrigin,locale:'en-GB'});
+ assert.equal(await worker.runOnce(),true);
+ const raw=readable(s.captured[0]!);
+ assert.ok(raw.includes(body.code));
+ assert.ok(raw.includes('Enter it in Password at '+dashboardOrigin));
+ assert.ok(raw.includes('href="'+dashboardOrigin+'"'));
+});
 test('the relay delivers signed PIN recovery mail within the box deadline', async t => {
  const f = await setup(t), s = await smtp(t), v = await f.venue();
  const payload = {purpose: 'pin_recovery', code: '014529', token: undefined, locale: 'en-GB'};
