@@ -13,7 +13,7 @@ const startedAt='2026-11-01T23:59:59.000Z',first='2026-11-02T00:00:00.000Z',seco
 async function fixture(t:{after:(fn:()=>Promise<void>)=>void},fresh=true){
  const directory=await realpath(await mkdtemp(join(tmpdir(),'traffic-sampler-')));t.after(()=>rm(directory,{recursive:true,force:true}));
  const issuer=generateKeyPairSync('ed25519'),keys=generateKeyPairSync('ed25519'),cellId=randomUUID(),processId=randomUUID();
- const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:Date.parse(startedAt),expiresAt:Date.parse(startedAt)+600000,reporter:{gatewayId:randomUUID(),generation:2},routes:[route]};
  const spool=new TrafficSpool({directory,maxBytes:32768});
  const options={spool,envelope:signManifest(manifest,issuer.privateKey,Date.parse(startedAt)),issuerKey:issuer.publicKey,cellId,processId,startedAt,key:keys.privateKey,fresh};

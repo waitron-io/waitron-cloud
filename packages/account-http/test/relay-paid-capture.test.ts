@@ -612,12 +612,23 @@ function assertPlainReceipt({html, ...rest}: {html: string; subject: string; tex
  assert.doesNotMatch(html, /href|https?:|_order|View order/i, label);
 }
 
+test('a receipt keeps the printed order link after a custom domain is connected', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname='custom.example.test' WHERE venue_id=$1 AND kind='public'", [c.venue.venueId]);
+ const receipt = c.receipt('en', {orderUrl});
+ assert.equal(await c.submit(receipt), 202);
+ const mail = await (await c.deliver())(receipt);
+ assert.ok(mail.text.includes(orderUrl));
+ assert.ok(mail.html.includes('href="' + orderUrl + '"'));
+});
+
 test('a receipt with a link outside the venue’s own order address arrives without it', async t => {
  const c = await collection(t);
  const unplaced = c.receipt('en', {orderUrl});
  assert.equal(await c.submit(unplaced), 202);
  await c.place(c.venue, 'old.example.test', '10.77.7.2');
- await c.f.db.pool.query("UPDATE remote_hostnames SET hostname=$1 WHERE venue_id=$2 AND kind='public'", [publicName, c.venue.venueId]);
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname=$1,assigned_hostname='generated.example.test' WHERE venue_id=$2 AND kind='public'", [publicName, c.venue.venueId]);
  await c.place(await c.f.venue(), 'other.example.test', '10.77.7.3');
  const bad = [
   ['another venue', orderUrl.replace('cafe', 'other')],

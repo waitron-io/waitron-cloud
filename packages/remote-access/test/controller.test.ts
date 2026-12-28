@@ -5,7 +5,7 @@ import {GatewayAuthority} from '../src/authority.ts';
 import {signManifest,type GatewayManifest} from '../src/manifest.ts';
 test('cached authority survives restart without extending expiry or accepting replay',async()=>{
  const key=generateKeyPairSync('ed25519'),now=Date.now(),cellId=randomUUID();let time=now,closed=0,applied=0,saved:unknown;
- const value:GatewayManifest={version:1,audience:'waitron-cloud-gateway',cellId,sequence:3,issuedAt:now,expiresAt:now+1000,routes:[{installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')}]};
+ const value:GatewayManifest={version:1,audience:'waitron-cloud-gateway',cellId,sequence:3,issuedAt:now,expiresAt:now+1000,routes:[{installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')}]};
  const hooks={persist:async(v:unknown)=>{saved=v;},apply:async()=>{applied++;},close:async()=>{closed++;}};
  const authority=new GatewayAuthority(key.publicKey,cellId,hooks,()=>time),envelope=signManifest(value,key.privateKey);
  await authority.accept(envelope);assert.equal(authority.routes.length,1);assert.equal(applied,1);

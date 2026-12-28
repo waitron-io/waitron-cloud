@@ -111,7 +111,7 @@ export class RelayMessages {
     relayNoticeLink(submitted,linkOrigin);
     if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,linkOrigin))
      messageError('invalid_message');
-    if(submitted.class==='invoice'&&!(await client.query("SELECT 1 FROM remote_hostnames WHERE venue_id=$1 AND kind='public' AND hostname=$2",
+    if(submitted.class==='invoice'&&!(await client.query("SELECT 1 FROM remote_hostnames WHERE venue_id=$1 AND kind='public' AND $2 IN (hostname,assigned_hostname)",
      [installation.venue_id,relayOrderHost(submitted.facts.orderUrl)])).rowCount)delete submitted.facts.orderUrl;
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin,...(remote&&{linkOrigin}),

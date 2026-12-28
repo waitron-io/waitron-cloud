@@ -1,3 +1,4 @@
+import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {AccountRateLimiter} from '../src/rate-limit.ts';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
@@ -403,4 +404,21 @@ test('a busy address does not hide a failed box lookup',async()=>{
   assert.equal(response.status,503);
   assert.equal(response.headers.get('retry-after'),'1');
  }finally{await db.pool.query('ALTER TABLE installations RENAME COLUMN missing_key TO public_key');}
+});
+
+test('a configuration refresh includes the printed address for an existing custom domain',async()=>{
+ const remote=new RemoteAccessStore(db.pool),cell=randomUUID(),key=()=>randomBytes(32).toString('base64');
+ await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'cell.example.test',subnet:7,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const original=await remote.provision(id,cell,key());
+ const custom='menu.cafe.example',dns=await remote.hostnameInstructions(id,'public',custom);
+ await remote.setHostname(id,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'publicHostnames' WHERE installation_id=$1 AND service='remote_access'",[id]);
+ const {lease}=await (await request('/api/installations/renew',proof('renew'))).json();
+ const response=await request('/api/installations/configuration',proof('configuration',lease));
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.revision,2);
+ const config=result.services.find((s:{service:string})=>s.service==='remote_access').configuration;
+ assert.equal(config.publicHostname,custom);
+ assert.deepEqual(config.publicHostnames,[original.publicHostname,custom]);
 });

@@ -38,14 +38,14 @@ test('a tested destination route cuts over once and preserves customer-facing na
  assert.equal(staged.target.staffHostname,active.staffHostname);assert.equal(staged.target.publicHostname,active.publicHostname);
  assert.deepEqual((await store.manifest(source.id)).routes.map(route=>route.installationId),[installed.installationId]);
  const targetManifest=await store.manifest(target.id);assert.deepEqual(targetManifest.routes.map(route=>route.installationId),[installed.installationId]);
- assert.equal(targetManifest.routes[0]!.staffHostname,active.staffHostname);assert.equal(targetManifest.routes[0]!.publicHostname,active.publicHostname);
+ assert.equal(targetManifest.routes[0]!.staffHostname,active.staffHostname);assert.equal(targetManifest.routes[0]!.publicHostnames[0],active.publicHostname);
  await assert.rejects(store.completeMove(operationId,1),/move_not_ready/);
  const ready=await store.markMoveReady(operationId,1,targetManifest.sequence);assert.equal(ready.state,'ready');assert.equal(ready.readinessSequence,targetManifest.sequence);
  await recordPublicCopy(db.pool,operationId);const completed=await store.completeMove(operationId,1);assert.equal(completed.state,'completed');assert.equal(completed.revision,2);assert.equal(completed.target.cellId,target.id);
  assert.deepEqual(await store.completeMove(operationId,1),completed);
  assert.deepEqual((await store.manifest(source.id)).routes,[]);
  const destination=await store.manifest(target.id);assert.deepEqual(destination.routes.map(route=>route.installationId),[installed.installationId]);
- assert.equal(destination.routes[0]!.staffHostname,active.staffHostname);assert.equal(destination.routes[0]!.publicHostname,active.publicHostname);
+ assert.equal(destination.routes[0]!.staffHostname,active.staffHostname);assert.equal(destination.routes[0]!.publicHostnames[0],active.publicHostname);
  assert.deepEqual(await store.authorizeCertificate(installed.installationId,'staff',csr.toString()),{...check,revision:2});
  assert.deepEqual(await store.hostnameInstructions(installed.installationId,'staff','staff.cafe.example.test'),instructions);
  const row=(await db.pool.query("SELECT i.configuration_revision,s.state,s.configuration FROM installations i JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' WHERE i.id=$1",[installed.installationId])).rows[0];

@@ -25,7 +25,7 @@ async function waitFor<T>(read:()=>Promise<T>):Promise<T>{
 async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(message:string)=>void},ignoreTerm=false){
  const root=await realpath(await mkdtemp(join(tmpdir(),'tcp-')));
  const issuer=generateKeyPairSync('ed25519'),reporter=generateKeyPairSync('ed25519'),cellId=randomUUID(),processId=randomUUID();
- const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:7,issuedAt:Date.parse(startedAt),expiresAt:Date.parse(startedAt)+600000,
   reporter:{gatewayId:randomUUID(),generation:3},routes:[route]};
  const socket=join(root,'stats.sock'),directory=join(root,'journal'),ready=join(root,'ready'),control=join(root,'control'),requests=join(root,'requests'),release=join(root,'release');

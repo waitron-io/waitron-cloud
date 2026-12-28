@@ -129,7 +129,7 @@ try{
   upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
   const rootFile=join(root,'pilot-pebble-ca.pem');await writeFile(rootFile,acme.certificateRoot);
   const gateModule=new URL('../packages/remote-access/src/public-gate.ts',import.meta.url).href;
-  const route={...placement,address:'127.0.0.1',port:upstream.address().port};
+  const route={...placement,publicHostnames:[placement.publicHostname],address:'127.0.0.1',port:upstream.address().port};
   async function menu(){
    const {stdout}=await run(process.execPath,['--input-type=module','-e',`
     import {createServer,get} from 'node:http';

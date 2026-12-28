@@ -17,7 +17,7 @@ for (const locale of ['en', 'es']) for (const theme of ['light', 'dark'] as cons
         ? ['ordinary', 'delayed', 'missing'] as const : ['ordinary', 'delayed'] as const;
     for (const handler of handlers) test(`${locale} ${theme} ${width}: browser-check waiting requires JavaScript=${javaScriptEnabled}${handler === 'ordinary' ? '' : ` (${handler} handler)`}`, async t => {
       const gate = createPublicGate({key: randomBytes(32), difficulty: 8, routes: () => [
-        {publicHostname: 'sol.example.test', staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: 1},
+        {publicHostnames: ['sol.example.test'], staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: 1},
       ]});
       const server = createServer((req, res) => {
         req.headers.host = 'sol.example.test';

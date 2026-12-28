@@ -11,7 +11,7 @@ export function gatewayFull(pool:Pool,key:string,outbox:EmailOutbox,operator:str
    JOIN venues v ON v.id=p.venue_id
    JOIN remote_hostnames h ON h.venue_id=p.venue_id
    JOIN installations i ON i.id=p.installation_id AND i.venue_id=p.venue_id
-   WHERE p.venue_id=$1 AND p.installation_id=$2 AND p.cell_id=$3 AND h.hostname=$4
+   WHERE p.venue_id=$1 AND p.installation_id=$2 AND p.cell_id=$3 AND $4 IN (h.hostname,h.assigned_hostname)
     AND h.kind='public' AND i.revoked_at IS NULL`,[venueId,installationId,cell,host]);
   if(!placed.rowCount)return 404;
   const recipient=operator&&await operatorNoticeRecipient(client,operator);

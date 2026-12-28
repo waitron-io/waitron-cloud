@@ -1,3 +1,4 @@
+import {certificateSuffix,removeUnusedCertificates} from './public-certificate-files.ts';
 import {randomUUID} from 'node:crypto';
 import {isAbsolute,dirname,join} from 'node:path';
 import {constants} from 'node:fs';
@@ -26,22 +27,26 @@ export class FileReconcilerArtifacts implements ReconcilerArtifacts {
   this.#keyDirectory=path(config.keyDirectory);
   for(const target of config.routes){if(!isUuid(target.cellId)||this.#routes.has(target.cellId))throw new Error('invalid_reconciler_files');this.#routes.set(target.cellId,path(target.output));this.#publicCertificates.set(target.cellId,path(target.publicCertificates));if(target.challenges!==undefined)this.#challenges.set(target.cellId,path(target.challenges));}
  }
- async readPublicCertificate(installationId:string){
+ async readPublicCertificate(installationId:string,name?:string){
   if(!isUuid(installationId)||!this.#keyDirectory)throw new Error('invalid_reconciler_files');
-  const pem=await optional(join(this.#keyDirectory,installationId+'.public.pem')),csr=await optional(join(this.#keyDirectory,installationId+'.public.csr'));
+  const pem=await optional(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.pem')),csr=await optional(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.csr'));
   return pem!==undefined&&csr!==undefined?{pem,csr}:undefined;
  }
- async publishPublicCertificate(installationId:string,venueId:string,cellIds:string[],copy:{pem:string;csr:string}){
+ async publishPublicCertificate(installationId:string,venueId:string,cellIds:string[],copy:{pem:string;csr:string},name?:string,additional:string[]=[]){
   if(!isUuid(installationId)||!isUuid(venueId)||!this.#keyDirectory)throw new Error('invalid_reconciler_files');
   // Retain an issued certificate before delivery so a failed gateway write needs no new order.
   await mkdir(this.#keyDirectory,{recursive:true,mode:0o700});
-  await atomic(join(this.#keyDirectory,installationId+'.public.pem'),copy.pem);await atomic(join(this.#keyDirectory,installationId+'.public.csr'),copy.csr);
+  await atomic(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.pem'),copy.pem);await atomic(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.csr'),copy.csr);
+  await removeUnusedCertificates(this.#keyDirectory,installationId+'.public',additional,'worker');
   let complete=true;const copied:string[]=[];
   for(const id of cellIds){
    const directory=this.#publicCertificates.get(id);
-   try{if(!directory)throw new Error('route_mapping_missing');await atomic(join(directory,venueId+'.pem'),copy.pem);copied.push(id);}catch{complete=false;}
+   try{if(!directory)throw new Error('route_mapping_missing');await atomic(join(directory,venueId+certificateSuffix(name)+'.pem'),copy.pem);await removeUnusedCertificates(directory,venueId,additional);copied.push(id);}catch{complete=false;}
   }
-  for(const [id,directory]of this.#publicCertificates)if(!cellIds.includes(id))try{await rm(join(directory,venueId+'.pem'),{force:true});}catch{complete=false;}
+  for(const [id,directory]of this.#publicCertificates)if(!cellIds.includes(id))try{
+   await rm(join(directory,venueId+'.pem'),{force:true});
+   await removeUnusedCertificates(directory,venueId,[]);
+  }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')complete=false;}
   return {copied,complete};
  }
  async hasChallengeFolder(cellId:string){

@@ -197,3 +197,19 @@ test('a name under the country zone or any cell suffix is refused as a custom na
   assert.equal(resolves,0);
  }finally{await f.db.close();}
 });
+
+test('adding a public domain keeps the printed name and removing it drops only that domain',async()=>{
+ const f=await guestMenuFixture();try{
+  const remote=new RemoteAccessStore(f.db.pool),cell=zoneCell('cell.example.test');
+  await remote.createCell(cell);
+  const original=await remote.provision(f.installationId,cell.id,publicKey());
+  const saved=async()=>(await f.db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='remote_access'",[f.installationId])).rows[0].configuration;
+  const custom='menu.cafe.example',dns=await remote.hostnameInstructions(f.installationId,'public',custom);
+  await remote.setHostname(f.installationId,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
+  const active=await saved();
+  assert.equal(active.publicHostname,custom);
+  assert.deepEqual(active.publicHostnames,[original.publicHostname,custom]);
+  await remote.setHostname(f.installationId,'public',original.publicHostname,2);
+  assert.deepEqual(await saved(),{version:1,...original});
+ }finally{await f.db.close();}
+});

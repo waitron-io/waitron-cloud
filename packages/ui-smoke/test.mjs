@@ -139,7 +139,7 @@ test('the offline cost calculator keeps unknowns visible in both languages, them
 test('the unavailable page stays readable and retryable in both languages, themes and widths', {timeout:60000}, async()=>{
  const {createPublicGate}=await import('../remote-access/src/public-gate.ts');
  const {randomBytes,createHash}=await import('node:crypto');
- const gate=createPublicGate({key:randomBytes(32),difficulty:8,routes:()=>[{publicHostname:'public.example.test',staffHostname:'staff.example.test',address:'127.0.0.1',port:1}]});
+ const gate=createPublicGate({key:randomBytes(32),difficulty:8,routes:()=>[{publicHostnames:['public.example.test'],staffHostname:'staff.example.test',address:'127.0.0.1',port:1}]});
  const server=createServer((req,res)=>{req.headers.host='public.example.test';req.headers['x-waitron-sni']='public.example.test';req.headers['x-waitron-client-ip']='192.0.2.2';gate.handle(req,res);});
  let browser;
  try{
@@ -174,7 +174,7 @@ test('the page with a venue’s phone number stays readable in both languages, t
  const {randomBytes}=await import('node:crypto');
  const venueId='30000000-0000-4000-8000-000000000012',name='Casa'.repeat(15),contacts=new VenueContacts();
  contacts.load(JSON.stringify({[venueId]:{name,phone:'+34 922 123 456',takesCollection:true,fromCollection:true}}));
- const gate=createPublicGate({key:randomBytes(32),production:true,contacts,menu:{port:1,match:()=>undefined,authorize:async()=>true},routes:()=>[{venueId,publicHostname:'public.example.test',staffHostname:'staff.example.test',address:'127.0.0.1',port:1}]});
+ const gate=createPublicGate({key:randomBytes(32),production:true,contacts,menu:{port:1,match:()=>undefined,authorize:async()=>true},routes:()=>[{venueId,publicHostnames:['public.example.test'],staffHostname:'staff.example.test',address:'127.0.0.1',port:1}]});
  const server=createServer((req,res)=>{req.headers.host='public.example.test';req.headers['x-waitron-sni']='public.example.test';req.headers['x-waitron-client-ip']='192.0.2.2';gate.handle(req,res);});
  let browser;
  try{

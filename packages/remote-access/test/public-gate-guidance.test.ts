@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 import {createPublicGate} from '../src/public-gate.ts';
 
 async function fixture(routeFailure=false){
- const gate=createPublicGate({key:randomBytes(32),difficulty:8,routes:()=>{if(routeFailure)throw new Error('private route state unavailable');return [{publicHostname:'sol.example.test',staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}];}});
+ const gate=createPublicGate({key:randomBytes(32),difficulty:8,routes:()=>{if(routeFailure)throw new Error('private route state unavailable');return [{publicHostnames:['sol.example.test'],staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}];}});
  const server=createServer(gate.handle);
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  const bound=server.address();assert.ok(bound&&typeof bound!=='string');

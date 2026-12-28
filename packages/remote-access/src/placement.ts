@@ -4,11 +4,11 @@ import {resolveCname} from 'node:dns/promises';
 import {dnsInstructions,verifyDelegation,validateCsr} from './certificates.ts';
 import {boundedResolveCname,type ResolveCname} from './dns-lookup.ts';
 import {requireRemotePlan,eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
-import {transaction,type PlanMode} from '@waitron-cloud/registration';
+import {transaction,readRemotePlacement as placement,staffNameColumn,type RemotePlacement,type PlanMode} from '@waitron-cloud/registration';
 import {isUuid,isHostname,isPeerKey,type GatewayManifest,type GatewayRoute,type AcceptedGatewayManifest,type ReportingGatewayRoute} from './manifest.ts';
 import type {CustomerMenuCells} from './guest-menu.ts';
 export interface CellInput {id:string;country:string;provider:string;environment:string;suffix:string;zone?:string;subnet:number;publicKey:string;endpoint:string}
-export interface Placement extends GatewayRoute {cellId:string;gatewayPublicKey:string;endpoint:string}
+export type Placement=RemotePlacement;
 export interface CellMove {
  operationId:string;installationId:string;venueId:string;expectedRevision:number;
  state:'staged'|'ready'|'completed'|'cancelled';readinessSequence:number|null;revision:number|null;
@@ -18,7 +18,7 @@ export interface StageMoveInput {operationId:string;installationId:string;target
 export interface CertificateAuthorization {hostname:string;assigned:string;dnsName:string;revision:number;binding?:{venueId:string;publicKey:string}}
 export interface TrafficCoverageJournal {expect(client:PoolClient,manifest:AcceptedGatewayManifest):Promise<void>}
 function fail(code:string):never {throw new Error(code);}
-const route=(p:GatewayRoute):GatewayRoute=>({installationId:p.installationId,venueId:p.venueId,staffHostname:p.staffHostname,publicHostname:p.publicHostname,address:p.address,port:p.port,peerPublicKey:p.peerPublicKey});
+export const gatewayRoute=(p:GatewayRoute):GatewayRoute=>({installationId:p.installationId,venueId:p.venueId,staffHostname:p.staffHostname,publicHostnames:p.publicHostnames,address:p.address,port:p.port,peerPublicKey:p.peerPublicKey});
 // Peer keys are claimed in two tables, so both claim paths share this transaction lock.
 async function lockPeerKey(client:PoolClient,key:string){await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[key]);}
 async function claimPlacementPeer(client:PoolClient,key:string){
@@ -42,17 +42,7 @@ async function isRetiredPredecessor(client:PoolClient,venueId:string,currentId:s
  ) SELECT 1 FROM retired WHERE id=$3`,[currentId,venueId,priorId]);
  return !!result.rowCount;
 }
-// With the ordinary customer menu settings the gateway serves no staff pages. The owner's own staff name stays in the portal,
-// and the box, its certificate and the gateway keep the assigned one.
-export const staffNameColumn=(customerGuestMenu:boolean)=>customerGuestMenu?'s.assigned_hostname':'s.hostname';
-async function placement(client:PoolClient,id:string,customerGuestMenu=false):Promise<Placement|undefined>{
- const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
-  host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
-  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname"
-  FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
-  JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
-  JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);return rows[0];
-}
+export {staffNameColumn};
 export {placement as readRemotePlacement};
 async function saveProvisioning(client:PoolClient,installationId:string,customerGuestMenu:boolean):Promise<Placement>{
  const result=(await placement(client,installationId,customerGuestMenu))!;
@@ -60,13 +50,13 @@ async function saveProvisioning(client:PoolClient,installationId:string,customer
  await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
  return result;
 }
-async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode,customerGuestMenu:boolean):Promise<CertificateAuthorization>{
+async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode,customerGuestMenu:boolean,requested?:string):Promise<CertificateAuthorization>{
  await requireRemotePlan(client,id,mode);
  const row=(await client.query(`SELECT i.revoked_at,i.configuration_revision,i.venue_id AS installation_venue_id,i.public_key,p.venue_id,${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned
   FROM installations i JOIN remote_placements p ON p.installation_id=i.id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
   WHERE i.id=$1 FOR ${lock==='update'?'UPDATE':'SHARE'} OF i`,[id])).rows[0];
- if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');const hostname=row[kind+'_hostname'],assigned=row[kind+'_assigned'];validateCsr(csr,hostname);
+ if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');const assigned=row[kind+'_assigned'],hostname=kind==='public'&&requested===assigned?assigned:row[kind+'_hostname'];validateCsr(csr,hostname);
  return {hostname,assigned,dnsName:'_acme-challenge.'+assigned,revision:Number(row.configuration_revision),
   ...(mode==='test-venue-levels'?{binding:{venueId:row.installation_venue_id,publicKey:row.public_key}}:{})};
 }
@@ -319,13 +309,13 @@ export class RemoteAccessStore {
    await client.query('UPDATE remote_hostnames SET record_moved_at=NULL WHERE venue_id=$1 AND kind=$2',[current.venue_id,kind]);
   });
  }
- async authorizeCertificate(id:string,kind:'staff'|'public',csr:string){
+ async authorizeCertificate(id:string,kind:'staff'|'public',csr:string,requested?:string){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode,this.#customerGuestMenu));
+  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode,this.#customerGuestMenu,requested));
  }
  async publishAuthorizedCertificate(client:PoolClient,id:string,kind:'staff'|'public',csr:string,expected:CertificateAuthorization,publish:()=>Promise<void>){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode,this.#customerGuestMenu);
+  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode,this.#customerGuestMenu,expected.hostname);
   if(JSON.stringify(current)!==JSON.stringify(expected))fail('placement_changed');await publish();return current;
  }
  async manifest(cellId:string,now=Date.now()):Promise<GatewayManifest>{
@@ -373,7 +363,7 @@ export class RemoteAccessStore {
   }
   const manifest=await this.#manifest(client,cellId,now,ids);
   const reporter=(await client.query('SELECT gateway_id,generation,revoked_at FROM remote_forward_reporters WHERE cell_id=$1 FOR SHARE',[cellId])).rows[0];
-  if(!reporter||reporter.revoked_at)return {...manifest,routes:manifest.routes.map(route)};
+  if(!reporter||reporter.revoked_at)return {...manifest,routes:manifest.routes.map(gatewayRoute)};
   return {...manifest,version:2,reporter:{gatewayId:reporter.gateway_id,generation:Number(reporter.generation)},routes:manifest.routes as ReportingGatewayRoute[]};
  }
  async #manifest(client:PoolClient,cellId:string,now:number,reportingIds?:string[]):Promise<GatewayManifest>{
@@ -381,20 +371,20 @@ export class RemoteAccessStore {
    const eligible=eligibleIds===undefined?undefined:new Set(eligibleIds);
    const cell=(await client.query('UPDATE remote_cells SET sequence=sequence+1 WHERE id=$1 RETURNING sequence',[cellId])).rows[0];if(!cell)fail('cell_unavailable');
    const active=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",
-    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
+    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS "publicHostnames",i.configuration_revision AS revision
     FROM remote_placements p JOIN installations i ON i.id=p.installation_id
     LEFT JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
     LEFT JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
     WHERE p.cell_id=$1 AND i.revoked_at IS NULL ORDER BY p.venue_id`,[cellId]);
    const routes:GatewayRoute[]=[];
-   for(const row of active.rows){if(eligible&&!eligible.has(row.installationId)||reportingIds&&!reportingIds.includes(row.installationId))continue;if(!row.staffHostname||!row.publicHostname)fail('installation_unavailable');routes.push(reportingIds?{...route(row),revision:Number(row.revision)} as ReportingGatewayRoute:route(row));}
+   for(const row of active.rows){if(eligible&&!eligible.has(row.installationId)||reportingIds&&!reportingIds.includes(row.installationId))continue;if(!row.staffHostname||!row.publicHostnames[0])fail('installation_unavailable');routes.push(reportingIds?{...gatewayRoute(row),revision:Number(row.revision)} as ReportingGatewayRoute:gatewayRoute(row));}
    const moves=await client.query(`SELECT m.installation_id AS "installationId",m.venue_id AS "venueId",host(m.target_address) AS address,m.target_port AS port,m.target_peer_public_key AS "peerPublicKey",
-    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
+    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS "publicHostnames",i.configuration_revision AS revision
     FROM remote_cell_moves m JOIN installations i ON i.id=m.installation_id
     LEFT JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff'
     LEFT JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'
     WHERE m.target_cell_id=$1 AND m.state IN ('staged','ready') AND i.configuration_revision=m.expected_revision AND i.revoked_at IS NULL ORDER BY m.venue_id`,[cellId]);
-   for(const row of moves.rows){if(eligible&&!eligible.has(row.installationId)||reportingIds&&!reportingIds.includes(row.installationId))continue;if(!row.staffHostname||!row.publicHostname)fail('installation_unavailable');routes.push(reportingIds?{...route(row),revision:Number(row.revision)} as ReportingGatewayRoute:route(row));}routes.sort((a,b)=>a.venueId.localeCompare(b.venueId));
+   for(const row of moves.rows){if(eligible&&!eligible.has(row.installationId)||reportingIds&&!reportingIds.includes(row.installationId))continue;if(!row.staffHostname||!row.publicHostnames[0])fail('installation_unavailable');routes.push(reportingIds?{...gatewayRoute(row),revision:Number(row.revision)} as ReportingGatewayRoute:gatewayRoute(row));}routes.sort((a,b)=>a.venueId.localeCompare(b.venueId));
    return {version:1,audience:'waitron-cloud-gateway',cellId,sequence:Number(cell.sequence),issuedAt:now,expiresAt:now+600000,routes};
  }
 }

@@ -167,3 +167,23 @@ test('staged reporting move changes both cell digests and publishes the current 
   assert.deepEqual(moved.reporter,{gatewayId,generation:1});
  }finally{await f.db.close();}
 });
+
+test('a report for a custom domain must also match its printed name',async()=>{
+ const f=await forwardFixture();try{
+  const printed=f.manifest.routes[0]!.publicHostnames[0]!;
+  await f.remote.setHostname(f.installed.installationId,'public','menu.cafe.example',1,async()=>[printed]);
+  const manifest=await f.remote.reportingManifest(f.cellId);
+  assert.equal(manifest.version,2);
+  const route=manifest.routes[0]!;
+  const report=f.report(),observation=report.observations[0]!;
+  Object.assign(observation,{revision:2,manifestSequence:manifest.sequence,manifestExpiresAt:manifest.expiresAt,
+   routeBinding:routeBinding({...route,publicHostnames:['menu.cafe.example','other.example.test']})});
+  await f.send(report);
+  assert.equal(await f.read(),null);
+  await f.budget();
+  report.sequence=2;observation.observationSequence=2;
+  observation.routeBinding=routeBinding({...route,publicHostnames:['menu.cafe.example',printed]});
+  await f.send(report);
+  assert.equal((await f.read())?.category,'upstream_transport');
+ }finally{await f.db.close();}
+});

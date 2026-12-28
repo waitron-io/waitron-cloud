@@ -19,7 +19,7 @@ async function fixture(){
  const root=await realpath(await mkdtemp(join(tmpdir(),'cloud-gateway-report-'))),directory=join(root,'reports');await mkdir(directory);await chmod(directory,0o2750);
  const key=generateKeyPairSync('ed25519'),issuer=generateKeyPairSync('ed25519');const keyFile=join(root,'reporting.pem');await writeFile(keyFile,key.privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600});
  const cellId=randomUUID(),gatewayId=randomUUID();let now=start;
- const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64'),revision:7};
+ const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64'),revision:7};
  const value={version:2,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:start,expiresAt:start+600000,routes:[route],reporter:{gatewayId,generation:1}};
  const authority=new GatewayAuthority(issuer.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>now);
  const publish=(patch:object={})=>authority.accept(signManifest({...value,...patch} as unknown as GatewayManifest,issuer.privateKey,start));await publish();
@@ -79,7 +79,7 @@ for(const failure of ['healthy','disk','key'])test(`real HTTPS forwarding contin
   const server=createServer(gate.handle);await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');
   close=async()=>{server.closeAllConnections();upstream.closeAllConnections();await Promise.all([new Promise<void>(resolve=>server.close(()=>resolve())),new Promise<void>(resolve=>upstream.close(()=>resolve()))]);};
   const send=(path:string,method='GET',body?:string,cookie?:string)=>new Promise<{status:number;body:string;cookie?:string}>((resolve,reject)=>{
-   const req=request({host:'127.0.0.1',port:address.port,path,method,headers:{host:f.route.publicHostname,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':f.route.publicHostname,'content-type':'application/json',...(cookie?{cookie}:{})}},res=>{let body='';res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode!,body,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}));});req.on('error',reject);req.end(body);
+   const req=request({host:'127.0.0.1',port:address.port,path,method,headers:{host:f.route.publicHostnames[0]!,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':f.route.publicHostnames[0]!,'content-type':'application/json',...(cookie?{cookie}:{})}},res=>{let body='';res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode!,body,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}));});req.on('error',reject);req.end(body);
   });
   const challenge=JSON.parse((await send('/_cloud/challenge')).body);let nonce=0;while(createHash('sha256').update(`${challenge.challenge}:${nonce}`).digest().readUInt32BE(0)>=2**(32-challenge.difficulty))nonce++;
   const solved=await send('/_cloud/solve','POST',JSON.stringify({challenge:challenge.challenge,nonce}));assert.equal(solved.status,204);

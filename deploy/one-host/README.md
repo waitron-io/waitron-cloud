@@ -387,6 +387,19 @@ CLOUD_DNS_PREPARATION_SUFFIX=prep.es.waitron.io
 
 **Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cells.
 
+**Allow for guest menu downtime during this upgrade.** Stop the menu worker and gateways.
+Upgrade Cloud, then the gateways, then the boxes. Keep the cell identities and WireGuard keys.
+Start with fresh gateway state volumes and empty menu route and public certificate stores,
+including the worker's saved menu keys. On Kubernetes and Test Cloud also start with an empty
+saved route list. The old list fails the startup check in `gateway-cli.ts` at `authority.restore`,
+and the generated address now uses the certificate file that held the custom domain.
+
+Start the gateways and worker. Wait for fresh certificates before reopening menus.
+Check that one box with a custom domain receives both addresses in
+`publicHostnames` when it refreshes. Open both addresses over HTTPS before printing codes.
+If you roll back the worker, keep the upgraded gateways. Older gateways reject the new route
+list (`packages/remote-access/src/manifest.ts`, `validate`).
+
 ### Set the names, port and AWS permission
 
 Menu names sit directly under `es.waitron.io`, for real and preparation venues alike. A preparation venue's staff name sits under `prep.es.waitron.io`.

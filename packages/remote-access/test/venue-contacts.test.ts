@@ -15,7 +15,7 @@ import {signManifest,type GatewayManifest} from '../src/manifest.ts';
 import {VenueContacts} from '../src/venue-contacts.ts';
 
 const issuer=generateKeyPairSync('ed25519'),cellId=randomUUID(),sol=randomUUID(),luna=randomUUID();
-const route=(venueId:string,name:string,address:string)=>({installationId:randomUUID(),venueId,staffHostname:`staff.${name}.example.test`,publicHostname:`${name}.example.test`,address,port:443,peerPublicKey:randomBytes(32).toString('base64')});
+const route=(venueId:string,name:string,address:string)=>({installationId:randomUUID(),venueId,staffHostname:`staff.${name}.example.test`,publicHostnames:[`${name}.example.test`],address,port:443,peerPublicKey:randomBytes(32).toString('base64')});
 const solRoute=route(sol,'sol','10.77.0.2'),lunaRoute=route(luna,'luna','10.77.0.3');
 const list=(sequence:number,routes:GatewayManifest['routes'],now=Date.now())=>signManifest({version:1,audience:'waitron-cloud-gateway',cellId,sequence,issuedAt:now,expiresAt:now+60_000,routes},issuer.privateKey,now);
 const contact=(name:string|null,phone:string|null)=>({name,phone,takesCollection:true,fromCollection:true});
@@ -118,25 +118,25 @@ test('the gateway shows the same menu card after withdrawal and after a silent r
  const gateway=await program(t),printed=route(sol,'v-'+sol,'10.77.0.2');
  await gateway.publish(2,[printed]);await gateway.applied(2);
  await gateway.publish(3,[]);await gateway.applied(3);
- const selectors=async()=>(await gateway.proxy()).split('use_backend public_tls if { req.ssl_sni -m str '+printed.publicHostname+' }').length-1;
+ const selectors=async()=>(await gateway.proxy()).split('use_backend public_tls if { req.ssl_sni -m str '+printed.publicHostnames[0]!+' }').length-1;
  assert.equal(await selectors(),1);
- assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
- assert.match(await gateway.page(solRoute.publicHostname,'/menu'),/^421/);
+ assert.match(await gateway.page(printed.publicHostnames[0]!,'/menu'),/^503.*We can’t open this menu right now/);
+ assert.match(await gateway.page(solRoute.publicHostnames[0]!,'/menu'),/^421/);
  await gateway.publish(4,[{...printed,installationId:randomUUID()}]);await gateway.applied(4);
  assert.equal(await selectors(),1);
- assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
+ assert.match(await gateway.page(printed.publicHostnames[0]!,'/menu'),/^503.*We can’t open this menu right now/);
 });
 
 test('the gateway program serves the busy port and reports the guest route on its tick',async t=>{
  const free=createServer().listen(0,'127.0.0.1');await once(free,'listening');
  const port=(free.address() as {port:number}).port;free.close();await once(free,'close');
  const gateway=await program(t,undefined,port);
- assert.match(await gateway.page(solRoute.publicHostname,'/',port),/^503.*Too many people/);
- const prefix='/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostname].join('/')+'/';
+ assert.match(await gateway.page(solRoute.publicHostnames[0]!,'/',port),/^503.*Too many people/);
+ const prefix='/busy/'+[sol,solRoute.installationId,cellId,solRoute.publicHostnames[0]!].join('/')+'/';
  await waitFor(async()=>assert.ok(gateway.output().split('\n').some(line=>line.includes(prefix)&&line.endsWith('Z'))));
  await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/burst-7$/m));
- for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostname,'/_order/collect',undefined,'POST'),/^405/);
- assert.match(await gateway.page(solRoute.publicHostname),/^429/);
+ for(let i=0;i<1200;i++)assert.match(await gateway.page(solRoute.publicHostnames[0]!,'/_order/collect',undefined,'POST'),/^405/);
+ assert.match(await gateway.page(solRoute.publicHostnames[0]!),/^429/);
  await waitFor(async()=>assert.match(gateway.output(),/\/busy\/.*\/ordering$/m));
 });
 

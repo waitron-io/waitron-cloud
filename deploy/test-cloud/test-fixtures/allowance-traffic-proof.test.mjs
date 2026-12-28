@@ -77,7 +77,7 @@ for(const {users,crash} of [{users:false,crash:false},{users:true,crash:false},{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,address,()=>{server.removeListener('error',reject);resolve();});});
  };
  const certs=join(root,'certs');await mkdir(certs,{mode:0o700});
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=trial.example.test','-addext',`subjectAltName=${routes.flatMap(r=>[r.staffHostname,r.publicHostname]).map(h=>'DNS:'+h).join(',')}`,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=trial.example.test','-addext',`subjectAltName=${routes.flatMap(r=>[r.staffHostname,...r.publicHostnames]).map(h=>'DNS:'+h).join(',')}`,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const key=await readFile(join(root,'key.pem')),cert=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'venues.pem'),Buffer.concat([key,cert]));
  for(const route of routes){
@@ -105,7 +105,7 @@ for(const {users,crash} of [{users:false,crash:false},{users:true,crash:false},{
   }));
  };
  const send=async(index,channel,path='/public/availability',body,cookie)=>{
-  const host=channel==='staff'?routes[index].staffHostname:routes[index].publicHostname;
+  const host=channel==='staff'?routes[index].staffHostname:routes[index].publicHostnames[0];
   return new Promise((resolve,reject)=>{
    const req=request({host:'127.0.0.1',localAddress:'127.0.0.2',port:19080,servername:host,ca:cert,agent:false,path,method:body?'POST':'GET',headers:{host,...(body?{'content-type':'application/json','content-length':Buffer.byteLength(body)}:{}),...(cookie?{cookie}:{})}},res=>{
     let value='';res.on('data',chunk=>value+=chunk);res.once('error',reject);res.once('end',()=>resolve({status:res.statusCode,body:value,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}));
@@ -141,7 +141,7 @@ for(const {users,crash} of [{users:false,crash:false},{users:true,crash:false},{
   execFileSync('haproxy',['-c','-f',config],{stdio:'pipe'});
   await runtime.start({manifest:signManifest(routeManifest,issuer.privateKey,now),processId,startedAt,predecessorId:null,socket,command:'haproxy',args:['-db','-f',config]});
   const pid=runtime.pid(processId);assert.ok(pid);pids.push(pid);t.diagnostic('owned trial HAProxy PID '+pid);await waitFor(()=>lstat(socket));
-  for(const route of routes){const result=await probeTarget(route,{ca:cert,connect:()=>({address:'127.0.0.1',family:4,port:19080})});assert.equal(result.staff.status,'healthy');assert.equal(result.public.status,'healthy');}
+  for(const route of routes){const result=await probeTarget({...route,publicHostname:route.publicHostnames[0]},{ca:cert,connect:()=>({address:'127.0.0.1',family:4,port:19080})});assert.equal(result.staff.status,'healthy');assert.equal(result.public.status,'healthy');}
   const operational=await waitFor(()=>measured(socket,'ops'));for(const row of operational){assert.ok(row.ingress>0n);assert.ok(row.egress>0n);}
   for(const row of await measured(socket,'user'))assert.deepEqual([row.ingress,row.egress],[0n,0n],'real operational probes must not become user bytes');
   await clock(now+100);await runtime.tick();await collectTraffic(mapping,traffic);

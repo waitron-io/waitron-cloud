@@ -8,7 +8,7 @@ const module=await import(new URL('../src/gateway-traffic-options.ts',import.met
 const read=(env:NodeJS.ProcessEnv)=>{assert.equal(typeof module?.gatewayTrafficOptions,'function','explicit gateway traffic options must be validated');return module!.gatewayTrafficOptions(env);};
 const env={GATEWAY_TRAFFIC_MODE:'test',GATEWAY_TRAFFIC_COUNTRY:'ES',GATEWAY_TRAFFIC_ENVIRONMENT:'test',GATEWAY_TRAFFIC_SOCKET_DIRECTORY:'/state/traffic',GATEWAY_TRAFFIC_OPERATIONAL_SOURCES:'["127.0.0.2"]'};
 const cellId=randomUUID(),processId=randomUUID(),keys=generateKeyPairSync('ed25519'),now=1000;
-const route={installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+const route={installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
 const manifest={version:2 as const,audience:'waitron-cloud-gateway' as const,cellId,sequence:1,issuedAt:now,expiresAt:now+600000,reporter:{gatewayId:randomUUID(),generation:1},routes:[route]};
 function rendering(envelope:unknown,routes=[route],at=now){
  assert.equal(typeof module?.trafficManifestOptions,'function','traffic rendering must require verified v2 authority');

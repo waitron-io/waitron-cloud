@@ -88,3 +88,21 @@ test('a competing update wins and a public certificate write reports the version
   assert.equal(await artifacts.readManifest(), winner);
   assert.deepEqual(JSON.parse(Buffer.from(current().data['routes.json'], 'base64')).certificates, {});
 });
+
+test('the gateway bundle keeps certificates separate until the custom domain is removed', async () => {
+  const {artifacts, current} = await publicationFixture();
+  const printed = {pem: 'printed certificate', csr: 'printed request'};
+  const bundle = () => JSON.parse(Buffer.from(current().data['routes.json'], 'base64'));
+  const names = ['menu.example.test', 'cafe.example.test'];
+  await artifacts.publishPublicCertificate(installationId, venueId, printed, '', names);
+  await artifacts.publishPublicCertificate(installationId, venueId, publicCopy, names[0], names);
+  const chosen = {pem: 'chosen certificate', csr: 'chosen request'};
+  await artifacts.publishPublicCertificate(installationId, venueId, chosen, names[1], names);
+  assert.deepEqual(await artifacts.readPublicCertificate(installationId), printed);
+  assert.deepEqual(await artifacts.readPublicCertificate(installationId, names[0]), publicCopy);
+  assert.deepEqual(await artifacts.readPublicCertificate(installationId, names[1]), chosen);
+  assert.equal(bundle().certificates[venueId], printed.pem);
+  await artifacts.publishPublicCertificate(installationId, venueId, printed);
+  assert.deepEqual(bundle().certificates, {[venueId]: printed.pem});
+  assert.equal(await artifacts.readPublicCertificate(installationId, names[0]), undefined);
+});

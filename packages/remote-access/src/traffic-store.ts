@@ -26,7 +26,7 @@ async function replay(client:PoolClient,mapping:TrafficMapping,report:TrafficRep
 }
 async function currentRoute(client:PoolClient,installationId:string):Promise<Row|undefined>{
  return (await client.query(`SELECT p.cell_id AS "cellId",p.installation_id AS "installationId",p.venue_id AS "venueId",host(p.address) AS address,
-  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision,
+  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS "publicHostnames",i.configuration_revision AS revision,
   v.organisation_id,v.legal_business_id,v.environment
   FROM installations i JOIN venues v ON v.id=i.venue_id
   JOIN remote_placements p ON p.installation_id=i.id AND p.venue_id=i.venue_id

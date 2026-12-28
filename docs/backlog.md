@@ -213,7 +213,12 @@ waits for a free place. The proxy closes the connection after about three second
 ## Public customer menus (D643)
 
 **Readable venue names (D800).** Build the [one-time address choice](superpowers/plans/2026-12-28-d800-venue-name.md)
-before venues print table codes. Keep printed codes working. The reminder drawing still awaits approval.
+before venues print table codes. Local [replacement tests](../packages/backups/test/replacement.test.ts)
+check that the new box keeps the printed address alongside the current custom domain.
+The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
+cover moving both addresses together and returning to the printed address.
+The [menu checks](../packages/remote-access/src/probe-targets.ts) still cover only the preferred
+address. Check each name independently in PR 2 before rollout. The reminder drawing still awaits approval.
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
 ordering and dish links (D801). Upgrade the gateway before Waitron publishes them. D802 checks the offline

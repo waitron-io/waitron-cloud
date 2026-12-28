@@ -4,7 +4,7 @@ import {snapshotBinding} from './recovery.ts';
 import {randomUUID,verify} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
+import {readRemotePlacement,installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
 import {decode,publicKey,type Proof} from './recovery.ts';
 import {backupPlan,backupFail,lockCustomerSnapshotVenue,lockVenue,snapshotVenueSql,uuid,uniqueViolation} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
@@ -155,8 +155,9 @@ export class ReplacementStore {
     await client.query('SELECT id FROM remote_cells WHERE id=$1 FOR UPDATE',[remote.cell_id]);
     if(remote.installation_id!==old.id||remote.peer_public_key!==p.old_peer_public_key)backupFail('conflict');
     await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[r.venue_id,installationId,p.peer_public_key]);
-    const config=(await client.query(`SELECT 1 AS version,p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,${this.#customerGuestMenu?'s.assigned_hostname':'s.hostname'} AS "staffHostname",u.hostname AS "publicHostname" FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.venue_id=$1`,[r.venue_id])).rows[0];
-    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,config]);
+    const config=await readRemotePlacement(client,installationId,this.#customerGuestMenu);
+    if(!config)backupFail('unavailable');
+    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...config}]);
    }
    await resetInstallationMonitor(client,r.venue_id);
    const result={...view(r,p),state:'complete',registration:{venueId:r.venue_id,installationId,organisationId:r.organisation_id,legalBusinessId:r.legal_business_id}};

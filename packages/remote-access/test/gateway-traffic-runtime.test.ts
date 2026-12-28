@@ -27,7 +27,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(message
  const mapping={country:'ES' as const,environment:'test' as const,cellId,directory:join(root,'reports'),writerUid:process.geteuid!(),readerGid:process.getegid!()};
  await mkdir(mapping.directory,{mode:0o700});await chown(mapping.directory,mapping.writerUid,mapping.readerGid);await chmod(mapping.directory,0o2750);await mkdir(join(root,'country'),{mode:0o700});
  const lifetimeSocket=join(root,'country','life.sock'),options={directory,lifetimeSocket,mapping,maxBytes:32768,reporterKey:reporter.privateKey};
- const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const route={installationId:randomUUID(),venueId:randomUUID(),revision:7,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:7,issuedAt:Date.parse(startedAt),expiresAt:Date.parse(startedAt)+600000,
   reporter:{gatewayId:randomUUID(),generation:3},routes:[route]};
  const envelope=signManifest(manifest,issuer.privateKey,Date.parse(startedAt)),runtimes:any[]=[],pids:number[]=[];

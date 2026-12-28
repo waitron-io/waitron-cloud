@@ -3,7 +3,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {test} from 'node:test';
 import {renderHaproxy} from '../src/config.ts';
 
-const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
 const options={port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs'};
 const traffic={socket:'/state/traffic/process.sock',operationalSources:['127.0.0.2','10.77.0.1']};
 const id=route.installationId.replaceAll('-','');
@@ -16,8 +16,8 @@ test('traffic rendering isolates both user channels from trusted operational ori
  for(const channel of ['staff','public']){
   const user=`traffic_user_${channel}_${id}`,operational=`traffic_ops_${channel}_${id}`;
   assert.ok(value.includes(`backend ${user}\n`));assert.ok(value.includes(`backend ${operational}\n`));
-  const userRule=`use_backend ${user} if { req.ssl_sni -m str ${channel==='staff'?route.staffHostname:route.publicHostname} }`;
-  const operationalRule=`use_backend ${operational} if traffic_operational { req.ssl_sni -m str ${channel==='staff'?route.staffHostname:route.publicHostname} }`;
+  const userRule=`use_backend ${user} if { req.ssl_sni -m str ${channel==='staff'?route.staffHostname:route.publicHostnames[0]!} }`;
+  const operationalRule=`use_backend ${operational} if traffic_operational { req.ssl_sni -m str ${channel==='staff'?route.staffHostname:route.publicHostnames[0]!} }`;
   assert.ok(value.includes(userRule));assert.ok(value.includes(operationalRule));assert.ok(value.indexOf(operationalRule)<value.indexOf(userRule));
  }
  assert.match(value,/server edge 127\.0\.0\.1:8444 send-proxy-v2 maxconn 128/);
@@ -52,7 +52,7 @@ test('traffic backend splitting retains shared staff and public connection ceili
  assert.match(value,/backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur/);
  assert.ok(value.includes(`tcp-request content track-sc1 str(staff_${id}) table traffic_connection_limits if { req.ssl_sni -m str ${route.staffHostname} }`));
  assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 80 } { req.ssl_sni -m str ${route.staffHostname} }`));
- assert.ok(value.includes(`tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${route.publicHostname} }`));
- assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${route.publicHostname} }`));
+ assert.ok(value.includes(`tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${route.publicHostnames[0]!} }`));
+ assert.ok(value.includes(`tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${route.publicHostnames[0]!} }`));
  assert.ok(value.indexOf('track-sc1')<value.indexOf('tcp-request content accept if { req.ssl_hello_type 1 }'));
 });

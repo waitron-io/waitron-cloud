@@ -68,8 +68,8 @@ async function measuredExport(cellId:string,mode:'existing'|'test-free-paid',pub
 }
 
 // Reintroducing per-route array searches must fail the resource checks below.
-function expectedRoute(value:GatewayRoute):GatewayRoute{
- return {installationId:value.installationId,venueId:value.venueId,staffHostname:value.staffHostname,publicHostname:value.publicHostname,address:value.address,port:value.port,peerPublicKey:value.peerPublicKey};
+function expectedRoute(value:Omit<GatewayRoute,'publicHostnames'>&{publicHostname:string}):GatewayRoute{
+ return {installationId:value.installationId,venueId:value.venueId,staffHostname:value.staffHostname,publicHostnames:[value.publicHostname],address:value.address,port:value.port,peerPublicKey:value.peerPublicKey};
 }
 for(const publish of [false,true])for(const count of [4,16])test(`${publish?'published':'returned'} export indexes eligibility for ${count} active and incoming routes`,async t=>{
  const target=await cell(),source=await cell(),expected:GatewayRoute[]=[];

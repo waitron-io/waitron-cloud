@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createPrivateKey,generateKeyPairSync,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
+import {createHash,createPrivateKey,generateKeyPairSync,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -19,6 +19,7 @@ function chain(csr:string,hostname:string,now:number){
  certificate.validity.notBefore=new Date(now-1000);certificate.validity.notAfter=new Date(now+90*86400000);certificate.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:hostname}]}]);certificate.sign(ca);
  return forge.pki.certificateToPem(certificate);
 }
+const customFile=(venue:string,name:string)=>venue+'.'+createHash('sha256').update(name).digest('hex')+'.pem';
 async function fixture(){
  const venue=await f.venue(),target=randomUUID();await f.store.createCell({id:target,country:'ES',provider:'aws',environment:'test',suffix:'destination.example.test',subnet:53,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.destination.example.test:51820'});
  const routes=await Promise.all([venue.placement.cellId,target].map(async cellId=>{const publicCertificates=join(root,cellId);await mkdir(publicCertificates);return {cellId,output:join(root,cellId+'.json'),publicCertificates};}));
@@ -27,7 +28,7 @@ async function fixture(){
  const worker=new RemoteConfigurationReconciler(f.db.pool,{artifacts:files,now:()=>now,issueCertificate:async value=>{issues++;validations.push(value.validation);if(fail)throw Error('synthetic issuer unavailable');return chain(value.csr,value.hostname,now);}});
  async function run(selected=worker){await selected.schedule();await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day'");await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp() WHERE kind='certificate_public' AND target_id=$1",[venue.installationId]);assert.equal(await selected.runOnce(),true);}
  async function stage(){const move=await f.store.stageMove({operationId:randomUUID(),installationId:venue.installationId,targetCellId:target,targetPeerPublicKey:venue.placement.peerPublicKey,expectedRevision:1});await f.store.markMoveReady(move.operationId,1,(await f.store.manifest(target)).sequence);return move;}
- return {venue,target,routes,files,worker,run,stage,validations,issues:()=>issues,fail:()=>{fail=true;},recover:()=>{fail=false;},advance:()=>{now+=61*86400000;},copy:()=>files.readPublicCertificate(venue.installationId),read:(cell:string)=>readFile(join(root,cell,venue.venueId+'.pem'),'utf8')};
+ return {venue,target,routes,files,worker,run,stage,validations,issues:()=>issues,fail:()=>{fail=true;},recover:()=>{fail=false;},advance:()=>{now+=61*86400000;},copy:(name?:string)=>files.readPublicCertificate(venue.installationId,name),read:(cell:string,name?:string)=>readFile(join(root,cell,name?customFile(venue.venueId,name):venue.venueId+'.pem'),'utf8')};
 }
 
 test('a newly placed venue gets its public certificate without per-venue files or an operator command',async()=>{
@@ -40,7 +41,7 @@ test('a newly placed venue gets its public certificate without per-venue files o
 test('changing the public name makes a new matching key and chain instead of parking its old CSR',async()=>{
  const s=await fixture();await s.run();const old=await s.copy();assert.ok(old);
  await f.store.setHostname(s.venue.installationId,'public','menu.cafe.example.test',1,async name=>[name.startsWith('_acme-challenge.')?'_acme-challenge.'+s.venue.placement.publicHostname:s.venue.placement.publicHostname]);
- await s.run();const copy=await s.copy();assert.ok(copy);assert.notEqual(copy.csr,old.csr);assert.equal(new X509Certificate(copy.pem).checkHost('menu.cafe.example.test'),'menu.cafe.example.test');assert.equal(s.issues(),2);
+ await s.run();const copy=await s.copy('menu.cafe.example.test');assert.ok(copy);assert.notEqual(copy.csr,old.csr);assert.equal(new X509Certificate(copy.pem).checkHost('menu.cafe.example.test'),'menu.cafe.example.test');assert.equal(s.issues(),2);
  assert.deepEqual(s.validations.map(validation=>validation.type),['dns-01','dns-01']);
  assert.deepEqual(s.validations.at(-1),{type:'dns-01',dnsName:'_acme-challenge.'+s.venue.placement.publicHostname});
 
@@ -112,6 +113,16 @@ for(const outcome of ['cancel','complete'] as const)test(`a ${outcome} move remo
  await s.run();await assert.rejects(s.read(outcome==='cancel'?s.target:s.venue.placement.cellId),{code:'ENOENT'});
 });
 
+test('a move cannot finish on an expired copy while renewal is in flight',async()=>{
+ const s=await fixture();await s.run();const move=await s.stage();await s.run();
+ let outcome:string|undefined;
+ await s.run(new RemoteConfigurationReconciler(f.db.pool,{artifacts:s.files,now:()=>Date.now()+122*86400000,issueCertificate:async()=>{
+  outcome=await f.store.completeMove(move.operationId,1).then(result=>result.state,error=>error.message);
+  throw Error('synthetic issuer unavailable');
+ }}));
+ assert.equal(outcome,'move_destination_incomplete');
+});
+
 test('a copied certificate that expires while a move waits no longer qualifies after failed renewal',async()=>{
  const s=await fixture();await s.run();const move=await s.stage();await s.run();s.advance();s.advance();s.fail();await s.run();
  await assert.rejects(f.store.completeMove(move.operationId,1),/move_destination_incomplete/);
@@ -137,4 +148,75 @@ test('an expired eighth public claim is reclaimed and completed instead of parke
 
 test('status exposes a public retry during its backoff',async()=>{
  const s=await fixture();s.fail();await s.run();const status=await remoteConfigurationStatus(f.db.pool);assert.equal(status.failed,0);assert.equal(status.retrying,1);
+});
+
+test('a stalled printed renewal leaves time to renew the custom domain',async t=>{
+ const s=await fixture(),{installationId,placement}=s.venue,custom='menu.cafe.example.test';
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ await s.run();
+ const old=await s.read(placement.cellId,custom),now=Date.now()+61*86400000;
+ // Start near the end of the database lease so the real order timeout fires in seconds.
+ const clock=Date.now;
+ t.mock.method(Date,'now',()=>clock()+273000);
+ let stalled=false,stillHeld=false;
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ await s.run(new RemoteConfigurationReconciler(f.db.pool,{artifacts:s.files,now:()=>now,issueCertificate:async value=>{
+  if(value.hostname===placement.publicHostname){
+   await new Promise<void>(resolve=>value.signal.addEventListener('abort',()=>resolve(),{once:true}));
+   stalled=true;
+   await Promise.race([held,new Promise(resolve=>setTimeout(resolve,3000).unref())]);
+   throw Error('printed renewal timed out');
+  }
+  stillHeld=!!(await f.db.pool.query('SELECT 1 FROM remote_certificate_orders WHERE hostname=$1',[placement.publicHostname])).rowCount;
+  release();
+  return chain(value.csr,value.hostname,now);
+ }}));
+ assert.equal(stalled,true);
+ assert.equal(stillHeld,true);
+ const renewed=await s.read(placement.cellId,custom);
+ assert.notEqual(new X509Certificate(renewed).fingerprint256,new X509Certificate(old).fingerprint256);
+ assert.equal(new X509Certificate(renewed).checkHost(custom),custom);
+});
+
+test('a move needs both the printed and custom certificates at the destination',async()=>{
+ const s=await fixture(),{installationId,placement,venueId}=s.venue,custom='menu.cafe.example.test';
+ await s.run();const original=await s.copy();
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ const move=await f.store.stageMove({operationId:randomUUID(),installationId,targetCellId:s.target,targetPeerPublicKey:placement.peerPublicKey,expectedRevision:2});
+ await f.store.markMoveReady(move.operationId,2,(await f.store.manifest(s.target)).sequence);
+ s.fail();await s.run();
+ const printed=join(root,s.target,venueId+'.pem');
+ assert.equal(await readFile(printed,'utf8'),original!.pem);
+ await assert.rejects(f.store.completeMove(move.operationId,2),/move_destination_incomplete/);
+ s.recover();await s.run();
+ assert.equal(new X509Certificate(await s.read(s.target,custom)).checkHost(custom),custom);
+ assert.equal((await f.store.completeMove(move.operationId,2)).state,'completed');
+ await s.run();await assert.rejects(readFile(join(root,placement.cellId,venueId+'.pem')),{code:'ENOENT'});
+});
+
+test('removing a custom domain leaves one copy of the printed certificate without reissuing it',async()=>{
+ const s=await fixture(),{installationId,placement,venueId}=s.venue,custom='menu.cafe.example.test';
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ await s.run();
+ const printed=join(root,placement.cellId,venueId+'.pem'),pem=await readFile(printed,'utf8');
+ assert.ok(await s.copy(custom));
+ await f.store.setHostname(installationId,'public',placement.publicHostname,2);
+ await s.run();
+ assert.equal(s.issues(),2);
+ assert.equal(await s.read(placement.cellId),pem);
+ await assert.rejects(s.read(placement.cellId,custom),{code:'ENOENT'});
+ assert.ok(!await s.copy(custom));
+});
+
+test('a job last run for the custom domain alone is due on the first schedule for both names',async()=>{
+ const s=await fixture(),{installationId,placement}=s.venue,hostname='menu.cafe.example.test';
+ await f.store.setHostname(installationId,'public',hostname,1,async()=>[placement.publicHostname]);
+ await s.worker.schedule();
+ const previous=createHash('sha256').update(JSON.stringify({installationId,kind:'public',revision:2,hostname,
+  dnsName:'_acme-challenge.'+placement.publicHostname,cells:[placement.cellId]})).digest('hex');
+ await f.db.pool.query("UPDATE remote_configuration_jobs SET desired_digest=$2,available_at=clock_timestamp()+interval '1 day' WHERE kind='certificate_public' AND target_id=$1",[installationId,previous]);
+ await s.worker.schedule();
+ const job=await f.db.pool.query("SELECT available_at<=clock_timestamp() AS due FROM remote_configuration_jobs WHERE kind='certificate_public' AND target_id=$1",[installationId]);
+ assert.equal(job.rows[0].due,true);
 });

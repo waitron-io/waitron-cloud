@@ -42,7 +42,7 @@ async function measuredSchedule(){
  await measuredWorker.schedule();return routeReads;
 }
 function routeDigest(routes:GatewayRoute[]){
- return createHash('sha256').update(JSON.stringify([...routes].sort((a,b)=>a.venueId.localeCompare(b.venueId)).map(r=>({installationId:r.installationId,venueId:r.venueId,staffHostname:r.staffHostname,publicHostname:r.publicHostname,address:r.address,port:r.port,peerPublicKey:r.peerPublicKey})))).digest('hex');
+ return createHash('sha256').update(JSON.stringify([...routes].sort((a,b)=>a.venueId.localeCompare(b.venueId)).map(r=>({installationId:r.installationId,venueId:r.venueId,staffHostname:r.staffHostname,publicHostnames:r.publicHostnames,address:r.address,port:r.port,peerPublicKey:r.peerPublicKey})))).digest('hex');
 }
 async function assertRoutes(cellId:string,ids:string[],mode:'existing'|'test-free-paid'='existing'){
  const manifest=await new RemoteAccessStore(db.pool,mode).manifest(cellId);

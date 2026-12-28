@@ -17,7 +17,7 @@ export interface PublicForwardView {category:ForwardCause|null;observedAt:string
 
 export function routeBinding(route:GatewayRoute):string {
  return createHash('sha256').update(JSON.stringify([route.installationId,route.venueId,route.staffHostname,
-  route.publicHostname,route.address,route.port,route.peerPublicKey])).digest('hex');
+  ...route.publicHostnames,route.address,route.port,route.peerPublicKey])).digest('hex');
 }
 
 function invalid():never{throw new Error('invalid_forward_report');}

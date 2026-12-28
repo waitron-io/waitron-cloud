@@ -333,7 +333,7 @@ test('fresh remote peer replaces only this venue while preserving hostnames, add
  const old=await remote.provision(f.installed.installationId,cell,randomBytes(32).toString('base64')),neighbour=await remote.provision(other.installed.installationId,cell,randomBytes(32).toString('base64'));
  await f.store.machine('prepare',f.envelope('prepare'));const [a,b]=await Promise.all([f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f)),new ReplacementStore(db.secondPool,f.vault,origin).complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f))]);assert.deepEqual(a,b);
  const manifest=await remote.manifest(cell),route=manifest.routes.find(r=>r.venueId===f.installed.venueId)!;
- assert.equal(route.installationId,a.registration.installationId);assert.equal(route.peerPublicKey,f.proposed.peerPublicKey);for(const field of ['staffHostname','publicHostname','address','port'] as const)assert.equal(route[field],old[field]);
+ assert.equal(route.installationId,a.registration.installationId);assert.equal(route.peerPublicKey,f.proposed.peerPublicKey);assert.deepEqual(route.publicHostnames,[old.publicHostname]);for(const field of ['staffHostname','address','port'] as const)assert.equal(route[field],old[field]);
  assert.equal(manifest.routes.find(r=>r.venueId===other.installed.venueId)!.peerPublicKey,neighbour.peerPublicKey);assert(!JSON.stringify(manifest).includes(old.peerPublicKey));
 });
 for(const via of ['store','portal'] as const)for(const customerGuestMenu of [true,false])test(`a replacement approved through the ${via} ${customerGuestMenu?'with customer menu cells saves the assigned staff name':"without customer menu cells saves the owner's staff name"} for the new box`,async()=>{
@@ -341,6 +341,8 @@ for(const via of ['store','portal'] as const)for(const customerGuestMenu of [tru
  await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:`${cell}.test`,zone:'replacement.test',subnet:nextSubnet++,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.test:51820'});
  const old=await remote.provision(f.installed.installationId,cell,randomBytes(32).toString('base64')),custom=`staff.${cell}.example`;
  await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[f.installed.venueId,custom]);
+ const menu=`menu.${cell}.example`;
+ await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='public'",[f.installed.venueId,menu]);
  await f.store.machine('prepare',f.envelope('prepare'));
  if(via==='store')await new ReplacementStore(db.pool,f.vault,origin,'existing',false,customerGuestMenu).complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
  else{
@@ -351,6 +353,8 @@ for(const via of ['store','portal'] as const)for(const customerGuestMenu of [tru
  }
  const saved=(await db.pool.query("SELECT s.configuration FROM installation_services s JOIN installations i ON i.id=s.installation_id WHERE i.venue_id=$1 AND i.superseded_by IS NULL AND s.service='remote_access'",[f.installed.venueId])).rows[0].configuration;
  assert.equal(saved.staffHostname,customerGuestMenu?old.staffHostname:custom);
+ assert.equal(saved.publicHostname,menu);
+ assert.deepEqual(saved.publicHostnames,[old.publicHostname,menu]);
 });
 test('proofs, actual restore, owner authority, confirmations and changed bindings are required',async()=>{
  const f=await ready();

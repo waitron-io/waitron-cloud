@@ -1,7 +1,17 @@
 import {sign,verify,type KeyObject} from 'node:crypto';
 export interface GatewayRoute {
- installationId:string;venueId:string;staffHostname:string;publicHostname:string;
+ installationId:string;venueId:string;staffHostname:string;
+ // The gateway uses the first name for sharing checks and the last for the generated certificate.
+ publicHostnames:string[];
  address:string;port:number;peerPublicKey:string;
+}
+export function addRouteNames(names:Set<string>,staff:unknown,hosts:unknown):boolean{
+ if(!Array.isArray(hosts)||!hosts.length)return false;
+ for(const name of [staff,...hosts]){
+  if(!isHostname(name)||names.has(name))return false;
+  names.add(name);
+ }
+ return true;
 }
 export interface GatewayManifest {
  version:1;audience:'waitron-cloud-gateway';cellId:string;sequence:number;
@@ -38,13 +48,13 @@ function validate(v:unknown,now:number):asserts v is AcceptedGatewayManifest {
   ||Number(v.expiresAt)<=now||Number(v.issuedAt)>now+60000||Number(v.expiresAt)<=Number(v.issuedAt)||Number(v.expiresAt)-Number(v.issuedAt)>600000
   ||!Array.isArray(v.routes)||v.routes.length>64)invalid();
  if(reporting&&(!object(v.reporter,['gatewayId','generation'])||!isUuid(v.reporter.gatewayId)||!Number.isSafeInteger(v.reporter.generation)||Number(v.reporter.generation)<1))invalid();
- const ids=new Set(),venues=new Set(),names=new Set(),addresses=new Set(),keys=new Set();
+ const ids=new Set(),venues=new Set(),names=new Set<string>(),addresses=new Set(),keys=new Set();
  for(const r of v.routes){
-  if(!object(r,['installationId','venueId','staffHostname','publicHostname','address','port','peerPublicKey',...(reporting?['revision']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
-   ||!isHostname(r.staffHostname)||!isHostname(r.publicHostname)||r.staffHostname===r.publicHostname||!isAddress(r.address)||!isPeerKey(r.peerPublicKey)
-   ||!Number.isInteger(r.port)||Number(r.port)<1||Number(r.port)>65535||ids.has(r.installationId)||venues.has(r.venueId)||names.has(r.staffHostname)||names.has(r.publicHostname)||addresses.has(r.address)||keys.has(r.peerPublicKey))invalid();
+  if(!object(r,['installationId','venueId','staffHostname','publicHostnames','address','port','peerPublicKey',...(reporting?['revision']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
+   ||!addRouteNames(names,r.staffHostname,r.publicHostnames)||!isAddress(r.address)||!isPeerKey(r.peerPublicKey)
+   ||!Number.isInteger(r.port)||Number(r.port)<1||Number(r.port)>65535||ids.has(r.installationId)||venues.has(r.venueId)||addresses.has(r.address)||keys.has(r.peerPublicKey))invalid();
   if(reporting&&(!Number.isSafeInteger(r.revision)||Number(r.revision)<0))invalid();
-  ids.add(r.installationId);venues.add(r.venueId);names.add(r.staffHostname);names.add(r.publicHostname);addresses.add(r.address);keys.add(r.peerPublicKey);
+  ids.add(r.installationId);venues.add(r.venueId);addresses.add(r.address);keys.add(r.peerPublicKey);
  }
  if(hosted&&(!isHostedStaffRoute(v.hostedStaff)||venues.has(v.hostedStaff.venueId)||names.has(v.hostedStaff.hostname)))invalid();
 }

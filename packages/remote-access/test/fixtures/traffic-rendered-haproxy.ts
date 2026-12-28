@@ -53,10 +53,10 @@ test('rendered TLS gateway separates real trusted probes and both venues user by
   servers.push(server);server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
   await new Promise<void>((r,j)=>{server.once('error',j);server.listen(port,address,()=>{server.removeListener('error',j);r();});});
  };
- const routes=['sol','luna'].map((name,i)=>({installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:`staff.${name}.example.test`,publicHostname:`${name}.example.test`,address:`10.77.0.${i+2}`,port:19443,peerPublicKey:randomBytes(32).toString('base64')}));
+ const routes=['sol','luna'].map((name,i)=>({installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:`staff.${name}.example.test`,publicHostnames:[`${name}.example.test`],address:`10.77.0.${i+2}`,port:19443,peerPublicKey:randomBytes(32).toString('base64')}));
  for(const route of routes){execFileSync('ip',['address','add',route.address+'/32','dev','lo']);addresses.push(route.address);}
  const certs=join(root,'certs');await mkdir(certs,{mode:0o700});
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=sol.example.test','-addext',`subjectAltName=${routes.flatMap(r=>[r.staffHostname,r.publicHostname]).map(h=>'DNS:'+h).join(',')}`,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=sol.example.test','-addext',`subjectAltName=${routes.flatMap(r=>[r.staffHostname,r.publicHostnames[0]!]).map(h=>'DNS:'+h).join(',')}`,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const key=await readFile(join(root,'key.pem')),cert=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'venues.pem'),Buffer.concat([key,cert]));
  const staffName=routes[0]!.staffHostname,checkFolder=join(root,'checks');
@@ -139,9 +139,9 @@ test('rendered TLS gateway separates real trusted probes and both venues user by
   return {values,sums};
  };
  // Probes use their actual challenge solver and certificate checks. Only their source address selects operational counters.
- const probe=async()=>{for(const route of routes){const result=await probeTarget(route,{ca:cert,connect:()=>({address:'127.0.0.1',family:4,port:19080})});assert.equal(result.staff.status,'healthy',JSON.stringify(result.staff));assert.equal(result.public.status,'healthy',JSON.stringify(result.public));}};
+ const probe=async()=>{for(const route of routes){const result=await probeTarget({...route,publicHostname:route.publicHostnames[0]!},{ca:cert,connect:()=>({address:'127.0.0.1',family:4,port:19080})});assert.equal(result.staff.status,'healthy',JSON.stringify(result.staff));assert.equal(result.public.status,'healthy',JSON.stringify(result.public));}};
  const send=async(index:number,channel:'staff'|'public',path='/public/availability',body?:string,cookie?:string)=>{
-  const host=channel==='staff'?routes[index]!.staffHostname:routes[index]!.publicHostname;
+  const host=channel==='staff'?routes[index]!.staffHostname:routes[index]!.publicHostnames[0]!;
   return new Promise<{status:number;body:string;cookie:string|undefined}>((resolve,reject)=>{
    const req=request({host:'127.0.0.1',localAddress:'127.0.0.2',port:19080,servername:host,ca:cert,agent:false,path,method:body?'POST':'GET',headers:{host,'x-waitron-client-ip':'127.0.0.1',...(body?{'content-type':'application/json','content-length':Buffer.byteLength(body)}:{}),...(cookie?{cookie}:{})}},res=>{
     let value='';res.on('data',chunk=>value+=chunk);res.once('error',reject);res.once('end',()=>resolve({status:res.statusCode!,body:value,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]}));
