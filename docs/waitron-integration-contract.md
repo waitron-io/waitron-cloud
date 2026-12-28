@@ -836,7 +836,7 @@ approval replies as `venueName`. It is display text. The venue ID and installati
 the binding. Upgrade the box and start again for any pairing in flight at the
 switch to version 3. Existing installations use the separate machine-proof format.
 
-After the first Waitron release, Cloud must keep accepting every setup pairing format that a
+After the first Waitron release, Cloud must keep accepting every pairing format that a
 released version sends.
 
 Tunnel provisioning can reclaim the same venue's placement from a revoked, superseded
