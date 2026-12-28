@@ -37,7 +37,7 @@ async function currentRoute(client:PoolClient,id:string,mode:PlanMode,eligible?:
  if(mode==='test-free-paid'&&!eligible?.has(id))return;
  const exclusion=await legacyRemoteExclusion(client,mode);
  return (await client.query(`SELECT p.cell_id AS "cellId",p.installation_id AS "installationId",p.venue_id AS "venueId",host(p.address) AS address,
-  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision,v.environment
+  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",u.hostname AS "publicHostname",NULLIF(u.assigned_hostname,u.hostname) AS "printedHostname",i.configuration_revision AS revision,v.environment
   FROM installations i JOIN venues v ON v.id=i.venue_id JOIN organisations o ON o.id=v.organisation_id
   JOIN remote_placements p ON p.installation_id=i.id AND p.venue_id=i.venue_id
   JOIN remote_hostnames s ON s.venue_id=i.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=i.venue_id AND u.kind='public'

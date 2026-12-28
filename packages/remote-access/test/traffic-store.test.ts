@@ -12,7 +12,7 @@ import {signTrafficReport,type TrafficReport} from '../src/traffic-report.ts';
 import type {ReportingGatewayManifest} from '../src/manifest.ts';
 
 // Missing signature, binding, replay or transactional checks would create duplicate or foreign usage.
-async function fixture(){
+async function fixture(custom=false){
  const api=await import(new URL('../src/traffic-store.ts',import.meta.url).href).catch(()=>({}));
  assert.equal(typeof api.TrafficStore,'function','signed traffic requires durable transactional ingestion');
  const f=await venueServiceFixture();
@@ -22,7 +22,11 @@ async function fixture(){
   await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'test',suffix:'ingestion.example.test',subnet:24,
    publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.example.test:51820'});
   const installationId=(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[f.venues[0]])).rows[0].id;
-  await remote.provision(installationId,cellId,randomBytes(32).toString('base64'));
+  const placed=await remote.provision(installationId,cellId,randomBytes(32).toString('base64'));
+  if(custom){
+   const revision=(await f.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
+   await remote.setHostname(installationId,'public','menu.cafe.example',Number(revision),async()=>[placed.publicHostname]);
+  }
   await transaction(f.pool,c=>registerForwardReporter(c,{cellId,gatewayId,generation:1,publicKey:keys.publicKey.export({type:'spki',format:'pem'}).toString()}));
   let manifest:ReportingGatewayManifest;
   await remote.publishReportingManifest(cellId,async m=>{manifest=m as ReportingGatewayManifest;});
@@ -218,5 +222,12 @@ test('a new old-generation report refuses even while its public key remains avai
   await f.send();await f.pool.query('UPDATE remote_forward_reporters SET generation=2');const before=await f.snapshot();
   await assert.rejects(f.send({...f.report,sequence:2,from:f.report.until,until:new Date(Date.parse(f.report.until)+1000).toISOString()}),/traffic_authority_unavailable/);
   assert.deepEqual(await f.snapshot(),before);
+ }finally{await f.close();}
+});
+
+test('traffic from a route with a printed name and a custom domain counts once',async()=>{
+ const f=await fixture(true);try{
+  assert.equal((await f.send()).state,'accepted');
+  assert.equal(await f.total(),'35');
  }finally{await f.close();}
 });

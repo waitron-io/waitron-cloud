@@ -357,3 +357,32 @@ test('reporting concurrent staff and public certificate completions serialize wi
   assert.deepEqual((await db.pool.query("SELECT failures,last_error,applied_digest=desired_digest AS applied FROM remote_configuration_jobs WHERE target_id=$1 AND kind LIKE 'certificate_%' ORDER BY kind",[current.installationId])).rows,[{failures:'0',last_error:null,applied:true},{failures:'0',last_error:null,applied:true}]);
  }finally{release();await held.query('ROLLBACK');held.release();await running;}
 });
+
+test('route worker signs the printed name alongside a custom domain and withdraws only the custom domain',async()=>{
+ const current=await onePlacement(112),signing=generateKeyPairSync('ed25519'),published:string[]=[];
+ const artifacts={...memoryArtifacts(current).adapter,async publishManifest(cellId:string,envelope:string){
+  assert.equal(cellId,current.cell.id);published.push(envelope);
+ }};
+ const worker=new RemoteConfigurationReconciler(db.pool,{artifacts,signingKeyForCell:async()=>signing.privateKey});
+ async function publish(hostname?:string){
+  if(hostname){
+   const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId])).rows[0].configuration_revision;
+   await placements.setHostname(current.installationId,'public',hostname,Number(revision),async()=>[current.placement.publicHostname]);
+  }
+  await worker.schedule();
+  await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>'route' OR target_id<>$1",[current.cell.id]);
+  assert.equal(await worker.runOnce(),true);
+  assert.equal(published.length,1);
+  return verifyManifest(JSON.parse(published.pop()!),signing.publicKey,current.cell.id).routes[0]!;
+ }
+ const custom=await publish('menu.cafe.example');
+ assert.equal(custom.publicHostname,'menu.cafe.example');
+ assert.equal(custom.printedHostname,current.placement.publicHostname);
+ const replacement='printed.cafe.example';
+ await db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[replacement,current.venueId]);
+ assert.equal((await publish()).printedHostname,replacement);
+ await db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[current.placement.publicHostname,current.venueId]);
+ const restored=await publish(current.placement.publicHostname);
+ assert.equal(restored.publicHostname,current.placement.publicHostname);
+ assert.equal(restored.printedHostname,undefined);
+});
