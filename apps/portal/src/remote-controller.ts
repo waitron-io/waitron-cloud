@@ -62,13 +62,37 @@ export class RemoteController {
  addressLabel='';
  addressError:'addressTaken'|'requestFailed'|undefined;
  checkedAddress:string|undefined;
+ addressProof:{hostname:string}|undefined;
+ addressUnknown=false;
+ #unconfirmed:'addressTaken'|'requestFailed'|undefined;
+ async claimAddress(proof=this.addressProof){
+  const installationId=this.installationId;
+  if(!proof||proof!==this.addressProof||proof.hostname!==this.checkedAddress||proof.hostname!==this.addressPreview||
+    !installationId||!this.view?.venueName?.eligible||this.view.venueName.hostname||this.pending||this.waiting)return;
+  this.addressProof=undefined;
+  const generation=this.#generation;
+  this.pending=true;this.error=undefined;this.#changed();
+  const result=await this.#request<RemoteView>('/remote-access/claim-name',{installationId,label:this.addressLabel});
+  if(generation!==this.#generation)return;
+  this.pending=false;
+  if(result.ok&&validRemoteView(result.value)&&result.value.installationId===installationId&&result.value.venueName?.hostname){
+   this.#accept(result.value);
+  }else if(!result.ok&&[400,401,403,429].includes(result.status)){
+   this.#failure(result);
+  }else{
+   this.#unconfirmed=!result.ok&&result.code==='hostname_conflict'?'addressTaken':'requestFailed';
+   await this.#load(true);
+   return;
+  }
+  this.#changed();
+ }
  get addressPreview(){
   const assigned=this.view?.names?.public.assigned;
   return assigned&&/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(this.addressLabel)
    ?this.addressLabel+assigned.slice(assigned.indexOf('.')):undefined;
  }
  editAddress(value:string){
-  this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
+  this.addressProof=undefined;this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
  }
  async checkAddress(){
   const installationId=this.installationId,preview=this.addressPreview,choice=this.view?.venueName;
@@ -87,6 +111,7 @@ export class RemoteController {
   return this.checkedAddress;
  }
  close(){
+  this.addressProof=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
  async open(id:string,venueName=''){
@@ -110,7 +135,9 @@ export class RemoteController {
  expireForward(now=Date.now()){if(this.view?.publicForward&&Date.parse(this.view.publicForward.expiresAt)<=now)this.view={...this.view,publicForward:null};}
  #clearForward(){if(this.view?.publicForward)this.view={...this.view,publicForward:null};}
  #accept(value:RemoteView){
-  this.checkedAddress=undefined;this.addressError=undefined;
+  this.addressProof=undefined;this.addressUnknown=false;
+  this.checkedAddress=undefined;this.addressError=value.venueName?.hostname?undefined:this.#unconfirmed;
+  this.#unconfirmed=undefined;
   if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
  async load(){return this.#load(false);}
  async #load(reconcile:boolean){
@@ -119,7 +146,12 @@ export class RemoteController {
   const result=await this.#request<RemoteView>('/remote-access/status',{installationId:id});if(generation!==this.#generation)return;
   this.pending=false;
   if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id){this.#accept(result.value);this.hostname=result.value.names?.[this.kind].current??'';this.venueEmailDraft=result.value.venueEmail?.replyTo??'';this.venueDomainDraft=result.value.venueEmail?.domain?.address??'';}
-  else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}this.#changed();
+  else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}
+  if(this.#unconfirmed&&this.view){
+   this.addressUnknown=true;
+   if(this.error==='unavailable')this.error=undefined;
+  }
+  this.#changed();
   if(result.ok)await this.#checkVenueDns();
   return this.view;
  }

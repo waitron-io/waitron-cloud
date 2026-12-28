@@ -1,3 +1,4 @@
+import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -29,13 +30,25 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
 }
 function addressChoice(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy,choice=r.view?.venueName,name=r.view?.names?.public;
- if(!choice?.eligible||choice.hostname||!name||r.view?.revoked)return nothing;
+ if(!choice?.eligible||!name||r.view?.revoked)return nothing;
+ if(choice.hostname)return html`<p><strong>${choice.hostname}</strong></p>
+  ${choice.state==='setting-up'?html`<p role="status"><dashboard-status-dot tone="warning"></dashboard-status-dot> ${c.serviceProvisioning}</p>
+   ${name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`:nothing}`;
+ if(r.addressUnknown)return html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
+  <wt-button .disabled=${disabled} @click=${()=>r.load()}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`;
+ const cancel=()=>r.editAddress(r.addressLabel);
+ const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.billingBackupCancel}</wt-button>`;
  const [before,after]=c.addressQuestion.split('{a}');
  if(r.checkedAddress)return html`<div>
   <h5 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h5>
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
-  <wt-form-actions class="in-place"><wt-button slot="cancel" @click=${()=>r.editAddress(r.addressLabel)}>${c.billingBackupCancel}</wt-button></wt-form-actions>
+  ${r.addressProof?app.actionProof.status?.methods.every(m=>m==='email')
+   ?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(e:MouseEvent)=>app.openAccountSecurity(e)}>${c.accountSecurity}</a>${stop}</wt-form-actions>`
+   :accountActionProofScreen(app,3,cancel,()=>void app.chooseAddress())
+   :html`<wt-form-actions class="in-place">${stop}
+    <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled||app.actionProof.pending} @click=${()=>app.chooseAddress()}>${c.addressChoose}</wt-button>
+   </wt-form-actions>`}
  </div>`;
  const preview=r.addressPreview;
  const error=!r.addressLabel?c.addressEmpty:!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';

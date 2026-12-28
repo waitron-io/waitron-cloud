@@ -11,7 +11,7 @@ export interface VenueEmailSettings {
  replyTo:string|null;domain?:{address:string|null;records:VenueDnsAlias[]};
  sender?:{address:string;signing:'not_started'|'waiting'|'failed'|'verified'|null};
 }
-export interface RemoteView {venueName?:{eligible:boolean;hostname?:string};venueEmail?:VenueEmailSettings;guestMenu?:GuestMenuView;publicForward?:PublicForwardView|null;connectedRequired?:true;/** Absent when the owner may change both. */changeable?:readonly RemoteKind[];installationId:string;revision:number;revoked:boolean;names:Record<RemoteKind,RemoteName>|null;service:{state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';observedAt:string|null;validUntil:string|null};}
+export interface RemoteView {venueName?:{eligible:boolean;hostname?:string;state?:"setting-up"|"open"|"blocked"};venueEmail?:VenueEmailSettings;guestMenu?:GuestMenuView;publicForward?:PublicForwardView|null;connectedRequired?:true;/** Absent when the owner may change both. */changeable?:readonly RemoteKind[];installationId:string;revision:number;revoked:boolean;names:Record<RemoteKind,RemoteName>|null;service:{state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';observedAt:string|null;validUntil:string|null};}
 export interface RemoteDns {installationId:string;kind:RemoteKind;hostname:string;records:[RemoteDnsRecord];}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const id=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);

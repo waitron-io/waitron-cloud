@@ -621,6 +621,7 @@ export class PortalApp {
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
+    this.remote.addressProof=undefined;
     this.actionProof.fence();this.#route++; this.path = path;
     const accountPage = this.accountPage;
     const session = this.session;
@@ -810,6 +811,15 @@ export class PortalApp {
       if(!proved)return 'billingBackupProof';
     });
     this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
+  }
+  async chooseAddress(){
+    const r=this.remote,hostname=r.checkedAddress,current=this.sameView();
+    if(!hostname||r.pending||this.actionProof.pending)return;
+    const proof=r.addressProof={hostname};
+    const proved=await this.actionProof.ensure();
+    if(!current()||r.addressProof!==proof)return;
+    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await r.claimAddress(proof);
+    else this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
   }
   async applyRemote() {
     const remote=this.remote,change=remote.confirmation,id=remote.installationId;
@@ -1263,7 +1273,9 @@ export class PortalApp {
   }
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
+    const address=this.remote.addressProof;
     const proved = await this.actionProof.verify(method);
+    if(proved&&method!=='email'&&route===this.#route&&address)await this.remote.claimAddress(address);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
@@ -1273,6 +1285,7 @@ export class PortalApp {
   async proveWithPasskey(): Promise<boolean> {
     const current = this.sameView();
     const add = this.#passkeyAddRequest;
+    const address=this.remote.addressProof;
     const result = await this.passkeys.signIn(false, true);
     if (!current()) return false;
     const {error, notice, waiting} = this.passkeys;
@@ -1282,6 +1295,7 @@ export class PortalApp {
     if (!current()) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
+    if(proved&&address)await this.remote.claimAddress(address);
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.
