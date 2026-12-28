@@ -90,11 +90,13 @@ When monitoring is enabled and its report is missing or over five minutes old, t
 monitoring as unknown and keeps the last incident evidence visible.
 
 On the restaurant page, you can still see an overdue backup warning when monitoring
-is off. If Cloud access is active, the page checks the date of the last verified backup.
+is off. Stopping Cloud access hides the Backups banner. Venue details still shows the age warning for a verified file.
 Backups and Venue details warn after 48 hours on a daily schedule or eight days
 on a weekly schedule. Backups uses the verified file in the list when available.
-If no backup has passed verification, only Backups warns, once the newest file
-passes that age or while the monitoring alert is open. See the [portal checks](../apps/portal/test/backup-list-browser.test.ts). When the box is offline, remote access reads **Unknown**.
+If no backup has passed verification, Backups warns once the newest file passes
+that age or while the monitoring alert is open. Venue details shows only that
+alert, under Monitoring. See the [portal checks](../apps/portal/test/backup-list-browser.test.ts).
+When the box is offline, remote access reads **Unknown**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 

@@ -102,9 +102,12 @@ The [venue overview](../packages/account-http/src/venue-overview.ts) includes
 `weekly: true` only for configured weekly backups. In the local rehearsal the
 [portal](../apps/portal/test/backup-list-browser.test.ts) and [operations](../packages/operations/test/status.test.ts)
 accept a six-day-old verified file and warn at 193 hours. Before enabling weekly
-backups, review both limits. The [owner email check](../packages/registration/test/monitoring.test.ts)
+backups, review these limits. The [owner email check](../packages/registration/test/monitoring.test.ts)
 covers eligible test installations only. Operations counts a replacement as missing
-until that box uploads its first file.
+until that box uploads its first file. When the backup service is unconfigured, the portal
+uses the daily warning period even for weekly files. That can happen during
+replacement or [when the plan ends](../packages/registration/src/organisation-plans.ts).
+A six-day-old weekly file can then trigger a 48-hour warning. See the [overview check](../packages/account-http/test/installations.test.ts).
 
 Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
 separately on first publication. A retry preserves that choice. See the

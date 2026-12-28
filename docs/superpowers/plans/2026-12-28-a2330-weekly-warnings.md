@@ -8,7 +8,7 @@
 
 ## Current design
 
-- Waitron `DESIGN.md`, Formats, Patterns and Current drawings, has no matching Cloud portal drawing or approved specification. Keep Backups and Venue details as built on Cloud `main`. Keep the daily words. Weekly warnings name eight days.
+- Waitron `DESIGN.md:5924`, Backups in Waitron Cloud on a venue’s page, A2450 round 2, picture `8-newest-not-verified` (owner, 26 December 2026 at 13:54). Keep its amber banner and the existing Venue details layout. Keep the daily words. Weekly warnings name eight days.
 
 ## Pieces used
 
@@ -20,7 +20,7 @@
 The watcher cleared this order on 28 December 2026 at 16:40, “The two screens and the operations count come next, in one Cloud PR of their own (PR 09b), straight after 09.” Follow PR 09. Weekly stays off by default and through PRs 11 and 12. No new setting, migration or email.
 
 - [ ] **Account.** Add “venue overview reports only the configured weekly schedule” to `packages/account-http/test/installations.test.ts`. Return `overview.weekly?: true` from `packages/account-http/src/venue-overview.ts:15–41` for the current configured installation. Omit it for daily and unconfigured service. Keep settings private. Validate the optional flag in `apps/portal/src/installation-types.ts` and test malformed values.
-- [ ] **Portal.** Add “weekly backup warnings agree on Backups and Venue details” to `apps/portal/test/installation-browser.test.ts`. Use its verified file fixture at six days and 193 hours. Expect neither warning, then both with eight-day text, including an open incident. In `apps/portal/test/backup-list-browser.test.ts` hold the overview at 193 hours and show a newer listed copy clears the banner. Share the age comparison in `alert-screen.ts`. Keep the daily comparison, listed-file precedence, unverified fallback, open incident, stopped-access suppression and verified-only details check.
+- [ ] **Portal.** Add “weekly backup warnings agree on Backups and Venue details” to `apps/portal/test/backup-list-browser.test.ts`. Use its verified file fixture at six days and 193 hours. Expect neither warning, then both with eight-day text, including an open incident. In `apps/portal/test/backup-list-browser.test.ts` hold the overview at 193 hours and show a newer listed copy clears the banner. Share the age comparison in `alert-screen.ts`. Keep the daily comparison, listed-file precedence, unverified fallback, open incident, stopped-access suppression and verified-only details check.
 - [ ] **Operations.** Add “storage follows each installation’s schedule unless explicitly overridden” to `packages/operations/test/status.test.ts`. Check six days healthy, 193 hours stale, the same six-day copy stale after switching to daily and an explicit override in both directions. In `packages/operations/src/status.ts:46,79–91`, use 691,200 seconds weekly or 172,800 daily when no override was supplied. After changing capture time, renew the check with `admitPointFixture`. Document that a replacement has no file in this count until its first upload. Preserve current verification, deletion, pending, failed and missing rules.
 - [ ] **Mail.** For eligible test installations only, extend “weekly backups warn once after eight days and recover on a checked replacement” in `packages/registration/test/monitoring.test.ts:115–131` with six days and an empty outbox. This is evidence for existing behaviour. State in the PR and rollout notes that Live owner mail is outside this monitor. Retain the 191/193-hour checks, one warning, both languages and recovery.
 - [ ] Watch each changed behaviour fail before implementation, then pass. Build the portal and rerun the named files individually through `scripts/test-postgres.mjs`, including `apps/portal/test/backup-list-browser.test.ts:186` and `apps/portal/test/account-pages-browser.test.ts:1010–1046`. Run `pnpm typecheck`. Update the guides below with local results and remaining rollout conditions.
@@ -43,7 +43,6 @@ files:
 - apps/portal/src/installation-screen.ts
 - apps/portal/test/installation-controller.test.ts
 - apps/portal/test/backup-list-browser.test.ts
-- apps/portal/test/installation-browser.test.ts
 - docs/local-monitoring.md
 - docs/operations-status.md
 - docs/waitron-integration-contract.md
