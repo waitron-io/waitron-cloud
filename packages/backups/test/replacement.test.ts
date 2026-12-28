@@ -223,6 +223,11 @@ test('restored replacement preserves venue and history, retires old authority, a
  assert.equal(rows.length,2);const old=rows.find(r=>r.id===f.installed.installationId);assert(old.revoked_at);assert.equal(old.superseded_by,result.registration.installationId);
  assert.equal(rows.filter(r=>!r.superseded_by).length,1);
  assert.equal((await db.pool.query('SELECT installation_id FROM backup_points WHERE id=$1',[f.point.id])).rows[0].installation_id,f.installed.installationId);
+ await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1',[f.point.id]);
+ let consulted=false;
+ const checks=new BackupCatalogue(db.pool,f.vault,()=>{consulted=true;throw Error('unexpected storage');});
+ assert.equal(await checks.weeklyPresence(result.registration.installationId,f.point.id),'unknown');
+ assert.equal(consulted,false);
  await assert.rejects(f.catalogue.reserveCapture(f.installed.installationId,randomUUID()),/revoked/);
  const capture=await f.catalogue.reserveCapture(result.registration.installationId,randomUUID());assert.equal(capture.keyVersion,2);assert.notEqual(capture.keys.recoveryKey,f.capture.keys.recoveryKey);
  const states=(await db.pool.query('SELECT * FROM installation_services WHERE installation_id=$1',[result.registration.installationId])).rows;

@@ -1,3 +1,4 @@
+import {admitPointFixture} from './fixtures/verification.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {test} from 'node:test';
@@ -302,4 +303,35 @@ test('signed publication runs out of time while another connection holds the cap
   await locker.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',[lock]);
   assert.equal((await f.captures.execute('backup-publish',f.proof('backup-publish',id,metadata))).id,id);
  }finally{locker.release(true);await pending?.catch(()=>{});await f.close();}
+});
+
+test('only a weekly file of this box is checked, including while its verdict is pending',async()=>{
+ const f=await fixture();
+ try{
+  await provision(f);
+  const bytes=Buffer.from('weekly'),listed:string[]=[];
+  const catalogue=new BackupCatalogue(f.pool,f.vault,()=>({
+   async newestUpload(key:string){listed.push(key);return f.objects.has(key)?new Date():undefined;},
+   async read(){throw Error();},async put(){throw Error();},async remove(){throw Error();},
+  }),'test-venue-levels');
+  const check=(id:string)=>catalogue.weeklyPresence(f.installation,id);
+  const id=randomUUID(),capture=await f.catalogue.reserveCapture(f.installation,id);
+  f.objects.set(capture.incomingKey,bytes);
+  await f.catalogue.publish(f.installation,id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+  assert.equal(await check(randomUUID()),'unknown');
+  assert.equal(await check(id),'unknown');
+  assert.deepEqual(listed,[]);
+  await f.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1',[id]);
+  assert.equal(await check(id),'unknown');
+  assert.deepEqual(listed,['snapshots/'+id]);
+  f.objects.clear();
+  assert.equal(await check(id),'gone');
+  await admitPointFixture(f.pool,id,'invalid','archive_invalid');
+  assert.equal(await check(id),'failed');
+  await f.pool.query('UPDATE backup_points SET deleting=true,ordered_at=now() WHERE id=$1',[id]);
+  assert.equal(await check(id),'unknown');
+  await f.pool.query('UPDATE backup_points SET deleted_at=now() WHERE id=$1',[id]);
+  assert.equal(await check(id),'gone');
+  assert.equal(listed.length,2);
+ }finally{await f.close();}
 });

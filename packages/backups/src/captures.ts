@@ -38,6 +38,7 @@ export class BackupCaptures {
    ?await this.authenticate(action,envelope,startedAt):readMachineClaims(envelope);
   const deadline=action==='backup-publish'&&this.#options.planMode==='test-venue-levels'
    ?signedPublicationDeadline(startedAt,routing.issuedAt):undefined;
+  const weekly=action==='backup-reserve'&&routing.body==='{"check":"weekly"}';
   let permission:VenuePermission|undefined;
   const fence=async(client:PoolClient)=>{
    // Catalogue callers hold the installation lock before the location lock; rechecking never reverses it.
@@ -51,13 +52,14 @@ export class BackupCaptures {
    if(JSON.stringify(lease)!==claims.lease)throw new InstallationError('invalid_proof');
    const bound=verifyLease(lease,this.#trusted,this.#origin,now);
    if(bound.installationId!==row.id||bound.venueId!==row.venue_id||bound.environment!==row.environment||bound.publicKey!==row.public_key)throw new InstallationError('invalid_proof');
-   if(this.#options.planMode==='test-venue-levels'&&action==='backup-reserve'){
+   if(this.#options.planMode==='test-venue-levels'&&action==='backup-reserve'&&!weekly){
     // Catalogue admission already holds venue authority before the installation and location locks.
     const current=await readVenuePermissions(client,row.venue_id,this.#options.planMode);
     if(permission&&(current.revision!==permission.revision||current.organisationId!==permission.organisationId||current.legalBusinessId!==permission.legalBusinessId||current.venueId!==permission.venueId))backupFail('conflict');
     permission??=current;
    }
   };
+  if(weekly)return {id:routing.operationId,presence:await this.#catalogue.weeklyPresence(routing.installationId,routing.operationId,fence)};
   if(action==='backup-reserve'){
    const signed=routing.body==='{"upload":"presigned-put-v1"}';
    const signUpload=signed&&this.#options.uploadOrigin===undefined?this.#options.signUpload:undefined;

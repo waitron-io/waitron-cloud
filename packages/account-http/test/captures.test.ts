@@ -162,3 +162,17 @@ test('direct lifecycle execution refuses capture actions before operation histor
  for(const action of ['backup-reserve','backup-publish'] as const)await assert.rejects(store.execute(action,proof(action)),/^Error: invalid_proof$/);
  assert.equal((await db.pool.query('SELECT count(*) FROM installation_operations')).rows[0].count,before);
 });
+
+test('a signed weekly check gives only a verdict and issues no upload',async()=>{
+ const operation=randomUUID(),action='backup-reserve',check=proof(action,operation,{check:'weekly'});
+ for(const options of [{signedUploadsOnly:true},{uploadOrigin:origin}]){
+  app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,...options}});
+  const reply=await request(action,check);
+  assert.equal(reply.status,200);
+  assert.deepEqual(await reply.json(),{id:operation,presence:'unknown'});
+ }
+ assert.equal((await request(action,{...check,signature:'a'.repeat(86)})).status,401);
+ assert.equal((await request(action,proof(action,operation,{check:'weekly',extra:true}))).status,400);
+ assert.equal(grants.length,0);
+ assert.deepEqual((await db.pool.query('SELECT id FROM backup_captures')).rows,[]);
+});

@@ -98,6 +98,21 @@ three monthly files (A2330 PRs 11 and 12). Daily backups continue meanwhile.
 The [installation settings](../packages/registration/src/installations.ts)
 carry it with the existing storage configuration.
 
+For the daily decision about a weekly upload, Cloud accepts a signed POST to
+`/api/installations/backup-reserve` with the last weekly capture ID as
+`operationId` and exactly `{"check":"weekly"}` as the signed body.
+The [reply](../packages/backups/src/captures.ts) contains only `id` and `presence`.
+
+- Upload early for `failed` (Cloud has a recorded verification failure) or `gone`
+  (deletion finished or the Spanish listing found no file, even during verification).
+- Keep the schedule for `present` (verified and listed), `unknown` or a request
+  error, including HTTP 400 from an older server. A file awaiting verification
+  that still exists, a deletion already in progress when Cloud reads the record,
+  a refused listing and an ID outside this box's weekly files all give `unknown`.
+
+The [local storage test](../packages/backups/test/amazon-rights.test.ts) uses
+imitation storage. The box still needs to send this request.
+
 The [venue overview](../packages/account-http/src/venue-overview.ts) includes
 `weekly: true` only for configured weekly backups. In the local rehearsal the
 [portal](../apps/portal/test/backup-list-browser.test.ts) and [operations](../packages/operations/test/status.test.ts)

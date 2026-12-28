@@ -45,6 +45,7 @@ resource "aws_iam_role_policy" "runtime" {
       ]]), flatten([for enabled in(each.key == "api" ? [true] : []) : [
       { Sid = "StoreNewFiles", Effect = "Allow", Action = ["s3:PutObject"], Resource = local.server_objects, Condition = { Null = { "s3:if-none-match" = "false" } } },
       { Sid = "ReadFiles", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.server_objects },
+      { Sid = "ListSnapshots", Effect = "Allow", Action = ["s3:ListBucket"], Resource = local.source_buckets[1], Condition = { StringLike = { "s3:prefix" = "${var.prefixes.snapshot}*" } } },
       { Sid = "HideUploads", Effect = "Allow", Action = ["s3:DeleteObject"], Resource = local.server_objects[1] },
       { Sid = "FileEncryption", Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.server_objects } } }
   ]])) })
