@@ -133,12 +133,15 @@ test('with customer menu cells a replacement reclaims its placement under the as
 
 const zoneCell=(suffix:string,subnet=200)=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix,subnet,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
 test('preparation placement refuses a pending cell move and a historical peer',async()=>{
- const source=await guestMenuFixture(db),cells={preparation:randomUUID(),production:randomUUID()},stagedCell=randomUUID();
- for(const [id,environment,subnet] of [[cells.preparation,'test',64],[cells.production,'production',65],[stagedCell,'test',66]] as const){
+ const source=await guestMenuFixture(db),cells={cellId:randomUUID()},stagedCell=randomUUID();
+ for(const [id,environment,subnet] of [[cells.cellId,'test',64],[stagedCell,'test',66]] as const){
   await store.createCell({id,country:'ES',provider:'aws',environment,subnet,suffix:`go-live-${subnet}.example.test`,
    publicKey:publicKey(),endpoint:`gateway-${subnet}.example.test:51820`});
  }
- await store.provision(source.installationId,cells.preparation,publicKey());
+ const current=publicKey();
+ const placed=await store.provision(source.installationId,cells.cellId,current);
+ const other=await guestMenuFixture(db),foreign=publicKey();
+ await store.provision(other.installationId,cells.cellId,foreign);
  const choice='north.go-live-64.example.test';
  await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[source.venueId,choice]);
  const operationId=randomUUID(),historicalKey=publicKey();
@@ -149,13 +152,19 @@ test('preparation placement refuses a pending cell move and a historical peer',a
   await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
   await store.movePreparationPlacement(client,{venueId:source.venueId,sourceInstallationId,installationId:id,peerPublicKey},cells);
  });
- await assert.rejects(move(publicKey()),/move_in_progress/);
+ await assert.rejects(move(current),/move_in_progress/);
  await store.cancelMove(operationId,1);
  await assert.rejects(move(historicalKey),/placement_conflict/);
- // A replacement may go live before it has reclaimed the preparation route from its predecessor.
+ await assert.rejects(move(foreign),/placement_conflict/);
+ await assert.rejects(move(publicKey()),/placement_conflict/);
  const replacement=await transaction(db.pool,client=>insertVenueInstallation(client,source.venueId,publicKey(),source.installationId));
- await move(publicKey(),replacement.id);
- const route=(await store.manifest(cells.production)).routes[0];
+ await assert.rejects(move(current,replacement.id),/placement_conflict/);
+ const reclaimed=await store.provision(replacement.id,cells.cellId,publicKey());
+ await assert.rejects(move(current,replacement.id),/placement_conflict/);
+ await move(reclaimed.peerPublicKey,replacement.id);
+ const route=(await store.manifest(cells.cellId)).routes.find(r=>r.venueId===source.venueId);
+ assert.equal(route?.address,placed.address);
+ assert.equal(route?.peerPublicKey,reclaimed.peerPublicKey);
  assert.equal(route?.venueId,source.venueId);
  assert.ok(route?.publicHostnames.includes(choice));
 });

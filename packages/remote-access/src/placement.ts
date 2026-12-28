@@ -114,7 +114,7 @@ export class RemoteAccessStore {
  async provision(installationId:string,cellId:string,peerPublicKey:string,port=443):Promise<Placement>{
   return transaction(this.#pool,client=>this.provisionInTransaction(client,installationId,cellId,peerPublicKey,port));
  }
- async provisionInTransaction(client:PoolClient,installationId:string,cellId:string,peerPublicKey:string,port=443,restore:'restore-cleared'|'restore-any'='restore-any',menuZone:'cell'|'production'='cell'):Promise<Placement>{
+ async provisionInTransaction(client:PoolClient,installationId:string,cellId:string,peerPublicKey:string,port=443,restore:'restore-cleared'|'restore-any'='restore-any'):Promise<Placement>{
   if(!isUuid(installationId)||!isUuid(cellId)||!isPeerKey(peerPublicKey)||!Number.isInteger(port)||port<1||port>65535)fail('invalid_placement');
   try{
    await requireRemotePlan(client,installationId,this.#planMode,false);
@@ -122,7 +122,7 @@ export class RemoteAccessStore {
    if(!install)fail('installation_unavailable');if(install.revoked_at)fail('revoked');
    const environment=(await client.query('SELECT environment FROM venues WHERE id=$1',[install.venue_id])).rows[0]?.environment;
    const cell=(await client.query('SELECT * FROM remote_cells WHERE id=$1 FOR UPDATE',[cellId])).rows[0];
-   if(!cell||cell.environment!==environment)fail('cell_unavailable');
+   if(!cell||(!this.#customerGuestMenu&&cell.environment!==environment))fail('cell_unavailable');
    const zone=(await client.query('SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment=$2',[cell.country,cell.environment])).rows[0];
    if(!zone)fail('zone_unavailable');
    const prior=await placement(client,installationId,this.#customerGuestMenu);
@@ -143,14 +143,9 @@ export class RemoteAccessStore {
     await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[install.venue_id,installationId,peerPublicKey]);
    }else{
     const address=await freeAddress(client,cell);
-    // The public menu name follows the venue when its preparation box goes live.
-    const publicZone=menuZone==='production'&&environment==='test'
-     ?(await client.query("SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment='production'",[cell.country])).rows[0]
-     :zone;
-    if(!publicZone)fail('zone_unavailable');
     await client.query('INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,$4,$5,$6)',[install.venue_id,installationId,cellId,address,peerPublicKey,port]);
     const stem=`v-${install.venue_id}`;
-    await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${publicZone.suffix}`]);
+    await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${zone.suffix}`]);
    }
    return await saveProvisioning(client,installationId,this.#customerGuestMenu);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
@@ -159,31 +154,14 @@ export class RemoteAccessStore {
  async movePreparationPlacement(client:PoolClient,{venueId,sourceInstallationId,installationId,peerPublicKey}:{
   venueId:string;sourceInstallationId:string;installationId:string;peerPublicKey:string;
  },cells?:CustomerMenuCells):Promise<void>{
-  try{
-   const {rows:[prior]}=await client.query(`SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE`,[venueId]);
-   if(!prior)return;
-   if(!cells||prior.cell_id!==cells.preparation)fail('placement_conflict');
-   if(prior.installation_id!==sourceInstallationId&&!await isRetiredPredecessor(client,venueId,sourceInstallationId,prior.installation_id))
-    fail('placement_conflict');
-   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
-    fail('move_in_progress');
-   const {rows:[cell]}=await client.query(`SELECT target.id,target.subnet,target.next_address,z.suffix
-    FROM remote_cells target JOIN remote_cells source ON source.country=target.country
-    JOIN remote_country_zones z ON z.country=target.country AND z.environment=target.environment
-    WHERE source.id=$1 AND source.environment='test' AND target.id=$2 AND target.environment='production' FOR UPDATE OF target`,
-   [cells.preparation,cells.production]);
-   if(!cell)fail('cell_unavailable');
-   if(cell.next_address>=66)fail('cell_full');
-   if(prior.peer_public_key===peerPublicKey)fail('placement_conflict');
-   await claimPlacementPeer(client,peerPublicKey);
-   await rejectRetiredPeer(client,venueId,peerPublicKey);
-   await client.query(`UPDATE remote_placements SET installation_id=$2,cell_id=$3,address=$4,peer_public_key=$5,port=443 WHERE venue_id=$1`,
-    [venueId,installationId,cell.id,`10.77.${cell.subnet}.${cell.next_address}`,peerPublicKey]);
-   await client.query(`UPDATE remote_hostnames SET hostname=$2,assigned_hostname=$2,record_moved_at=NULL WHERE venue_id=$1 AND kind='staff'`,
-    [venueId,`staff-v-${venueId}.${cell.suffix}`]);
-   await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cell.id]);
-   await saveProvisioning(client,installationId,this.#customerGuestMenu);
-  }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
+  const {rows:[prior]}=await client.query('SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[venueId]);
+  if(!prior)return;
+  if(!cells||prior.cell_id!==cells.cellId||prior.installation_id!==sourceInstallationId||prior.peer_public_key!==peerPublicKey)
+   fail('placement_conflict');
+  if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
+   fail('move_in_progress');
+  await client.query('UPDATE remote_placements SET installation_id=$2 WHERE venue_id=$1',[venueId,installationId]);
+  await saveProvisioning(client,installationId,this.#customerGuestMenu);
  }
  async stageMove(input:StageMoveInput):Promise<CellMove>{
   const port=input.port??443;

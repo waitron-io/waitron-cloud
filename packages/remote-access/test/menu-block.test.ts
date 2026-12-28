@@ -107,13 +107,13 @@ test('the gateway refuses a blocked production venue and a blocked demo until th
  const demo=await registerGuestMenuInstallation(db.pool,f.owner,'test');
  const open=await registerGuestMenuInstallation(db.pool,f.owner,'production');
  await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[demo.venueId,f.owner.accountId]);
- const remote=new RemoteAccessStore(db.pool);
- const cells={production:randomUUID(),preparation:randomUUID()};
- for(const [id,environment,suffix,subnet] of [[cells.production,'production','blocked-real.example.test',61],[cells.preparation,'test','blocked-demo.example.test',62]] as const)
+ const remote=new RemoteAccessStore(db.pool,'existing',undefined,true);
+ const cells={cellId:randomUUID()};
+ const id=cells.cellId,environment='production',suffix='blocked-real.example.test',subnet=61;
   await remote.createCell({id,country:'ES',provider:'aws',environment,suffix,subnet,publicKey:key(),endpoint:'gateway.example.test:51820'});
  const place=async(venue:typeof real,cell:string)=>
-  `${venue.venueId}/${venue.installationId}/${cell}/`+(await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell,key(),443,'restore-any','production'))).publicHostname;
- const routes={real:await place(real,cells.production),demo:await place(demo,cells.preparation),open:await place(open,cells.production)};
+  `${venue.venueId}/${venue.installationId}/${cell}/`+(await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell,key()))).publicHostname;
+ const routes={real:await place(real,cells.cellId),demo:await place(demo,cells.cellId),open:await place(open,cells.cellId)};
  const authority=await startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,cells);
  t.after(()=>authority.close());
  const served=async()=>Object.fromEntries(await Promise.all(Object.entries(routes).map(async([name,route])=>

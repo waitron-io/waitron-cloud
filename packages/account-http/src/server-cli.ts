@@ -52,11 +52,10 @@ try {
   const preparationGoLive=goLiveFlag==='true';
   let tunnelProvision:TunnelProvisionOptions|undefined;
   if(customerMenuCells){
-    const [production,preparation,...extra]=customerMenuCells.split(',');
     if(process.env.NODE_ENV!=='production'||planMode!=='existing'||productionGuestMenuVenueId!==undefined||productionCellId!==undefined||
-      !isUuid(production)||!isUuid(preparation)||production===preparation||extra.length)throw Error('customer_menu_cells_invalid');
+      !isUuid(customerMenuCells))throw Error('customer_menu_cells_invalid');
     if(!process.env.CLOUD_INSTALLATION_ISSUER_KEY)throw Error('production_tunnel_issuer_required');
-    tunnelProvision={mode:'customer',cells:{production,preparation}};
+    tunnelProvision={mode:'customer',cells:{cellId:customerMenuCells}};
   }else if(productionCellId!==undefined){
     if(!isUuid(productionCellId)||productionGuestMenuVenueId===undefined)
       throw new Error('production_tunnel_invalid');
@@ -154,7 +153,7 @@ try {
     :reason==='production_tunnel_invalid'
     ?'CLOUD_PRODUCTION_TUNNEL_CELL_ID requires a lowercase UUID and CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID in production with existing plans'
     :reason==='customer_menu_cells_invalid'
-    ?'CLOUD_CUSTOMER_MENU_CELLS requires production and preparation UUIDs in that order, in production with existing plans and without a pilot'
+    ?'CLOUD_CUSTOMER_MENU_CELLS requires one gateway UUID, in production with existing plans and without a pilot'
     :reason==='preparation_go_live_invalid'
     ?'CLOUD_PREPARATION_GO_LIVE must be true or false, and true requires CLOUD_CUSTOMER_MENU_CELLS'
     :reason==='production_tunnel_issuer_required'

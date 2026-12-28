@@ -45,10 +45,10 @@ export class StaffCertificateExchange {
    if(row.revoked_at)throw new InstallationError('revoked');
    const scope=this.#productionScope;
    // An ordinary customer's box keeps its assigned name, whatever the owner shows in the portal.
-   if(scope&&'production' in scope)row.hostname=row.assigned_hostname;
+   if(scope&&!('venueId' in scope))row.hostname=row.assigned_hostname;
    const assigned=row.placement_venue_id===row.venue_id&&row.hostname===row.assigned_hostname;
-   const allowed=scope&&'production' in scope
-    ?row.customer_menu&&assigned&&row.cell_id===scope[row.environment==='production'?'production':'preparation']
+   const allowed=scope&&!('venueId' in scope)
+    ?row.customer_menu&&assigned&&row.cell_id===scope.cellId
     :row.environment==='test'||(scope!==undefined&&assigned&&row.venue_id===scope.venueId&&row.cell_id===scope.cellId&&row.environment==='production');
    if(!allowed||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
    let encodedLease:unknown;try{encodedLease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}

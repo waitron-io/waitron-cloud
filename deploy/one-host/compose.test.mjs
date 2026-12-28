@@ -86,7 +86,15 @@ test('one-host confines credentials and never passes the pilot menu setting', ()
 });
 
 test('one-host keeps the backup copies being moved on a disk volume, and names the folder only when backups are on', () => {
-  const {services: {account}, volumes} = deployment({CLOUD_BACKUP_MASTER_KEY: 'a'.repeat(64)});
+  const settings = {CLOUD_BACKUP_MASTER_KEY: 'a'.repeat(64), CLOUD_BACKUP_AUTHORITY: '{}',
+    CLOUD_BACKUP_ENDPOINT: 'https://storage.example.test', CLOUD_BACKUP_REGION: 'local',
+    CLOUD_BACKUP_ACCESS_KEY: 'sample', CLOUD_BACKUP_SECRET_KEY: 'sample-secret'};
+  const {services, volumes} = deployment(settings);
+  const {account} = services;
+  for (const [key, value] of Object.entries(settings)) {
+    assert.equal(account.environment[key], value, key);
+    assert.deepEqual(Object.keys(services).filter(name => services[name].environment?.[key]), ['account']);
+  }
   const stage = account.environment.CLOUD_BACKUP_STAGE_ROOT;
   const mount = account.volumes.find(({target}) => stage.startsWith(`${target}/`));
   assert.equal(mount?.type, 'volume');
@@ -254,9 +262,9 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   const remote = mkdtempSync(join(tmpdir(), 'one-host-menu-'));
   t.after(() => rmSync(remote, {recursive: true}));
   writeFileSync(join(remote, 'worker.env'), 'AWS_SECRET_ACCESS_KEY=sample-aws-key\nCLOUD_DNS_SUFFIX=menus.example.test\n');
-  const settings = {CLOUD_REMOTE_DIR: remote, CLOUD_GATEWAY_CELL: 'preparation', CLOUD_GATEWAY_SUBNET: '7',
-    CLOUD_GATEWAY_CELL_ID: '22222222-2222-4222-8222-222222222222', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820',
-    CLOUD_CUSTOMER_MENU_CELLS: '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222'};
+  const settings = {CLOUD_REMOTE_DIR: remote, CLOUD_GATEWAY_CELL: 'production', CLOUD_GATEWAY_SUBNET: '7',
+    CLOUD_GATEWAY_CELL_ID: '11111111-1111-4111-8111-111111111111', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820',
+    CLOUD_CUSTOMER_MENU_CELLS: '11111111-1111-4111-8111-111111111111'};
   assert.deepEqual(Object.keys(deployment(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
   const {services, volumes} = deployment({...settings, COMPOSE_PROFILES: 'menu'});
   assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'menu-worker', 'migrate', 'postgres', 'proxy']);
@@ -286,10 +294,10 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
     return [source.replace(remote, ''), target, read_only];
   });
   assert.deepEqual(binds(gateway), [['/gateway/issuer.pem', '/keys/issuer.pem', true], ['/gateway/bot.key', '/keys/bot.key', true],
-    ['/gateway/preparation/wireguard.key', '/keys/wireguard.key', true], ['/out/preparation', '/input', true]]);
+    ['/gateway/production/wireguard.key', '/keys/wireguard.key', true], ['/out/production', '/input', true]]);
   assert.deepEqual(binds(worker), [['/worker', '/worker', true], ['/worker/public-keys', '/worker/public-keys', false], ['/out', '/out', false]]);
   assert.deepEqual(gateway.volumes.filter(({type}) => type === 'volume').map(({source, target}) => [volumes[source].name, target]),
-    [['one-host_gateway-state-preparation', '/state']]);
+    [['one-host_gateway-state-production', '/state']]);
 
   assert.equal(worker.environment.DATABASE_URL, account.environment.DATABASE_URL);
   assert.equal(account.environment.CLOUD_CUSTOMER_MENU_CELLS, settings.CLOUD_CUSTOMER_MENU_CELLS);
@@ -304,7 +312,8 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   assert.match(sample.keyDirectory, /^\/worker\/public-keys$/);
   for (const path of [accountKeyFile, ...sample.routes.map(route => route.signingKeyFile)]) assert.match(path, /^\/worker\//);
   assert.deepEqual(sample.routes.map(({output, publicCertificates}) => [output, publicCertificates]),
-    ['production', 'preparation'].map(cell => [`/out/${cell}/manifest.json`, `/out/${cell}/public-certs`]));
+    [['/out/production/manifest.json', '/out/production/public-certs']]);
+  assert.equal(sample.routes[0].cellId, gateway.environment.GATEWAY_CELL_ID);
 });
 
 test('feedback opts in separately and shares recipient settings without the sending password', () => {

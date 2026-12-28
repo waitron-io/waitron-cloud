@@ -601,7 +601,7 @@ engineer test-box setup uses its own binding.
 ### Take a preparation venue live in local checks
 
 Set `CLOUD_PREPARATION_GO_LIVE=true` on the account service to accept these
-requests. It is `false` by default and needs both cells in
+requests. It is `false` by default and needs one gateway ID in
 `CLOUD_CUSTOMER_MENU_CELLS`.
 
 Reuse the pairing code routes and the existing signed `{payload, signature}`
@@ -614,18 +614,13 @@ transport. The fresh box signs this compact JSON array with its Cloud Ed25519 ke
 
 `requestId` identifies the switch. `venueId` and `sourceInstallationId` identify the
 Cloud venue and its current preparation installation. `nodeId` identifies the new
-local node. Supply the new WireGuard public key in its existing 32-byte format and
+local node. Supply the current WireGuard public key in its existing 32-byte format and
 the signing key in the existing pairing format. Use a fresh millisecond timestamp.
 Cloud binds the local node ID and tunnel key to the pairing attempt. When the
-venue has a saved route, the same switch moves it to the production cell using
-that tunnel key. The printed menu address stays the same and keeps its open or
-blocked state. The assigned staff address in the production zone replaces the
-preparation staff address, including any custom staff name. A full or unavailable
-destination returns `503` and leaves the preparation box current, so you can
-retry the same signed attempt. If Cloud has no configured preparation cell for
-the saved route, it returns `409` until the configuration or placement changes.
-A reused tunnel key also returns `409`. It requires a new signed attempt with a
-fresh key.
+venue has a saved route, only its installation ID changes. The address, staff and
+menu names, tunnel key and menu block stay in place. A different gateway, source
+installation or tunnel key returns `409`. An unfinished gateway move returns
+`503`. The preparation installation stays current on refusal.
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
@@ -646,18 +641,13 @@ at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 Fresh sales history was not checked against a preparation box with sales. The
-snapshot part cannot be tried there yet, because that stack gives the account no
-backup settings.
+paired snapshot upload and restore check remains open.
 
-After the switch, the route worker publishes the new gateway route, updates DNS
-and issues the menu certificate. Run `node scripts/test-postgres.mjs exec node
-scripts/test-local-remote.mjs --go-live` with the local gateway image to rehearse
-that change. On the Linux test box, 5.4 seconds elapsed between the last trusted
-HTTPS response from the synthetic preparation box and the first from the
-synthetic real box. The rehearsal polled `/public/availability` at the printed
-hostname, waited 250 milliseconds between polls and resolved the name through
-local DNS on every poll. Production DNS caching and certificate issue times
-still need to be measured.
+Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
+with the local gateway image. The rehearsal keeps one synthetic box connected
+and changes its response after the gateway applies the new installation.
+It checks the printed address through local DNS. Its polling interval and the
+time it takes to see the new response do not measure a real box restart.
 
 After the switch, the replaced box's signed `renew`, `configuration`, `report` or
 `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means
@@ -1074,19 +1064,17 @@ key. The destination must be the configured Spanish production cell. The box
 uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
-For ordinary customer menus, set `CLOUD_CUSTOMER_MENU_CELLS` to the production
-and preparation cell UUIDs in that order, separated by a comma. Set the same
+For ordinary customer menus, set `CLOUD_CUSTOMER_MENU_CELLS` to the shared
+gateway UUID. Set the same
 value on the certificate worker and the operator command: without it they use an
 owner's own staff name, which closes that venue's guest menu. Keep the
-installation issuer and existing plan mode. The same signed request sends a
-demo or preparation box to the preparation cell and a real box to the
-production cell. A new customer menu gets its address from the production DNS
-zone so a preparation venue can keep that address when it goes live. Cloud
-keeps any address already recorded for the venue. Enable the existing box
+installation issuer and existing plan mode. Demo, preparation and live boxes share that
+gateway. Cloud checks each signed lease against the venue’s environment.
+Enable the existing box
 certificate exchange with `CLOUD_STAFF_CERTIFICATES=1`. The real box must use
 its own assigned hostname in its configured production cell.
 
-Run the production menu gateway in each configured cell. Its private permission
+Run one production menu gateway. Its private permission
 request carries the venue, installation, cell and exact public hostname. The
 account checks those against the current placement on every menu read. Venue
 owners can stop and re-enable sharing from the existing account controls. The

@@ -19,8 +19,7 @@ export class TunnelProvisionMachine{
  readonly #options:TunnelProvisionOptions;readonly #store:RemoteAccessStore;
  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,options:TunnelProvisionOptions,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){
   if(options?.mode==='customer'){
-   const {production,preparation}=options.cells??{};
-   if(planMode!=='existing'||!isUuid(production)||!isUuid(preparation)||production===preparation)throw Error('invalid_tunnel_provision_configuration');
+   if(planMode!=='existing'||!isUuid(options.cells?.cellId))throw Error('invalid_tunnel_provision_configuration');
   }else{
    const validScope=options?.mode==='production'?planMode==='existing'&&isUuid(options.venueId):
     options?.mode==='automatic'?planMode==='test-venue-levels':isUuid(options?.installationId);
@@ -62,9 +61,9 @@ export class TunnelProvisionMachine{
    const id='installationId' in this.#options?this.#options.installationId:claims.installationId;
    const initial=await this.#authorize(client,envelope,id);
    const cellId=this.#options.mode==='customer'
-    ?this.#options.cells[initial.environment==='production'?'production':'preparation']:this.#options.cellId;
+    ?this.#options.cells.cellId:this.#options.cellId;
    try{await this.#store.provisionInTransaction(client,id,cellId,(body as {peerPublicKey:string}).peerPublicKey,443,
-    automatic?'restore-cleared':'restore-any',this.#options.mode==='customer'?'production':'cell');}
+    automatic?'restore-cleared':'restore-any');}
    catch(error){
     if(error instanceof Error&&error.message==='cell_unavailable')await this.#authorize(client,envelope,id,initial.venue_id);
     if(error instanceof Error&&error.message==='permission_denied'&&

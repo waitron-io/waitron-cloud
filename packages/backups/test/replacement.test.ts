@@ -397,7 +397,7 @@ for(const via of ['store','portal'] as const)for(const customerGuestMenu of [tru
  if(via==='store')await new ReplacementStore(db.pool,f.vault,origin,'existing',false,customerGuestMenu).complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
  else{
   const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>({async read(){throw Error();},async put(){throw Error();},async remove(){throw Error();}}),async grant(){throw Error();}},
-   ...(customerGuestMenu?{tunnelProvision:{mode:'customer' as const,cells:{production:randomUUID(),preparation:cell}}}:{})});
+   ...(customerGuestMenu?{tunnelProvision:{mode:'customer' as const,cells:{cellId:cell}}}:{})});
   const reply=await app.request(origin+'/api/account/recovery/replace',{method:'POST',headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken},body:JSON.stringify({requestId:f.t.id,code:f.t.code,oldInstallationId:f.installed.installationId,oldServerUnavailable:'true',confirmReplacement:'true'})},{incoming:{socket:{remoteAddress:'192.0.2.235'}}});
   assert.equal(reply.status,200,await reply.clone().text());
  }

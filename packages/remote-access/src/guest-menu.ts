@@ -56,7 +56,7 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
 }
 
 type NamedTestBox={installationId:string;cellId:string};
-export type CustomerMenuCells={production:string;preparation:string};
+export type CustomerMenuCells={cellId:string};
 export const customerGuestMenuVenueSql=`(v.environment='production' OR v.venue_kind='preparation'
  OR (v.venue_kind='demo' AND v.demo_expires_at>statement_timestamp()))`;
 
@@ -68,7 +68,7 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
   JOIN remote_cells c ON c.id=p.cell_id
   JOIN installations i ON i.id=p.installation_id AND i.venue_id=v.id
   LEFT JOIN guest_menus m ON m.venue_id=v.id
-  WHERE v.id=$1 AND v.environment=$3 AND c.country='ES' AND c.environment=$3
+  WHERE v.id=$1 AND c.country='ES' AND ($6::boolean OR (v.environment=$3 AND c.environment=$3))
    AND ($4::uuid IS NULL OR c.id=$4)
    AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND $5 = ANY(${publicNamesSql('h')})))
    AND (NOT $6::boolean OR ${customerGuestMenuVenueSql})
@@ -102,8 +102,7 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
      if(current?.eligible&&current.state!=='blocked'&&!current.waitronBlocked)status=204;
     }else if(isUuid(installationId)&&(cellId===undefined||(isUuid(cellId)&&isHostname(hostname)))){
      if(typeof production==='object'&&isUuid(cellId)&&isHostname(hostname)){
-      const environment=cellId===production.production?'production':cellId===production.preparation?'test':undefined;
-      if(environment&&await productionMenuAllowed(pool,id,installationId,environment,cellId,hostname,true))status=204;
+      if(cellId===production.cellId&&await productionMenuAllowed(pool,id,installationId,'production',cellId,hostname,true))status=204;
      }else if(id===production&&(!namedTestBox||(installationId===namedTestBox.installationId&&(!cellId||cellId===namedTestBox.cellId)))){
       if(await productionMenuAllowed(pool,id,installationId,namedTestBox?'test':'production',namedTestBox?.cellId??cellId,hostname,false))status=204;
      }

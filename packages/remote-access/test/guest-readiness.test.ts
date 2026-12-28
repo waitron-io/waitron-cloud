@@ -26,6 +26,10 @@ test('guest readiness updates only the current Spain pilot without changing its 
   certificate:{notBefore:'2026-01-01T00:00:00.000Z',notAfter:'2027-01-01T00:00:00.000Z',fingerprint256:'fixture'}};
  const check=(probe:Parameters<typeof checkGuestReadiness>[3])=>
   checkGuestReadiness(pool,{venueId:f.venueId,cellId},new AbortController().signal,probe);
+ await pool.query("UPDATE remote_cells SET environment='test' WHERE id=$1",[cellId]);
+ await check(async()=>healthy);
+ assert.deepEqual(await view(),initial);
+ await pool.query("UPDATE remote_cells SET environment='production' WHERE id=$1",[cellId]);
  await check(async target=>{
   assert.equal(target.publicHostname,placement.publicHostname);
   return healthy;
@@ -118,15 +122,15 @@ test("a preparation venue that Waitron blocked stays listed, is not probed and i
  assert.equal(await f.check(scope),1);assert.equal(await f.state(),'ready');
  await transaction(f.pool,client=>blockMenu(client,{venueId:f.venueId,ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',
   reportLed:false,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}));
- assert.deepEqual(await guestProbeScopes(f.pool,f),[{venueId:f.venueId,...scope}]);
+ assert.deepEqual(await guestProbeScopes(f.pool,{cellId:f.preparation}),[{venueId:f.venueId,...scope}]);
  assert.equal(await f.check(scope),0);assert.equal(await f.state(),'provisioning');
  await transaction(f.pool,client=>liftMenuBlock(client,f.venueId));
  assert.equal(await f.check(scope),1);assert.equal(await f.state(),'ready');
 });
 
-test('guest readiness refuses a venue outside its cell environment and an expired demo',async t=>{
+test('guest readiness refuses a venue outside its configured gateway and an expired demo',async t=>{
  const f=await preparationMenu(t),{pool,venueId}=f;
- const cells={production:f.production,preparation:f.preparation};
+ const cells={cellId:f.preparation};
  const refused=async(scope:{cellId:string;environment:'test'|'production'})=>{
   assert.deepEqual(await guestProbeScopes(pool,cells),[]);
   assert.equal(await f.check(scope),0);
@@ -135,7 +139,7 @@ test('guest readiness refuses a venue outside its cell environment and an expire
  const listed=[{venueId,cellId:f.preparation,environment:'test'}];
 
  await pool.query('UPDATE remote_placements SET cell_id=$2 WHERE venue_id=$1',[venueId,f.production]);
- await refused({cellId:f.production,environment:'test'});
+ await refused({cellId:f.preparation,environment:'test'});
  await refused({cellId:f.production,environment:'production'});
  await pool.query('UPDATE remote_placements SET cell_id=$2 WHERE venue_id=$1',[venueId,f.preparation]);
  assert.deepEqual(await guestProbeScopes(pool,cells),listed);
@@ -151,10 +155,10 @@ test('guest readiness refuses a venue outside its cell environment and an expire
 
  const other=await registerGuestMenuInstallation(pool,f.owner,'production');
  await f.provision(other.installationId,f.production);
- assert.deepEqual(await guestProbeScopes(pool,{...cells,production:randomUUID()}),listed);
- assert.deepEqual(await guestProbeScopes(pool,{...cells,preparation:randomUUID()}),
+ assert.deepEqual(await guestProbeScopes(pool,cells),listed);
+ assert.deepEqual(await guestProbeScopes(pool,{cellId:f.production}),
   [{venueId:other.venueId,cellId:f.production,environment:'production'}]);
- assert.deepEqual(await guestProbeScopes(pool,{production:f.preparation,preparation:f.production}),[]);
+ assert.deepEqual(await guestProbeScopes(pool,{cellId:randomUUID()}),[]);
 });
 
 test('new links use the chosen name only after its own menu opens and keep it through an outage',async t=>{
