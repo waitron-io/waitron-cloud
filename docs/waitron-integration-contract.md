@@ -4185,13 +4185,19 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
 - **A refund waiting on the bill**: the same, with `409 bill.refund_in_progress` and "A refund is in progress on this bill."
 - **An area that pays before sending** (`payFirst`) takes no orders for now: Waitron's main has staff's approval of such an order and its payment, but
   the box's phone ordering does not use them yet. `check` and `orders` answer `409 ordering.not_open` with `state: "off"` and `opensAt: null`, even when the table's `ordering.state` is `open`;
-  in any other state they answer `409 table.not_open` as usual. So the page goes by `payFirst`, and offers neither **Send to the kitchen** nor **Pay** for an order there. Once it is built, the button is **Pay**. For an order that does not wait, the page sends `orders`, then a
-  payment of kind `dishes` for the `lineIds` it returned. Its dishes are `unpaid` and `being_paid` until then, and
-  **the kitchen gets them only once they are paid**. If that payment stops they are dropped, and the phone keeps
-  the order to send again. **Proposed**: they are also dropped if no payment has started ten minutes after sending; until paid
-  they are not in the bill's `total`, and only the phone that sent them can pay for them; no empty bill is
-  left behind; and allergies the order added to the party stay.
-  How the page pays for an order that waited, which includes every order that seats a party, is not settled.
+  in any other state they answer `409 table.not_open` as usual. So the page goes by `payFirst`, and offers neither **Send to the kitchen** nor **Pay** for an order there. Once it is built, the button is **Pay**.
+  The rest is how Waitron's main takes that payment. An order that does not wait is answered `{"state":"pay","submissionId":"…"}` by `orders`. One that waited
+  reads the same from [`GET /_order/api/orders/<submissionId>`](#an-order-that-waits-for-staff) once staff accept it. Accepting a first order also seats the party.
+  - **The payment names the order, not a bill**: `table.orderId` is that `submissionId`, in place of `table.billId`, and `what` is always `{ "kind": "everything" }`.
+    `toBill` is the order's total. Only the phone that sent the order can pay for it.
+  - **When the payment starts**, the box checks the order again and puts its dishes on a bill of their own, as `being_paid`. Until then they are on no bill. If a price, choice, dish or
+    time no longer holds, the answer is `409 order.changed`, no payment starts, and the order reads `withdrawn`.
+  - **The kitchen gets the dishes only once they are paid.** A dish that can no longer be ordered by then is taken off the bill and not sent.
+  - **`stopsAt` is `null`.** The box asks SumUp to cancel the payment once the guests' visit ends or the business day changes.
+  - **If the payment stops**, the kitchen gets nothing and that bill is closed. The order still reads `pay`, so the phone can start another payment for it, with a new
+    `submissionId` for the payment. When staff stopped the payment, the bill stays open for them unless
+    none of its dishes can still be ordered, and the order reads `bill`, with its `billId`.
+  - An order that nobody pays for stays until its guests' visit ends. No empty bill is left behind, and allergies the order added to the party stay.
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -4341,7 +4347,9 @@ interface PayBody {
   submissionId: string;
   collection?: { expectedTotal: string };          // with an order's key
   table?: {                                        // with a table visit
-    billId: string;
+    billId?: string;                               // exactly one of `billId` and `orderId`
+    orderId?: string;                              // an order that is paid before it is sent, only with
+                                                   // `everything`; see "Sending an order"
     what:
       | { kind: "everything" }
       | { kind: "dishes"; lines: { lineId: string; quantity: number }[] }
@@ -4660,7 +4668,7 @@ first order or payment.
   on another guest's phone, and `POST /_order/api/visits` accepts `{billLink}`, the link's key, in place of `{tableCode}`. The key is signed by the box: 88 characters, a dot
   and 43 characters, of the same set as a pass. An order's key has 22 before the dot, so the two cannot be confused.
   - The box sends it as `link` in a bill: the key alone, without `/_order/o/`. It comes in the replies to
-    `GET /_order/api/table/<billId>`, to `POST /_order/api/call` with a bill, and to opening a bill link. It does not come in the reply to an
+    `GET /_order/api/table/<billId>`, to `POST /_order/api/call` with a bill, to `POST /_order/api/split`, and to opening a bill link. It does not come in the reply to an
     order or a dish change, on a paid bill, or once the table codes are replaced. Cloud passes it on and never logs or keeps it.
   - It does not work while the bill is closed, once the table codes are replaced, or from 12 hours after the first guest's scan.
     The box then answers `visits` with `401 pass.invalid`.
