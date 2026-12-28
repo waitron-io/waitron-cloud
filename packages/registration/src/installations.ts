@@ -177,7 +177,7 @@ export class InstallationStore {
       const body=spare?undefined:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
-        if(action==='configuration'&&this.#customerGuestMenu&&paidInstallationPlan(plan,this.#planMode)){
+        if((action==='configuration'||action==='renew')&&this.#customerGuestMenu&&paidInstallationPlan(plan,this.#planMode)){
           const config=result.services.find(s=>s.service==='remote_access')?.configuration;
           if(config?.installationId===row.id&&config.venueId===row.venue_id){
             const eligible=await client.query(`SELECT 1 FROM remote_placements p JOIN venues v ON v.id=p.venue_id

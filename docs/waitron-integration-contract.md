@@ -1067,7 +1067,7 @@ Show the address reminder only when the remote configuration includes
 `showAddressReminder: true` and `publicAddressUrl` points to
 `/account/remote-access/<venueId>#public-address` on your paired Cloud origin.
 A custom domain or a name already chosen suppresses the reminder, even while
-the new address is being set up. Refresh these fields with the configuration.
+the new address is being set up. Read these fields from both configuration and renewal replies.
 
 The optional `publicHostnames` list starts with
 the generated address and includes the venue’s enabled choice and custom domain

@@ -447,7 +447,11 @@ test('the box gets a public address link only while a live or preparation venue 
  await remote.setHostname(id,'public',placement.publicHostname,2,async()=>[]);
  assert.equal((await refresh()).showAddressReminder,true);
  await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[placement.venueId]);
- ({lease}=await (await request('/api/installations/renew',proof('renew'))).json());
+ const renewed=await (await request('/api/installations/renew',proof('renew'))).json();
+ lease=renewed.lease;
+ const remoteConfig=renewed.services.find((s:{service:string})=>s.service==='remote_access').configuration;
+ assert.equal(remoteConfig.showAddressReminder,true);
+ assert.equal(remoteConfig.publicAddressUrl,origin+'/account/remote-access/'+placement.venueId+'#public-address');
  assert.equal((await refresh()).showAddressReminder,true);
  await db.pool.query("INSERT INTO venue_names(venue_id,hostname) VALUES($1,'sol.cell.example.test')",[placement.venueId]);
  const claimed=await refresh();
