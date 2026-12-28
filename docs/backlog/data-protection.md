@@ -45,6 +45,26 @@ Resubscription, sealing and deletion follow [Billing slice G](../superpowers/pla
 The roadmap’s [slice 5 country-policy work](../superpowers/plans/2026-11-04-cloud-country-flow-enforcement.md)
 remains separate. Bring later plans to the watcher one at a time for clearance.
 
+## Owner download and recovery by code (D765, D769, D793)
+
+The [local owner export](../waitron-integration-contract.md#owner-backup-download-d765-local)
+covers practice and real venues in account tests. After go-live you can download
+practice backups for 30 days. In local English and Spanish browser tests, the selected backup
+or database downloads when you confirm your sign-in (D769). If Cloud could not check your
+sign-in and you used **Try again**, press Download again after confirming.
+Before enabling [recovery by code](../superpowers/plans/2026-12-27-d793-live-recovery.md),
+release a compatible box and [configure storage, the verifier and recovery keys](../authenticated-captures.md#enable-the-local-adapter).
+Set `NODE_ENV=production` on both the account server and the backup worker. The local browser test
+covers approval and reconnection after a lost reply. In the [local account tests](../../packages/account-http/test/venue-service-replacement.test.ts),
+you can reopen the link after the same backup passes again, close the recovery and
+approve another immediately. D795 checks the restore,
+sale, next backup and reconnection after expiry on a box.
+Deployment configuration and the joint restore
+rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
+deadline, it saves the older of two backups in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
+the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
+lawyer questions. AI sending and the final destruction step stay disabled.
+
 ## Decisions and limits
 
 - The owner approved the D101/D88 [design](../superpowers/specs/2026-10-22-cloud-data-protection-design.md)

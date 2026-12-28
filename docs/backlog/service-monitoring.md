@@ -37,6 +37,16 @@ including any paid service.
   outage/active-connection proof; choose and prove the launch recovery target before promising
   availability.
 
+## Silent box warning
+
+The [silent box warning](../local-monitoring.md#when-a-box-stops-calling-cloud)
+stays off in production. Owners with no saved preference now qualify for warnings,
+including those whose boxes have been silent for months.
+Before enabling it, check the public readiness address from the monitor's network.
+A working readiness page can miss an outage affecting only box calls. Measure the
+quarter-hour history reads with longer histories, decide how to handle old silences
+and history cleanup, then connect both workers to the switch.
+
 ## Alerting, paging and the status page
 
 **Production monitoring, alerting and the status page — DESIGNED AND APPROVED (2026-10-24).**

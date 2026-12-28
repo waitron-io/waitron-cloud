@@ -8,8 +8,9 @@ holds for the sending domain, the blocked addresses and the pause.
 
 **Open, in this order (D779):**
 
-- **The box's side, in Waitron.** Make the box's regular refresh state its address, because
-  Cloud answers "off" until it does, and let live boxes use Cloud.
+- **Deploy Cloud with #1797 before a box runs Waitron with
+  [#7557](https://github.com/clintongormley/waitron/pull/7557).** An older Cloud can refuse the address that such a box
+  states at every regular check, and the check then fails.
 - **Real sending stays off.** Switching it on is the owner's step, after the adviser confirms
   that the Cloud terms cover email to guests. Before that, a worker in mode `existing` must
   use the venue's saved name and reply address; today it does not read them.
