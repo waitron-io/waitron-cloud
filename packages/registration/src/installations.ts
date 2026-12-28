@@ -84,15 +84,6 @@ export const publicNamesSql=(alias:'u'|'h')=>`array_remove(ARRAY[
  NULLIF(${alias}.hostname,${alias}.assigned_hostname),
  (SELECT n.hostname FROM venue_names n WHERE n.venue_id=${alias}.venue_id AND n.disabled_at IS NULL),
  ${alias}.assigned_hostname],NULL)`;
-// Callers hold the cell row lock until the placement or move commits.
-export async function freeAddress(client:PoolClient,cell:{id:string;subnet:number}):Promise<string|undefined>{
- const {rows:[free]}=await client.query(`SELECT host(candidate) AS address
-  FROM (SELECT $2::inet + n AS candidate FROM generate_series(2,65) n) addresses
-  WHERE NOT EXISTS (SELECT FROM remote_placements WHERE cell_id=$1 AND address=candidate)
-   AND NOT EXISTS (SELECT FROM remote_cell_moves WHERE target_cell_id=$1 AND target_address=candidate AND state IN ('staged','ready'))
-  ORDER BY candidate LIMIT 1`,[cell.id,`10.77.${cell.subnet}.0`]);
- return free?.address;
-}
 export async function readRemotePlacement(client:PoolClient,id:string,customerGuestMenu=false):Promise<RemotePlacement|undefined>{
  const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
   host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
@@ -343,6 +334,7 @@ export class InstallationStore {
       if(removeFromPortal){
         const removal=await client.query<{portal_removed_at:Date}>('UPDATE installations SET portal_removed_at=COALESCE(portal_removed_at,clock_timestamp()) WHERE id=$1 RETURNING portal_removed_at',[id]);
         await client.query('UPDATE remote_placements SET address=NULL WHERE installation_id=$1',[id]);
+        await client.query("UPDATE remote_cell_moves SET state='cancelled',cancelled_at=clock_timestamp() WHERE installation_id=$1 AND state IN ('staged','ready')",[id]);
         result.portalRemovedAt=removal.rows[0]!.portal_removed_at.toISOString();
       }
       await resolveSession(client,token,{csrfToken,touch:false});

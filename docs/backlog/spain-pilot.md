@@ -38,8 +38,7 @@ gateway picks up the new installation on a deployed gateway. Go live with an
 unmodified Waitron release and a paired snapshot upload and restore remain open.
 
 Before opening demo menus, retire expired demos’ public DNS records.
-The allocator reuses addresses after cleanup removes the placement. Check cleanup
-for demos with a move history before moving one between gateways.
+The allocator reuses addresses after cleanup removes the placement.
 Keep ordinary customer admission off while
 the gateway and demo onboarding checks are open.
 The billing slice will add free promotions for preparation and real venues.

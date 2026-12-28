@@ -1,3 +1,4 @@
+import {fillCell} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {UsageReconciler} from '../../registration/src/usage-metering.ts';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
@@ -377,19 +378,29 @@ test('completion rechecks the verified snapshot and rolls all authority changes 
  assert.equal((await db.pool.query('SELECT revoked_at FROM installations WHERE id=$1',[f.installed.installationId])).rows[0].revoked_at,null);
  assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE event_type='replacement.approved' AND source_id=$1",[f.t.id])).rows[0].count,'0');
 });
-test('restoring a removed box keeps its printed name when another venue has taken its address',async()=>{
+for(const full of [true,false])test(`restoring a removed box keeps its printed name on a ${full?'full':'partly occupied'} gateway`,async()=>{
  const f=await ready(),other=await fixture(),remote=new RemoteAccessStore(db.pool),cell=randomUUID();
  const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
- await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'replacement.test',subnet:nextSubnet++,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.test:51820'});
+ await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:`${cell}.test`,zone:'replacement.test',subnet:nextSubnet++,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.test:51820'});
  const old=await remote.provision(f.installed.installationId,cell,randomBytes(32).toString('base64'));
  await new InstallationStore(db.pool,issuer,origin).revokeWithSession(f.session.token,f.session.csrfToken,f.installed.installationId,{removeFromPortal:true});
  const neighbour=await remote.provision(other.installed.installationId,cell,randomBytes(32).toString('base64'));
  assert.equal(neighbour.address,old.address);
+ if(full)await fillCell(db,cell,63);
  await f.store.machine('prepare',f.envelope('prepare'));
  const restored=await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
- const route=(await remote.manifest(cell)).routes.find(r=>r.installationId===restored.registration.installationId)!;
+ const id=restored.registration.installationId;
+ assert.equal((await remote.manifest(cell)).routes.some(r=>r.installationId===id),false);
+ const connect=()=>remote.provision(id,cell,f.proposed.peerPublicKey);
+ await assert.rejects(remote.provision(id,cell,old.peerPublicKey),/placement_conflict/);
+ if(full){
+  await assert.rejects(connect(),/cell_full/);
+  await new InstallationStore(db.pool,issuer,origin).revokeWithSession(other.session.token,other.session.csrfToken,other.installed.installationId,{removeFromPortal:true});
+ }
+ await connect();
+ const route=(await remote.manifest(cell)).routes.find(r=>r.installationId===id)!;
  assert.deepEqual(route.publicHostnames,[old.publicHostname]);
- assert.equal(route.address,old.address.replace(/\.2$/,'.3'));
+ assert.equal(route.address,full?old.address:old.address.replace(/\.2$/,'.3'));
 });
 test('fresh remote peer replaces only this venue while preserving hostnames, address and history',async()=>{
  const f=await ready(),other=await fixture(),remote=new RemoteAccessStore(db.pool),cell=randomUUID();await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'replacement.test',subnet:42,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.test:51820'});

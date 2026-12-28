@@ -394,12 +394,10 @@ onto one gateway with the updated operator command and customer menu settings
 before changing the account settings. Check the printed
 names again. Changing an ID alone leaves the old routes behind.
 
-Keep a database backup from before the upgrade. The old allocator reads
-`next_address`, which this release leaves unchanged. Rolling back just the
-software after adding boxes can make the old allocator choose an occupied address.
-Before a rollback, stop allocations and set each gateway’s `next_address` to
-one above the highest address held by a placement or unfinished move (2 for
-an empty gateway, 66 for a highest address of .65).
+[Save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup)
+before upgrading. The previous release refuses a database with migration 144.
+To go back, restore that backup with the previous release. Changes made after
+the backup will be lost.
 
 **Allow for guest menu downtime during this upgrade.** Stop the menu worker and gateways.
 Upgrade Cloud, then the gateways, then the boxes. Keep the cell identities and WireGuard keys.
@@ -568,7 +566,7 @@ Keep all enabled profiles in the settings file. When changing the operator accou
 with feedback enabled, recreate all three services with
 `compose up -d account email-worker feedback`.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`) or 138 (`138_venue_mail_choice_gone.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before either cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`) or 144 (`144_release_removed_address.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 

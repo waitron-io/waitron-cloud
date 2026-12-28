@@ -95,7 +95,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
  const targets:DesiredTarget[]=[];
  const active=installationId?[]:(await client.query(`SELECT p.cell_id,p.installation_id,p.venue_id,host(p.address) AS address,p.port,p.peer_public_key,
     ${staffNameColumn(customerGuestMenu)} AS staff_hostname,${routeNamesSql},i.configuration_revision
-   FROM remote_placements p JOIN installations i ON i.id=p.installation_id
+   FROM remote_placements p JOIN installations i ON i.id=p.installation_id AND p.address IS NOT NULL
    JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
    WHERE i.revoked_at IS NULL AND ($1::uuid IS NULL OR p.cell_id=$1) ORDER BY p.cell_id,p.venue_id`,[cellId])).rows;
@@ -121,7 +121,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
  const cellsByInstallation=new Map<string,Set<string>>();for(const row of [...active,...staged]){let ids=cellsByInstallation.get(row.installation_id);if(!ids){ids=new Set();cellsByInstallation.set(row.installation_id,ids);}ids.add(row.cell_id);}
  const certificates=cellId?[]:(await client.query(`SELECT i.id,i.configuration_revision,p.venue_id,${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned,c.endpoint,
   (SELECT n.hostname FROM venue_names n WHERE n.venue_id=p.venue_id AND n.disabled_at IS NULL) AS chosen
-  FROM installations i JOIN remote_placements p ON p.installation_id=i.id JOIN remote_cells c ON c.id=p.cell_id
+  FROM installations i JOIN remote_placements p ON p.installation_id=i.id AND p.address IS NOT NULL JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
   WHERE i.revoked_at IS NULL AND ($1::uuid IS NULL OR i.id=$1) ORDER BY i.id`,[installationId])).rows;
