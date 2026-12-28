@@ -34,6 +34,7 @@ import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusControl, focusRedLine } from './page-parts.ts';
+import {dropAction, type OpenAction} from './action-window.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -88,6 +89,9 @@ export class PortalApp {
   authenticator: AuthenticatorController;
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
+  /** The action whose window is open. */
+  action: OpenAction | undefined;
+  #actionAccount: string | undefined;
   readonly connect = new ConnectController(this, (...args) => this.#request(...args));
   readonly connectEmail = new ConnectEmailController(this, (...args) => this.#request(...args));
   billing: BillingController;
@@ -230,6 +234,7 @@ export class PortalApp {
     });
     this.session = this.#session();
     window.addEventListener('popstate', () => this.navigate(location.pathname, false));
+    window.addEventListener('pagehide', () => { if (this.action) { dropAction(this); this.draw(); } });
     window.addEventListener('pagehide', () => {
       if(this.path!==operatorVenuesPath)return;
       this.#route++;
@@ -333,6 +338,10 @@ export class PortalApp {
       this.#passkeyAddRequest = undefined;
     }
     const restricted = state.kind === 'authenticated' && state.enrollmentRequired === true;
+    const account = state.kind === 'authenticated' ? state.accountId : undefined;
+    const windowLost = !!this.action && (account !== this.#actionAccount || restricted && !this.#enrollmentRestricted);
+    this.#actionAccount = account;
+    if (windowLost) dropAction(this);
     // A restriction can follow a method change on the same account; reload its setup controls.
     if (restricted && !this.#enrollmentRestricted) { this.passkeys.account(undefined); this.authenticator.account(undefined); }
     this.#enrollmentRestricted = restricted;
@@ -394,6 +403,8 @@ export class PortalApp {
     }
     else this.draw();
     if (signInAgain) this.focusHeading();
+    // A new card shows its title only after its first update.
+    if (windowLost) queueMicrotask(() => { if (document.activeElement === document.body) this.focusHeading(); });
     this.#offerPasskeys();
   }
   /** Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step. */
@@ -615,6 +626,7 @@ export class PortalApp {
     location.assign(path);
   }
   navigate(path: string, push = true) {
+    dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
       if (push) this.cross(path); else location.reload();
@@ -1428,6 +1440,7 @@ export class PortalApp {
   get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
+    dropAction(this);
     this.sentReports.close();
     this.staffHistory.clear();
     this.countryFeatureRequests.close();
