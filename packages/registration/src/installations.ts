@@ -71,19 +71,46 @@ async function lock(client:PoolClient,id:string):Promise<Row> {
   const {rows}=await client.query<Row>(`SELECT i.*,v.environment,v.organisation_id,v.demo_expires_at FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i`,[id]);
   if(!rows[0])return fail('unavailable');return rows[0];
 }
+export interface RemotePlacement {
+ installationId:string;venueId:string;cellId:string;address:string;port:number;
+ peerPublicKey:string;gatewayPublicKey:string;endpoint:string;
+ staffHostname:string;publicHostname:string;publicHostnames?:string[];
+}
+// With the ordinary customer menu settings the gateway serves no staff pages. The owner's own staff name stays in the portal,
+// and the box, its certificate and the gateway keep the assigned one.
+export const staffNameColumn=(customerGuestMenu:boolean)=>customerGuestMenu?'s.assigned_hostname':'s.hostname';
+export async function readRemotePlacement(client:PoolClient,id:string,customerGuestMenu=false):Promise<RemotePlacement|undefined>{
+ const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
+  host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
+  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",u.assigned_hostname AS assigned
+  FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
+  JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
+  JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);
+ if(!rows[0])return;
+ const {assigned,...result}=rows[0];
+ if(assigned!==result.publicHostname)result.publicHostnames=[assigned,result.publicHostname];
+ return result;
+}
+
 async function view(client:PoolClient,id:string,servicesVersion:1|2=1,account=false):Promise<InstallationView> {
   const {rows}=await client.query(`SELECT i.id AS "installationId",i.venue_id AS "venueId",v.organisation_id AS "organisationId",
     v.legal_business_id AS "legalBusinessId",v.environment,i.configuration_revision AS revision,i.revoked_at AS "revokedAt",
     i.last_contact_at AS "lastContactAt",i.lease_expires_at AS "leaseExpiresAt"
     ${account ? `,i.portal_removed_at AS "portalRemovedAt"` : ''}
     FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1`,[id]);
-  const services=await client.query(`SELECT s.service,s.state,s.configuration,
+  const services=await client.query(`SELECT s.service,s.state,
+    CASE WHEN h.hostname IS NOT NULL THEN s.configuration || jsonb_build_object('publicHostnames',ARRAY[h.assigned_hostname,h.hostname])
+      ELSE s.configuration END AS configuration,
     CASE WHEN o.revision=i.configuration_revision AND o.received_at>clock_timestamp()-interval '5 minutes'
       AND o.observed_at>clock_timestamp()-interval '5 minutes' THEN o.health ELSE 'unknown' END AS health,
     CASE WHEN o.revision=i.configuration_revision AND o.received_at>clock_timestamp()-interval '5 minutes'
       AND o.observed_at>clock_timestamp()-interval '5 minutes' THEN o.failure ELSE NULL END AS failure,
     o.observed_at AS "observedAt"
     FROM installation_services s JOIN installations i ON i.id=s.installation_id
+    LEFT JOIN remote_hostnames h ON s.service='remote_access' AND h.venue_id=i.venue_id AND h.kind='public'
+      AND h.hostname=s.configuration->>'publicHostname' AND h.hostname<>h.assigned_hostname
+      AND s.configuration->>'installationId'=i.id::text AND s.configuration->>'venueId'=i.venue_id::text
+      AND NOT (s.configuration ? 'publicHostnames')
     LEFT JOIN installation_observations o ON o.installation_id=s.installation_id AND o.service=s.service
     WHERE s.installation_id=$1 AND ($2::integer=2 OR s.service<>'content_translation') ORDER BY s.service`,[id,servicesVersion]);
   // JSON dates give durable operation results the same shape as freshly read results.

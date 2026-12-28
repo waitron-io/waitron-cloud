@@ -1032,6 +1032,13 @@ HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
 its `configuration` is `{version:1,...Placement}`, with the peer address,
 gateway public key and endpoint, staff/public hostnames, cell and port.
+Use `publicHostname` for new links. With a custom public domain, the optional
+`publicHostnames` list contains the generated address and the current domain.
+The box can accept an order from either address and return the guest to the
+address they used. Without the list, use only `publicHostname`. The placement,
+replacement and installation refresh cases in `packages/remote-access/test/placement.test.ts`,
+`packages/backups/test/replacement.test.ts` and `packages/account-http/test/installations.test.ts`
+check the Cloud settings.
 Use the existing signed configuration read to refresh it. A 200 reply records
 `provisioning` on a fresh allocation; it does not mean the tunnel works or that
 the next gateway manifest export has happened. In `existing` mode, a plan change

@@ -4,11 +4,11 @@ import {resolveCname} from 'node:dns/promises';
 import {dnsInstructions,verifyDelegation,validateCsr} from './certificates.ts';
 import {boundedResolveCname,type ResolveCname} from './dns-lookup.ts';
 import {requireRemotePlan,eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
-import {transaction,type PlanMode} from '@waitron-cloud/registration';
+import {transaction,readRemotePlacement as placement,staffNameColumn,type RemotePlacement,type PlanMode} from '@waitron-cloud/registration';
 import {isUuid,isHostname,isPeerKey,type GatewayManifest,type GatewayRoute,type AcceptedGatewayManifest,type ReportingGatewayRoute} from './manifest.ts';
 import type {CustomerMenuCells} from './guest-menu.ts';
 export interface CellInput {id:string;country:string;provider:string;environment:string;suffix:string;zone?:string;subnet:number;publicKey:string;endpoint:string}
-export interface Placement extends GatewayRoute {cellId:string;gatewayPublicKey:string;endpoint:string}
+export type Placement=RemotePlacement;
 export interface CellMove {
  operationId:string;installationId:string;venueId:string;expectedRevision:number;
  state:'staged'|'ready'|'completed'|'cancelled';readinessSequence:number|null;revision:number|null;
@@ -42,17 +42,7 @@ async function isRetiredPredecessor(client:PoolClient,venueId:string,currentId:s
  ) SELECT 1 FROM retired WHERE id=$3`,[currentId,venueId,priorId]);
  return !!result.rowCount;
 }
-// With the ordinary customer menu settings the gateway serves no staff pages. The owner's own staff name stays in the portal,
-// and the box, its certificate and the gateway keep the assigned one.
-export const staffNameColumn=(customerGuestMenu:boolean)=>customerGuestMenu?'s.assigned_hostname':'s.hostname';
-async function placement(client:PoolClient,id:string,customerGuestMenu=false):Promise<Placement|undefined>{
- const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
-  host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
-  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname"
-  FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
-  JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
-  JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);return rows[0];
-}
+export {staffNameColumn};
 export {placement as readRemotePlacement};
 async function saveProvisioning(client:PoolClient,installationId:string,customerGuestMenu:boolean):Promise<Placement>{
  const result=(await placement(client,installationId,customerGuestMenu))!;
