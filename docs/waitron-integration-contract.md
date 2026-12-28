@@ -3823,7 +3823,7 @@ for ordering only.
 Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
 but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
 box answers these addresses with a 404 that is not JSON. Only partly built in the box: paying before
-sending (`payFirst`), where [a phone cannot order yet](#sending-an-order), and `paidSinceStart` in [a split](#paying).
+sending (`payFirst`), where [a phone cannot order yet](#sending-an-order).
 
 ### Rules for every ordering request
 
@@ -4562,16 +4562,19 @@ interface SplitView {
   left: number;                     // people nobody has paid or is paying for
   paid: number;                     // people covered by payments received or waiting, also from before the split started:
                                     // a phone's share counts its `people`, a share taken at the till one, others none
-  paidSinceStart: number;           // not built in the box yet: `paid` without payments made before the split started
+  paidSinceStart: number;           // the same count, without payments made before the split started
   shares: string[];                 // `owed` divided among them, in the till's own rounding
   tips: string[];                   // the tip each screen starts with; never owed
   tip: { percent: number } | { amount: string } | null;   // the table's choice; null: none, or the venue takes no tips
-  tipsPaid: string;                 // tips in payments received or waiting since the split started, also on the bills
-                                    // that dishes paid for moved to; "0.00" when the venue takes no tips
+  tipsPaid: string;                 // tips in payments received or waiting since the split started, less tips given back,
+                                    // also on the bills that dishes paid for moved to; "0.00" when the venue takes no tips
 }
 ```
 
-A `change` without `paid` or `tip` is `400 request.invalid`.
+A `change` without `paid` is `400 request.invalid`, and so is a `start` or `change` without `tip`, which may be `null`.
+
+A payment refunded in full no longer counts in `paid` or `paidSinceStart`. One with a receipt of its own counts until the box issues
+the invoice that corrects that receipt.
 
 Paying for two people is the first two `shares` added together. If two phones start a split at once, the second gets
 `409 split.exists`, and the page reads the bill again.
