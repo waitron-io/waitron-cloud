@@ -237,10 +237,12 @@ six digits from older boxes.
 
 Upgrade all mail workers first, then the API, then the boxes. A box checks
 `signInCode` only for login codes. It has no separate signal for grouped
-temporary passwords. Keep Cloud on this release or later while any box can
-submit either new form. Before reverting Cloud, stop those submissions at
-the boxes and let the workers drain the queue. Earlier versions refuse both
-forms and cannot deliver them from the queue.
+temporary passwords. Keep Cloud on a release that accepts both forms while
+any box can submit them. Before reverting Cloud, follow the
+[rollback steps](#upgrade-and-check-paid-mail) to stop the account service
+and drain the queue. Resume only once all boxes send formats the older
+Cloud accepts. Earlier versions refuse both new forms and cannot deliver
+them from the queue.
 
 | Class | Exact additional fields |
 | --- | --- |
