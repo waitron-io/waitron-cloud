@@ -106,6 +106,21 @@ activation.
   ingress and request-reissue decision, not a reason to raise the allowance. Planned final-write
   handover comes before activation. Define the external-key format extension.
 
+- **Before enabling scheduled uploads:** supply the backup settings to the deployed account server and check the upload
+  against the provider. The [operator command](../authenticated-captures.md#assign-storage-to-a-real-venue) uses an existing
+  bucket; the local file restore used in-memory object storage. The production worker requires a
+  [private disk](../backup-verifier-containment.md#prepare-a-customer-worker).
+
+## Backups from before a box was replaced (D782)
+
+Nothing to build now (watcher, 26 December 2026).
+- For the day an empty box may join an existing restaurant: keep the old box's last good backup 30 days, and
+  email the owners at once, 7 days before and 1 day before it is deleted, with the date and the download link.
+  Delete nothing if no email was sent. The owner, 26 December 2026 at 12:49: "Send emails to the customer saying the the
+  download will be deleted on day X and that they should download it before then." It cannot happen today,
+  because Cloud registers an empty box as a new restaurant and the old one keeps its last backup.
+- A box restored from an older copy loses Cloud's newer copies on their ordinary dates, with no warning.
+
 ## Unexplained failures
 
 Keep every assertion, ownership rule, removal policy and deadline.

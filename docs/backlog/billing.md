@@ -58,3 +58,14 @@ Paid-plan tax collection, paid-plan choices, cancellation, account closure, host
 supplier qualification and production billing remain open. When Billing can cancel, the
 **Remove venue** confirmation gains the instruction to cancel in Billing before
 removing the venue to stop charges.
+
+## Remote-access traffic limits (D733)
+
+The [decision](../backlog.md#remote-access-traffic-limits-per-level-d733) is in the index.
+
+Amazon bills every byte that leaves its network: replies to guests and staff, and requests
+forwarded down the WireGuard link to the box ($0.09 per GB in Spain for the first 10 TB a
+month; incoming bytes are free). A bot the public challenge stops costs only the challenge
+page, but staff passthrough traffic is not inspected.
+
+What stops at the limit may be public pages, staff access, or both.

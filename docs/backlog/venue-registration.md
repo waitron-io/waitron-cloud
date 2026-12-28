@@ -67,6 +67,17 @@ attempt limits and binding.
   credentials, backups, replication, routing, monitoring and realistic data volume before launch. The
   local timings are fixture measurements, not service objectives.
 
+## Connecting a new box (D773)
+
+A box's sign-in request lasts one hour, and the page returns to the box by itself when it ends. An account's first
+passkey or app connects the box without a second sign-in, and an app's key can last 15 minutes. Without the passkey, the
+password and the emailed code connect it, with a recovery code if any is unused; with an app, the password and the app's
+code or a recovery code. The box's link opens `/connect-box`, where a new owner connects with one email and one password.
+This is proved by browser tests against a local Cloud, not with a released Waitron box.
+
+Still open on the live machine: update the account service, then set `pendingLifetimeMs` to 900000
+([why in that order](../authenticator-app.md#configure-a-local-account-worker)).
+
 ## Shared addresses and replacement boxes
 
 An owner can approve a new box in place of one still registered,

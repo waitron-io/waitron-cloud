@@ -13,7 +13,8 @@ restored the original guest and staff addresses on the spare over trusted HTTPS.
 The guest probe saw 18 failures between successful replies 183 seconds apart.
 Both links still reached the spare after the former box was wiped and rejoined.
 The 5 December early-reset refusal evidence still stands. The 14 December probe
-missed the hold when the spare's local certificate changed. A late confirmation
+missed the hold when the spare's local certificate changed, so the planned reset during the hold needs a fresh
+observation. A late confirmation
 after the former box returns still needs a same-pair check.
 
 The 14 December [emergency takeover](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
@@ -34,6 +35,18 @@ That check uses one box paired through Prepare and the ordinary menu settings.
 Once it passes, remove the three pilot settings together: `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID`,
 `CLOUD_PRODUCTION_TUNNEL_CELL_ID` and `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID`. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
 [Live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
+
+## Links, withdrawn names and the Call button (D764, D800, D801, D802)
+
+Local [gateway checks](../../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
+ordering and dish links (D801) and the offline **Call** button (D802). Waitron sends the
+links, the collection flag and the collection number since [#7592](https://github.com/clintongormley/waitron/pull/7592).
+Upgrade the gateway to a version with both D801 and D802 before a connected box runs it.
+
+Local D764 checks cover the proxy accepting a withdrawn printed name and the gateway
+returning menu and ordering cards until the last signed route expires. A gateway restart loses that
+temporary name. D800 checks the chosen name in the gateway's retry list on whole-route withdrawal
+and excludes a disputed name and a custom domain. The full proxy check for a chosen name remains open.
 
 ## Live ordering
 

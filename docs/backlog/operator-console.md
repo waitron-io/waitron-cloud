@@ -22,4 +22,6 @@ Decide how to handle repeated personal-data text and how to erase votes when you
 the associated suggestions or organisations. Before enabling comments beyond the disposable
 demo, settle comment retention, including comments under a hidden suggestion, erasure with
 a venue or suggestion, and audit retention.
+The [test command](../local-monitoring.md#inspect-staff-problem-reports) lists automatic codes across
+versions. [New code notices](../box-error-reports.md#new-codes) queue for both environments.
 Pending-action operator notices still need a production mail route.
