@@ -61,7 +61,7 @@ activation.
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
   unchecked and large copies, and once when a connected box stops sending copies or never sends one.
   Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
-  email service, the checker's private disk space and a
+  email service, the backup settings in the one-host Compose file, which today passes only the folder, the checker's private disk space and a
   [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
   The Amazon and LAN checkers (`amazon-test-target.json` and `streamed-target.json`) are built from
   Waitron `948e12ea6e`, which marks its backups, and

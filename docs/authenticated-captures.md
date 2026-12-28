@@ -312,6 +312,8 @@ Before you switch on Cloud backups for a venue:
 4. [Switch to the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
    from the release the venue's box runs. This makes snapshots available, so wait until the
    [release gates](test-cloud.md#release-driver-handoff) have passed.
+5. On one host, pass the backup settings to the account server and
+   [leave disk space for the copies](../deploy/one-host/README.md#leave-disk-space-for-backup-copies).
 
 Run the tests with:
 

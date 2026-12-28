@@ -564,7 +564,7 @@ docker volume rm one-host_gateway-state-production one-host_gateway-state-prepar
 
 Cloud backups are off here: this Compose file gives the account server no backup settings. It does prepare the folder they need. While a box sends a copy, the account server holds the whole file until storage has it. That file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
 
-When you switch backups on, put `CLOUD_BACKUP_MASTER_KEY` in the settings file that Compose reads. Compose names the folder only when it finds the key there. With backup settings but no key in that file, the account server does not start. Naming the folder also switches on the owner's **Download** button, for one download at a time on the whole server.
+Do not add `CLOUD_BACKUP_MASTER_KEY` to the settings file on its own: Compose would name the folder but not pass the key on, and the account server would not start. To switch backups on, change two things together: the key goes in the settings file that Compose reads, and the Compose file passes the key and the other backup settings to the account server. Without the key in the settings file Compose does not name the folder, and the account server does not start either. Naming the folder also switches on the owner's **Download** button, for one download at a time on the whole server.
 
 The database is on the same disk, and the volume has no size limit. Each copy can be up to 512 MiB:
 
@@ -575,9 +575,9 @@ The database is on the same disk, and the volume has no size limit. Each copy ca
 | Ten copies being sent, the most the server's ten database connections allow | 5 GiB |
 | One download, on top of these | just over 1 GiB |
 
-A copy sent again after storage already saved it can take twice its size. Before you switch backups on, have at least 7 GiB free on top of what the [nightly database backup](../../docs/database-recovery.md) asks for, which is twice the database's size plus 1 GiB. If the disk fills, copies fail and the database refuses changes until there is space again.
+A copy sent again after storage already saved it can take twice its size, so ten of those at once would need 10 GiB. Before you switch backups on, have at least 7 GiB free on top of what the [nightly database backup](../../docs/database-recovery.md) asks for, which is twice the database's size plus 1 GiB. That covers ten first sends and one download; to cover ten repeats as well, have 12 GiB. If the disk fills, copies fail, and the database refuses changes or can stop until there is space again.
 
-If the server is killed, it deletes the copies it was holding at its next start. They stay on the disk if you switch backups off before that start.
+If the server is killed, or a copy is still being sent 12 seconds after you stop or recreate it, part of that copy can stay on the disk. The server deletes it at its next start with backups on. It stays there if you switch backups off before that start.
 
 ## Renew the certificate
 

@@ -40,6 +40,7 @@ for specific programs, not a complete JavaScript parser.
 | Gateway traffic runtime, collector and spool | Private runtime journals and signed JSON reports; the tests inspect their owned fixtures and child-process state. |
 | Backup verification child | Compiled Waitron migration-journal presence, outside the Cloud workspace. |
 | Backup verifier, transfer and claim tests | Owned temporary download, restore and staging directories. |
+| Account server start-up clean-up | Names in its own private backup folder, to delete copies a killed server left. |
 | Status page command tests | Their own temporary output directories. |
 | Translation scorer and tests | Grade JSON, archived byte inventories and generated results within the translation package. |
 | Translation launcher test | Generated child discovery under `/proc` in its owned container. |
