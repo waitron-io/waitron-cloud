@@ -1421,6 +1421,21 @@ test('source-signed go-live renews only the latest attempt and refuses its prede
   assert.equal((await a.call('status')).status, 400);
 });
 
+for (const retired of [false,true]) test('source-signed switch refuses a tunnel key '+(retired?'from history':'held elsewhere'), async () => {
+  const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
+  const cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const box = goLive(source, db.pool, undefined, cells);
+  const holder = retired ? source : await preparationInstallation();
+  await remote.provision(holder.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
+  if (retired) {
+    await db.pool.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[source.venueId]);
+    await db.pool.query('DELETE FROM remote_placements WHERE venue_id=$1',[source.venueId]);
+  }
+  await answers(await sourceStart(box, source), 409, 'placement_conflict');
+});
+
 test('source-signed switch keeps the printed name on a full gateway and refuses a different tunnel key', async () => {
   const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
   const cells = {cellId: randomUUID()};

@@ -160,7 +160,13 @@ export class RemoteAccessStore {
   venueId:string;sourceInstallationId:string;installationId:string|null;peerPublicKey:string;
  },cells?:CustomerMenuCells):Promise<void>{
   const {rows:[prior]}=await client.query('SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[venueId]);
-  if(!prior)return;
+  if(!prior){
+   await claimPlacementPeer(client,peerPublicKey);
+   if((await client.query('SELECT 1 FROM remote_placements WHERE peer_public_key=$1',[peerPublicKey])).rowCount)
+    fail('placement_conflict');
+   await rejectRetiredPeer(client,venueId,peerPublicKey);
+   return;
+  }
   if(!cells||prior.cell_id!==cells.cellId||prior.installation_id!==sourceInstallationId||prior.peer_public_key!==peerPublicKey)
    fail('placement_conflict');
   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
