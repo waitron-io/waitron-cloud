@@ -3,11 +3,13 @@ import {isHostname} from './manifest.ts';
 
 const services=new Set(['prep','mail','www','gateway','api','cloud','staff','admin','support','status','portal']);
 
+export const reservedVenueLabel=(name:string)=>services.has(name)||/^(v-|staff-|xn--)/.test(name);
+
 export async function checkVenueName(client:PoolClient,venueId:string,assigned:string,label:string,claim:boolean){
  if(!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label))throw new Error('invalid_hostname');
  const name=label.toLowerCase(),hostname=name+assigned.slice(assigned.indexOf('.'));
  if(!isHostname(hostname))throw new Error('invalid_hostname');
- const reserved=services.has(name)||/^(v-|staff-|xn--)/.test(name)||(await client.query(`
+ const reserved=reservedVenueLabel(name)||(await client.query(`
   SELECT 1 FROM remote_cells WHERE $1 IN (suffix,split_part(endpoint,':',1))
   UNION ALL SELECT 1 FROM remote_country_zones WHERE suffix=$1
   UNION ALL SELECT 1 FROM remote_hostnames WHERE $1 IN (assigned_hostname,hostname)

@@ -5,7 +5,7 @@ import {boundedResolveCname,type ResolveCname} from '@waitron-cloud/remote-acces
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {transaction,readVenuePlan,readVenuePermissions,requireConnectionProof,requirePendingConnectionProof,type PlanMode} from '@waitron-cloud/registration';
+import {readRemotePlacement,transaction,readVenuePlan,readVenuePermissions,requireConnectionProof,requirePendingConnectionProof,type PlanMode} from '@waitron-cloud/registration';
 import {ForwardObservationStore} from '@waitron-cloud/remote-access/forward-observations';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {isUuid,isHostname} from '@waitron-cloud/remote-access/manifest';
@@ -70,6 +70,9 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
    if(!eligible||!publicName)throw new AccountHttpError(403,'forbidden');
    const result=await checkVenueName(client,binding.venue_id,publicName.assigned,body.label!,action==='claim-name');
    if(action==='check-name'){await authorize(client);return result;}
+   const placement=await readRemotePlacement(client,id,true);
+   await client.query(`UPDATE installation_services SET configuration=configuration || jsonb_build_object('publicHostnames',$2::text[])
+    WHERE installation_id=$1 AND service='remote_access'`,[id,placement!.publicHostnames]);
   }
   const choice=eligible?(await client.query('SELECT hostname,disabled_at,reason FROM venue_names WHERE venue_id=$1',[binding.venue_id])).rows[0]:undefined;
   const venueName=choice?{eligible,hostname:choice.hostname,...(choice.disabled_at?

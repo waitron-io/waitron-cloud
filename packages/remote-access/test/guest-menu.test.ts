@@ -175,6 +175,13 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
  }
  await db.pool.query("UPDATE remote_hostnames SET hostname='custom.example.test' WHERE venue_id=$1 AND kind='public'",[f.venueId]);
  assert.equal(await check(f.venueId,f.installationId,preparation.id,'custom.example.test'),204);
+ const chosen='sol.lasting-menu.example.test';
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[f.venueId,chosen]);
+ assert.equal(await check(f.venueId,f.installationId,preparation.id,chosen),204);
+ assert.equal(await check(demo.venueId,demo.installationId,preparation.id,chosen),404);
+ await db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[f.venueId]);
+ assert.equal(await check(f.venueId,f.installationId,preparation.id,chosen),404);
+ assert.equal(await check(f.venueId,f.installationId,preparation.id,'custom.example.test'),204);
  const menuName=`v-${f.venueId}.lasting-menu.example.test`;
  assert.equal(await check(f.venueId,f.installationId,production.id,menuName),404);
  assert.equal(await check(f.venueId,demo.installationId,preparation.id,menuName),404);

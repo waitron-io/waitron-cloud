@@ -2598,3 +2598,20 @@ test('the busy listener recognises a printed name and reports the same venue',as
  assert.equal(reply.statusCode,429);
  assert.deepEqual(reported,[venueId]);
 });
+
+test('a disputed name loses access even with a cached page and an older route',async t=>{
+ const chosen='luna.example.test',printed='v-luna.example.test';
+ const route={venueId:'30000000-0000-4000-8000-000000000013',installationId:'40000000-0000-4000-8000-000000000013',
+  publicHostnames:['custom.example.test',chosen,printed],staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1};
+ const gatewayEnv={...productionMenuEnabled,GATEWAY_CELL_ID:'10000000-0000-4000-8000-000000000001'};
+ let blocked=false;
+ t.mock.method(globalThis,'fetch',async(url:string)=>new Response(null,{status:blocked&&url.endsWith('/'+chosen)?404:204}));
+ const f=await fixture(undefined,{gatewayEnv,additionalRoutes:[route],respond:(_req,res)=>res.writeHead(200,pageCache).end('sample menu')});
+ t.after(()=>f.close());
+ const read=(name:string)=>f.send(menuPath,{host:name,'x-waitron-sni':name});
+ assert.equal((await read(chosen)).status,200);
+ blocked=true;
+ assert.equal((await read(chosen)).status,404);
+ assert.equal((await read(printed)).status,200);
+ assert.equal(f.count(),1);
+});

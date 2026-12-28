@@ -220,3 +220,36 @@ test('a job last run for the custom domain alone is due on the first schedule fo
  const job=await f.db.pool.query("SELECT available_at<=clock_timestamp() AS due FROM remote_configuration_jobs WHERE kind='certificate_public' AND target_id=$1",[installationId]);
  assert.equal(job.rows[0].due,true);
 });
+
+test('a move waits for the chosen name, which has its own DNS challenge and certificate',async()=>{
+ const s=await fixture(),{venueId,placement}=s.venue;
+ const chosen='sol'+placement.publicHostname.slice(placement.publicHostname.indexOf('.'));
+ const move=await s.stage();
+ await s.run();
+ const printed=await s.read(s.target);
+ await f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[venueId,chosen]);
+ await assert.rejects(f.store.completeMove(move.operationId,1),/move_destination_incomplete/);
+ await s.run();
+ assert.deepEqual(s.validations.at(-1),{type:'dns-01',dnsName:'_acme-challenge.'+chosen});
+ assert.equal(s.issues(),2);
+ assert.equal(await s.read(s.target),printed);
+ assert.equal(new X509Certificate(await s.read(s.target,chosen)).checkHost(chosen),chosen);
+ assert.equal((await f.store.completeMove(move.operationId,1)).state,'completed');
+});
+
+test('with three names, disabling the choice removes only its certificate',async()=>{
+ const s=await fixture(),{venueId,installationId,placement}=s.venue,custom='orders.example.test';
+ const chosen='sol'+placement.publicHostname.slice(placement.publicHostname.indexOf('.'));
+ await f.store.setHostname(installationId,'public',custom,1,async()=>[placement.publicHostname]);
+ await f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[venueId,chosen]);
+ await s.run();
+ assert.equal(s.issues(),3);
+ const printed=await s.read(placement.cellId),domain=await s.read(placement.cellId,custom);
+ assert.equal(new X509Certificate(await s.read(placement.cellId,chosen)).checkHost(chosen),chosen);
+ await f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[venueId]);
+ await s.run();
+ await assert.rejects(s.read(placement.cellId,chosen),{code:'ENOENT'});
+ assert.equal(await s.read(placement.cellId),printed);
+ assert.equal(await s.read(placement.cellId,custom),domain);
+ assert.equal(s.issues(),3);
+});

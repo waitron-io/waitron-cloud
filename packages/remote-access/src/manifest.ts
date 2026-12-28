@@ -1,7 +1,6 @@
 import {sign,verify,type KeyObject} from 'node:crypto';
 export interface GatewayRoute {
  installationId:string;venueId:string;staffHostname:string;
- // The gateway uses the first name for sharing checks and the last for the generated certificate.
  publicHostnames:string[];
  address:string;port:number;peerPublicKey:string;
 }

@@ -71,3 +71,42 @@ test('a name job continues after nine failures with bounded attempts and delay',
  await runName(worker,current.installationId);
  assert.deepEqual((await db.pool.query("SELECT status,attempts,runs FROM remote_configuration_jobs WHERE kind='name' AND target_id=$1",[current.installationId])).rows,[{status:'pending',attempts:7,runs:'10'}]);
 });
+
+test('the name worker points the active choice alongside the assigned names and skips a disputed choice',async()=>{
+ const current=await fixture(),chosen='sol.venues.example.test',calls:string[][]=[];
+ const worker=new RemoteConfigurationReconciler(db.pool,{pointName:async(name,target,_signal,claim)=>{
+  calls.push([name,target,claim??'']);
+ }});
+ await db.pool.query("UPDATE remote_hostnames SET hostname='orders.example.test' WHERE venue_id=$1 AND kind='public'",[current.venueId]);
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[current.venueId,chosen]);
+ const assigned=[current.placed.staffHostname,current.placed.publicHostname].map(name=>[name,'gw.cell-a.example.test','']);
+ await runName(worker,current.installationId);
+ assert.deepEqual(calls,[...assigned,[chosen,'gw.cell-a.example.test',chosen]]);
+ calls.length=0;
+ await db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[current.venueId]);
+ await runName(worker,current.installationId);
+ assert.deepEqual(calls,assigned);
+});
+
+test('three DNS writes within their individual time budgets can finish one name job',async()=>{
+ const current=await fixture();
+ await db.pool.query("INSERT INTO venue_names(venue_id,hostname) VALUES($1,'luna.venues.example.test')",[current.venueId]);
+ const worker=new RemoteConfigurationReconciler(db.pool,{pointName:async()=>{
+  await db.pool.query("UPDATE remote_configuration_jobs SET lease_until=lease_until-interval '70 seconds' WHERE kind='name' AND target_id=$1",[current.installationId]);
+ }});
+ await runName(worker,current.installationId);
+ const result=await db.pool.query("SELECT applied_digest=desired_digest AS applied FROM remote_configuration_jobs WHERE kind='name' AND target_id=$1",[current.installationId]);
+ assert.equal(result.rows[0].applied,true);
+});
+
+test('the worker checks the choice again before writing it after the other records',async()=>{
+ const current=await fixture(),calls:string[]=[];
+ await db.pool.query("INSERT INTO venue_names(venue_id,hostname) VALUES($1,'norte.venues.example.test')",[current.venueId]);
+ const worker=new RemoteConfigurationReconciler(db.pool,{pointName:async name=>{
+  calls.push(name);
+  if(name===current.placed.publicHostname)
+   await db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[current.venueId]);
+ }});
+ await runName(worker,current.installationId);
+ assert.deepEqual(calls,[current.placed.staffHostname,current.placed.publicHostname]);
+});

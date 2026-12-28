@@ -3,7 +3,7 @@ import {isHostname,isUuid} from './manifest.ts';
 import {currentMenuBlock,waitronBlockedSql,type MenuBlockView} from './menu-block.ts';
 import {menuPagePath} from './public-gate.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
-import {validGatewayLimit,effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
+import {validGatewayLimit,effectiveVenueLevel,type BillingLevel,type TrialView,publicNamesSql} from '@waitron-cloud/registration';
 export {guestMenuAuthority} from './config.ts';
 export interface GuestMenuView {
  version:1;revision:number;state:'off'|'blocked';
@@ -32,7 +32,7 @@ export async function publicMenuUrl(client:Pick<Pool,'query'>,address:string):Pr
  if(!path)return;
  const {rows:[host]}=await client.query<{hostname:string}>(`SELECT $1::text AS hostname FROM remote_hostnames h
   JOIN venues v ON v.id=h.venue_id LEFT JOIN guest_menus m ON m.venue_id=v.id
-  WHERE h.kind='public' AND $1 IN (h.hostname,h.assigned_hostname) AND m.state IS DISTINCT FROM 'blocked' AND NOT ${waitronBlockedSql}`,[url!.hostname]);
+  WHERE h.kind='public' AND $1 = ANY(${publicNamesSql('h')}) AND m.state IS DISTINCT FROM 'blocked' AND NOT ${waitronBlockedSql}`,[url!.hostname]);
  return host&&`https://${host.hostname}${path}`;
 }
 
@@ -70,7 +70,7 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
   LEFT JOIN guest_menus m ON m.venue_id=v.id
   WHERE v.id=$1 AND v.environment=$3 AND c.country='ES' AND c.environment=$3
    AND ($4::uuid IS NULL OR c.id=$4)
-   AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND $5 IN (h.hostname,h.assigned_hostname)))
+   AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND $5 = ANY(${publicNamesSql('h')})))
    AND (NOT $6::boolean OR ${customerGuestMenuVenueSql})
    AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked' AND NOT ${waitronBlockedSql}`,[venueId,installationId,environment,cellId??null,hostname??null,customer]);
  return rowCount===1;

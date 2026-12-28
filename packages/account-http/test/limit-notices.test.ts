@@ -52,6 +52,10 @@ test('only the gateway can report the first refusal and a failed enqueue leaves 
  await db.pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'public',$1)",[name,other.venueId]);
  await db.pool.query("UPDATE remote_hostnames SET assigned_hostname='printed.example.test' WHERE venue_id=$1 AND kind='public'",[other.venueId]);
  assert.equal(await report([other.venueId,other.installationId,cell,'printed.example.test'].join('/'),at),204);
+ const chosen='sol.example.test';
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[other.venueId,chosen]);
+ assert.equal(await report([other.venueId,other.installationId,cell,chosen].join('/'),at),204);
+ assert.equal(await report([venueId,installationId,cell,chosen].join('/'),at),404);
  const second=[other.venueId,other.installationId,cell,name].join('/');
  for(const limit of ['orders-72','checks','menus','ordering']){
   assert.deepEqual(await Promise.all([report(route,at+'/'+limit),report(route,at+'/'+limit)]),[204,204]);

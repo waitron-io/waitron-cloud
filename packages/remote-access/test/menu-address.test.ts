@@ -40,3 +40,11 @@ test('a menu blocked by its owner or by Waitron gives nothing until the block is
   await lift();assert.equal(await publicMenuUrl(f.db.pool,address),address,name);
  }
 });
+
+test('a typed chosen address stops resolving when disputed',async()=>{
+ const address='https://chosen.example.test/bar';
+ await f.db.pool.query("INSERT INTO venue_names(venue_id,hostname) VALUES($1,'chosen.example.test')",[f.venueId]);
+ assert.equal(await publicMenuUrl(f.db.pool,address),address);
+ await f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[f.venueId]);
+ assert.equal(await publicMenuUrl(f.db.pool,address),undefined);
+});

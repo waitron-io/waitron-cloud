@@ -17,7 +17,7 @@ type MenuKind='page'|'asset';
 interface MenuForward<R> {
  port:number;
  match:(target:string)=>MenuKind|undefined;
- authorize:(route:Readonly<R>,signal:AbortSignal)=>Promise<boolean>;
+ authorize:(route:Readonly<R>,signal:AbortSignal,hostname?:string)=>Promise<boolean>;
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
  warn?:(route:R,limit:string)=>void;
@@ -143,8 +143,7 @@ async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolea
 }
 export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string;publicHostnames?:string[]}>|undefined{
  if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchProductionGuestMenu,
-  authorize:async({venueId,installationId,publicHostnames},signal)=>{
-   const publicHostname=publicHostnames?.[0];
+  authorize:async({venueId,installationId,publicHostnames},signal,publicHostname=publicHostnames?.[0])=>{
    if(!isUuid(installationId))return false;
    const cellId=env.GATEWAY_CELL_ID;
    if(cellId===undefined)return authorizeGuestMenu(`${venueId}/${installationId}`,signal);
@@ -174,7 +173,7 @@ interface Lane {
  counters:{forwarded:number;rejected:number;hits:number};
 }
 const newLane=(perMinute:number,boxPlaces:number):Lane=>({perMinute,boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
-interface GuestRequest {source:string;lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath;sent?:Buffer}
+interface GuestRequest {hostname:string;source:string;lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath;sent?:Buffer}
 function menuHeaders(response:IncomingMessage,kind:GuestRequest['kind'],includeBodyHeaders:boolean,shareSeconds:number):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
@@ -237,7 +236,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   return ++bucket.count<=limit?0:bucket.until-time;
  }
- async function forwardMenu(menu:MenuForward<R>,route:R,{source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
+ async function forwardMenu(menu:MenuForward<R>,route:R,{hostname,source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
   const visitor=new AbortController(),host=route.publicHostnames[0]!,venue=contactKey(route),root=path.split('?',1)[0]==='/';
   const pageRead={venue};
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
@@ -255,7 +254,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    });
    // This gate owns the slot even if its authority reader fails to settle on cancellation.
    try{
-    const allowed=await Promise.race([menu.authorize(route,signal),cancelled]);
+    const allowed=await Promise.race([menu.authorize(route,signal,hostname),cancelled]);
     if(!allowed){
      contacts.drop(venue);
      for(const read of pendingPages)if(read.venue===venue)pendingPages.delete(read);
@@ -522,7 +521,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(badBody){refuse(413);return;}
     // Read before waiting for a place, so a slow phone holds none.
     const sent=order?.send?await buffer(req):undefined;
-    await forwardMenu(menu,route,{source,lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;
+    await forwardMenu(menu,route,{hostname:host,source,lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;
    }
    if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
    if(admissionWait(buckets,source,120)){counters.rejected++;reply(429);return;}

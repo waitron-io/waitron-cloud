@@ -406,7 +406,13 @@ Menu names sit directly under `es.waitron.io`, for real and preparation venues a
 
 Add an address record for each cell's endpoint name, pointing to this machine, and open UDP 51820 and TCP 443. Boxes accept only port 51820.
 
-Give the worker its own AWS key with only this permission. Keep the three `Null` conditions: without them, a request that leaves a field out is allowed. The [Cloud DNS policy](../aws/modules/dns/main.tf) uses the same shape. This narrower version has not been tried on AWS.
+Give the worker its own AWS key with only this permission. Keep the three `Null` conditions: without them, a request that leaves a field out is allowed. The [Cloud DNS policy](../aws/modules/dns/main.tf) uses the same shape. This example has not been tried on AWS.
+
+A restaurant can choose a name like `casa-sol.es.waitron.io`. The second statement
+allows the worker to create or replace a CNAME (an alias) under `es.waitron.io`.
+That permission covers other subdomains too. Keep this key with the worker.
+Before writing a chosen name, the worker checks the installation and active claim
+in [the name job](../../packages/remote-access/src/reconciler.ts).
 
 ```json
 {
@@ -419,12 +425,31 @@ Give the worker its own AWS key with only this permission. Keep the three `Null`
       "Condition": {
         "ForAllValues:StringLike": {
           "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
-            "_acme-challenge.*.es.waitron.io", "v-*.es.waitron.io", "staff-v-*.es.waitron.io"
+            "_acme-challenge.*.es.waitron.io"
           ]
         },
         "ForAllValues:StringEquals": {
-          "route53:ChangeResourceRecordSetsRecordTypes": ["TXT", "CNAME"],
+          "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
           "route53:ChangeResourceRecordSetsActions": ["UPSERT", "DELETE"]
+        },
+        "Null": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": "false",
+          "route53:ChangeResourceRecordSetsRecordTypes": "false",
+          "route53:ChangeResourceRecordSetsActions": "false"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "route53:ChangeResourceRecordSets",
+      "Resource": "arn:aws:route53:::hostedzone/<zone id>",
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": ["*.es.waitron.io"]
+        },
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME"],
+          "route53:ChangeResourceRecordSetsActions": ["UPSERT"]
         },
         "Null": {
           "route53:ChangeResourceRecordSetsNormalizedRecordNames": "false",

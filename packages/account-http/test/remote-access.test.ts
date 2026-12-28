@@ -433,6 +433,10 @@ test('checking a public name leaves it free and claiming it once keeps the print
  const view=await claim.json();
  assert.deepEqual(view.venueName,{eligible:true,hostname,state:'setting-up'});
  assert.deepEqual(view.names,before.names);
+ const box=await transaction(db.pool,client=>installationView(client,venue.installationId));
+ const remote=box.services.find(service=>service.service==='remote_access')!;
+ assert.equal(remote.configuration.publicHostname,before.names.public.assigned);
+ assert.deepEqual(remote.configuration.publicHostnames,[before.names.public.assigned,hostname]);
  assert.deepEqual((await (await request('status')).json()).venueName,view.venueName);
  assert.equal((await request('claim-name',{label:'different'})).status,409);
  assert.deepEqual((await db.pool.query('SELECT hostname FROM venue_names')).rows,[{hostname}]);
