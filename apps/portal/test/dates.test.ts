@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {formatDate, formatDateTime, formatCaptureTimes} from '../src/dates.ts';
+import {formatDate, formatDateTime, formatCaptureTimes, formatSentenceMinute} from '../src/dates.ts';
 
 for (const [locale, expected] of [
  ['en', '10 Nov 2026 09:05'],
@@ -58,4 +58,14 @@ test('only backup times sharing a displayed minute include seconds', () => {
  const times = [5, 37, 61].map(seconds => new Date(2026, 10, 10, 9, 5, seconds).toISOString());
  assert.deepEqual(formatCaptureTimes(times, 'en'), ['10 Nov 2026 09:05:05', '10 Nov 2026 09:05:37', '10 Nov 2026 09:06']);
  assert.deepEqual(formatCaptureTimes(times.slice(1), 'es'), ['10 nov 2026 09:05', '10 nov 2026 09:06']);
+});
+
+test('inside a sentence a date has its year only when that is not this year', t => {
+ t.mock.timers.enable({apis: ['Date'], now: new Date(2026, 11, 31, 23, 59)});
+ const at = (year: number, month: number, day: number) => new Date(year, month, day, 3, 50).toISOString();
+ assert.equal(formatSentenceMinute(at(2026, 11, 24), 'en'), '24 Dec 03:50');
+ assert.equal(formatSentenceMinute(at(2026, 11, 24), 'es'), '24 dic 03:50');
+ assert.equal(formatSentenceMinute(at(2025, 11, 24), 'es'), '24 dic 2025 03:50');
+ t.mock.timers.setTime(new Date(2027, 0, 1).getTime());
+ assert.equal(formatSentenceMinute(at(2026, 11, 24), 'en'), '24 Dec 2026 03:50');
 });

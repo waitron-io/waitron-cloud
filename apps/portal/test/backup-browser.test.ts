@@ -153,7 +153,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await refreshed;
   await code.fill('123');
   await confirm.click();
-  await page.locator('.action-proof [role=alert]').filter({hasText:c.factorCodeInvalid}).waitFor();
+  await page.locator('.action-proof wt-input[name=actionProofCode]').getByText(c.factorCodeInvalid,{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
   assert.equal(exportsStarted,0);
   await verified.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
   await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
@@ -162,7 +163,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   if(locale==='es')await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveDatabase.click();
   await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
-  if(locale==='es'){await verified.getByRole('button',{name:c.retry,exact:true}).waitFor();assert.equal(await verified.getByText(c.actionProofUnavailable,{exact:true}).count(),1);await verified.getByRole('button',{name:c.retry,exact:true}).click();}
+  if(locale==='es'){await verified.getByRole('button',{name:c.retry,exact:true}).waitFor();assert.equal(await verified.getByText(c.requestFailed,{exact:true}).count(),1);await verified.getByRole('button',{name:c.retry,exact:true}).click();}
   await code.fill('1'.repeat(32));
 
   await page.route("**/api/account/backups/download",async route=>{

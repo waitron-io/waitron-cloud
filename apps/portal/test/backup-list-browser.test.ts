@@ -250,3 +250,17 @@ test('the rest of the list stays shown after Venue details and folds for another
   assert.deepEqual(await ids(), idsOf(points.slice(0, 7)));
   await page.close();
 });
+
+test('a quiet re-read while the identity check is read does not stop the download', async () => {
+  const {page, c, row} = await open(list(2));
+  let answer!: () => void;
+  const held = new Promise<void>(resolve => {answer = resolve;});
+  await page.route('**/api/account/action-proof', async route => {await held; await route.fulfill({json: {methods: ['passkey'], freshUntil: late}});}, {times: 1});
+  const asked = page.waitForRequest('**/backup-download-worker.js').catch(() => undefined);
+  await row(point(0)).locator('[data-download="download"]').click();
+  await page.evaluate(() => (window as any).app.backups.reread());
+  answer();
+  assert.ok(await asked, 'the download went on');
+  assert.equal(await row(point(0)).getByText(c.wait).count(), 0);
+  await page.close();
+});

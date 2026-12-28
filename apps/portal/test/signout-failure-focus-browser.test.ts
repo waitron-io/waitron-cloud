@@ -62,9 +62,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const spinning=await page.locator('#account-menu wt-button wt-spinner').isVisible();
    if(process.env.SIGNOUT_FOCUS_RECEIPT_DIR&&handler==='normal'){await mkdir(process.env.SIGNOUT_FOCUS_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.SIGNOUT_FOCUS_RECEIPT_DIR}/pending-${locale}-${theme}-${width}.png`});}
    release();assert.equal((await response).status(),status);assert.ok(spinning);
-   const summary=page.locator('.form-message');await summary.getByText(message,{exact:true}).waitFor();
+   const summary=page.locator('.form-message').filter({hasText:message});await summary.getByText(message,{exact:true}).waitFor();
    const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the red line is visible without manual scrolling');
-   assert.equal(await page.evaluate(()=>document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')),true);
+   assert.equal(await summary.evaluate(line=>(line.getRootNode() as ShadowRoot).activeElement===line&&line.matches('.form-message')),true);
    assert.equal(await signOut.isEnabled(),true);assert.equal(attempts,1);
    assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

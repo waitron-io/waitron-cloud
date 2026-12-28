@@ -20,11 +20,11 @@ after(async()=>{await db?.close();if(stageRoot)await rm(stageRoot,{recursive:tru
 beforeEach(()=>resetSchema(db.pool));
 const sql=(query:string,values:unknown[]=[])=>db.pool.query(query,values);
 /** The production server as this owner's browser reaches it. Storage is never opened. */
-function browser(f:Fixture,session=f.session,storage=true){
+function browser(f:Fixture,session=f.session,storage=true,ownerDeletion?:boolean){
  const app=createAccountApp({pool:db.pool,outbox:db.outbox,exitRanges:{stageRoot,enabled:true},
   config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
   leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
-  ...(storage?{captures:{vault:f.vault,objects:()=>assert.fail('unexpected storage access'),async grant(){throw Error('unexpected grant');}}}:{})});
+  ...(storage?{captures:{vault:f.vault,...(ownerDeletion===undefined?{}:{ownerDeletion}),objects:()=>assert.fail('unexpected storage access'),async grant(){throw Error('unexpected grant');}}}:{})});
  const headers={origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
  const send=async(path:string,body?:unknown,more:Record<string,string>={})=>app.request(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...more},...(body===undefined?{}:{body:JSON.stringify(body)})},bindings);
  const remove=(pointIds:unknown,more?:Record<string,string>)=>send('/api/account/backups/delete',{venueId:f.installed.venueId,pointIds},more);
@@ -161,4 +161,14 @@ test('an ordered practice copy of a live restaurant shows as Deleting and cannot
  assert.deepEqual(await listed(),[[f.point.id,keep_until.toISOString(),undefined]]);assert.equal((await download())[0],503,'control: storage is asked');
  assert.equal((await web.remove([f.point.id])).status,204);
  assert.deepEqual(await listed(),[[f.point.id,keep_until.toISOString(),true]]);assert.deepEqual(await download(),[410,'unavailable']);
+});
+
+test('the list says that copies can be deleted only when the server has the second storage place',async()=>{
+ const f=await recoveryFixture(db);
+ for(const live of [false,true]){
+  if(live)await goLive(f);
+  assert.equal((await browser(f,f.session,true,true).list()).deletionAvailable,true);
+  for(const [name,web] of [['off',browser(f,f.session,true,false)],['not said',browser(f)],['no storage',browser(f,f.session,false)]] as const)
+   assert.equal('deletionAvailable' in await web.list(),false,name);
+ }
 });

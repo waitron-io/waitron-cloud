@@ -132,3 +132,20 @@ test('only an explicitly configured stream role grants temporary writer and reco
   }finally{runtime.close();}
  }finally{await fake.close();}
 });
+
+test('owners may delete copies only when the account server names a usable second storage place',()=>{
+ const paris={CLOUD_BACKUP_SECOND_ENDPOINT:'https://s3.eu-west-3.amazonaws.com',CLOUD_BACKUP_SECOND_REGION:'eu-west-3'};
+ for(const [name,settings,authority,on] of [
+  ['neither setting',amazon,{restoreRole},false],
+  ['only the address',{...amazon,CLOUD_BACKUP_SECOND_ENDPOINT:paris.CLOUD_BACKUP_SECOND_ENDPOINT},{restoreRole},false],
+  ['only the region',{...amazon,CLOUD_BACKUP_SECOND_REGION:'eu-west-3'},{restoreRole},false],
+  ['both empty',{...amazon,CLOUD_BACKUP_SECOND_ENDPOINT:'',CLOUD_BACKUP_SECOND_REGION:''},{restoreRole},false],
+  ['the first region again',{...amazon,...paris,CLOUD_BACKUP_SECOND_REGION:'eu-south-2'},{restoreRole},false],
+  ['an address that is not safe',{...amazon,...paris,CLOUD_BACKUP_SECOND_ENDPOINT:'http://localhost'},{restoreRole},false],
+  ['both',{...amazon,...paris},{restoreRole},true],
+  ['stand-in storage, which has one place',imitation,tokens(),true],
+ ] as const){
+  const runtime=captureRuntime({CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),...settings,CLOUD_BACKUP_AUTHORITY:JSON.stringify(authority)})!;
+  try{assert.equal(runtime.options.ownerDeletion,on,name);}finally{runtime.close();}
+ }
+});

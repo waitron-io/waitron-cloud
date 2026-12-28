@@ -13,6 +13,8 @@ export interface CaptureOptions {
  signUpload?(location:StorageLocation,key:string):Promise<{uploadUrl:string;expiresAt:string}>;
  planMode?:PlanMode;
  customerSnapshotsOnly?:boolean;
+ /** Owners are offered the deletion of their copies. */
+ ownerDeletion?:boolean;
  uploadOrigin?:string;
  /** Storage that gives no upload keys: a box uploads with a signed link only. */
  signedUploadsOnly?:boolean;

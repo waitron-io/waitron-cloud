@@ -308,7 +308,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(['/api/account/billing/method/start','/api/account/billing/method/verify'].includes(c.req.path))return billingMethodsResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methods:billingMethods});
     if(billingAccountPaths.includes(c.req.path))return billingAccountResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methodsEnabled:!!billingMethods,backupEndEnabled:options.planMode==='test-venue-levels'&&!!exitDownloads});
     if(c.req.path==='/api/account/alerts')return alertPreferencesResponse(c,{pool,origin:config.portalOrigin,consume});
-    if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,backups,exitDownloads,exports,outbox});
+    if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,backups,ownerDeletion:options.captures?.ownerDeletion===true,exitDownloads,exports,outbox});
     const featureAction = featureCountry && countryFeatureRequestActions.find(action => c.req.path === '/api/account/country-feature-requests/' + action);
     if(featureCountry&&featureAction)
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});

@@ -36,7 +36,7 @@ async function ownerVenue(client:PoolClient,venueId:string,accountId:string):Pro
  if(!rows[0])throw new AccountHttpError(403,'permission_denied');
  return rows[0].environment;
 }
-export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
+export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;ownerDeletion:boolean;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
  const {pool,origin,consume,backups,exports,outbox}=options;
  const action=c.req.path.slice('/api/account/backups/'.length);
  const exporting=action==='export';
@@ -163,7 +163,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
   const points=result.rows.slice(0,400).map(p=>({id:p.id as string,...(p.keep_until?{practiceUntil:p.keep_until.toISOString()}:{}),capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null,...(p.deleting?{deleting:true}:{})}));
   const exit=exports||exitDownloads&&environment==='test'?await LifecycleStore.readExitRecovery(client,venueId):undefined;
   await resolveSession(client,token,{csrfToken,touch:false});
-  return {venueId,points,...(exports&&exit?.allowed?{exportAvailable:true}:{}),...(exitDownloads&&environment==='test'&&exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),
+  return {venueId,points,...(options.ownerDeletion?{deletionAvailable:true}:{}),...(exports&&exit?.allowed?{exportAvailable:true}:{}),...(exitDownloads&&environment==='test'&&exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),
    nextCursor:result.rows.length>400?Buffer.from(JSON.stringify([venueId,points.at(-1)!.id])).toString('base64url'):null,defaultPointId:defaultPoint?.id??null,
    continuousRecovery:stream?{recoverableAt:stream.recoverable_at.toISOString(),checkedAt:stream.observed_at.toISOString(),sourceNodeId:stream.source_node_id}:null};
  }));

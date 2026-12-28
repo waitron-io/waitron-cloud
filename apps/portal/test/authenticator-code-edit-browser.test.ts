@@ -52,7 +52,7 @@ async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: nu
  writes.length = 0;
  const field = page.locator(`wt-input[name=${flow === 'proof'?'actionProofCode':flow === 'activate' ? 'factorConfirmation' : 'factorProof'}]`), input = field.locator('input');
  const submit = page.getByRole('button', {name: flow==='proof'?c.factorTotp:login ? c.factorVerify : flow === 'remove' ? c.factorRemove : c.factorActivate, exact: true});
- const feedback = flow==='proof'?page.locator('.action-proof > p[role=alert]'):login ? page.locator('.form-message') : page.locator('.authenticator > p[role=alert]');
+ const feedback = flow==='proof'?page.locator('.action-proof > wt-form-actions p[role=alert]'):login ? page.locator('.form-message') : page.locator('.authenticator > p[role=alert]');
  // Signing in marks the code's own field; the red line holds only what the server refused.
  const formatFeedback = login ? field : feedback;
  const message = flow === 'activate' ? c.factorConfirmationInvalid : c.factorCodeInvalid;
@@ -114,7 +114,7 @@ for (const locale of ['en', 'es'] as const) for (const status of [0, 400, 403, 4
   try {
    await enter('123456');
    await submit.click();
-   const message = uncertain ? c.actionProofUnavailable : status === 400 ? (flow === 'login' ? c.factorUnavailable : c.factorCheckSettings) : status === 403 ? c.credentials : c.limited;
+   const message = uncertain ? c.requestFailed : status === 400 ? (flow === 'login' ? c.factorUnavailable : c.factorCheckSettings) : status === 403 ? c.credentials : c.limited;
    await feedback.getByText(message, {exact: true}).waitFor();
    await input.fill('654321');
    assert.equal(await feedback.getByText(message, {exact: true}).count(), 1);

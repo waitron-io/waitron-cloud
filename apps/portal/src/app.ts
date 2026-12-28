@@ -33,7 +33,7 @@ import { chooseLocale, translations, type Copy, type Locale } from './locale.ts'
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
-import { focusRedLine } from './page-parts.ts';
+import { focusControl, focusRedLine } from './page-parts.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -139,7 +139,7 @@ export class PortalApp {
         if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
       }
       this.draw();
-    },this.#request);
+    },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
     this.passkeyFirst = this.passkeys.preferred;
@@ -597,6 +597,7 @@ export class PortalApp {
     const venue=this.venueRoute?.[2];
     const base='/account/venues/'+venue;
     if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.close();
+    this.backups.stopSelecting();
     if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
@@ -754,12 +755,12 @@ export class PortalApp {
     this.draw();
   }
   async downloadBackup(action:BackupDownload){
-    const b=this.backups,page=b.page,point=b.selected;
+    const b=this.backups,{listing}=b,point=b.selected;
     if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
     b.pendingDownload=undefined;
     b.downloadProof=true;
     const route=this.#route,proved=await this.#requireActionProof();
-    if(route!==this.#route||page!==b.page||point!==b.selected||!b.downloadProof)return;
+    if(route!==this.#route||listing!==b.listing||point!==b.selected||!b.downloadProof)return;
     if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
     else if(!proved){
       b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
@@ -771,7 +772,7 @@ export class PortalApp {
       const transfer=b.download(action,()=>this.#requireActionProof());
       if(action!=='download')await transfer;
       else await Promise.resolve();
-      if(route===this.#route&&page===b.page&&point===b.selected&&document.activeElement===document.body)
+      if(route===this.#route&&listing===b.listing&&point===b.selected&&document.activeElement===document.body)
         this.root.querySelector<HTMLElement>(`[data-point="${point}"] [data-download="${action}"]`)?.focus({preventScroll:true});
       return transfer;
     }
@@ -1223,23 +1224,32 @@ export class PortalApp {
     const proved = await this.actionProof.verify(method);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
+    if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
+      await focusControl(this.root, '.action-proof wt-input[name=actionProofCode]');
     await this.#continuePasskeyAdd(add, proved);
   }
-  async proveWithPasskey() {
+  async proveWithPasskey(): Promise<boolean> {
     const current = this.sameView();
     const add = this.#passkeyAddRequest;
     const result = await this.passkeys.signIn(false, true);
-    if (!current()) return;
+    if (!current()) return false;
+    const {error, notice, waiting} = this.passkeys;
     this.passkeys.error = undefined;
     this.passkeys.notice = undefined;
     await this.actionProof.load();
-    if (!current()) return;
+    if (!current()) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
-    if (!proved) this.actionProof.error = 'actionProofUnavailable';
+    if (!proved && this.actionProof.status) {
+      if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
+      // Cloud refuses a passkey here with the same code as a missing check.
+      else this.actionProof.error = error === 'actionProofUnavailable' || error === 'passkeyNotAccepted' ? 'passkeyNotAccepted'
+        : error === 'limited' || waiting ? 'limited' : notice === 'passkeyUnsupported' ? 'passkeyUnavailable' : 'requestFailed';
+    }
     this.draw();
     if(proved&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     await this.#continuePasskeyAdd(add, proved);
+    return proved;
   }
   async #continuePasskeyAdd(add: PasskeyAddRequest | undefined, proved: boolean) {
     if (!proved || !add || add !== this.#passkeyAddRequest) return;

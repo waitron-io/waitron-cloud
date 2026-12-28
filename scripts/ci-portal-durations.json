@@ -43,6 +43,8 @@
   "backup-account-fencing.test.ts": 157,
   "backup-browser.test.ts": 63810,
   "backup-controller.test.ts": 37,
+  "backup-delete-browser.test.ts": 16000,
+  "backup-deletion-controller.test.ts": 40,
   "backup-download-worker.test.ts": 22437,
   "backup-list-browser.test.ts": 5884,
   "backup-qualification-browser.test.ts": 11627,

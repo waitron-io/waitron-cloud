@@ -38,9 +38,11 @@ activation.
   - A signed download link would replace the restore role, but a box reads a restore only with a key, so Waitron needs a
     release first.
 - **Backups an owner deletes (D780).** The server's part is
-  [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. Open: the
-  page's Delete window, and then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud),
-  with the owner's approval and after D782's rights. The window asks for the passkey or code, but not again within
+  [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. The
+  page's Delete window is built, but nothing on the page opens it yet. Open: Select, the ticks and the bar on the page;
+  then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud), with the owner's approval and
+  after D782's rights; and last, the [two settings](../../packages/account-http/README.md#browse-backups) that make the account
+  server offer deletion. The window asks for the passkey or code, but not again within
   ten minutes of the last check (owner, 2026-12-26). For "all" it sends the ids of the list, which comes whole in one answer of up to 400.
   Before unpaid plans or ended service apply to customers, the clean-up must also put back a
   [hidden copy](../authenticated-captures.md#delete-the-copies-an-owner-orders) there when no copy is listed.
