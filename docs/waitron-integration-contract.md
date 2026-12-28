@@ -3801,8 +3801,8 @@ for ordering only.
 
 Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
 but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
-box answers these addresses with a 404 that is not JSON. Not built in the box yet: paying before
-sending (`payFirst`) and [bill links](#bill-link).
+box answers these addresses with a 404 that is not JSON. Only partly built in the box: paying before
+sending (`payFirst`), where [a phone cannot order yet](#sending-an-order).
 
 ### Rules for every ordering request
 
@@ -3984,7 +3984,7 @@ interface BillView {
   tips: { percents: number[] } | null;   // null: the venue takes no tips
   printed: boolean;                 // Proposed: staff have printed the bill for payment; see "Paying"
   payments: PaymentView[];          // this phone's own
-  link?: string;                    // not built in the box yet: the key of a "bill link"; see "The visitor's pass"
+  link?: string;                    // the key of a "bill link"; see "The visitor's pass"
 }
 interface DishView {
   lineId: string; name: string; choices: string[];
@@ -4183,8 +4183,8 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. A payment started on a phone
   does not cause this refusal (A2277, not released): the order is taken, and a change to a dish follows `bill.covered` instead.
 - **A refund waiting on the bill**: the same, with `409 bill.refund_in_progress` and "A refund is in progress on this bill."
-- **An area that pays before sending** (`payFirst`) takes no orders for now: its payment must first wait until staff have approved the order, and
-  that is not built. `check` and `orders` answer `409 ordering.not_open` with `state: "off"` and `opensAt: null`, even when the table's `ordering.state` is `open`;
+- **An area that pays before sending** (`payFirst`) takes no orders for now: Waitron's main has staff's approval of such an order and its payment, but
+  the box's phone ordering does not use them yet. `check` and `orders` answer `409 ordering.not_open` with `state: "off"` and `opensAt: null`, even when the table's `ordering.state` is `open`;
   in any other state they answer `409 table.not_open` as usual. So the page goes by `payFirst`, and offers neither **Send to the kitchen** nor **Pay** for an order there. Once it is built, the button is **Pay**. For an order that does not wait, the page sends `orders`, then a
   payment of kind `dishes` for the `lineIds` it returned. Its dishes are `unpaid` and `being_paid` until then, and
   **the kitchen gets them only once they are paid**. If that payment stops they are dropped, and the phone keeps
@@ -4466,7 +4466,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `storage.disk_full` | At a table: the box's disk is full |
 
 Two are `400 request.invalid` instead. The field is `table.what` for a part that a row cannot be split into, such as half of a single piece. It is `body` for a
-body of the wrong shape, which includes a `quantity` with more than three decimals and, for now, `kind: "share"`.
+body of the wrong shape, which includes a `quantity` with more than three decimals.
 
 **A bill staff have printed for payment takes no new payment from a phone**, for now (watcher, 24 December 2026): paying one by phone comes
 later (A2352). The page offers no **Pay** and says "The bill has been printed." **Proposed**: it knows this from `printed`, and reads the
@@ -4578,7 +4578,7 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 
 | | Table visit | Order's key |
 | --- | --- | --- |
-| Opened by | `POST /_order/api/visits` with the code from the table's link, or (not built in the box yet) with a [bill link](#bill-link) | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
+| Opened by | `POST /_order/api/visits` with the code from the table's link, or with a [bill link](#bill-link) | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
 | Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill, its table's name and the number of guests there, never the other bills there | That order |
 | Can do | Order, see and take back its own [waiting order](#an-order-that-waits-for-staff), change, call, split and pay there | Pay, stop paying, cancel |
 | Belongs to | The party at the table when the visit was opened, the same for either code of joined tables. If the table was free or counted as free (below), **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
@@ -4821,7 +4821,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | --- | --- | --- | --- | --- |
 | `GET /_order/collect` | Anyone | – | Page | Passes on; may share for 60 s |
 | `GET /_order/t/<tableCode>` | Anyone | – | Page, the same for every code | Passes on |
-| `GET /_order/o/<orderKey>` | Anyone | – | Page, the same for every order's key. Not built in the box yet: the table page for a [bill link](#bill-link) | Passes on |
+| `GET /_order/o/<orderKey>` | Anyone | – | Page, the same for every order's key; the table page for a [bill link](#bill-link) | Passes on |
 | `GET /_order/back/<paymentId>` | Anyone | – | Page | Passes on |
 | `GET /_order/api/live/<place>` | Anyone | – | `Live` | Passes on; shares for 5 s |
 | `GET /_order/api/menu/<menuVersionId>/<language>` | Anyone | – | `CustomerMenuSnapshot` | Passes on; shares for 60 s |
@@ -4829,7 +4829,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `GET /_order/api/table` | Visit | – | `TableView` | Passes on |
 | `GET /_order/api/table/<billId>` | Visit | – | `TableView` with `bill` | Passes on |
 | `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined, emailQueued?}` | Passes on |
-| `POST /_order/api/visits` | Anyone with a code, or (not built in the box yet) a [bill link](#bill-link) | `{tableCode}` for a code, `{billLink}` for a bill link | `{pass, endsAt, table}` | Passes on |
+| `POST /_order/api/visits` | Anyone with a code, or a [bill link](#bill-link) | `{tableCode}` for a code, `{billLink}` for a bill link | `{pass, endsAt, table}` | Passes on |
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
 | `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
