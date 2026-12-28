@@ -35,11 +35,11 @@ export class GatewayAuthority {
   try{
    if(!retry){await this.#hooks.persist(envelope);this.#sequence=value.sequence;this.#pending={payload:candidate!.payload!,signature:candidate!.signature!};}
    // A name removed from a continuing venue may be disputed. Only a whole withdrawal gets a retry page.
-   const active=new Set(value.routes.map(route=>route.venueId));
-   for(const [name,prior] of this.#withdrawn)if(active.has(prior.venueId)&&!value.routes.some(r=>r.publicHostnames.includes(name)))this.#withdrawn.delete(name);
+   const active=new Map(value.routes.map(route=>[route.venueId,route.publicHostnames]));
+   for(const [name,prior] of this.#withdrawn)if(active.get(prior.venueId)?.includes(name)===false)this.#withdrawn.delete(name);
    if(this.#manifest)for(const {venueId,publicHostnames,chosenHostname} of this.#manifest.routes){
-    if(active.has(venueId))continue;
-    for(const name of publicHostnames)if(name===chosenHostname||name.startsWith('v-'+venueId+'.'))
+    const next=active.get(venueId);
+    for(const name of publicHostnames)if((!next||next.includes(name))&&(name===chosenHostname||name.startsWith('v-'+venueId+'.')))
      this.#withdrawn.set(name,{expiry:this.#manifest.expiresAt,venueId});
    }
    await this.#hooks.apply(value.routes.map(route=>({...route,publicHostnames:[...route.publicHostnames]})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;

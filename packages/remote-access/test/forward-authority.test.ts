@@ -109,3 +109,16 @@ test('a chosen name gets a retry only while the whole venue is withdrawn and its
  assert.deepEqual(authority.retryNames,[]);
  assert.throws(()=>signed({...v1,routes:[{...remaining,chosenHostname}]}),/invalid_manifest/);
 });
+
+test('a failed update before withdrawal keeps the last working retry names',async()=>{
+ let fail=false;
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{if(fail)throw Error('failed');},close:async()=>{}},()=>now);
+ const chosenHostname='sol.example.test',printed='v-'+route.venueId+'.example.test';
+ const routes=[{...route,chosenHostname,publicHostnames:[chosenHostname,printed]}];
+ await authority.accept(signed({...v1,routes}));
+ fail=true;
+ await assert.rejects(authority.accept(signed({...v1,sequence:2,routes})),/failed/);
+ fail=false;
+ await authority.accept(signed({...v1,sequence:3,routes:[]}));
+ assert.deepEqual(authority.retryNames,[chosenHostname,printed]);
+});

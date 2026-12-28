@@ -383,4 +383,9 @@ test('route worker signs the printed name alongside a custom domain and withdraw
  await db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[current.placement.publicHostname,current.venueId]);
  const restored=await publish(current.placement.publicHostname);
  assert.deepEqual(restored.publicHostnames,[current.placement.publicHostname]);
+ const choice='north'+current.placement.publicHostname.slice(current.placement.publicHostname.indexOf('.'));
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[current.venueId,choice]);
+ const claimed=await publish();
+ assert.equal(claimed.chosenHostname,choice);
+ assert.deepEqual(claimed.publicHostnames,[choice,current.placement.publicHostname]);
 });

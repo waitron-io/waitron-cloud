@@ -2621,12 +2621,16 @@ test('a disputed name loses access without erasing the Call button on the printe
  const route={venueId:'30000000-0000-4000-8000-000000000013',installationId:'40000000-0000-4000-8000-000000000013',
   publicHostnames:[chosen,printed],staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1};
  const gatewayEnv={...productionMenuEnabled,GATEWAY_CELL_ID:'10000000-0000-4000-8000-000000000001'};
- let venueBlocked=false;
- t.mock.method(globalThis,'fetch',async(url:string)=>new Response(null,{status:venueBlocked||url.endsWith('/'+chosen)?404:204}));
+ let venueBlocked=false,unavailable=false;
+ t.mock.method(globalThis,'fetch',async(url:string)=>new Response(null,{status:venueBlocked||url.endsWith('/'+chosen)?404:unavailable?503:204}));
  const {f,without}=await venueBox(t,{gatewayEnv,additionalRoutes:[route]});
  const headers=(host:string)=>({host,'x-waitron-sni':host});
  assert.equal((await f.send(orderLive,headers(printed))).status,200);
  assert.equal((await f.send(menuPath,headers(chosen))).status,404);
+ assert.match(await without('/_order/collect',headers(printed)),/tel:922123456/);
+ unavailable=true;
+ assert.equal((await f.send('/_order/collect',{...menuAccept,...headers(chosen)})).status,404);
+ unavailable=false;
  assert.match(await without('/_order/collect',headers(printed)),/tel:922123456/);
  venueBlocked=true;
  assert.equal((await f.send(menuPath,headers(chosen))).status,404);

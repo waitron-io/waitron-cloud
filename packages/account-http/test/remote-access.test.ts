@@ -475,13 +475,17 @@ test('public name checks and claims exclude ordinary tests, demos and revoked bo
  assert.equal((await request('claim-name',input)).status,403);
 });
 
-test('public names reserve service and gateway addresses and accept only one ASCII label',async()=>{
+test('public names accept only one ASCII label',async()=>{
  await customerNames();
- await db.pool.query("UPDATE remote_cells SET endpoint='edge42.cell.example.test:51820'");
  for(const label of ['a','7','a--b','z'.repeat(63)])
   assert.equal((await (await request('check-name',{label})).json()).available,true,label);
  for(const label of ['','-a','a-','a.b','a b','a_1','K','z'.repeat(64)])
   assert.equal((await request('check-name',{label})).status,400,label);
+});
+
+test('public names reserve service and gateway addresses',async()=>{
+ await customerNames();
+ await db.pool.query("UPDATE remote_cells SET endpoint='edge42.cell.example.test:51820'");
  for(const label of ['prep','mail','www','gateway','EDGE42','login','account','pay','help','security','autodiscover','v-sol','Staff-sol','xn--abc']){
   assert.equal((await (await request('check-name',{label})).json()).available,false,label);
   assert.deepEqual(await (await request('claim-name',{label})).json(),{error:'hostname_conflict'});
