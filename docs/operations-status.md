@@ -35,7 +35,7 @@ You can tune the bounded checks with these environment variables:
 | `CLOUD_OPERATIONS_PROBE_TIMEOUT_MS` | 2,000 ms | 1 to 30,000 | Deadline for each account API probe |
 | `CLOUD_OPERATIONS_QUEUE_WARNING_SECONDS` | 300 s | 1 to 86,400 | Age at which pending email is backlogged |
 | `CLOUD_OPERATIONS_EVIDENCE_STALE_SECONDS` | 300 s | 1 to 86,400 | Age at which monitor or gateway evidence is stale |
-| `CLOUD_OPERATIONS_SNAPSHOT_STALE_SECONDS` | 172,800 s | 1 to 31,536,000 | Age at which the latest verified snapshot is stale |
+| `CLOUD_OPERATIONS_SNAPSHOT_STALE_SECONDS` | 172,800 s daily or 691,200 s weekly | 1 to 31,536,000 | Set this to override both schedules for the storage count |
 | `CLOUD_OPERATIONS_RECONCILIATION_STALE_SECONDS` | 300 s | 1 to 86,400 | Age at which usage reconciliation is stale |
 
 An invalid setting, inaccessible database or incompatible schema stops the command with
@@ -78,7 +78,7 @@ Each component includes a stable `code` and bounded counts or timestamps:
 | `backups` | Due work and checks that have been parked. Clean-up is never parked: [the daily email](authenticated-captures.md#get-told-about-backup-problems) says when it is stuck |
 | `remoteConfiguration` | Enabled targets and due, running or failed reconciliation jobs |
 | `gateways` | Expected public and staff probes, including missing, stale and failed evidence |
-| `storage` | Latest snapshot evidence for installations using retained snapshots. A copy that [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check would under the current checker. If it does not count and it was the only one, the code is `snapshot_missing` |
+| `storage` | Latest snapshot evidence per installation using retained snapshots. A replacement counts as missing until its first upload, even if the venue has a verified backup from the previous box. See the [storage checks](../packages/operations/test/status.test.ts). A copy that [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check would under the current checker. If it does not count and it was the only one, the code is `snapshot_missing` |
 | `usage` | Whether every durable usage source has a current reconciliation receipt |
 
 An empty configured service is ready and uses `no_targets`, `no_jobs` or `empty` as

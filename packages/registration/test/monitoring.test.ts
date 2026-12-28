@@ -115,7 +115,10 @@ async function checkSnapshot(id:string,invalid=false){
 test('weekly backups warn once after eight days and recover on a checked replacement',async()=>{
  await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}' WHERE service='retained_snapshots'`);
  await monitor.schedule();await contact(0);
- const last=await snapshot('verified',191*3600);await checkSnapshot(last);
+ const last=await snapshot('verified',144*3600);await checkSnapshot(last);
+ await monitor.runOnce();assert.deepEqual(await kinds(),[]);assert.deepEqual(await alerts(),[]);
+ await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '191 hours' WHERE id=$1",[last]);
+ await checkSnapshot(last);await due();
  await monitor.runOnce();assert.deepEqual(await kinds(),[]);
  await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '193 hours' WHERE id=$1",[last]);
  await checkSnapshot(last);await due();await monitor.runOnce();await due();await monitor.runOnce();

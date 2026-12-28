@@ -66,7 +66,7 @@ The local monitor checks configured services for preparation venues and engineer
 - **Old snapshots:** no currently verified snapshot was captured in the last 48 hours.
   A newly monitored snapshot service with no verified copy gets 48 hours to produce one.
   For weekly backups both periods are eight days. See the [monitor tests](../packages/registration/test/monitoring.test.ts).
-  The portal still uses 48 hours. Leave weekly service off.
+  Leave weekly service off during the [local rehearsal](waitron-integration-contract.md#weekly-backups-a2330-local-only).
   Check the box's backups. A successful verification of an old archive
   does not make its captured data newer. A copy that
   [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check
@@ -91,9 +91,10 @@ monitoring as unknown and keeps the last incident evidence visible.
 
 On the restaurant page, you can still see an overdue backup warning when monitoring
 is off. If Cloud access is active, the page checks the date of the last verified backup.
-A date over 48 hours old triggers the warning. If no backup has passed verification,
-the warning appears when the newest file is over 48 hours old or the monitoring
-alert is still open. When the box is offline, remote access reads **Unknown**.
+Backups and Venue details warn after 48 hours on a daily schedule or eight days
+on a weekly schedule. Backups uses the verified file in the list when available.
+If no backup has passed verification, only Backups warns, once the newest file
+passes that age or while the monitoring alert is open. See the [portal checks](../apps/portal/test/backup-list-browser.test.ts). When the box is offline, remote access reads **Unknown**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 

@@ -7,7 +7,7 @@ import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
-import {monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
+import {backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen,continuousCopyCard} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -119,7 +119,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd><dt>${c.accessExpires}</dt><dd>${date(i.leaseExpiresAt)}</dd>
       ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
     ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
-      ${i.overview.verifiedSnapshotAt&&Date.parse(i.overview.verifiedSnapshotAt)<Date.now()-172800000?html`<p>${c.snapshotOld}</p>`:nothing}`:nothing}
+      ${backupOverdue(i.overview.verifiedSnapshotAt,i.overview.weekly)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
     ${monitoringScreen(app,i)}</div>`;
    case 'translation':return translationConsentScreen(app,i.venueId);
    case 'reports':return sentReportsScreen(app,i.venueId);

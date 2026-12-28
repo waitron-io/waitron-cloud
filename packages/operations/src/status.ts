@@ -43,7 +43,7 @@ async function probe(url:URL,path:string,status:string,timeoutMs:number,request:
 
 export async function operationsStatus(pool:Pool,options:OperationsStatusOptions):Promise<OperationsSnapshot>{
  const origin=controlOrigin(options.controlApiUrl),probeTimeout=integer(options.probeTimeoutMs,2000,30000),queueWarning=integer(options.queueWarningSeconds,300,86400);
- const evidenceStale=integer(options.evidenceStaleSeconds,300,86400),snapshotStale=integer(options.snapshotStaleSeconds,172800,31_536_000),reconciliationStale=integer(options.reconciliationStaleSeconds,300,86400);
+ const evidenceStale=integer(options.evidenceStaleSeconds,300,86400),snapshotStale=options.snapshotStaleSeconds===undefined?null:integer(options.snapshotStaleSeconds,172800,31_536_000),reconciliationStale=integer(options.reconciliationStaleSeconds,300,86400);
  const request=options.fetch??fetch;
  const [live,ready,monitor,email,backup,remote,gateway,storage,usage]=await Promise.all([
   probe(origin,'/api/health/live','live',probeTimeout,request),probe(origin,'/api/health/ready','ready',probeTimeout,request),
@@ -77,13 +77,15 @@ export async function operationsStatus(pool:Pool,options:OperationsStatusOptions
    LEFT JOIN remote_probe_observations r ON r.installation_id=i.id AND r.venue_id=v.id AND r.service=service.kind
     AND r.configuration_revision=i.configuration_revision AND r.hostname=h.hostname WHERE i.revoked_at IS NULL`,[evidenceStale]),
   pool.query(`SELECT count(*)::integer AS expected,
-   count(*) FILTER(WHERE latest.verification='verified' AND latest.captured_at>clock_timestamp()-$1*interval '1 second')::integer AS healthy,
+   count(*) FILTER(WHERE latest.verification='verified' AND latest.captured_at>cutoff)::integer AS healthy,
    count(*) FILTER(WHERE latest.verification='pending')::integer AS pending,
    count(*) FILTER(WHERE latest.verification='failed')::integer AS failed,
-   count(*) FILTER(WHERE latest.verification='verified' AND latest.captured_at<=clock_timestamp()-$1*interval '1 second')::integer AS stale,
+   count(*) FILTER(WHERE latest.verification='verified' AND latest.captured_at<=cutoff)::integer AS stale,
    count(*) FILTER(WHERE latest.id IS NULL)::integer AS missing,
    min(latest.captured_at) FILTER(WHERE latest.verification='verified') AS oldest
    FROM installations i JOIN installation_services s ON s.installation_id=i.id AND s.service='retained_snapshots' AND s.state<>'unconfigured'
+   CROSS JOIN LATERAL (SELECT statement_timestamp()-COALESCE($1::integer,
+    CASE WHEN s.configuration->>'schedule'='weekly' THEN 691200 ELSE 172800 END)*interval '1 second' AS cutoff) age
    LEFT JOIN LATERAL(SELECT p.id,CASE WHEN p.ordered_at IS NOT NULL THEN 'verified' ELSE COALESCE(q.current_verification,'pending') END AS verification,p.captured_at FROM backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.installation_id=i.id AND p.kind='snapshot'
     -- A copy its owner deleted still counts, but only while its passed check counts under today's checker.
     AND (NOT p.deleting AND p.deleted_at IS NULL OR p.ordered_at IS NOT NULL AND p.verification='verified' AND EXISTS(SELECT 1 FROM backup_verification_attempts a

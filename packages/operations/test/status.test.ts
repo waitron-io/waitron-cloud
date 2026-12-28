@@ -145,11 +145,40 @@ test('rejected health responses close unfinished response streams',async()=>{
  }
 });
 
-test('legacy_rows_never_drive_default_or_healthy: operations storage requires current evidence',async()=>{
+async function storedSnapshot(){
  const target=await configuredVenue(),point=randomUUID();
  await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'sealed')",[target.venue]);
  await db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[point,target.venue,target.installation]);
  await db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification) VALUES($1,$2,$3,1,'snapshot',$1::uuid::text,$4,10,clock_timestamp(),'daily',$5,'{\"core\":1}','verified')",[point,target.venue,target.installation,'a'.repeat(64),randomUUID()]);
+ return point;
+}
+
+test('storage follows each installation’s schedule unless explicitly overridden',async()=>{
+ const point=await storedSnapshot(),{admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ const server=await healthy();try{
+  const counts=async(snapshotStaleSeconds?:number)=>{
+   const {healthy,stale}=(await operationsStatus(db.pool,{controlApiUrl:server.url,snapshotStaleSeconds})).components.storage;
+   return [healthy,stale];
+  };
+  const age=async(hours:number)=>{
+   await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-$2*interval '1 hour' WHERE id=$1",[point,hours]);
+   await admitPointFixture(db.pool,point);
+  };
+  await db.pool.query(`UPDATE installation_services SET configuration='{"schedule":"weekly"}' WHERE service='retained_snapshots'`);
+  await age(144);
+  assert.deepEqual(await counts(),[1,0]);
+  assert.deepEqual(await counts(172800),[0,1]);
+  await age(193);
+  assert.deepEqual(await counts(),[0,1]);
+  assert.deepEqual(await counts(864000),[1,0]);
+  await age(144);
+  await db.pool.query("UPDATE installation_services SET configuration='{}' WHERE service='retained_snapshots'");
+  assert.deepEqual(await counts(),[0,1]);
+ }finally{await server.close();}
+});
+
+test('legacy_rows_never_drive_default_or_healthy: operations storage requires current evidence',async()=>{
+ const point=await storedSnapshot();
  const server=await healthy();try{
   let storage=(await operationsStatus(db.pool,{controlApiUrl:server.url})).components.storage;
   assert.equal(storage.healthy,0);assert.equal(storage.pending,1);assert.equal(storage.code,'verification_pending');
