@@ -4004,7 +4004,8 @@ interface BillView {
   owed: string;                     // total - paid - waiting; see "Paying"
   split: SplitView | null;          // see "Paying"
   tips: { percents: number[] } | null;   // null: the venue takes no tips
-  printed: boolean;                 // staff have printed the bill for payment; see "Paying"
+  printed: boolean;                 // staff have asked for the bill's receipt to be printed for payment, and it has printed,
+                                    // is waiting to, or will be tried again; no proof that paper came out; see "Paying"
   payPrinted?: true;                // a phone can pay that printed bill; left out: it cannot
   tillOnly?: true;                  // paid only at the till, as when staff opened it again: the page offers
                                     // neither Pay nor "Ask for the bill"; left out otherwise
@@ -4408,7 +4409,8 @@ interface PayBody {
       | { kind: "amount" };
     toBill: string;                                // what comes off the bill
     tip: string;                                   // on top; "0.00" for none
-    receipt: { kind: "none" }                      // only for a share or an amount that leaves something owed, or a printed bill
+    receipt: { kind: "none" }                      // only for a share or an amount that leaves something owed, or for
+                                                   // `everything` on a printed bill, which takes nothing else
            | { kind: "email"; email: string; language: string };
   };
 }
@@ -4427,7 +4429,7 @@ interface PaymentView {
 **Paying by phone at a table is the restaurant's choice** (owner, 24 December 2026; A2359, Waitron
 [#7255](https://github.com/clintongormley/waitron/pull/7255), not released). `phonePayment` is true only while the
 restaurant has it switched on, its online card payments are set up and the box can send email. When it is false the page shows **Ask for the
-bill** in place of **Pay**, and the bill, its total and **Call waiter** stay. After the switch-off a new payment is `409 payment.not_offered`. A
+bill** in place of **Pay**, except on a printed bill or one with `tillOnly`, and the bill, its total and **Call waiter** stay. After the switch-off a new payment is `409 payment.not_offered`. A
 payment already started can finish, and its repeat, state and `stop` still work. The address in the table's code stays the same. Collection orders do not change.
 
 **A receipt for a payment at a table goes by email, never printed from the phone** (owner, 24 December 2026; A2277, not released). `everything`, chosen `dishes`
@@ -4515,7 +4517,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed on a bill that is not printed |
 | `payment.not_offered` | The venue has no online payment account, or the restaurant does not take payment by phone at the table |
 | `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
-| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have printed it for payment or opened it again, except as [below](#paying) |
+| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, staff have opened it again, or staff have printed it for payment, except as [below](#paying) |
 | `bill.payment_in_progress` | At a table, chosen dishes: a card payment staff started is waiting |
 | `order.payment_in_flight` `{billId}` | The same, for the other kinds |
 | `bill.refund_in_progress` `{billId}` | At a table: a refund is waiting on the bill |
@@ -4533,7 +4535,9 @@ body of the wrong shape, which includes a `quantity` with more than three decima
 [#7362](https://github.com/clintongormley/waitron/pull/7362), not released), but only `everything`, with a tip if the guest likes and, unlike other
 payments of all that is owed, with `receipt` `none`: the printed receipt is enough, and the box sends no email and prints no second copy.
 Anything else on that bill is `409 bill.closed`. So is every payment for a printed bill in an area that pays before sending, for a bill whose
-receipt was issued but never printed or failed to print for good, and for a bill staff have opened again, even once it is printed again. When a
+receipt was never sent to a printer or failed to print for good, and for a bill staff have opened again, even once it is printed again.
+A receipt still waiting to print, or about to be tried again, counts as printed. While a bill's receipt has not gone to a printer or has
+failed for good, or while the bill is open again, `printed` is false and `tillOnly` is true. When a
 bill is `printed` and has no `payPrinted`, or has it while `phonePayment` is false, the page offers no **Pay** and says "The bill has been printed." It reads the
 bill again after a `409 bill.closed`.
 
