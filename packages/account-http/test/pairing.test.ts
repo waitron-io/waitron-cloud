@@ -742,9 +742,9 @@ function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, poo
   const code = '78432165';
   const target = createAccountApp({pool, outbox: db.outbox, config: settings(), leaseIssuer: issuer, preparationGoLive: true, captures,
     tunnelProvision: cells && {mode: 'customer', cells}});
-  function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}) {
+  function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}, business: string[] = []) {
     const b = {...binding, ...changed};
-    const args = action === 'start' ? [code, 'Name from the new box'] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
+    const args = action === 'start' ? [code, 'Name from the new box', ...business] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
     const bytes = Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1', origin, action, requestId, publicKey,
       'production', Date.now(), b.venueId, b.sourceInstallationId, b.nodeId, b.tunnelPublicKey, args]));
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
@@ -1351,14 +1351,52 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
   }finally{await locker.query('ROLLBACK');locker.release();}
 });
 
-function sourceStart(box: ReturnType<typeof goLive>, source: Awaited<ReturnType<typeof preparationInstallation>>, target = box.target) {
-  const proof = box.proof('start');
+function sourceStart(box: ReturnType<typeof goLive>, source: Awaited<ReturnType<typeof preparationInstallation>>, target = box.target,
+  taxNumber = 'B12345678', organisation = owner.organisationId) {
+  const proof = box.proof('start', {}, [organisation, owner.legalBusinessId, 'ES', taxNumber, 'Live SL']);
   const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
   return request('/api/pairing/start', {...proof, sourceSignature}, {}, target);
 }
 
+for (const existing of [true,false]) test('source-signed business switch '+(existing?'matches':'creates')+' within the organisation', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  const sibling = await preparationInstallation();
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B11111111' WHERE id=$1",[owner.legalBusinessId]);
+  const elsewhere = randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Separate')",[elsewhere]);
+  await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
+    VALUES($1,$2,'Separate SL','ES','B12345678')`,[randomUUID(),elsewhere]);
+  const match = existing ? await otherBusiness() : null;
+  if (match) await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[match]);
+  await answers(await sourceStart(box,source,box.target,'B12345678',randomUUID()),400,'binding_conflict');
+  assert.equal((await sourceStart(box,source)).status,200);
+  await answers(await sourceStart(box,source,box.target,'B99999999'),400,'binding_conflict');
+  const complete = await box.call('complete');
+  assert.equal(complete.status,200,await complete.clone().text());
+  const result = await complete.json();
+  const id = result.registration.legalBusinessId;
+  assert.notEqual(id,owner.legalBusinessId);
+  if (match) assert.equal(id,match);
+  assert.equal(result.legalBusinessId,id);
+  assert.deepEqual(await (await box.call('complete')).json(),result);
+  assert.deepEqual(await (await box.call('status')).json(),result);
+  assert.deepEqual((await db.pool.query(`SELECT v.id,b.tax_number,b.name FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id
+    WHERE v.organisation_id=$1 ORDER BY v.environment`,[owner.organisationId])).rows,[
+    {id:source.venueId,tax_number:existing?'b-12345678':'B12345678',name:existing?'Second SL':'Live SL'},
+    {id:sibling.venueId,tax_number:'B11111111',name:'Café Sol SL'}]);
+});
+
+test('source-signed business switch refuses a changed practice binding', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  assert.equal((await sourceStart(box,source)).status,200);
+  await db.pool.query('UPDATE venues SET legal_business_id=$2 WHERE id=$1',[source.venueId,await otherBusiness()]);
+  await answers(await box.call('status'),400,'pairing_unavailable');
+  await answers(await box.call('complete'),400,'binding_conflict');
+});
+
 test('source-signed go-live keeps the business without a browser and recovers a lost reply', async () => {
   const source = await preparationInstallation(), box = goLive(source);
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B12345678' WHERE id=$1",[owner.legalBusinessId]);
   const started = await sourceStart(box, source);
   assert.equal(started.status, 200, await started.clone().text());
   const pending = await started.json();
@@ -1390,9 +1428,10 @@ test('source-signed go-live refuses the practice signing key before stopping', a
 
 test('source-signed go-live checks both signatures and the active practice installation', async () => {
   const source = await preparationInstallation(), box = goLive(source);
-  const proof = box.proof('start');
+  const details = [owner.organisationId, owner.legalBusinessId, 'ES', 'B12345678', 'Live SL'];
+  const proof = box.proof('start', {}, details);
   const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
-  const changed = box.proof('start', {tunnelPublicKey: randomBytes(32).toString('base64')});
+  const changed = box.proof('start', {tunnelPublicKey: randomBytes(32).toString('base64')}, details);
   assert.equal((await request('/api/pairing/start', {...changed, sourceSignature}, {}, box.target)).status, 401);
   assert.equal((await sourceStart(box, source, app)).status, 401);
   assert.equal((await sourceStart(box, source)).status, 200);

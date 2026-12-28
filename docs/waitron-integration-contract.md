@@ -622,19 +622,30 @@ menu names, tunnel key and menu block stay in place. A different gateway, source
 installation or tunnel key returns `409`. An unfinished gateway move returns
 `503`. The preparation installation stays current on refusal.
 
-Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
+For browser approval send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
 go-live. Without a second signature, the owner sees the saved venue name and
 approves its organisation and legal business through the account pairing routes.
 
-For a connected switch, include `sourceSignature` on `start` only. The current
+For a connected switch, send `[code, venueName, organisationId, legalBusinessId,
+countryCode, taxNumber, legalName]` at `start`. Use the practice registration’s
+two IDs and the box’s Live business details. Use the same practice IDs on every
+`complete`, even when retrying a lost reply. Send `[]` for `status`.
+
+Include `sourceSignature` on connected `start` only. The current
 Preparation installation signs the same decoded payload bytes with its Cloud
-Ed25519 key. Encode both signatures as unpadded base64url. Cloud takes the
-organisation and legal business from that installation's venue. An active owner
+Ed25519 key. Encode both signatures as unpadded base64url. Cloud checks both IDs
+against that installation’s venue. A mismatch returns `400 binding_conflict`.
+Cloud matches the country and tax number only within that organisation, ignoring
+spaces, hyphens and letter case in the number. At completion Cloud checks again
+and creates a business if none matches. Save the returned registration, whose
+business ID can differ from the practice ID. An active owner
 with access to that organisation is required at start and completion. Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding
-backup settings or existing tunnel key at start. A signing key already registered
+backup settings or existing tunnel key at start. Even without a saved route,
+a key held by another venue or recorded in this venue’s tunnel history returns
+`409 placement_conflict`. A signing key already registered
 to an installation returns `400 binding_conflict`. Completion checks again.
 Cloud records the approving practice installation in `pairing.local_approved`.
 

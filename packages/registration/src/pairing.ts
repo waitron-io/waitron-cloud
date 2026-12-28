@@ -1,16 +1,16 @@
-import {createPublicKey,verify} from 'node:crypto';
+import {createPublicKey,randomUUID,verify} from 'node:crypto';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 import {PairingCodes,pairingCodeKeysFromEnv,type PairingCodeKeys} from './pairing-codes.ts';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession,IdentityError} from '@waitron-cloud/identity';
 import {insertVenueInstallation,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
 import {transaction} from './transaction.ts';
-import {isPairingUuid,PairingError,type GoLiveBinding,type PairingAttempt} from './pairing-proof.ts';
+import {isPairingUuid,PairingError,type GoLiveBinding,type LiveBusiness,type PairingAttempt} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
 import {lockPaidMailPause} from './paid-mail-pause.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
-import {ordinaryOrganisationSql} from './account-businesses.ts';
+import {matchingTaxBusinesses,ordinaryOrganisationSql} from './account-businesses.ts';
 export class OtherBusinessError extends PairingError {
   readonly reason='venue_in_other_business';
   constructor(){super('permission_denied');}
@@ -54,10 +54,11 @@ async function available(client:PoolClient,row:Row,checkInstallation=true) {
 }
 async function view(client:PoolClient,row:Row):Promise<PairingView> {
   const result:PairingView={requestId:row.id,venueId:row.requested_venue_id??'',environment:row.environment,expiresAt:row.expires_at.toISOString(),state:row.result?'complete':row.organisation_id?'awaiting_local':'awaiting_cloud'};
-  if(row.organisation_id&&row.legal_business_id) {
-    const names=(await client.query('SELECT o.name AS organisation, b.name AS business FROM organisations o JOIN legal_businesses b ON b.organisation_id=o.id WHERE o.id=$1 AND b.id=$2',[row.organisation_id,row.legal_business_id])).rows[0];
+  const businessId=row.result?.legalBusinessId??row.legal_business_id;
+  if(row.organisation_id&&businessId) {
+    const names=(await client.query('SELECT o.name AS organisation, b.name AS business FROM organisations o JOIN legal_businesses b ON b.organisation_id=o.id WHERE o.id=$1 AND b.id=$2',[row.organisation_id,businessId])).rows[0];
     if(typeof names?.organisation!=='string'||!names.organisation.trim()||typeof names?.business!=='string'||!names.business.trim())throw new PairingError('pairing_unavailable');
-    result.organisationId=row.organisation_id;result.legalBusinessId=row.legal_business_id;
+    result.organisationId=row.organisation_id;result.legalBusinessId=businessId;
     result.organisationName=names.organisation;result.legalBusinessName=names.business;
   }
   if(row.result)result.registration=row.result;return result;
@@ -177,9 +178,15 @@ async function activeOwner(client:PoolClient,venueId:string,accountId:string|nul
     JOIN venues v ON v.organisation_id=o.id
     WHERE ($1::uuid IS NULL OR a.id=$1) AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
       AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
-    FOR SHARE OF a,m,o`, [accountId, venueId])).rows[0];
+    FOR SHARE OF a,m FOR UPDATE OF o`, [accountId, venueId])).rows[0];
   if (!owner) throw new PairingError('permission_denied');
   return owner;
+}
+
+async function liveMatch(client:PoolClient,b:LiveBusiness) {
+  const matches=await matchingTaxBusinesses(client,[b.organisationId],b.country,b.taxNumber);
+  if(matches.length>1)throw new PairingError('binding_conflict');
+  return matches[0]?.id;
 }
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */
@@ -192,7 +199,7 @@ export async function switchPreparationVenue(client: PoolClient, input: {
   return switchVenue(client,input,reclaimBackup);
 }
 async function switchVenue(client:PoolClient,input:{
-  venueId:string;sourceInstallationId:string;publicKey:string;
+  venueId:string;sourceInstallationId:string;publicKey:string;business?:LiveBusiness;
 } & ({accountId:string}|{organisationId:string}),reclaimBackup:ReclaimBackup):Promise<Registration>{
   const {venueId, sourceInstallationId, publicKey} = input;
   const owner = await activeOwner(client,venueId,"accountId" in input ? input.accountId : null);
@@ -211,13 +218,21 @@ async function switchVenue(client:PoolClient,input:{
   const {rows: [location]} = await client.query<{endpoint: string; bucket: string; region: string}>(
     'SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE', [venueId]);
 
+  const b=input.business;
+  if(b){
+    if(b.organisationId!==owner.organisation_id||b.legalBusinessId!==venue.legal_business_id)throw new PairingError('binding_conflict');
+    const match=await liveMatch(client,b);
+    venue.legal_business_id=match??randomUUID();
+    if(!match)await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,$3,$4,$5)',
+      [venue.legal_business_id,b.organisationId,b.name,b.country,b.taxNumber]);
+  }
   const installation = await insertVenueInstallation(client, venueId, publicKey, sourceInstallationId);
   await client.query("UPDATE backup_recoveries SET status='closed' WHERE venue_id=$1 AND status<>'closed'", [venueId]);
   // Preparation archives stop being eligible for recovery and verification at the switch.
   await client.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=statement_timestamp()+interval '720 hours' WHERE venue_id=$1 AND deleted_at IS NULL AND (NOT deleting OR (weekly AND ordered_at IS NULL AND keep_until IS NULL))", [venueId]);
   await lockPaidMailPause(client, venueId);
   await client.query('DELETE FROM paid_mail_pauses WHERE venue_id=$1', [venueId]);
-  await client.query("UPDATE venues SET environment='production',venue_kind=NULL,went_live_at=clock_timestamp() WHERE id=$1", [venueId]);
+  await client.query("UPDATE venues SET environment='production',venue_kind=NULL,legal_business_id=$2,went_live_at=clock_timestamp() WHERE id=$1", [venueId,venue.legal_business_id]);
   if (location) {
     await reclaimBackup(client, installation.id, location);
     // Practice settings do not opt the Live restaurant into weekly backups.
@@ -246,7 +261,12 @@ export class PairingStore {
       const row=await lock(client,c.requestId);machineBinding(row,c);
       if(!this.#codes.matches(row,row.code_hash,c.code))throw new PairingError('binding_conflict');
       await available(client,row);
-      if(proof){
+      const business=c.goLive?.business;
+      const saved=row.go_live?.business;
+      if(!!proof!==!!business || business?.organisationId!==saved?.organisationId || business?.legalBusinessId!==saved?.legalBusinessId ||
+        business?.country!==saved?.country || business?.taxNumber!==saved?.taxNumber || business?.name!==saved?.name)
+        throw new PairingError('binding_conflict');
+      if(proof&&business){
         if(!row.go_live||!this.#goLive||row.cloud_account_id)throw new PairingError('binding_conflict');
         if(!row.result){
           // Lock requests before the venue, as completion does. A refused start rolls this back.
@@ -258,6 +278,9 @@ export class PairingStore {
           const source=await practiceSource(client,row);
           if(source.organisation_id!==owner.organisation_id)throw new PairingError('binding_conflict');
           verifySource(proof,source.public_key);
+          if(business.organisationId!==source.organisation_id||business.legalBusinessId!==source.legal_business_id)
+            throw new PairingError('binding_conflict');
+          await liveMatch(client,business);
           await requireFreshSigningKey(client,c.publicKey);
           if((await client.query(
             'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)this.#goLive.requireBackups();
@@ -386,8 +409,8 @@ export class PairingStore {
         if(row.result){await available(client,row);return view(client,row);}
         const registered=await switchVenue(client,{
           ...row.cloud_account_id?{accountId:row.cloud_account_id}:{organisationId:c.organisationId},venueId:c.venueId,
-          sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#goLive.reclaimBackup);
-        if(registered.organisationId!==row.organisation_id||registered.legalBusinessId!==row.legal_business_id)
+          business:row.go_live.business,sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#goLive.reclaimBackup);
+        if(registered.organisationId!==row.organisation_id||(!row.go_live.business&&registered.legalBusinessId!==row.legal_business_id))
           throw new PairingError('binding_conflict');
         await this.#goLive.movePlacement(client,{
           venueId:registered.venueId,sourceInstallationId:row.go_live.sourceInstallationId,
