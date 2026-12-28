@@ -404,7 +404,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the identity check 
   await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'actionProofCode'); assert.equal(await focused(), 'actionProofCode', 'the keyboard goes back to the box');
   await field.locator('input').fill('654321'); await wrong.waitFor({state: 'detached'});
   await field.locator('input').press('Enter');
-  await panel.locator('.form-message').filter({hasText: c.actionProofUnavailable}).waitFor();
+  await panel.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
   assert.equal(await wrong.count(), 0, 'no answer is not a refusal');
   await page.close();
 });

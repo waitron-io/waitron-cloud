@@ -13,7 +13,7 @@ export class AccountActionProofController{
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
   fence(){this.#generation++;this.#reading=undefined;this.status=undefined;this.challengeToken=undefined;this.code='';this.pending=false;this.loaded=false;this.error=this.notice=undefined;this.refused=false;}
   account(account:string|undefined){if(account===this.#account)return;this.#account=account;this.fence();}
-  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':r.status===401?'pairSession':'actionProofUnavailable';if(r.status===401)this.#checkSession();}
+  #failure(r:Extract<ApiResult<unknown>,{ok:false}>){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+r.retryAfterMs);this.refused=r.code==='proof_required';this.error=r.status===429?'limited':r.status===401?'pairSession':this.refused?'actionProofUnavailable':'requestFailed';if(r.status===401)this.#checkSession();}
   async load(){
     if(!this.#account||this.pending||this.waiting)return;
     const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.#changed();
@@ -49,7 +49,7 @@ export class AccountActionProofController{
     this.challengeToken = undefined; this.refused = false;
     await this.load();
     if (generation !== this.#generation) return false;
-    if (!this.status?.freshUntil) this.error = 'actionProofUnavailable';
+    if (!this.status?.freshUntil) this.error ??= 'requestFailed';
     this.#changed();
     return !!this.status?.freshUntil;
   }

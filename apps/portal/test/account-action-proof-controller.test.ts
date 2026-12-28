@@ -65,3 +65,8 @@ test('an answer that the session has ended has the session checked, another refu
  for(const [ask,wanted] of [[()=>c.load(),0],[()=>c.load(),0],[()=>c.load(),1],[()=>c.email(),2],[()=>{c.code='123456';return c.verify('app');},3]] as const){await ask();assert.equal(checks,wanted);}
  assert.equal(c.error,'pairSession');
 });
+test('a code lost to a fault, then a reading that finds the session over, says that the session has ended',async()=>{
+ assert.ok(module);const replies:[number,string][]=[[503,'temporarily_unavailable'],[401,'session_expired']];
+ const c=new module.AccountActionProofController(()=>{},async()=>{const [status,code]=replies.shift()!;return {ok:false,status,code,retryAfterMs:0};});c.account('owner');c.code='123456';
+ assert.equal(await c.verify('app'),false);assert.equal(c.error,'pairSession');assert.equal(replies.length,0);
+});

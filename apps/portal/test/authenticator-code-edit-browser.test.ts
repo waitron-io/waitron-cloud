@@ -114,7 +114,7 @@ for (const locale of ['en', 'es'] as const) for (const status of [0, 400, 403, 4
   try {
    await enter('123456');
    await submit.click();
-   const message = uncertain ? c.actionProofUnavailable : status === 400 ? (flow === 'login' ? c.factorUnavailable : c.factorCheckSettings) : status === 403 ? c.credentials : c.limited;
+   const message = uncertain ? c.requestFailed : status === 400 ? (flow === 'login' ? c.factorUnavailable : c.factorCheckSettings) : status === 403 ? c.credentials : c.limited;
    await feedback.getByText(message, {exact: true}).waitFor();
    await input.fill('654321');
    assert.equal(await feedback.getByText(message, {exact: true}).count(), 1);
