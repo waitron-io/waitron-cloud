@@ -171,7 +171,7 @@ async function requireFreshSigningKey(client:PoolClient,publicKey:string) {
 }
 
 async function activeOwner(client:PoolClient,venueId:string,accountId:string|null) {
-  const owner = (await client.query<{organisation_id: string}>(`
+  const readOwner = async () => (await client.query<{organisation_id: string}>(`
     SELECT v.organisation_id FROM cloud_accounts a
     JOIN organisation_memberships m ON m.account_id=a.id
     JOIN organisations o ON o.id=m.organisation_id
@@ -179,13 +179,19 @@ async function activeOwner(client:PoolClient,venueId:string,accountId:string|nul
     WHERE ($1::uuid IS NULL OR a.id=$1) AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
       AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
     FOR SHARE OF a,m FOR UPDATE OF o`, [accountId, venueId])).rows[0];
+  // A transfer can replace the membership while the first query waits on the old account.
+  const owner = await readOwner() ?? (accountId === null ? await readOwner() : undefined);
   if (!owner) throw new PairingError('permission_denied');
   return owner;
 }
 
-async function liveMatch(client:PoolClient,b:LiveBusiness) {
+async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string) {
   const matches=await matchingTaxBusinesses(client,[b.organisationId],b.country,b.taxNumber);
-  if(matches.length>1)throw new PairingError('binding_conflict');
+  if(matches.length>1)throw new RegistrationError('business_match_ambiguous');
+  if(matches[0]?.id!==b.legalBusinessId && (await client.query(`
+    SELECT 1 FROM billing_venues WHERE venue_id=$1
+    UNION ALL SELECT 1 FROM billing_service_authority WHERE venue_id=$1`,[venueId])).rowCount)
+    throw new RegistrationError('billing_business_change');
   return matches[0]?.id;
 }
 
@@ -221,7 +227,7 @@ async function switchVenue(client:PoolClient,input:{
   const b=input.business;
   if(b){
     if(b.organisationId!==owner.organisation_id||b.legalBusinessId!==venue.legal_business_id)throw new PairingError('binding_conflict');
-    const match=await liveMatch(client,b);
+    const match=await liveMatch(client,b,venueId);
     venue.legal_business_id=match??randomUUID();
     if(!match)await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,$3,$4,$5)',
       [venue.legal_business_id,b.organisationId,b.name,b.country,b.taxNumber]);
@@ -280,7 +286,7 @@ export class PairingStore {
           verifySource(proof,source.public_key);
           if(business.organisationId!==source.organisation_id||business.legalBusinessId!==source.legal_business_id)
             throw new PairingError('binding_conflict');
-          await liveMatch(client,business);
+          await liveMatch(client,business,c.venueId);
           await requireFreshSigningKey(client,c.publicKey);
           if((await client.query(
             'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)this.#goLive.requireBackups();

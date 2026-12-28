@@ -391,6 +391,8 @@ implementation or production evidence.
   Cloud accepts a switch signed by the practice and Live installations in the local pairing tests
   (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
   Keep it off pending the Waitron client and the paired run.
+  A practice venue with a billing plan row or service authority cannot switch
+  businesses at Go live (`billing_business_change`).
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   a real snapshot upload and restore across go-live, the menu switch and a public guest check, and

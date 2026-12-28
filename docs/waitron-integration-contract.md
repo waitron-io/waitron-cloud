@@ -637,14 +637,19 @@ Preparation installation signs the same decoded payload bytes with its Cloud
 Ed25519 key. Encode both signatures as unpadded base64url. Cloud checks both IDs
 against that installation’s venue. A mismatch returns `400 binding_conflict`.
 Cloud matches the country and tax number only within that organisation, ignoring
-spaces, hyphens and letter case in the number. At completion Cloud checks again
+spaces, hyphens and letter case in the number. Control characters in the
+business name or tax number return `401 invalid_proof`. Multiple matches return
+`409 business_match_ambiguous`. If switching businesses would move a venue with a
+billing plan row or service authority, Cloud returns `400 billing_business_change`.
+These checks run at `start`, before practice stops. Email allowances and traffic
+history remain with the practice business. At completion Cloud checks again
 and creates a business if none matches. Save the returned registration, whose
 business ID can differ from the practice ID. An active owner
 with access to that organisation is required at start and completion. Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding
 backup settings or existing tunnel key at start. Even without a saved route,
-a key held by another venue or recorded in this venue’s tunnel history returns
+a key held by another venue or retired by this venue returns
 `409 placement_conflict`. A signing key already registered
 to an installation returns `400 binding_conflict`. Completion checks again.
 Cloud records the approving practice installation in `pairing.local_approved`.

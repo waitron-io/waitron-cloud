@@ -49,7 +49,7 @@ export interface ServiceState {
 }
 export type RegistrationErrorCode = 'invalid_input' | 'binding_conflict' | 'request_not_found'
   | 'request_expired' | 'approval_required' | 'approval_conflict' | 'permission_denied'
-  | 'business_not_found' | 'business_match_ambiguous' | 'registration_conflict' | 'installation_unavailable';
+  | 'billing_business_change' | 'business_not_found' | 'business_match_ambiguous' | 'registration_conflict' | 'installation_unavailable';
 export class RegistrationError extends Error {
   readonly code: RegistrationErrorCode;
   constructor(code: RegistrationErrorCode) {

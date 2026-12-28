@@ -37,12 +37,12 @@ async function claimPlacementPeer(client:PoolClient,key:string){
  if((await client.query("SELECT 1 FROM remote_cell_moves WHERE target_peer_public_key=$1 AND state IN ('staged','ready') LIMIT 1",[key])).rowCount)
   fail('placement_conflict');
 }
-async function rejectRetiredPeer(client:PoolClient,venueId:string,key:string){
+async function rejectRetiredPeer(client:PoolClient,venueId:string,key:string,currentId?:string){
  // Retired boxes keep their private tunnel keys; recorded keys must not regain a route.
  const used=await client.query(`SELECT 1 FROM installation_services s JOIN installations i ON i.id=s.installation_id
-  WHERE i.venue_id=$1 AND s.service='remote_access' AND s.configuration->>'peerPublicKey'=$2
+  WHERE i.venue_id=$1 AND i.id IS DISTINCT FROM $3::uuid AND s.service='remote_access' AND s.configuration->>'peerPublicKey'=$2
   UNION ALL SELECT 1 FROM installation_replacements WHERE venue_id=$1 AND $2 IN (peer_public_key,old_peer_public_key)
-  UNION ALL SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND $2 IN (source_peer_public_key,target_peer_public_key) LIMIT 1`,[venueId,key]);
+  UNION ALL SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND $2 IN (source_peer_public_key,target_peer_public_key) LIMIT 1`,[venueId,key,currentId]);
  if(used.rowCount)fail('placement_conflict');
 }
 async function isRetiredPredecessor(client:PoolClient,venueId:string,currentId:string,priorId:string){
@@ -164,7 +164,7 @@ export class RemoteAccessStore {
    await claimPlacementPeer(client,peerPublicKey);
    if((await client.query('SELECT 1 FROM remote_placements WHERE peer_public_key=$1',[peerPublicKey])).rowCount)
     fail('placement_conflict');
-   await rejectRetiredPeer(client,venueId,peerPublicKey);
+   await rejectRetiredPeer(client,venueId,peerPublicKey,sourceInstallationId);
    return;
   }
   if(!cells||prior.cell_id!==cells.cellId||prior.installation_id!==sourceInstallationId||prior.peer_public_key!==peerPublicKey)
