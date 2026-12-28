@@ -92,7 +92,8 @@ longer has the earlier build in its cache, a new build can have a different imag
 command then asks again.
 
 **Choose the moment.** After a switch every copy is checked again, one at a time, and none is
-offered until it has passed. A restaurant that needs a copy from Cloud meanwhile finds none. A
+offered for a restore from Cloud until it has passed. Meanwhile the owner can still download a copy
+from the venue's page, whatever its check result, and restore that file. A
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
 
