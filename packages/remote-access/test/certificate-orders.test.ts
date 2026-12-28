@@ -34,14 +34,14 @@ async function fixture(t:TestContext){
  return {pool:f.db.pool,venue,id,select,chain,issue};
 }
 
-test('claims leave time for certificates and two Route 53 name writes',async t=>{
+test('claims leave time for certificates and three Route 53 name writes',async t=>{
  const f=await fixture(t);
  let leaseSeconds:number|undefined;
  const worker=new RemoteConfigurationReconciler(f.pool,{execute:async job=>{
   const row=(await f.pool.query("SELECT round(extract(epoch FROM lease_until-updated_at))::integer AS seconds FROM remote_configuration_jobs WHERE claim_id=$1",[job.claimId])).rows[0];
   leaseSeconds=row.seconds;
  }});
- for(const [kind,seconds] of [['route',120],['name',180],['certificate_staff',300],['certificate_public',300]] as const){
+ for(const [kind,seconds] of [['route',120],['name',255],['certificate_staff',300],['certificate_public',300]] as const){
   await f.select(worker,kind);assert.equal(await worker.runOnce(),true);
   assert.equal(leaseSeconds,seconds,kind);
  }

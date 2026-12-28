@@ -30,9 +30,9 @@ function store(kind:'staff'|'public'){
  const client=Object.assign(new EventEmitter(),{
   async query(sql:string,values?:unknown[]){
    if(['BEGIN','COMMIT','ROLLBACK'].includes(sql))return {rows:[],rowCount:0};
-   assert.ok(sql.startsWith('SELECT p.venue_id,h.assigned_hostname,i.revoked_at FROM remote_placements'));
+   assert.ok(sql.startsWith('SELECT p.venue_id,h.assigned_hostname,i.revoked_at,')&&sql.includes(' AS fallback FROM remote_placements'));
    assert.deepEqual(values,[installationId,kind]);
-   return {rows:[{venue_id:venueId,assigned_hostname:kind==='staff'?assigned:`v-${venueId}.example.test`,revoked_at:null}],rowCount:1};
+   return {rows:[{venue_id:venueId,assigned_hostname:kind==='staff'?assigned:`v-${venueId}.example.test`,revoked_at:null,fallback:null}],rowCount:1};
   },
   release(){},
  });
