@@ -101,7 +101,7 @@ export class BackupController {
  #deleted(asked:BackupDeletion):'deleted'{
   this.#turn++;
   if(this.page)this.page={...this.page,points:this.page.points.map(p=>asked.ids.includes(p.id)?{...p,deleting:true}:p)};
-  if(this.deletion===asked)this.stopSelecting();else this.#dropTicks();
+  if(this.deletion===asked){this.stopSelecting();this.showAll=true;}else this.#dropTicks();
   this.#changed();
   void this.reread();this.#watchDeletion(4);
   return 'deleted';

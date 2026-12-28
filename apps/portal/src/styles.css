@@ -128,7 +128,7 @@ button:disabled { cursor: default; opacity: .6; }
 .restaurant-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .backup-list > :has(+ wt-banner) { border-bottom: 1px solid var(--wt-color-border); }
 .backup-list > wt-banner { display: block; margin-block: 1rem; }
-.backup-list > wt-banner + .backup-file { border-top: 0; }
+.backup-list > :is(wt-banner, wt-banner + wt-selecting-header:not([open])) + .backup-file { border-top: 0; }
 .installation h3 { overflow-wrap: anywhere; }
 .credential-settings { margin-block: 1rem; }
 summary { cursor: pointer; }
@@ -313,7 +313,9 @@ section > .venue-link { box-sizing: border-box; }
 .restaurant-cards .venue-link ~ p:last-child,
 .restaurant-cards .venue-link ~ div > div:last-child > p { margin-block-end: 0; }
 section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
-.backup-list h2 { margin-block: 0; padding-block-end: .5rem; }
+.backup-list h2 { margin: 0; }
+.backup-list .list-head { display: flex; align-items: center; justify-content: space-between; min-block-size: var(--wt-tap-min); margin-block: -.5rem .25rem; }
+.backup-list .list-head wt-button { --wt-action-text: var(--wt-color-primary-text); --wt-action-padding: 0; }
 .backup-list .file-line, .backup-list .more-files {
  display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .6rem;
 }
@@ -328,6 +330,19 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list .deadline { display: block; font-size: .875rem; font-weight: 400; margin-block-start: .25rem; }
 .backup-list .action-proof { padding-block: 1rem .5rem; }
 .backup-list .action-proof h3, .backup-list .backup-file > p { margin-block-start: 0; }
+.backup-list.selecting { --edge: calc(var(--wt-space-4) + 1px); }
+.selecting wt-selecting-header { --wt-form-actions-surface: transparent; margin-inline: calc(-1 * var(--edge)); padding-inline: calc(var(--edge) - var(--wt-space-2)) var(--wt-space-2); border-radius: 0; margin-block-end: 0; border-block-end: 1px solid var(--wt-color-border); }
+.selecting > :is(.backup-file, .preparation) { margin-inline: calc(-1 * var(--edge)); }
+.selecting .preparation::part(header) { padding-inline: var(--edge); }
+.selecting .backup-file > * { padding-inline: var(--edge); }
+.selecting .backup-file:has(:checked) { background: var(--wt-color-row-selected); }
+.backup-list .picking { position: relative; justify-content: start; gap: .75rem; cursor: pointer; }
+.picking input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.picking .tick-box { flex: none; }
+.picking .tick-box:not([data-ticked]) { background: var(--wt-color-surface); }
+.picking:has(:disabled) { cursor: not-allowed; }
+.picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
+.picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
 wt-delete-dialog > p { margin: 0 0 var(--wt-space-3); }
 .backup-list dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
 .backup-list dd { margin: 0; text-align: end; font-weight: 700; }
