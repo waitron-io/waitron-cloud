@@ -356,6 +356,12 @@ test('customer live writer requires production and current billing even on repla
  await level('registered','2026-01-01');
  await assert.rejects(configure(),/backup.permission_denied/);
  await assert.rejects(streams.observe(installationId,configured.configurationRevision),/backup.permission_denied/);
+ await level('connected','2026-01-01');
+ await billing.execute(scope,event(),{type:'start_trial',venueId,level:'hosted',on:dates.start});
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await level('connected');
+ await schedule(0);
+ assert.deepEqual(await configure(),configured);
 });
 
 test('customer live code without a matching snapshot checks access through replacement',async()=>{

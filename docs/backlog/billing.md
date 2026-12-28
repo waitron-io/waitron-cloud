@@ -12,6 +12,7 @@ and provider credentials stay off. The two Connected trial reminders reached the
 Test Cloud inbox in a local rehearsal. Open:
 
 - Keep live Cloud backups off until Billing applies Connected downgrades at renewal and Hosted lapses after retries (A2330).
+- Stop BillingStore from starting a Hosted trial for a lapsed Connected venue. A recorded lapse keeps live backups off until Billing clears it.
 - Prices and allowance sizes wait for measurement (the design's §11), except the separately
   decided [SMS figures](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
   owner approved its per-venue design on 9 November 2026; sender/privacy/delivery
