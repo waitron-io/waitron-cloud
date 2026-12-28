@@ -1456,7 +1456,7 @@ for (const table of ['billing_venues','billing_service_authority']) test('source
   assert.equal((await sourceStart(box,source,box.target,'B11111111')).status,200);
 });
 
-for (const billed of [true,false]) test('source-signed business keeps the practice match, billed='+billed, async () => {
+for (const billed of [true,false]) test('source-signed business rejects malformed tax numbers and keeps the practice match, billed='+billed, async () => {
   const source=await preparationInstallation(), box=goLive(source);
   await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
     VALUES('00000000-0000-0000-0000-000000000001',$1,'Second SL','ES','B12345678')`,[owner.organisationId]);

@@ -673,10 +673,12 @@ registration while its successor remains current.
 
 If a connected `complete` returns `403 permission_denied` because there is no
 active owner, retry once the organisation has an active owner again.
-For `billing_business_change`, report the billing conflict. Before practice ends,
-an owner with access to the test billing page can correct the number if that
-business has only test venues. Retry the same request after the numbers match.
+For `billing_business_change`, keep the attempt and report the billing conflict.
+While Cloud still lists the venue as a practice venue, an owner with access to
+the test billing page can correct the number if that business has only test venues.
 If a live venue shares the business, the billing page refuses that change.
+Once the numbers match, retry `start` or `complete` with the same attempt ID
+and a fresh signature.
 
 When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
