@@ -324,16 +324,21 @@ export class RemoteConfigurationReconciler {
    ON CONFLICT(hostname) DO UPDATE SET claim_id=EXCLUDED.claim_id,expires_at=EXCLUDED.expires_at
    WHERE remote_certificate_orders.expires_at<=clock_timestamp()`,[hostname,job.claimId,new Date(job.leaseUntil)]);
   if(order.rowCount!==1)throw new Error('order_in_flight');
-  try{
-   if(!await this.#current(job))throw new Error('stale_claim');
-   checkDeadline();
-   const certificate=await this.#issueCertificate({...target,validation,signal:orderSignal});
-   checkDeadline();
-   return {certificate,checkDeadline};
-  }finally{
-   try{await withdraw();}
-   finally{await this.#pool.query('DELETE FROM remote_certificate_orders WHERE hostname=$1 AND claim_id=$2',[hostname,job.claimId]);}
-  }
+  // The issuer can ignore cancellation. Leave the reservation to the issuer or its expiry.
+  const issue=async()=>{
+   try{
+    if(!await this.#current(job))throw new Error('stale_claim');
+    checkDeadline();
+    return await this.#issueCertificate!({...target,validation,signal:orderSignal});
+   }finally{
+    try{await withdraw();}
+    finally{await this.#pool.query('DELETE FROM remote_certificate_orders WHERE hostname=$1 AND claim_id=$2',[hostname,job.claimId]);}
+   }
+  };
+  const timeout=new Promise<never>((_,reject)=>orderSignal.addEventListener('abort',()=>reject(orderSignal.reason),{once:true}));
+  const certificate=await Promise.race([issue(),timeout]);
+  checkDeadline();
+  return {certificate,checkDeadline};
  }
  async #publicCertificate(job:RemoteConfigurationJob,signal:AbortSignal){
   if(!this.#artifacts||!this.#issueCertificate)throw new Error('reconciler_not_configured');

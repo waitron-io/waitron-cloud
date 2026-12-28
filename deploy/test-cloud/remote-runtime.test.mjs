@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {generateKeyPairSync,randomUUID,X509Certificate,createHash,createPublicKey} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,rm,stat,chmod} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile,rm,stat,chmod} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
@@ -65,7 +65,11 @@ test('volume-backed remote reconciler publishes paid routes and trusted certific
   venues.push({organisationId,installationId,placement,keyFile,csr});
  }
  async function drain(worker){await worker.schedule();for(let n=0;n<12&&await worker.runOnce();n++);}
+ const retired=join(directory,'remote',venues[0].installationId+'.'+'a'.repeat(64));
+ await mkdir(retired);
+ await writeFile(join(retired,'key.pem'),'retired');
  await drain(runtime.worker);
+ await assert.rejects(stat(join(retired,'key.pem')),{code:'ENOENT'});
  assert.deepEqual((await db.pool.query("SELECT applied_digest=desired_digest AS applied,failures::text FROM remote_configuration_jobs WHERE kind='name' AND target_id=ANY($1::uuid[]) ORDER BY target_id",[venues.map(v=>v.installationId)])).rows,[{applied:true,failures:'0'},{applied:true,failures:'0'}]);
  const ca=new X509Certificate(await readFile(join(directory,'lan/ca.pem'))),trust=createPublicKey(await readFile(join(directory,'gateway-issuer.pem')));
  const manifest=()=>readFile(join(directory,'gateway-manifest.json'),'utf8').then(text=>verifyManifest(JSON.parse(text),trust,runtime.cellId));

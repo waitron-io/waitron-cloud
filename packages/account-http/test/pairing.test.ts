@@ -855,7 +855,7 @@ test('go-live rolls back when the production cell is full and moves the printed 
   assert.deepEqual((await remote.manifest(cells.preparation)).routes, []);
   assert.deepEqual((await remote.manifest(cells.production)).routes, [{
     installationId: result.registration.installationId, venueId: source.venueId,
-    publicHostname: printed.publicHostname, staffHostname: `staff-v-${source.venueId}.real.example.test`,
+    publicHostnames: [printed.publicHostname], staffHostname: `staff-v-${source.venueId}.real.example.test`,
     address: '10.77.32.2', port: 443, peerPublicKey: box.tunnelPublicKey,
   }]);
   assert.equal((await db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1', [cells.production])).rows[0].next_address, 3);

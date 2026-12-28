@@ -88,6 +88,7 @@ export async function readRemotePlacement(client:PoolClient,id:string,customerGu
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);
  if(!rows[0])return;
  const {assigned,...result}=rows[0];
+ // Box settings list the generated name first. Gateway routes put it last and the preferred name first.
  if(assigned!==result.publicHostname)result.publicHostnames=[assigned,result.publicHostname];
  return result;
 }

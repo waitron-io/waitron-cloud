@@ -158,16 +158,22 @@ test('a stalled printed renewal leaves time to renew the custom domain',async t=
  // Start near the end of the database lease so the real order timeout fires in seconds.
  const clock=Date.now;
  t.mock.method(Date,'now',()=>clock()+273000);
- let stalled=false;
+ let stalled=false,stillHeld=false;
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
  await s.run(new RemoteConfigurationReconciler(f.db.pool,{artifacts:s.files,now:()=>now,issueCertificate:async value=>{
   if(value.hostname===placement.publicHostname){
    await new Promise<void>(resolve=>value.signal.addEventListener('abort',()=>resolve(),{once:true}));
    stalled=true;
+   await Promise.race([held,new Promise(resolve=>setTimeout(resolve,3000).unref())]);
    throw Error('printed renewal timed out');
   }
+  stillHeld=!!(await f.db.pool.query('SELECT 1 FROM remote_certificate_orders WHERE hostname=$1',[placement.publicHostname])).rowCount;
+  release();
   return chain(value.csr,value.hostname,now);
  }}));
  assert.equal(stalled,true);
+ assert.equal(stillHeld,true);
  const renewed=await s.read(placement.cellId,custom);
  assert.notEqual(new X509Certificate(renewed).fingerprint256,new X509Certificate(old).fingerprint256);
  assert.equal(new X509Certificate(renewed).checkHost(custom),custom);
@@ -194,11 +200,13 @@ test('removing a custom domain leaves one copy of the printed certificate withou
  await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
  await s.run();
  const printed=join(root,placement.cellId,venueId+'.pem'),pem=await readFile(printed,'utf8');
+ assert.ok(await s.copy(custom));
  await f.store.setHostname(installationId,'public',placement.publicHostname,2);
  await s.run();
  assert.equal(s.issues(),2);
  assert.equal(await s.read(placement.cellId),pem);
  await assert.rejects(s.read(placement.cellId,custom),{code:'ENOENT'});
+ assert.ok(!await s.copy(custom));
 });
 
 test('a job last run for the custom domain alone is due on the first schedule for both names',async()=>{

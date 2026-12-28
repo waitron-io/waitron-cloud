@@ -37,12 +37,16 @@ export class FileReconcilerArtifacts implements ReconcilerArtifacts {
   // Retain an issued certificate before delivery so a failed gateway write needs no new order.
   await mkdir(this.#keyDirectory,{recursive:true,mode:0o700});
   await atomic(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.pem'),copy.pem);await atomic(join(this.#keyDirectory,installationId+'.public'+certificateSuffix(name)+'.csr'),copy.csr);
+  await removeUnusedCertificates(this.#keyDirectory,installationId+'.public',additional,'worker');
   let complete=true;const copied:string[]=[];
   for(const id of cellIds){
    const directory=this.#publicCertificates.get(id);
    try{if(!directory)throw new Error('route_mapping_missing');await atomic(join(directory,venueId+certificateSuffix(name)+'.pem'),copy.pem);await removeUnusedCertificates(directory,venueId,additional);copied.push(id);}catch{complete=false;}
   }
-  for(const [id,directory]of this.#publicCertificates)if(!cellIds.includes(id))try{await rm(join(directory,venueId+certificateSuffix(name)+'.pem'),{force:true});}catch{complete=false;}
+  for(const [id,directory]of this.#publicCertificates)if(!cellIds.includes(id))try{
+   await rm(join(directory,venueId+'.pem'),{force:true});
+   await removeUnusedCertificates(directory,venueId,[]);
+  }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')complete=false;}
   return {copied,complete};
  }
  async hasChallengeFolder(cellId:string){

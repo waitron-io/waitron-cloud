@@ -131,6 +131,7 @@ export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,re
    }
    await atomic(join(directory,'public-certs',venueId+certificateSuffix(name)+'.pem'),copy.pem);
    await removeUnusedCertificates(join(directory,'public-certs'),venueId,additional);
+   await removeUnusedCertificates(join(directory,'remote'),id,additional,'test-cloud');
    await mkdir(target,{recursive:true,mode:0o700});
    await atomic(join(target,'key.pem'),key);await atomic(join(target,'request.pem'),copy.csr);await atomic(join(target,'certificate.pem'),chain);
    if(id!==venueId)await rm(join(directory,'public-certs',id+'.pem'),{force:true});return {copied:cells,complete:true};

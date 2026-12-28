@@ -56,7 +56,10 @@ test('the printed and preferred names reach the same guest proxy and busy page',
  const both={...route,publicHostnames:[...route.publicHostnames,'v-'+route.venueId+'.example.test']};
  const options={port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs',guestOnly:true,proxySource:'127.0.0.1'};
  const lines=renderHaproxy([both],options).split('\n');
- for(const host of [both.publicHostnames[0]!,both.publicHostnames[1]!]){
+ const metered=renderHaproxy([both],{...options,guestOnly:false,traffic:{socket:'/run/gateway.sock',operationalSources:['127.0.0.1']}}).split('\n');
+ for(const host of both.publicHostnames){
+  for(const rule of ['use_backend traffic_user_public_','use_backend traffic_ops_public_','track-sc1 str(public)','sc1_conn_cur gt 128'])
+   assert.ok(metered.some(line=>line.includes(rule)&&line.split(' ').includes(host)),rule+' '+host);
   for(const rule of ['use_backend public_tls','acl busy_name'])
    assert.ok(lines.some(line=>line.includes(rule)&&line.split(' ').includes(host)),rule+' '+host);
  }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {generateKeyPairSync,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
 import {chmod,chown,cp,mkdir,mkdtemp,readFile,readdir,realpath,rm,rmdir,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -48,6 +48,24 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  const prepared=()=>waitFor(async()=>{const cs=await children();assert.ok(cs.length>0,output);assert.equal(cs[0]!.prepared,true,'command must use durable owned traffic preparation');await readFile(join(root,cs[0]!.processId+'.ready'));return cs[0]!;});
  return {root,state,reports,checkDirectory,statusDirectory,status,manifest,reporter,publish,children,launch,holdCountry,prepared,lifetimes,output:()=>output};
 }
+
+test('a route arriving before its custom certificate keeps the printed certificate and installs the new one later',async t=>{
+ const f=await fixture(t),route=f.manifest.routes[0]!,custom='menu.example.test';
+ route.publicHostnames.unshift(custom);
+ await f.publish();
+ const manifest=await readFile(join(f.root,'manifest.json'),'utf8'),bundle=join(f.root,'bundle.json');
+ const directory=join(f.root,'public-certificates'),printed=join(directory,route.venueId+'.pem');
+ const key=route.venueId+'.'+createHash('sha256').update(custom).digest('hex');
+ await mkdir(directory);
+ await writeFile(printed,'printed');
+ await writeFile(bundle,JSON.stringify({manifest,certificates:{}}));
+ f.launch({GATEWAY_ARTIFACT_BUNDLE:bundle},false);
+ await waitFor(async()=>assert.equal((await f.status()).ready,true,f.output()));
+ assert.equal(await readFile(printed,'utf8'),'printed');
+ await writeFile(bundle,JSON.stringify({manifest,certificates:{[key]:'custom'}}));
+ await waitFor(async()=>assert.equal(await readFile(join(directory,key+'.pem'),'utf8'),'custom'));
+ assert.equal(await readFile(printed,'utf8'),'printed');
+});
 
 for(const enabled of [false,true])test('production menu gateway '+(enabled?'forwards assigned staff connections when enabled':'keeps the pilot guest-only by default'),async t=>{
  const f=await fixture(t);
