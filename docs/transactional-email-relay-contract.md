@@ -100,8 +100,7 @@ accepting an ownership transfer restores the standard sender. The box supplies t
 settings separately. An invitation shows the six digits as a temporary
 password. You can enter it on your till or in **Password** at the linked Dashboard
 address. You can ignore an unexpected invitation. The password reset
-email shows the temporary password and names the Dashboard’s
-**Password** field. Code expiry times include the venue’s time zone. The PIN recovery
+email shows the temporary password and its expiry. Code expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till and never links to the Dashboard.
 
 Cloud leaves the venue’s privacy link out of code emails because it cannot verify that address.
@@ -116,8 +115,9 @@ not sign in. You can use all five languages.
 For a forgotten password, send the box’s own Dashboard address in `dashboardOrigin`.
 Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
 empty value, a path or a different address, including the remote Dashboard name.
-When an older box omits the field, Cloud still sends the temporary password with
-instructions for the **Password** field and no link.
+With the field, the email links to the Dashboard. The shared template
+in `@waitron-io/ui-core` also names the **Password** field.
+When a box omits the field, the email ends at the expiry and has no link.
 
 Email change carries a code and opens Account settings at `/profile`
 at the same address. Cloud refuses caller-provided

@@ -65,24 +65,22 @@ test('a grouped temporary password survives both reset emails without six-digit 
         assert.ok(mail.html?.includes(groupedPassword) && mail.html.includes(managementOrigin));
       } else {
         assert.doesNotMatch(mail.text, /https:/);
-        assert.match(mail.text, locale === 'es-ES' ? /«Contraseña»/ : /“Password”/);
+        assert.match(mail.text, /2026 20:15 \(GMT-5\)\n$/);
       }
     }
   }
 });
 
 
-for (const [locale, subject, label, expiry, directions] of [
-  ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)',
-    'On the Dashboard, enter these six digits in the “Password” field.'],
-  ['es-ES', 'Restablece tu contraseña de Waitron', 'Contraseña temporal', 'Caduca: 1 ene 2026 20:15 (GMT-5)',
-    'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'],
+for (const [locale, subject, label, expiry] of [
+  ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)'],
+  ['es-ES', 'Restablece tu contraseña de Waitron', 'Contraseña temporal', 'Caduca: 1 ene 2026 20:15 (GMT-5)'],
 ] as const) {
   test(`Cloud renders the free password reset without a link in ${locale}`, () => {
     const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...resetCode}), true);
     assert.equal(paidRelayMessage(body), false);
     assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}),
-      {subject, text: `Bea\n\n${subject}\n${label}: 014529\n${expiry}\n\n${directions}\n`});
+      {subject, text: `Bea\n\n${subject}\n${label}: 014529\n${expiry}\n`});
   });
 }
 
