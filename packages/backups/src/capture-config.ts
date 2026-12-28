@@ -2,7 +2,7 @@ import type {ManagedStreamAuthority} from './managed-streams.ts';
 import {createPrivateKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {BackupKeyVault} from './keys.ts';
-import {BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
+import {monthlyLocation,BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
 import {secondPlace,workerObjects} from './worker-config.ts';
 import type {CaptureOptions} from './captures.ts';
 export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;signIn():Promise<unknown>;close():void}|undefined{
@@ -20,7 +20,12 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
   return client;
  }
  return {options:{...(streams?{managedStreams:streams}:{}),signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',ownerDeletion:secondPlace(env)!==undefined,vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
-  validateLocation(location);if(new URL(location.endpoint).href!==new URL(env.CLOUD_BACKUP_ENDPOINT!).href||location.region!==env.CLOUD_BACKUP_REGION)throw Error('backup.storage_configuration');
+  validateLocation(location);
+  const primary=new URL(location.endpoint).href===new URL(env.CLOUD_BACKUP_ENDPOINT!).href&&location.region===env.CLOUD_BACKUP_REGION;
+  if(!primary){
+   const monthly=objects.amazon&&env.CLOUD_BACKUP_REGION==='eu-south-2'&&monthlyLocation(config.restoreRole.split(':')[4]);
+   if(!monthly||scope.kind!=='restore'||location.bucket!==monthly.bucket||location.endpoint!==monthly.endpoint||location.region!==monthly.region)throw Error('backup.storage_configuration');
+  }
   return authority.grant(location,scope,ca);
  }},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }

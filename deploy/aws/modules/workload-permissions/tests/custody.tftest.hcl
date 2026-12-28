@@ -147,6 +147,8 @@ run "account_server_and_restore_role" {
     condition = try(aws_iam_role.restore["restore"].name == "waitron-es-a-restore" && aws_iam_role.restore["restore"].max_session_duration == 3600 && jsondecode(aws_iam_role.restore["restore"].assume_role_policy).Statement == [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { AWS = "arn:aws:iam::333333333333:role/waitron-es-a-api" } }] && [for st in jsondecode(aws_iam_role_policy.restore["restore"].policy).Statement : jsonencode(st)] == [for st in [
       { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" },
       { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = "arn:aws:kms:eu-south-2:333333333333:key/44444444-4444-4444-4444-444444444444", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-south-2.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-south-2/snapshots/*" } } },
+      { Sid = "ReadMonth", Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-west-3/snapshots/*" },
+      { Sid = "MonthEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = "arn:aws:kms:eu-west-3:333333333333:key/55555555-5555-5555-5555-555555555555", Condition = { StringEquals = { "kms:ViaService" = "s3.eu-west-3.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = "arn:aws:s3:::waitron-es-snapshot-333333333333-eu-west-3/snapshots/*" } } },
     ] : jsonencode(st)], false)
     error_message = "RESTORE_ROLE: only this cell's account server may take the role, and it only reads finished copies"
   }

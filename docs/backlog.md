@@ -432,8 +432,8 @@ implementation or production evidence.
   production custody,
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
   Local checks cover weekly warnings in the portal and operations and the signed file check in Cloud.
-  The box still needs to ask about its last weekly file. Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep [weekly backups](waitron-integration-contract.md#weekly-backups-a2330-local-only) off
-  until the box and Cloud agree on timing and protect three monthly files independently (A2330 PRs 11 and 12).
+  See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep [weekly backups](waitron-integration-contract.md#weekly-backups-a2330-local-only) off
+  until a chosen month can be checked again after a checker change, old versions and abandoned uploads are cleaned up, and the timing agrees (A2330).
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
   unavailable and deployment enforcement off until its gates pass. [Requirements and limits](backlog/data-lifecycle.md)
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's

@@ -313,6 +313,11 @@ test('only a matching fourth Paris receipt retires the oldest confirmed month',a
  assert.deepEqual([...objects.keys()],[keys[3]]);
  const active=await db.pool.query('SELECT object_key FROM backup_points WHERE deleted_at IS NULL AND NOT deleting ORDER BY captured_at');
  assert.deepEqual(active.rows.map(row=>row.object_key),keys.slice(1));
+ await configureVerification(db.pool,'local.waitron-verifier@sha256:'+'5'.repeat(64));
+ const pending=await db.pool.query(`SELECT p.object_key FROM backup_jobs j JOIN backup_points p ON p.id=j.target_id
+  WHERE j.kind='verify' AND j.status='pending'`);
+ assert.deepEqual(pending.rows,[{object_key:keys[3]}]);
+
 });
 
 test('cleanup refuses to retire a checked week without a monthly transfer adapter',async()=>{

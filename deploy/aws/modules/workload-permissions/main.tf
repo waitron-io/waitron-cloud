@@ -69,7 +69,9 @@ resource "aws_iam_role_policy" "restore" {
   role     = aws_iam_role.restore[each.key].name
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.source_objects[1] },
-    { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
+    { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } },
+    { Sid = "ReadMonth", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.backup_objects[1] },
+    { Sid = "MonthEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } }
   ] })
 }
 

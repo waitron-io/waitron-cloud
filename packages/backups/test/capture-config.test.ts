@@ -149,3 +149,29 @@ test('owners may delete copies only when the account server names a usable secon
   try{assert.equal(runtime.options.ownerDeletion,on,name);}finally{runtime.close();}
  }
 });
+
+test('Paris restore grants stay in the configured account and only allow the approved snapshot',async()=>{
+ const fake=await imitationAmazon(),rights=[{Effect:'Allow',Action:['s3:GetObject','kms:Decrypt'],Resource:['arn:aws:s3:::*',storageKey]}];
+ fake.roles.set('api',{trust:{subject:'api'},rights});
+ fake.roles.set('restore',{trust:{principal:arn('api')},rights});
+ try{
+  await withAwsSettings(fake.signInAs('api','api'),async()=>{
+   const runtime=captureRuntime({CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),...amazon,CLOUD_BACKUP_CA_FILE:fake.caFile,CLOUD_BACKUP_AUTHORITY:JSON.stringify({restoreRole:arn('restore')})})!;
+   const paris={endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-333333333333-eu-west-3'};
+   const grant=(place:typeof paris)=>runtime.options.grant(place,{kind:'restore',bucket:place.bucket,scope:'snapshots/month'});
+   try{
+    await assert.rejects(grant({...paris,bucket:'waitron-es-snapshot-444444444444-eu-west-3'}),/storage_configuration/);
+    await assert.rejects(grant({...paris,endpoint:'https://other.test'}),/storage_configuration/);
+    await assert.rejects(runtime.options.grant(paris,{kind:'capture',bucket:paris.bucket,scope:'incoming/month'}),/storage_configuration/);
+    const {credentials}=await grant(paris);
+    const reader=new BackupObjects({...paris,endpoint:fake.endpoint},credentials,fake.ca);
+    try{
+     fake.files.set(paris.bucket+'/snapshots/month',Buffer.from('selected'));
+     fake.files.set(paris.bucket+'/snapshots/other',Buffer.from('other'));
+     assert.deepEqual(await reader.read('snapshots/month'),Buffer.from('selected'));
+     await assert.rejects(reader.read('snapshots/other'),{name:'AccessDenied'});
+    }finally{reader.close();}
+   }finally{runtime.close();}
+  });
+ }finally{await fake.close();}
+});

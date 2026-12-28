@@ -1,3 +1,4 @@
+import {receipt} from '../src/storage.ts';
 import {test,before,after} from 'node:test';
 import {endSession,login} from '@waitron-cloud/identity';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
@@ -424,4 +425,32 @@ test('live recovery opt-in is signed and cannot change on retry or status',async
  assert.equal(pending.state,'awaiting_owner');
  assert.deepEqual(await requests.machine('status',live('status')),pending);
  for(const action of ['start','status'] as const)await assert.rejects(requests.machine(action,box.envelope(action)),/conflict/);
+});
+
+test('approved recovery reads each retained month from Paris and the current week from Spain',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget();
+ const spain={endpoint:'https://s3.eu-south-2.amazonaws.com',region:'eu-south-2',bucket:'waitron-es-snapshot-333333333333-eu-south-2'};
+ const paris={endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-333333333333-eu-west-3'};
+ const months=[],retained=new Map<string,Buffer>();
+ for(const month of ['2026-07','2026-08','2026-09']){
+  const file=await anotherCopy(db.pool,f,{capturedAt:month+'-05T00:00:00.000Z'});
+  await db.pool.query('UPDATE backup_points SET weekly=true,paris_only=true,paris_month=$2 WHERE id=$1',[file.id,month+'-01']);
+  retained.set(file.objectKey,f.objects.get(file.objectKey)!);
+  f.objects.delete(file.objectKey);
+  months.push(file);
+ }
+ await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1',[f.point.id]);
+ await db.pool.query('UPDATE backup_locations SET endpoint=$2,region=$3,bucket=$4 WHERE venue_id=$1',[f.installed.venueId,spain.endpoint,spain.region,spain.bucket]);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,{source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ for(const file of [...months,f.point]){
+  await f.recovery.select(t.id,t.envelope('select',file.id));
+  const read=await f.recovery.target(t.id,'read',t.envelope('read',file.digest));
+  assert('keys' in read);
+  assert.deepEqual(read.location,file===f.point?spain:paris);
+  assert.equal(read.keys.recoveryKey,f.capture.keys.recoveryKey);
+  const bytes=(read.location.bucket===paris.bucket?retained:f.objects).get(read.point.objectKey);
+  assert.ok(bytes);
+  assert.equal(receipt(bytes).digest,file.digest);
+ }
 });

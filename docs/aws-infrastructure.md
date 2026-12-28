@@ -554,6 +554,10 @@ you see a newly marked daily snapshot in Spain and its matching copy in Paris.
 Only then switch to the daily filter and check another daily copy in both places.
 
 Give the worker the three Paris permissions below before rehearsing weekly service.
+For a monthly restore, the restore role also needs `s3:GetObject` under
+`snapshots/` in Paris and `kms:Decrypt` through Paris S3 for those snapshots.
+See the [role check](../deploy/aws/modules/workload-permissions/tests/custody.tftest.hcl)
+and the [one-file grant test](../packages/backups/test/capture-config.test.ts).
 It asks for a new copy in Glacier Instant Retrieval, then checks the stored size and
 checksum before counting that month. Test a retry with the same name, a refused
 write outside `snapshots/` and recovery without Spain before activation.
