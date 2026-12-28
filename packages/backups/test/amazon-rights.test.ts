@@ -177,6 +177,8 @@ test('live copy sessions last fifteen minutes and separate writing, observation 
 });
 
 test('the Spanish listing distinguishes a missing weekly file from refused access',async()=>{
+ // Each fixture resets verification policy, so create the verified file last.
+ const other=await recoveryFixture(db);
  const f=await recoveryFixture(db),id=f.point.id,box=f.installed.installationId;
  const bucket=(await db.pool.query('UPDATE backup_locations SET endpoint=$2,region=$3 WHERE venue_id=$1 RETURNING bucket',[f.installed.venueId,fake.endpoint,region])).rows[0].bucket;
  const storage=new BackupObjects({endpoint:fake.endpoint,region,bucket},key,fake.ca);
@@ -185,7 +187,6 @@ test('the Spanish listing distinguishes a missing weekly file from refused acces
   rights(bucket);
   await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1',[id]);
   fake.files.set(bucket+'/snapshots/'+id,Buffer.from('copy'));
-  const other=await recoveryFixture(db);
   const start=fake.calls.length;
   assert.equal(await catalogue.weeklyPresence(other.installed.installationId,id),'unknown');
   assert.equal(fake.calls.length,start);
