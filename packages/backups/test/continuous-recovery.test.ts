@@ -90,8 +90,8 @@ async function liveFixture(box=machineTarget(),customer=false){
  return {authority,vault,objects,requests,box,session,recovery,installationId,venueId,body,signature,
   upload(time:string){latest=time;},
   store(value:Buffer){bytes=value;},
-  advance(writtenAt='2026-09-25T19:00:00.000Z'){
-   const next={...body,writtenAt};
+  advance(writtenAt='2026-09-25T19:00:00.000Z',withRecovery=true){
+   const next={...body,writtenAt,recovery:withRecovery?body.recovery:undefined};
    const message=JSON.stringify({pointer:next,purpose:'waitron.stream.pointer.v1'});
    bytes=Buffer.from(JSON.stringify({body:next,signature:sign(null,Buffer.from(message),signer.privateKey).toString('base64')}));
   }};
@@ -284,6 +284,8 @@ test('a future live copy warns until the clock catches up',async t=>{
  const writtenAt=new Date(now+120_000).toISOString();
  const inspect=async()=>(await requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId})).snapshotCheck;
  store(Buffer.from(JSON.stringify({body:{...body,writtenAt},signature})));
+ assert.deepEqual(await inspect(),{venueId,status:'checked'});
+ advance(writtenAt,false);
  assert.deepEqual(await inspect(),{venueId,status:'checked'});
  advance(writtenAt);
  assert.deepEqual(await inspect(),{venueId,status:'checked',liveUnavailable:true});

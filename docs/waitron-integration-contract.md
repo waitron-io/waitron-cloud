@@ -62,13 +62,15 @@ If Cloud cannot read storage or the signed recovery pointer is more than
 60 seconds ahead of Cloud’s clock, you can still approve a checked scheduled
 copy. The check and the approval report `liveUnavailable: true`. The portal
 warns that newer sales may be missing. An invalid signature alone does not
-trigger this warning. Cloud checks again on your next inspection. Once the
-clock catches up or storage recovers, approving again before selection can
-add the live choice.
+trigger this warning. Before approval, each inspection checks again. Cloud
+does not save the warning, so it is absent when you reload an approved
+request. Once the clock catches up or storage recovers, approving again
+before selection can add the live choice.
 
 Without a matching checked scheduled copy, the check reports `unavailable`
-during that temporary failure and approval fails. If the box already selected
-the live copy, `read` and `restored` return HTTP 503 during the failure.
+during that temporary failure and approval fails. For an active approval,
+selecting the approved live copy returns HTTP 503 during the failure. If
+the box already selected it, `info`, `read` and `restored` also return HTTP 503.
 
 Use the live choice’s `sourceDigest` as the signed value for `select`, `read`
 and `restored`. It identifies the signed pointer and the newest upload time in
