@@ -172,7 +172,7 @@ The daily email gives the reason when copies wait:
 | Reason in `backup_jobs.last_error` | What to do |
 | --- | --- |
 | `no_checked_copy` | Find out why no copy passes its check or reaches the second place. No further copy is deleted until one does, except practice copies. A copy already half deleted may have only its file in the first place. |
-| `too_many_due` | Copies from more than ten days are due. Check the clock and the copies' dates first. If the number is right, allow it once with the command below. |
+| `too_many_due` | Copies from more than ten days are due. A pass after many failed weekly uploads can release them together. Check the clock and the copies' dates first. If the number is right, allow it once with the command below. |
 | `clock_wrong` | The worker's clock differs from Amazon's or the database's by over five minutes. Correct the wrong one. |
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |

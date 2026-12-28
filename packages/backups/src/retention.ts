@@ -8,5 +8,6 @@ export const passedCheckSql = (alias: string, purpose: 'retention' | 'alarm' = '
     ${purpose === 'alarm' ? alias + '.weekly OR ' : ''}c.checked_at>clock_timestamp()-interval '8 days')))`;
 /** The copy to keep comes first. The clean-up and the owner's page must use the same order. */
 export const keepOrderSql = (alias: string) => `${passedCheckSql(alias)} DESC,${alias}.captured_at DESC,${alias}.id DESC`;
+// Daily service can have nine days due after a week without cleanup.
 // Many failed weekly uploads can come due together when the next one passes.
 export const maxDueDays = 10;

@@ -402,6 +402,21 @@ test('interrupted weekly removal puts the previous file back if the replacement 
     [{deleting: false, deleted_at: null}]);
 });
 
+test('leaving weekly after an interrupted removal brings the unexpired file back', async () => {
+  await weeklyService();
+  const old = await capture(a, 9);
+  await verifyPointFixture(db.pool, store, old.point.id);
+  await verifyPointFixture(db.pool, store, (await capture(a, 2)).point.id);
+  failDelete = true;
+  await assert.rejects(store.cleanupOne(a.venueId), /store offline/);
+  failDelete = false;
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration-'schedule'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  assert.deepEqual((await db.pool.query('SELECT deleting,deleted_at FROM backup_points WHERE id=$1', [old.point.id])).rows,
+    [{deleting: false, deleted_at: null}]);
+});
+
 test('a slow box clock does not expire the arriving weekly backup before its check', async () => {
   await weeklyService();
   const old = await capture(a, 7);

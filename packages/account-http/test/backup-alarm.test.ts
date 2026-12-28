@@ -264,6 +264,15 @@ const line = (venue: Venue, reason: 'stopped' | 'arrived') => [{venueId: venue.v
 const told = async (venue: Venue) =>
   (await db.pool.query('SELECT stopped_told_at AS at FROM backup_locations WHERE venue_id=$1', [venue.venueId])).rows[0].at !== null;
 
+for (const result of [undefined, 'failed'] as const) test(`a slow clock cannot hide a weekly file: ${result ?? 'unchecked'}`, async () => {
+  const venue = await venueWithPlace();
+  const prior = await copy(venue, {hours: 170, result: 'verified'});
+  const incoming = await copy(venue, {hours: 25, capturedHours: 190, result});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[prior, incoming]]);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: venue.venueId, reasons: [result ? 'refused' : 'unchecked']}]]);
+});
+
 test('a missed weekly delivery does not repeat as unchecked, but an unchecked file still warns after a day', async () => {
   const late = await venueWithPlace(), waiting = await venueWithPlace();
   const passed = await copy(late, {hours: 217, result: 'verified'});

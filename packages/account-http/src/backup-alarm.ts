@@ -14,6 +14,8 @@ const counted = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.ki
   AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL AND ${alias}.verification='verified')`;
 const sent = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
   AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL)`;
+const fileTime = (alias: string) => `CASE WHEN ${alias}.weekly THEN
+  (SELECT created_at FROM backup_captures WHERE id=${alias}.id) ELSE ${alias}.captured_at END`;
 const newestIsLarge = (which: (alias: string) => string) =>
   `(SELECT p.size FROM backup_points p WHERE ${which('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1`;
 // Age uses Cloud's own clock: captured_at comes from the box.
@@ -22,12 +24,12 @@ const problems = `SELECT * FROM (
       WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL ORDER BY c.created_at,c.id LIMIT 5) AS files,
     array_remove(CASE WHEN EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL) THEN ARRAY[
     CASE WHEN (SELECT p.verification FROM backup_points p WHERE ${counted('p')} AND p.verification<>'pending'
-      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
+      ORDER BY ${fileTime('p')} DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
     CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_captures c ON c.id=p.id
       WHERE ${kept('p')} AND p.verification<>'failed' AND c.created_at<clock_timestamp()-interval '24 hours'
         AND (NOT EXISTS(SELECT 1 FROM backup_verification_policy WHERE id=1 AND release_ready)
           OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${counted('n')} AND ${passed('n')}
-            AND (n.captured_at,n.id)>(p.captured_at,p.id)))) THEN 'unchecked' END,
+            AND (${fileTime('n')},n.id)>(${fileTime('p')},p.id)))) THEN 'unchecked' END,
     -- A small newest copy that its owner deleted must not bring back an older large one.
     CASE WHEN ${newestIsLarge(kept)} AND ${newestIsLarge(sent)} THEN 'large' END] ELSE '{}' END
     -- A venue whose box was removed still has copies to clean up.

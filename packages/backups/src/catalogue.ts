@@ -966,6 +966,10 @@ export class BackupCatalogue {
               AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) END
           -- A daily fallback can itself be due. Skipping it must never select a weekly file under the daily rule.
           ORDER BY p.keep_until IS NULL,policy.weekly DESC,p.deleting DESC,p.captured_at,p.id`, [venueId, now, l.installation_id]);
+      // A schedule or box change can cancel an interrupted weekly removal before ordinary expiry.
+      const cancelled = await client.query<{id: string}>(`SELECT id FROM backup_points WHERE venue_id=$1 AND weekly AND deleting
+        AND deleted_at IS NULL AND ordered_at IS NULL AND keep_until IS NULL AND id<>ALL($2::uuid[])`, [venueId, due.map(p => p.id)]);
+      if (cancelled.rows.length) await this.#unmark(client, venueId, this.#objects(location(l)), cancelled.rows.map(p => p.id), due.filter(p => !p.practice));
       if (due.every(p => p.practice)) await this.#withinCeiling(client, l, 0);
       const first = due.find(p => !skip.includes(p.id));
       if (!first) return null;
