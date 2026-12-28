@@ -34,3 +34,11 @@ read the queue states, attempt counts, worker outcomes, SMTP handoff and inbox
 matches before deciding which boundary failed. Keep the original assertion,
 single lookup, deadline and redaction.
 [Account HTTP reset-mail investigation](https://github.com/waitron-io/waitron-cloud/pull/558)
+
+## Tests that emptied the shared inbox
+
+All portal test files share one Mailpit inbox. `connect-method-browser` and
+`connect-method-code-browser` deleted every message in it, and a forced run showed that this removes
+another file's message. They now delete only the messages to their own address (`forgetMail` in
+`apps/portal/test/fixtures.ts`). Whether this caused any of the missing messages above, or the
+failures at `journey.test.ts:68`, is unproved.
