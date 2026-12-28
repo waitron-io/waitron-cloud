@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
+import {translations} from '../src/locale.ts';
 import {dropReturn, otherAccount} from './connect-dropout-fixture.ts';
-import {heading, knownAccount, press} from './connect-password-fixture.ts';
+import {heading, holdPasskeys, knownAccount, press} from './connect-password-fixture.ts';
 import {contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
-import {password, returned} from './setup-request-fixture.ts';
+import {password, redirectUri, returned, setup} from './setup-request-fixture.ts';
 
 type Test = Parameters<typeof knownAccount>[0];
 const session = '**/api/account/session', options = '**/passkeys/authentication/options';
@@ -218,3 +219,78 @@ test('a passkey saved while the page is brought back again is listed', async t =
   await answerSave();
   assert.deepEqual([await page.locator('.passkey-list li').count(), await page.getByText(c.passkeyNone, {exact: true}).count()], [1, 0]);
 });
+
+test('a first passkey saved on the sign-in page while the page is brought back again is still said to be added', async t => {
+  const kit = await setup(t, {requireEnrollment: true}), {f, email} = kit, {context, page} = await kit.open(), c = translations.en;
+  await holdPasskeys(t, context, page);
+  assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
+  await page.goto(f.origin + '/login');
+  await page.getByRole('button', {name: c.factorEnable, exact: true}).waitFor();
+  await hearSession(page, () => restore(page));
+  await prepareBrowserActionWindow(f, page);
+  const saving = '**/passkeys/registration/verify', answerSave = await hold(t, page, saving);
+  await Promise.all([page.waitForRequest(saving), press(page, c.passkeyAdd)]);
+  await hearSession(page, () => restore(page));
+  await answerSave();
+  await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
+});
+
+test('a press after a password whose answer is lost still signs in', async t => {
+  const {f, page, c, calls, email} = await device(t, false);
+  const answer = await hold(t, page, session), login = '**/api/account/login';
+  let lose!: () => void;
+  const held = new Promise<void>(resolve => { lose = resolve; });
+  t.after(async () => lose());
+  await page.route(login, async route => { await held; await route.abort(); }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await heading(page, c.login);
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await Promise.all([page.waitForRequest(login), press(page, c.login)]);
+  await press(page, c.passkeySignIn);
+  await Promise.all([page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/login')), lose()]);
+  await page.waitForTimeout(300);
+  await answer();
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
+});
+
+test('a press made for a box is dropped when someone else takes the request, and the page keeps saying so', async t => {
+  const {page, openProved, calls, c, pressEarly} = await device(t, false);
+  await page.clock.install();
+  const answer = await hold(t, page, session);
+  await page.route('**/pairing/cancel', route => route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}), {times: 1});
+  await openProved(page);
+  await heading(page, c.connectKnownTitle);
+  await pressEarly();
+  await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+  await Promise.all([page.waitForResponse('**/pairing/cancel'), lookAgain(page)]);
+  await page.getByText(c.connectTakenBefore, {exact: true}).waitFor();
+  await answer();
+  assert.equal(await page.getByText(c.connectTakenBefore, {exact: true}).count(), 1);
+  assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), []);
+});
+
+for (const accepted of [true, false])
+  test(`a press waits for the return to a box that Cloud says still waits, whatever this device's clock says, and asks for ${accepted ? 'no passkey when it succeeds' : 'the passkey when it is refused'}`, async t => {
+    const {page, openProved, calls, c, pressEarly} = await device(t, true);
+    await page.clock.install();
+    const answer = await hold(t, page, session), answerEnd = await hold(t, page, '**/pairing/cancel');
+    await openProved(page);
+    await heading(page, c.connectKnownTitle);
+    await pressEarly();
+    await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+    await Promise.all([page.waitForRequest('**/pairing/cancel'), lookAgain(page)]);
+    await answer();
+    // The answer to a sign-in that may connect the box.
+    if (accepted) await page.route('**/pairing/authorize', route => {
+      const {requestId, state} = route.request().postDataJSON() as {requestId: string; state: string};
+      return route.fulfill({json: {returnUrl: `${redirectUri}?${new URLSearchParams({request_id: requestId, state, code: 'c'.repeat(43)})}`}});
+    }, {times: 1});
+    const answerReturn = accepted ? async () => {} : await hold(t, page, '**/pairing/authorize');
+    await Promise.all([page.waitForRequest('**/pairing/authorize'), answerEnd()]);
+    assert.deepEqual(calls, ['/pairing/cancel', returns]);
+    await answerReturn();
+    assert.ok((await returned(page)).get('code'));
+    assert.deepEqual(calls, ['/pairing/cancel', returns, ...accepted ? [] : [prompts, checks, returns]]);
+  });

@@ -244,9 +244,9 @@ export class PortalApp {
       }
       void this.#returnEndedSetup();
       if (event.persisted) {
+        if (this.signInPage && !this.enrollmentPage) this.passkeys.fence();
         this.session = this.#session();
         this.#sessionHeard = false;
-        if (this.signInPage) this.passkeys.fence();
         if (this.turnstileSiteKey) this.#pageHidden=false;
         if(this.turnstileSiteKey||this.path===operatorVenuesPath)this.draw();
         void this.session.check();
@@ -1114,7 +1114,11 @@ export class PortalApp {
   }
   async signInWithPasskey(autofill = false) {
     if (!autofill && !this.#sessionHeard && !await this.#firstSessionAnswer()) return;
-    if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
+    if (this.#setupEnded) {
+      if (!await this.#returnEndedSetup(true)) return;
+      await this.#setupResume;
+      if (this.pending) return;
+    }
     if (!autofill) {
       this.#clearRefusal();
       if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
@@ -1135,11 +1139,13 @@ export class PortalApp {
     await this.session.check();
     if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusUnlessTyping(); }
   }
-  /** The first answer drops a passkey sign-in already under way when it names an account, so the press waits for it. True when the sign-in may start: page, session and account are still the same, and nothing else is under way. */
+  /** The first answer drops a passkey sign-in already under way when it names an account, so the press waits for it. True when the sign-in may start: page, session, account and waiting box are still the same, and nothing else is under way. */
   async #firstSessionAnswer() {
     if (this.passkeys.pending) return false;
-    const route = this.#route, session = this.session;
+    const route = this.#route, session = this.session, link = this.setupPairing;
     const account = () => session.state.kind === 'authenticated' ? session.state.accountId : undefined;
+    // As at the start of any passkey sign-in: a password still being sent would replace the session waited for.
+    this.authenticator.fence();
     this.passkeys.pending = true;
     this.draw();
     await session.check();
@@ -1148,7 +1154,7 @@ export class PortalApp {
     const answered = account();
     await this.#setupResume;
     this.draw();
-    return route === this.#route && session === this.session && answered === account() && !this.pending && !this.enrollmentPage;
+    return route === this.#route && session === this.session && link === this.setupPairing && answered === account() && !this.pending && !this.enrollmentPage;
   }
   // The fields stay open while a passkey is checked, so someone can already be typing a password.
   #focusUnlessTyping() { if (!this.root.querySelector('wt-input:focus-within')) this.#focusRefusal(); }
