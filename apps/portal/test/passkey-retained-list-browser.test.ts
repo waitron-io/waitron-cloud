@@ -41,12 +41,12 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
     const rows = page.locator('.passkey-list li');
     await rows.last().waitFor();
     assert.deepEqual(await rows.locator('strong').allTextContents(), ['Apple Passwords', 'Llave de acceso 2', 'Llave de acceso 3', 'iCloud Keychain (Managed)']);
-    const buttons = rows.getByRole('button', {name: /^Eliminar llave de acceso · /u});
+    const buttons = rows.getByRole('button', {name: /^Quitar llave de acceso · /u});
     assert.equal(await buttons.count(), passkeys.length);
     const widths = await buttons.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
     assert.equal(new Set(widths).size, 1, 'provider names must not squeeze the removal buttons');
     for (const [index, name] of ['Apple Passwords', 'Llave de acceso 2', 'Llave de acceso 3', 'iCloud Keychain (Managed)'].entries()) {
-      assert.equal(await rows.nth(index).getByRole('button', {name: `Eliminar llave de acceso · ${name}`, exact: true}).count(), 1,
+      assert.equal(await rows.nth(index).getByRole('button', {name: `Quitar llave de acceso · ${name}`, exact: true}).count(), 1,
         `the spoken removal button identifies ${name}`);
     }
   } finally {await browser.close();}
