@@ -225,7 +225,7 @@ export async function customerLiveAllowed(client: PoolClient, venueId: string) {
   const billing = await readBillingVenue(context, venueId);
   if (billing.lapsedOn) return false;
   const day = (await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
-  const level = billing.scheduledLevel && billing.scheduledOn && billing.scheduledOn <= day
+  const level = billing.scheduledLevel === 'registered' && billing.scheduledOn && billing.scheduledOn <= day
     ? billing.scheduledLevel : billing.level;
   if (levelAllows(level, "continuous_backup")) return true;
   const {trials} = await readVenueHistory(context, venueId);

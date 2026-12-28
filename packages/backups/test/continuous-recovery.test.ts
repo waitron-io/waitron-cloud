@@ -331,6 +331,8 @@ test('customer live writer requires production and current billing even on repla
  assert.equal(trial.venueId,venueId);
  await db.pool.query("UPDATE billing_trials SET started_on=current_date-31,ends_on=current_date-1 WHERE venue_id=$1",[venueId]);
  await assert.rejects(configure(),/backup.permission_denied/);
+ await db.pool.query("UPDATE billing_venues SET scheduled_level='connected' WHERE venue_id=$1",[venueId]);
+ await assert.rejects(configure(),/backup.permission_denied/);
  await level('connected');
  await assert.rejects(new ManagedStreams(db.pool,vault,authority).configure(installationId,revision,input),/local_integration_only/);
  await db.pool.query("UPDATE venues SET environment='test' WHERE id=$1",[venueId]);
@@ -411,6 +413,7 @@ test('customer live code without a matching snapshot checks access through repla
  const complete=()=>replacements.complete(box.id,session.token,session.csrfToken,{oldInstallationId:installationId,oldServerUnavailable:true,confirmReplacement:true});
  await level('registered');
  await assert.rejects(complete(),/backup.permission_denied/);
+ assert.equal((await replacements.machine('status',envelope('status'))).state,'awaiting_owner');
  await level('connected');
  const completed=await app.request(origin+'/api/account/recovery/replace',{method:'POST',
   headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},

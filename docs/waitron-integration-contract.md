@@ -40,8 +40,8 @@ level, including an active trial. Cloud checks this when the box configures or
 checks the copy, when you approve it, when the replacement selects and reads it
 and when you replace the box. A lapse or a downgrade to Registered that has
 taken effect stops new live access. An active trial still counts after a
-downgrade. You can close the recovery or collect a completed registration
-after a lapse. Scheduled copies keep their own rules.
+downgrade. After a lapse, the replacement box can still check a pending
+proposal or collect its completed registration. You can close the recovery. Scheduled copies keep their own rules.
 The [local checks](../packages/backups/test/continuous-recovery.test.ts) use UTC
 days and simulate billing changes. Keep rollout off until
 [Billing applies them](backlog/billing.md).
@@ -54,8 +54,9 @@ authorises the restaurant once, using the existing venue approval.
 For this local flow, `points` can include a separate `live` choice even when
 the scheduled `points` array is empty. It gives you `sourceNodeId`,
 `recoverableAt`, `kind` of `continuous` and `sourceDigest`. If the signed
-upload changes after approval, Cloud omits that choice. Repeating approval
-for the same request keeps the original 150-minute deadline.
+upload changes after approval, Cloud omits that choice. If a later approval adds the live
+choice to a 60-minute scheduled recovery, the deadline moves to 150 minutes
+from the first approval. Approving again never restarts that clock.
 If storage is unavailable at approval, a checked scheduled copy can still
 be authorised. The check and the approval report `liveUnavailable: true`
 when the storage read failed and only scheduled backups remain. The portal
