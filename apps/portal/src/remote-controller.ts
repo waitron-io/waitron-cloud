@@ -79,7 +79,7 @@ export class RemoteController {
   if(generation!==this.#generation)return;
   this.pending=false;
   if(result.ok&&validRemoteView(result.value)&&result.value.installationId===installationId&&result.value.venueName?.hostname){
-   this.#accept(result.value);
+   this.#accept({...result.value,publicForward:this.view.publicForward??null});
   }else if(!result.ok&&[400,401,403,429].includes(result.status)){
    this.#failure(result);
   }else{
@@ -110,9 +110,14 @@ export class RemoteController {
    if(result.value.available)this.checkedAddress=preview;
    else {
     // A co-owner may have chosen while this page was open.
-    const refreshed=await this.#load(true);
+    this.pending=true;
+    const statusReply=await this.#request<RemoteView>('/remote-access/status',{installationId});
     if(generation!==this.#generation)return;
-    if(!refreshed?.venueName?.hostname&&!this.error)this.addressError='addressTaken';
+    this.pending=false;
+    if(!statusReply.ok)this.#failure(statusReply);
+    else if(!validRemoteView(statusReply.value)||statusReply.value.installationId!==installationId)this.addressError='requestFailed';
+    else if(statusReply.value.venueName?.hostname)this.#accept(statusReply.value);
+    else this.addressError='addressTaken';
    }
   }else if(!result.ok&&[401,403,429].includes(result.status))this.#failure(result);
   else this.addressError='requestFailed';

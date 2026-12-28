@@ -509,7 +509,7 @@ export class PortalApp {
         if (target.canRevoke && !target.revokedAt) {
           const current=this.sameView();
           void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
-            if(current()&&this.remote.installationId===target.installationId)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+            if(current()&&this.remote.installationId===target.installationId)this.focusPublicAddress();
           });
         }
       }
@@ -826,10 +826,13 @@ export class PortalApp {
     if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
     else this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
   }
+  focusPublicAddress(){
+    if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+  }
   async #saveAddress(proof:{hostname:string}){
     const current=this.sameView();
     await this.remote.claimAddress(proof);
-    if(current()&&this.remote.view?.venueName?.hostname)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+    if(current())this.focusPublicAddress();
   }
   async applyRemote() {
     const remote=this.remote,change=remote.confirmation,id=remote.installationId;

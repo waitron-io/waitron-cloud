@@ -149,7 +149,8 @@ updated gateway route and issue a matching certificate after an operator changes
 trusted mapping. This screen does not
 activate a live subscription or install a tunnel on a customer appliance. Under **Public address**, each menu address
 becomes a link when Cloud has opened it successfully.
-That confirmation expires with the observation or connection lease, even on an open page.
+The staff address becomes a link when the service is ready and healthy. Its
+confirmation expires with the observation or connection lease, even on an open page.
 
 The existing screen's **Use the staff address on your local network** guidance
 describes an optional registered-name DNS override, not the `.local` device default.

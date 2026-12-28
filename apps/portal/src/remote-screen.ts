@@ -43,7 +43,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    </dl>`:name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`;
  }
  if(r.addressUnknown)return html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
-  <wt-button .disabled=${disabled} @click=${()=>r.load()}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`;
+  <wt-button .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`;
  const cancel=async()=>{
   r.editAddress(r.addressLabel);
   const field=app.root.querySelector<LitElement>('wt-input[name=addressLabel]');
@@ -77,6 +77,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
   <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:''}>
    <wt-button id="address-check" variant="primary" .disabled=${disabled||!preview} @click=${async()=>{
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
+    else if(r.view?.venueName?.hostname)app.focusPublicAddress();
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions>`;
 }
@@ -121,14 +122,19 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   ?html`<h5 id="stop-domain" tabindex="-1">${c.remoteConfirmTitle}</h5><p>${c.remoteInterruption}</p>
    <p><strong>${r.confirmation.hostname}</strong></p><p>${c.addressStopEffect.replace('{a}',own)}</p>
    <wt-form-actions class="in-place">
-    <wt-button slot="cancel" .disabled=${disabled} @click=${()=>r.edit(r.hostname)}>${c.billingBackupCancel}</wt-button>
+    <wt-button slot="cancel" .disabled=${disabled} @click=${async()=>{
+     r.edit(r.hostname);
+     const stop=app.root.querySelector<LitElement>('#stop-domain-button');
+     await stop?.updateComplete;
+     stop?.shadowRoot?.querySelector('button')?.focus();
+    }}>${c.billingBackupCancel}</wt-button>
     <wt-button variant="primary" .disabled=${disabled||app.actionProof.pending} @click=${()=>app.applyRemote()}>${c.addressStopConfirm}</wt-button>
    </wt-form-actions>`
   :html`
     <wt-input name="remoteHostname" .label=${kinds.length>1?c.remoteHostname:c.remotePublic} .required=${true} .error=${r.error==='remoteInvalid'?c.remoteInvalid:''} .value=${r.hostname} .disabled=${disabled} @wt-change=${(e:CustomEvent<{value:string}>)=>r.edit(e.detail.value)}
       @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#remote-review'))}></wt-input>
     <div class="snapshot-actions"><wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${async()=>{await r.preview();focusStop();}}>${c.remoteReview}</wt-button>
-     ${publicPanel?own?html`<wt-button .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
+     ${publicPanel?own?html`<wt-button id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
       :html`<wt-button .disabled=${disabled} @click=${()=>r.edit(v!.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button>`}</div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
  return html`${menuPlanRequired?nothing:trial}<section class="remote-setup" aria-label=${c.remoteSetupTitle}><h4>${c.remoteSetupTitle}</h4>

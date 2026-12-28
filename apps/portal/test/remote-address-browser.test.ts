@@ -8,7 +8,7 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['passkey','co-owner','cursor','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['slow mail','passkey','co-owner','cursor','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -21,13 +21,15 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const check=['change action','co-owner','cursor'].includes(entry)||details||save||entry==='check and cancel';
+    const check=['slow mail','change action','co-owner','cursor'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=entry!=='passkey'&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
     const assigned='v-123.es.waitron.io';
     const reads:unknown[]=[];
-    await page.route('https://portal.test/**',route=>{
+    let finishMail!:()=>void;
+    const mail=new Promise<void>(resolve=>{finishMail=resolve;});
+    await page.route('https://portal.test/**',async route=>{
       const url=new URL(route.request().url());
       if(url.pathname===remote)return route.fulfill({path:'dist/index.html'});
       if(['/app.js','/app.css'].includes(url.pathname))return route.fulfill({path:'dist'+url.pathname});
@@ -67,6 +69,7 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
         return route.fulfill({json:{hostname:body.label+'.es.waitron.io',available:entry!=='co-owner'&&body.label!=='admin'}});
       }
       const alias={type:'CNAME',name:'mail.example.org',value:'cloud.example.org'};
+      if(entry==='slow mail'&&endpoint==='/venue-email/check-dns')await mail;
       if(endpoint==='/venue-email/check-dns')return route.fulfill({json:{replyTo:null,domain:{address:'owner@example.org',records:[{...alias,status:'verified'}]}}});
       if(endpoint==='/remote-access/apply')applies.push(route.request().postDataJSON());
       if(endpoint==='/remote-access/apply'||endpoint==='/remote-access/status'||endpoint==='/remote-access/claim-name'){
@@ -76,7 +79,8 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
         const saved=entry==='co-owner'&&checks.length>0||claims.length>0&&entry!=='taken'&&entry!=='unsaved';
         reads.push(route.request().postDataJSON());
         return route.fulfill({json:{installationId,revision:1,revoked:false,
-          ...(entry==='verify'&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
+          ...(entry==='verify'&&!saved&&{publicForward:{category:null,observedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()}}),
+          ...((entry==='verify'||entry==='slow mail')&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
           names:check?{
           staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current}
         }:null,changeable:['public'],venueName:details&&entry!=='domain without choice'
@@ -98,6 +102,14 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
       await page.locator('input[name=password]').fill('Correct account password');
       await page.getByRole('button',{name:c.login,exact:true}).click();
     }
+    if(entry==='slow mail'){
+      const input=page.getByRole('textbox',{name:c.addressLabel});
+      await input.fill('editing');
+      finishMail();
+      await page.getByText(c.venueDnsVerified,{exact:true}).waitFor();
+      assert.ok(await input.evaluate(el=>el.matches(':focus')));
+      return;
+    }
     await page.waitForLoadState('networkidle');
     assert.equal(new URL(page.url()).pathname,remote);
     const opens=check||entry==='login'||entry==='signed in';
@@ -118,6 +130,7 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
       await page.waitForLoadState('networkidle');
       await page.getByText(c.addressSettingUp,{exact:true}).waitFor();
       assert.equal(await field.count(),0);
+      assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       return;
     }
     if(entry==='change action'){
@@ -188,6 +201,7 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
       await confirmation.getByRole('button',{name:c.billingBackupCancel}).click();
       assert.equal(await input.inputValue(),own);
+      assert.ok(await stop.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(applies,[]);
       await stop.click();
       await confirmation.getByRole('button',{name:'Stop using it'}).click();
@@ -250,7 +264,9 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
         await panel.getByText('casa-nandu-cia.es.waitron.io',{exact:true}).waitFor();
         assert.equal(await panel.getByRole('link',{name:'casa-nandu-cia.es.waitron.io'}).count(),0);
       }
+      if(['lost','unsaved','taken'].includes(entry))assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       if(entry==='verify'){
+        assert.equal(await panel.getByText(c.forwardSuccess,{exact:true}).count(),1);
         assert.equal(reads.length,2,'initial read and claim only');
         await panel.getByText(c.venueDnsVerified,{exact:true}).waitFor();
         assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
@@ -265,9 +281,13 @@ for(const entry of ['passkey','co-owner','cursor','change action','open','blocke
         assert.equal(await button.isDisabled(),true);
         assert.equal(await page.getByText(value+'.es.waitron.io',{exact:true}).count(),0);
       }
+      await page.getByText(c.remoteCustom,{exact:true}).click();
+      const draft=page.locator('wt-input[name=remoteHostname] input');
+      await draft.fill('draft.cafe.example');
       await field.fill('ADMIN');
       await field.press('Enter');
       await page.getByText('This address is unavailable.').waitFor();
+      assert.equal(await draft.inputValue(),'draft.cafe.example');
       await field.fill('offline');
       await button.click();
       await page.getByText(c.requestFailed).waitFor();
