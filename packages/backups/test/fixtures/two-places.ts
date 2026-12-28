@@ -22,8 +22,9 @@ export async function twoPlaces(){
   setState(bucket:string,name:string,state?:string){for(const v of versions(bucket))if(v.key===name)v.state=state;},
   count:(bucket:string,name:string)=>versions(bucket).filter(v=>v.key===name).length,
   clear(bucket:string,name:string){buckets.set(bucket,versions(bucket).filter(v=>v.key!==name));},
-  rule(bucket:string,destination?:string,{prefix='snapshots/',enabled=true}={}){
-   if(destination)rules.set(bucket,`<Rule><ID>cold</ID><Priority>1</Priority><Status>${enabled?'Enabled':'Disabled'}</Status><Filter><Prefix>${prefix}</Prefix></Filter><Destination><Bucket>arn:aws:s3:::${destination}</Bucket></Destination></Rule>`);
+  rule(bucket:string,destination?:string,{prefix='snapshots/',enabled=true,schedule=''}={}){
+   const filter=schedule?`<And><Prefix>${prefix}</Prefix><Tag><Key>schedule</Key><Value>${schedule}</Value></Tag></And>`:`<Prefix>${prefix}</Prefix>`;
+   if(destination)rules.set(bucket,`<Rule><ID>cold</ID><Priority>1</Priority><Status>${enabled?'Enabled':'Disabled'}</Status><Filter>${filter}</Filter><Destination><Bucket>arn:aws:s3:::${destination}</Bucket></Destination></Rule>`);
    else rules.delete(bucket);
   },
   async close(){server.closeAllConnections();server.close();await once(server,'close');},
@@ -37,9 +38,18 @@ export async function twoPlaces(){
   if(refused){res.writeHead(refused.status).end(`<Error><Code>${refused.code}</Code></Error>`);return;}
   if(storage.hold){await storage.hold(request);if(req.socket.destroyed)return;}
   const all=versions(bucket);
+  if(req.method==='PUT'&&req.headers['x-amz-copy-source']){
+   if(req.headers['x-amz-copy-source']!=='venue-spain/snapshots/one'||bucket!=='venue-paris'||
+      req.headers['if-none-match']!=='*'||req.headers['x-amz-storage-class']!=='GLACIER_IR'||
+      req.headers['x-amz-checksum-algorithm']!=='SHA256'){res.writeHead(400).end();return;}
+   if(all.some(v=>v.key===name)){res.writeHead(412).end();return;}
+   storage.put(bucket,name,7);
+   res.end('<CopyObjectResult><ETag>copy</ETag></CopyObjectResult>');return;
+  }
   if(req.method==='HEAD'){
    storage.onHead?.();storage.onHead=undefined;
-   const v=all.find(x=>x.key===name&&x.id===url.searchParams.get('versionId'));
+   const v=all.find(x=>x.key===name&&(!url.searchParams.has('versionId')||x.id===url.searchParams.get('versionId')));
+   if(req.headers['x-amz-checksum-mode']==='ENABLED')res.setHeader('x-amz-checksum-sha256',Buffer.alloc(32,0xab).toString('base64'));
    if(!v){res.writeHead(404).end();return;}
    res.writeHead(200,{'content-length':v.size,...(v.state?{'x-amz-replication-status':v.state}:{})}).end();return;
   }

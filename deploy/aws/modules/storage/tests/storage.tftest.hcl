@@ -57,8 +57,8 @@ run "private_tls_only_buckets" {
 run "paris_encrypted_replication" {
   command = plan
   assert {
-    condition     = try(alltrue([for kind, config in aws_s3_bucket_replication_configuration.cold : config.bucket == aws_s3_bucket.primary[kind].bucket && config.role == var.replication_role_arn && length(config.rule) == 1 && one(config.rule).status == "Enabled" && one(config.rule).priority == 1 && one(one(config.rule).filter).prefix == var.prefixes[kind] && one(one(config.rule).destination).bucket == "arn:aws:s3:::${aws_s3_bucket.backup[kind].bucket}" && one(one(config.rule).destination).storage_class == "STANDARD" && one(one(config.rule).delete_marker_replication).status == "Disabled"]), false)
-    error_message = "Each source must copy only its own prefix to the corresponding Paris Standard bucket using the exact role, without delete markers"
+    condition     = try(alltrue([for kind, config in aws_s3_bucket_replication_configuration.cold : config.bucket == aws_s3_bucket.primary[kind].bucket && config.role == var.replication_role_arn && length(config.rule) == 1 && one(config.rule).status == "Enabled" && one(config.rule).priority == 1 && one(one(one(config.rule).filter).and).prefix == var.prefixes[kind] && one(one(one(config.rule).filter).and).tags == tomap({ schedule = "daily" }) && one(one(config.rule).destination).bucket == "arn:aws:s3:::${aws_s3_bucket.backup[kind].bucket}" && one(one(config.rule).destination).storage_class == "STANDARD" && one(one(config.rule).delete_marker_replication).status == "Disabled"]), false)
+    error_message = "Each source must copy only daily files under its own prefix to the corresponding Paris Standard bucket using the exact role, without delete markers"
   }
   assert {
     condition     = try(one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).destination).encryption_configuration).replica_kms_key_id == var.kms.backup && one(one(one(aws_s3_bucket_replication_configuration.cold["snapshot"].rule).source_selection_criteria).sse_kms_encrypted_objects).status == "Enabled" && toset(keys(aws_s3_bucket_replication_configuration.cold)) == toset(["snapshot"]), false)

@@ -133,13 +133,20 @@ separately on first publication. A retry preserves that choice. See the
 Replacement and reclamation carry the schedule to the new box. Going Live
 starts daily backups even if practice used weekly backups. A practice file
 awaiting automatic removal stays separate for 30 days from the switch.
-On the same box, a weekly file can go as soon as a later weekly upload passes the
+On the same box, a weekly file in Spain can go as soon as a later weekly upload passes the
 [cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
 The owner list's `expiresAt` uses the daily or monthly mark and does not predict
-weekly replacement. Once that file goes you cannot use it to undo a mistake.
+weekly replacement.
 If its download was still running, you may need to start again with another file.
 
-Files from a previous box and weekly files after a return to daily follow ordinary
+In the [worker rehearsal](../packages/backups/test/worker.test.ts), Cloud groups weekly
+uploads by the UTC month it reserved them. The worker copies the first checked
+file to Paris and compares the stored size and checksum before removing the
+Spanish file. A failed transfer waits for another pass. A fourth confirmed
+month lets the oldest month go. This exercise uses local storage and does
+not establish that a box can restore from Paris.
+
+Spanish files from a previous box and weekly files after a return to daily follow ordinary
 expiry dates. Returning to daily can trigger the three-day operator warning at
 once if the most recent upload was already over three days ago. See the
 [replacement checks](../packages/backups/test/replacement.test.ts) and

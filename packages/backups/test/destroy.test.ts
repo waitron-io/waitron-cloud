@@ -113,3 +113,37 @@ test('the local stand-in storage has one place, and the account server destroys 
  await assert.rejects(account.look(copy),/second_place_unknown/);await account.remove(copy);
  assert(deletes().at(-1)?.endsWith('?x-id=DeleteObject'));assert.equal(storage.count(spain,copy),2,'an ordinary delete keeps the file as an old version');
 });
+
+test('weekly cleanup leaves the confirmed Paris month alone without a replication status',async()=>{
+ storage.put(spain,copy,7);
+ storage.put(paris,copy,7);
+ await open().remove(copy,{weekly:true});
+ assert.deepEqual(stored(),{spain:0,paris:1});
+});
+
+test('a monthly transfer uses a conditional cold copy and recovers its receipt after a lost reply',async()=>{
+ storage.put(spain,copy,7);
+ const expected={digest:'ab'.repeat(32),size:7};
+ const worker=open();
+ assert.deepEqual(await worker.copyMonthly(copy),expected);
+ assert.deepEqual(await worker.copyMonthly(copy),expected);
+ assert.deepEqual(stored(),{spain:1,paris:1});
+});
+
+test('explicit removal of a weekly snapshot destroys both regions without waiting for automatic replication',async()=>{
+ storage.put(spain,copy,7);
+ storage.put(paris,copy,7);
+ await open().remove(copy,{weekly:true,removeMonthly:true});
+ assert.deepEqual(stored(),{spain:0,paris:0});
+});
+
+test('the daily filter still reports an unmarked Spanish snapshot missing in Paris',async()=>{
+ storage.rule(spain,paris,{schedule:'daily'});
+ storage.put(spain,copy,7);
+ const found=await open().look(copy);
+ assert.equal(found.main.length,1);
+ assert.deepEqual(found.second,[]);
+ await assert.rejects(open().remove(copy),/copy_state_unknown/);
+ storage.rule(spain,paris,{schedule:'other'});
+ await assert.rejects(open().look(copy),/second_place_unknown/);
+});

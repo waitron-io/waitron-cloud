@@ -542,8 +542,23 @@ without encryption headers, which use that default, and deny explicit other
 algorithms, keys or customer-key encryption. Bucket keys stay disabled so later
 permissions can restrict encryption contexts to object prefixes. Snapshot
 replication explicitly includes KMS-encrypted objects and names the Paris key.
-The rule copies only `snapshots/` to S3 Standard storage and leaves delete-marker
-replication disabled.
+The [rule](../deploy/aws/modules/storage/replication.tf) selects files marked
+`schedule=daily` under `snapshots/` for S3 Standard storage. Delete-marker
+replication stays disabled.
+
+**Rollout order for monthly copies (A2330, local checks only).** Leave weekly service off.
+A daily file without the mark would miss its Paris copy. With separate deployment
+approval, give the account server the tagging permission below and deploy the
+server that marks daily snapshots on creation. Keep the old copy rule until
+you see a newly marked daily snapshot in Spain and its matching copy in Paris.
+Only then switch to the daily filter and check another daily copy in both places.
+
+Give the worker the three Paris permissions below before rehearsing weekly service.
+It asks for a new copy in Glacier Instant Retrieval, then checks the stored size and
+checksum before counting that month. Test a retry with the same name, a refused
+write outside `snapshots/` and recovery without Spain before activation.
+The [local storage tests](../packages/backups/test/destroy.test.ts) use imitation
+storage. They cannot establish what the deployed roles allow.
 
 All four buckets block public access, deny insecure connections and foreign
 accounts, retain versions and refuse ordinary OpenTofu bucket deletion. All four
@@ -626,7 +641,7 @@ Unknown roles, wildcard accounts, escaped namespaces and crossed country
 references refuse. Portal has no AWS grants. Other roles read only their named
 application secrets through the primary secrets key, and three of them also have rights in storage. The
 [account server](#what-the-account-server-may-do-in-storage) can store and read snapshots, but not destroy them. The
-backup worker can read and [destroy them](#what-the-backup-worker-may-do-in-storage), but not store them. The verifier
+backup worker can read and [destroy them](#what-the-backup-worker-may-do-in-storage) and copy Spanish snapshots to Paris. The verifier
 can only read them. None of the three receives the RDS administrator secret.
 Application deployment still needs restricted database
 users and runtime credentials; these declarations do not make the RDS administrator
@@ -691,8 +706,13 @@ They are declared, checked only as mocked plans, and in force nowhere.
 | Read the copy rule, which names the Paris bucket | `s3:GetReplicationConfiguration` | the bucket in Spain |
 | Destroy one version, or one deletion marker, by its name | `s3:DeleteObjectVersion` | `snapshots/` in both places, `incoming/` in Spain |
 
-The role cannot store anything: it has no `s3:PutObject` and no `kms:GenerateDataKey`, because
-[the account server stores copies](#what-the-account-server-may-do-in-storage). It has no `s3:DeleteObject`, the
+The [worker policy](../deploy/aws/modules/workload-permissions/main.tf) adds three grants for monthly copies.
+
+- `CreateMonth` allows `s3:PutObject` under `snapshots/` in Paris with a Spanish snapshot source and `If-None-Match: *`.
+- `ReadMonth` allows `s3:GetObject` there. Checking a receipt after a lost reply uses metadata, but the permission also allows reading the contents.
+- `MonthEncryption` allows `kms:GenerateDataKey` and `kms:Decrypt` with the Paris storage key through S3 in Paris for those snapshot names.
+
+The worker has no `s3:DeleteObject`, the
 ordinary delete that only hides a file. It has no `s3:ListBucket` either. By
 [Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) the answer about something missing is then "forbidden", not "not found". With that answer from imitation storage, the pass
 stopped before deleting anything and the next one finished.
@@ -718,10 +738,14 @@ nowhere.
 | --- | --- | --- |
 | Sign the link with which a box uploads | `s3:PutObject`, only if the name is free, with the storage key's `kms:GenerateDataKey` | `incoming/` |
 | Read the upload, to compare it with what the box said | `s3:GetObject`, with `kms:Decrypt` | `incoming/` |
+| Mark a daily snapshot on creation | `s3:PutObjectTagging` restricted to `schedule=daily` | `snapshots/` |
 | Store the finished copy | `s3:PutObject`, only if the name is free, with `kms:GenerateDataKey` | `snapshots/` |
 | Remove the upload, in the ordinary way | `s3:DeleteObject` | `incoming/` |
 | Read a finished copy, for an owner's download or when a repeated store finds the file already there | `s3:GetObject`, with `kms:Decrypt` | `snapshots/` |
 | Check for a weekly file without downloading it | `s3:ListBucket` with a prefix under `snapshots/` | Spanish snapshot bucket |
+
+The tagging permission also allows setting that mark later on an existing snapshot.
+The [upload code](../packages/backups/src/storage.ts) includes it in the conditional create request.
 
 The listing right also lets anyone holding the server's storage credentials
 discover all names under `snapshots/` without access to the database.

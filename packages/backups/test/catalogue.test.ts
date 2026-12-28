@@ -37,6 +37,12 @@ async function bytes(source: ReplayableObject) {
   return Buffer.concat(chunks, source.receipt.size);
 }
 const storage = (location: { bucket: string }) => ({
+  async copyMonthly(key: string) {
+    const bytes = objects.get(location.bucket + "/" + key);
+    if (!bytes) throw Error("backup.no_checked_copy");
+    objects.set("paris/" + location.bucket + "/" + key, bytes);
+    return receipt(bytes);
+  },
   async stage(key: string) {
     const stored = objects.get(location.bucket + "/" + key);
     if (!stored) throw Error("NoSuchKey");

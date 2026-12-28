@@ -1,5 +1,5 @@
 import {keepOrderSql,maxDueDays,passedCheckSql,retentionExpirySql} from './retention.ts';
-import type {StoredCopy,StoredVersion} from './destroy.ts';
+import type {RemovalOptions,StoredCopy,StoredVersion} from './destroy.ts';
 import {randomUUID} from 'node:crypto';
 import {exportBackup} from './backup-export.ts';
 import {createReadStream} from 'node:fs';
@@ -53,7 +53,8 @@ interface BufferedObjectStore {
 }
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
   /** Only the clean-up's storage asks held, before each single deletion. */
-  remove(key: string, options?: StageOptions, held?: () => Promise<unknown>): Promise<void>;
+  remove(key: string, options?: RemovalOptions, held?: () => Promise<unknown>): Promise<void>;
+  copyMonthly?(key:string):Promise<ObjectReceipt>;
   newestUpload?(prefix: string): Promise<Date | undefined>;
   /** What stands under one name in each place. Every real storage has it; only in-memory test storage may not. */
   look?(key: string): Promise<StoredCopy>;
@@ -961,23 +962,23 @@ export class BackupCatalogue {
       const l = await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await fence?.(client);
       await expireRecoveries(client, venueId);
-      const {rows: [row]} = await client.query<{id: string; key: string}>(`SELECT p.id,p.object_key AS key FROM backup_points p
+      const {rows: [row]} = await client.query<{id: string; key: string; weekly:boolean}>(`SELECT p.id,p.object_key AS key,p.weekly FROM backup_points p
         WHERE p.venue_id=$1 AND p.ordered_at IS NOT NULL AND p.deleted_at IS NULL AND p.id<>ALL($2::uuid[])
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
         ORDER BY p.ordered_at,p.captured_at,p.id LIMIT 1`, [venueId, skip]);
       if (!row) return null;
-      await this.#destroy(client, this.#objects(location(l)), row.id, [row.key, 'incoming/' + row.id]);
+      await this.#destroy(client, this.#objects(location(l)), row.id, [row.key, 'incoming/' + row.id],row.weekly,true);
       await fence?.(client);
       // Not #recordDeleted: an order spends none of the operator's allowance.
       await client.query('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1', [row.id]);
       return row.id;
     });
   }
-  async #destroy(client: PoolClient, objects: ObjectStore, id: string, keys: string[]) {
+  async #destroy(client: PoolClient, objects: ObjectStore, id: string, keys: string[], weekly=false, removeMonthly=false) {
     // A lost connection has already released the locks: then nothing more may go.
     const lost = new AbortController(), onError = () => lost.abort();
     client.on('error', onError);
-    try { for (const key of keys) await objects.remove(key, {signal: lost.signal}, () => client.query('SELECT 1')); }
+    try { for (const key of keys) await objects.remove(key, {signal: lost.signal,weekly,removeMonthly}, () => client.query('SELECT 1')); }
     catch (error) { throw Object.assign(error as Error, {copyId: id}); }
     finally { client.removeListener('error', onError); }
   }
@@ -999,14 +1000,36 @@ export class BackupCatalogue {
       // Dates come from this machine, lateness and practice dates from the database: five minutes apart, nothing is destroyed.
       const {rows: [clock]} = await client.query<{agrees: boolean}>('SELECT abs(extract(epoch FROM clock_timestamp()-$1::timestamptz))<300 AS agrees', [new Date()]);
       if (!clock?.agrees) return 'clock_wrong' as const;
+      // The venue lock serialises the choice with deletion and with another worker taking over.
+      const {rows:[file]}=await client.query(`SELECT p.id,p.object_key,p.digest,p.size,
+        date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date::text AS month
+        FROM backup_points p JOIN backup_captures c ON c.id=p.id
+        WHERE p.venue_id=$1 AND p.weekly AND p.kind='snapshot' AND NOT p.practice
+          AND NOT p.deleting AND p.deleted_at IS NULL AND p.verification='verified'
+          AND NOT EXISTS(SELECT 1 FROM backup_points m WHERE m.venue_id=p.venue_id
+            AND m.paris_month=date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date)
+        ORDER BY c.created_at,p.id LIMIT 1`,[venueId]);
+      if(file){
+        const objects=this.#objects(location(l));
+        if(!objects.copyMonthly)backupFail('second_place_unknown');
+        const result=await objects.copyMonthly(file.object_key);
+        if(result.digest!==file.digest||result.size!==Number(file.size))backupFail('object_conflict');
+        await fence?.(client);
+        await client.query('UPDATE backup_points SET paris_month=$2 WHERE id=$1',[file.id,file.month]);
+        return {copied:true};
+      }
       // A mark or a past date alone passes nothing.
-      const {rows: due} = await client.query<{id: string; key: string; weekly: boolean; practice: boolean; day: string}>(
-        `SELECT p.id,p.object_key AS key,policy.weekly,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
+      const {rows: due} = await client.query<{id: string; key: string; weekly: boolean; weeklyUpload:boolean; monthly:boolean; practice: boolean; day: string}>(
+        `SELECT p.id,p.object_key AS key,policy.weekly,p.weekly AS "weeklyUpload",
+            p.paris_month IS NOT NULL AND NOT policy.rotate AS monthly,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
           FROM backup_points p CROSS JOIN LATERAL
-            (SELECT p.weekly AND p.installation_id=$3 AND ${weeklyServiceSql('$3')} AS weekly) policy
+            (SELECT p.weekly AND p.installation_id=$3 AND ${weeklyServiceSql('$3')} AND NOT p.paris_only AS weekly,
+             (SELECT count(*) FROM backup_points m WHERE m.venue_id=p.venue_id AND m.deleted_at IS NULL
+               AND m.paris_month>p.paris_month)>=3 AS rotate) policy
           WHERE p.venue_id=$1 AND p.deleted_at IS NULL AND p.ordered_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
           AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
+            WHEN p.paris_only THEN policy.rotate
             WHEN policy.weekly THEN p.deleting OR EXISTS(SELECT 1 FROM backup_points q WHERE q.venue_id=p.venue_id AND ${newerWeekly}
               AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL
               AND ${passedCheckSql('q')})
@@ -1036,6 +1059,7 @@ export class BackupCatalogue {
     });
     if (!selected) return null;
     if (typeof selected === 'string') backupFail(selected);
+    if ('copied' in selected) return this.cleanupOne(venueId,now,fence,skip);
     const objects = this.#objects(selected.location);
     // One transaction holds the policy and venue locks through the second look, the removal and the record.
     const refused = await transaction(this.#pool, async client => {
@@ -1046,9 +1070,10 @@ export class BackupCatalogue {
         await this.#unmark(client, venueId, objects, [selected.id], selected.due);
         return 'no_checked_copy';
       }
-      await this.#destroy(client, objects, selected.id, [selected.key]);
+      await this.#destroy(client, objects, selected.id, [selected.key],selected.weeklyUpload,!selected.monthly);
       await fence?.(client);
-      await this.#recordDeleted(client, venueId, [selected.id], selected.due);
+      if(selected.monthly)await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=$1',[selected.id]);
+      else await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });
     if (refused === 'no_checked_copy') backupFail(refused);
     return refused ? null : selected.id;
@@ -1084,16 +1109,16 @@ export class BackupCatalogue {
   }
   /** The newest copy, or the one named, that passed its latest check and whose file stands in both places. */
   async #keptCopy(client: PoolClient, venueId: string, objects: ObjectStore, only?: string, replacing?: string): Promise<string | null> {
-    const {rows} = await client.query<{id: string; key: string; size: string}>(`SELECT q.id,q.object_key AS key,q.size FROM backup_points q
+    const {rows} = await client.query<{id: string; key: string; size: string; weekly:boolean}>(`SELECT q.id,q.object_key AS key,q.size,q.weekly FROM backup_points q
       WHERE q.venue_id=$1 AND ($2::uuid IS NULL OR q.id=$2) AND q.kind='snapshot'
         AND ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM backup_points p WHERE p.id=$3 AND ${newerWeekly}))
-        AND NOT q.deleting AND q.deleted_at IS NULL AND ${passedCheckSql('q')} ORDER BY ${keepOrderSql('q')}`, [venueId, only, replacing]);
+        AND NOT q.paris_only AND NOT q.deleting AND q.deleted_at IS NULL AND ${passedCheckSql('q')} ORDER BY ${keepOrderSql('q')}`, [venueId, only, replacing]);
     const end = Date.now() + searchLimitMs;
     for (const q of rows) {
       if (Date.now() > end) throw new Error('backup.search_timeout');
       if (!objects.look) return q.id;
       const {main, second} = await objects.look(q.key);
-      if (stands(main, q.size) && (!second || stands(second, q.size))) return q.id;
+      if (stands(main, q.size) && (q.weekly || !second || stands(second, q.size))) return q.id;
     }
     return null;
   }
