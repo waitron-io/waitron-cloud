@@ -70,8 +70,10 @@ request. Once the clock catches up or storage recovers, approving again
 before selection can add the live choice.
 
 Without a matching checked scheduled copy, the check reports `unavailable`
-during that temporary failure and approval fails. For an active approval,
-selecting the approved live copy returns HTTP 503 during the failure. If
+during that temporary failure and approval fails. If the failure begins after
+live approval, `points` lists only matching scheduled copies. With none, it
+reports a temporary failure. During an active approval, selecting the live
+copy returns HTTP 503 while the failure lasts. If
 the box already selected it, `info`, `read` and `restored` also return HTTP 503.
 
 Use the live choice’s `sourceDigest` as the signed value for `select`, `read`
