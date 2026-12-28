@@ -196,7 +196,7 @@ test('a verified backup in the list is enough, whatever the older venue summary 
 });
 
 test('weekly backup warnings agree on Backups and Venue details', async () => {
-  for (const hours of [144, 193]) {
+  for (const hours of [144, 191, 193]) {
     const capturedAt = new Date(Date.parse(now) - hours * 3600000).toISOString();
     const {page, c} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});
     const warning = hours === 193 ? 1 : 0;

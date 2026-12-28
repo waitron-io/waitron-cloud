@@ -168,6 +168,8 @@ test('storage follows each installation’s schedule unless explicitly overridde
   await age(144);
   assert.deepEqual(await counts(),[1,0]);
   assert.deepEqual(await counts(172800),[0,1]);
+  await age(191);
+  assert.deepEqual(await counts(),[1,0]);
   await age(193);
   assert.deepEqual(await counts(),[0,1]);
   assert.deepEqual(await counts(864000),[1,0]);

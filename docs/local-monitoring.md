@@ -95,7 +95,9 @@ Backups and Venue details warn after 48 hours on a daily schedule or eight days
 on a weekly schedule. Backups uses the verified file in the list when available.
 If no backup has passed verification, Backups warns once the newest file passes
 that age or while the monitoring alert is open. Venue details shows only that
-alert, under Monitoring. See the [portal checks](../apps/portal/test/backup-list-browser.test.ts).
+alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
+[Backups checks](../apps/portal/test/account-pages-browser.test.ts) and
+[Venue details display](../apps/portal/src/installation-screen.ts).
 When the box is offline, remote access reads **Unknown**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
