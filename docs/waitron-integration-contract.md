@@ -4656,11 +4656,11 @@ first order or payment.
   dish (`410 visit.ended`). While that party stays at the table, it still sees, and can pay, the bills that hold a dish sent from that phone. Without one, the visit has ended.
 - A table code is at least 128 random bits, 22 to 43 characters of `A–Z a–z 0–9 _ -`. A pass is 16 to 512 characters of the
   same set and `.`.
-- <a id="bill-link"></a>**The box does not make or open a bill link yet** (A2457; watcher, 26 December 2026). `/_order/o/<billLink>` will open the table page for one open bill
-  on another guest's phone, and `POST /_order/api/visits` will accept `{billLink}`, the link's key, in place of `{tableCode}`. The key is signed by the box: 88 characters, a dot
+- <a id="bill-link"></a>**The box makes and opens bill links** (A2457; watcher, 26 December 2026). `/_order/o/<billLink>` opens the table page for one open bill
+  on another guest's phone, and `POST /_order/api/visits` accepts `{billLink}`, the link's key, in place of `{tableCode}`. The key is signed by the box: 88 characters, a dot
   and 43 characters, of the same set as a pass. An order's key has 22 before the dot, so the two cannot be confused.
-  - The box will send it as `link` in a bill: the key alone, without `/_order/o/`. It will come in the replies to
-    `GET /_order/api/table/<billId>`, to `POST /_order/api/call` with a bill, and to opening a bill link. It will not come in the reply to an
+  - The box sends it as `link` in a bill: the key alone, without `/_order/o/`. It comes in the replies to
+    `GET /_order/api/table/<billId>`, to `POST /_order/api/call` with a bill, and to opening a bill link. It does not come in the reply to an
     order or a dish change, on a paid bill, or once the table codes are replaced. Cloud passes it on and never logs or keeps it.
   - It does not work while the bill is closed, once the table codes are replaced, or from 12 hours after the first guest's scan.
     The box then answers `visits` with `401 pass.invalid`.
