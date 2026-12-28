@@ -155,9 +155,9 @@ export class RemoteAccessStore {
    return await saveProvisioning(client,installationId,this.#customerGuestMenu);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
  }
- /** The switch holds the venue and source installation locks and has already installed the successor. */
+ /** A null successor checks the route before the box stops practice. */
  async movePreparationPlacement(client:PoolClient,{venueId,sourceInstallationId,installationId,peerPublicKey}:{
-  venueId:string;sourceInstallationId:string;installationId:string;peerPublicKey:string;
+  venueId:string;sourceInstallationId:string;installationId:string|null;peerPublicKey:string;
  },cells?:CustomerMenuCells):Promise<void>{
   const {rows:[prior]}=await client.query('SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[venueId]);
   if(!prior)return;
@@ -165,6 +165,7 @@ export class RemoteAccessStore {
    fail('placement_conflict');
   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
    fail('move_in_progress');
+  if(installationId===null)return;
   await client.query('UPDATE remote_placements SET installation_id=$2 WHERE venue_id=$1',[venueId,installationId]);
   await saveProvisioning(client,installationId,this.#customerGuestMenu);
  }

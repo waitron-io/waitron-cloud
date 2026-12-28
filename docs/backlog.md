@@ -388,6 +388,9 @@ implementation or production evidence.
   promises about portal outages.
 - **Spain pilot and independent countries (P3 / D112-S).** The [one-host setup](../deploy/one-host/README.md)
   passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
+  Cloud accepts a switch signed by the practice and Live installations in the local pairing tests
+  (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
+  Keep it off pending the Waitron client and the paired run.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   a real snapshot upload and restore across go-live, the menu switch and a public guest check, and

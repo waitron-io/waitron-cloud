@@ -1349,3 +1349,95 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
     if(!brief)assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('lock timeout')));
   }finally{await locker.query('ROLLBACK');locker.release();}
 });
+
+function sourceStart(box: ReturnType<typeof goLive>, source: Awaited<ReturnType<typeof preparationInstallation>>, target = box.target) {
+  const proof = box.proof('start');
+  const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
+  return request('/api/pairing/start', {...proof, sourceSignature}, {}, target);
+}
+
+test('source-signed go-live keeps the business without a browser and recovers a lost reply', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  const started = await sourceStart(box, source);
+  assert.equal(started.status, 200, await started.clone().text());
+  const pending = await started.json();
+  assert.equal(pending.state, 'awaiting_local');
+  assert.equal(pending.organisationId, owner.organisationId);
+  assert.equal(pending.legalBusinessId, owner.legalBusinessId);
+  assert.deepEqual(await (await sourceStart(box, source)).json(), pending);
+  assert.equal((await box.account('approve')).status, 400);
+  assert.equal((await box.account('inspect')).status, 400);
+  assert.equal((await box.call('status', {nodeId: randomUUID()})).status, 400);
+  const complete = await box.call('complete');
+  assert.equal(complete.status, 200, await complete.clone().text());
+  const result = await complete.json();
+  assert.equal(result.registration.venueId, source.venueId);
+  assert.deepEqual(await (await box.call('status')).json(), result);
+  assert.deepEqual(await (await box.call('complete')).json(), result);
+});
+
+test('source-signed go-live checks both signatures and the active practice installation', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  const proof = box.proof('start');
+  const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
+  const changed = box.proof('start', {tunnelPublicKey: randomBytes(32).toString('base64')});
+  assert.equal((await request('/api/pairing/start', {...changed, sourceSignature}, {}, box.target)).status, 401);
+  assert.equal((await sourceStart(box, source, app)).status, 401);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1', [source.sourceInstallationId]);
+  assert.equal((await sourceStart(goLive(source), source)).status, 400);
+  assert.equal((await box.call('status')).status, 400);
+  assert.equal((await box.call('complete')).status, 400);
+});
+
+test('source-signed go-live renews only on bound status and allows one concurrent winner', async () => {
+  const source = await preparationInstallation(), a = goLive(source), b = goLive(source, db.secondPool);
+  for (const box of [a,b]) assert.equal((await sourceStart(box, source)).status, 200);
+  await db.pool.query("UPDATE pairing_requests SET expires_at=now()-interval '1 minute' WHERE id=$1", [a.requestId]);
+  assert.equal((await a.call('status', {nodeId: randomUUID()})).status, 400);
+  assert.equal((await a.call('complete')).status, 400);
+  const renewed = await (await a.call('status')).json();
+  assert.equal(renewed.state, 'awaiting_local');
+  assert.ok(Date.parse(renewed.expiresAt) > Date.now());
+  const replies = await Promise.all([a.call('complete'), b.call('complete')]);
+  assert.deepEqual(replies.map(r=>r.status).sort(), [200,400]);
+  const loser = replies[0]!.ok ? b : a;
+  assert.equal((await loser.call('status')).status, 400);
+  await db.pool.query('DELETE FROM pairing_requests WHERE id=$1', [loser.requestId]);
+  assert.equal((await loser.call('status')).status, 400);
+});
+
+test('source-signed switch keeps the printed name on a full gateway and refuses a different tunnel key', async () => {
+  const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
+  const cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const box = goLive(source, db.pool, undefined, cells);
+  const printed = await remote.provision(source.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
+  await fillCell(db,cells.cellId,63);
+  const other = goLive(source, db.pool, undefined, cells);
+  assert.equal((await sourceStart(other, source)).status, 409);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  const route = async () => (await remote.manifest(cells.cellId)).routes.find(r=>r.venueId===source.venueId);
+  assert.equal((await route())?.publicHostnames[0], printed.publicHostname);
+  assert.equal((await box.call('complete')).status, 200);
+  assert.equal((await route())?.publicHostnames[0], printed.publicHostname);
+  assert.equal((await route())?.address, printed.address);
+});
+
+test('source-signed switch requires backup settings before stopping and rolls back if settings disappear', async () => {
+  const source = await preparationInstallation();
+  const captures = {vault: new BackupKeyVault(randomBytes(32)), customerSnapshotsOnly: true,
+    objects() { throw Error('switch does not access the archive'); },
+    async grant() { throw Error('switch does not issue storage grants'); }};
+  await new BackupCatalogue(db.pool, captures.vault, captures.objects, 'existing', undefined, true)
+    .provision(source.sourceInstallationId, {endpoint: 'https://store.test', bucket: 'preparation', region: 'local'});
+  const box = goLive(source, db.pool, captures), missing = goLive(source).target;
+  assert.equal((await sourceStart(box, source, missing)).status, 400);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  assert.equal((await box.call('complete', {}, missing)).status, 400);
+  assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL', [source.venueId])).rows,
+    [{id: source.sourceInstallationId}]);
+  assert.equal((await box.call('complete')).status, 200);
+  assert.equal((await box.call('status', {}, missing)).status, 200);
+});

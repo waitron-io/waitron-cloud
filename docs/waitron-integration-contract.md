@@ -624,8 +624,20 @@ installation or tunnel key returns `409`. An unfinished gateway move returns
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
-go-live. The owner sees the name saved on the existing venue and approves its
-organisation and legal business through the existing account pairing routes.
+go-live. Without a second signature, the owner sees the saved venue name and
+approves its organisation and legal business through the account pairing routes.
+
+For a connected switch, include `sourceSignature` on `start` only. The current
+Preparation installation signs the same decoded payload bytes with its Cloud
+Ed25519 key. Encode both signatures as unpadded base64url. Cloud takes the
+organisation and legal business from that installation's venue. It returns
+`awaiting_local` without a browser step and refuses browser approval for this
+request. If the venue has backups or a menu route, Cloud checks the corresponding
+backup settings or existing tunnel key at start.
+Completion checks again. A signed `status` from the same successor renews an
+expired pending request for ten minutes if the practice installation is still
+current and the business still matches. A deleted request cannot be renewed.
+
 Keep the attempt ID and signed binding until the successor is registered. If a
 completion reply is lost, use signed `status` to read the saved registration or
 retry `complete` if the venue is still waiting for the box. Cloud returns the same
@@ -4962,7 +4974,7 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
 - **Known limit:** a phone that opens the ordering page in the first minute after the box goes can get the shared copy of it, which has no
   number yet. Opening it again after that minute shows Cloud's page.
 - **Known limit:** on the Kubernetes set-up the state folder is lost with the pod, and the number with it until the next contact response. The one
-  machine for the pilot keeps it through a restart, but not when the gateway changes cell, as at go-live, or after a database restore
+  machine for the pilot keeps it through a restart, but not when the gateway changes cell or after a database restore
   into a new project.
 
 ### The paths
