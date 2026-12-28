@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes,generateKeyPairSync} from 'node:crypto';
 import {before,after,test} from 'node:test';
-import {SignupStore,RegistrationStore,advancePlanConfiguration,insertVenueInstallation,transaction} from '@waitron-cloud/registration';
+import {LifecycleStore,SignupStore,RegistrationStore,advancePlanConfiguration,insertVenueInstallation,transaction} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {crypto} from 'acme-client';
 import {RemoteAccessStore} from '../src/placement.ts';
-import {guestMenuFixture} from './fixtures/guest-menu.ts';
+import {fillCell,guestMenuFixture} from './fixtures/guest-menu.ts';
 import {rows,set,venueServiceFixture} from '../../registration/test/fixtures/venue-service.ts';
 const publicKey=()=>randomBytes(32).toString('base64');
 let db:Awaited<ReturnType<typeof database>>,store:RemoteAccessStore;
@@ -93,7 +93,7 @@ test('replacement reclaims its venue route with a new peer, retaining address an
  assert.deepEqual(await new RemoteAccessStore(db.secondPool).provision(current.installationId,cell,peer),result);
  assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId])).rows[0].configuration_revision,revision);
  assert.deepEqual((await store.manifest(cell)).routes.map(r=>r.installationId),[current.installationId]);
- assert.equal((await db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[cell])).rows[0].next_address,3);
+ assert.equal((await db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[cell])).rows[0].used,1);
  await assert.rejects(store.provision(old.installationId,cell,oldPeer),/revoked/);
  await transaction(db.pool,client=>advancePlanConfiguration(client,owner.organisationId,true));
  await store.provision(current.installationId,cell,peer);
@@ -216,4 +216,22 @@ test('adding a public domain keeps the printed name and removing it drops only t
   await remote.setHostname(f.installationId,'public',original.publicHostname,2);
   assert.deepEqual(await saved(),{version:1,...original});
  }finally{await f.db.close();}
+});
+
+test('a full gateway can give a new restaurant the address released by expired demo cleanup',async()=>{
+ const demo=await guestMenuFixture(),{db}=demo;
+ try{
+  const remote=new RemoteAccessStore(db.pool),cell=randomUUID(),restaurant=await guestMenuFixture(db);
+  await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'reuse.example.test',subnet:49,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
+  await db.pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 day',
+   setup_address='["Synthetic address"]' WHERE id=$1`,[demo.venueId,demo.owner.accountId]);
+  const first=await remote.provision(demo.installationId,cell,publicKey());
+  assert.equal(first.address,'10.77.49.2');
+  await fillCell(db,cell,63);
+  const key=publicKey(),place=()=>remote.provision(restaurant.installationId,cell,key);
+  await assert.rejects(place(),/cell_full/);
+  await db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 day' WHERE id=$1",[demo.venueId]);
+  assert.equal(await new LifecycleStore(db.pool).purgeExpiredDemos((_,error)=>{throw error;}),1);
+  assert.equal((await place()).address,first.address);
+ }finally{await db.close();}
 });

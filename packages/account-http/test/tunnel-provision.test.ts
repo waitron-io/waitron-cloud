@@ -12,7 +12,7 @@ import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {BillingStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,InstallationStore,OrganisationPlanStore,RegistrationStore,transaction,type PlanMode} from '@waitron-cloud/registration';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
-import {startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
+import {fillCell,startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/public-gate.ts';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {connectedVenue,database} from '../../translation/test/fixtures.ts';
@@ -336,7 +336,7 @@ test('a repeated planned move waits for the venue write and returns the same com
 async function untouched(f:Fixture){
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_hostnames')).rows[0].n,0);
- assert.equal((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.cellId])).rows[0].next_address,2);
+ assert.equal((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.cellId])).rows[0].used,0);
  assert.equal((await f.db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.v.installationId])).rows[0].configuration_revision,f.revision);
  assert.deepEqual((await f.db.pool.query("SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='remote_access'",[f.v.installationId])).rows,[{state:'unconfigured',configuration:{}}]);
 }
@@ -349,7 +349,7 @@ test('the configured box allocates once and concurrent fresh-proof retries retur
   assert.deepEqual(remote.configuration,{version:1,installationId:f.v.installationId,venueId:f.v.venueId,cellId:f.cellId,
    address:'10.77.17.2',port:443,peerPublicKey:f.key,gatewayPublicKey:f.cell.publicKey,endpoint:'gateway.example.test:51820',
    staffHostname:`staff-v-${f.v.venueId}.cell.example.test`,publicHostname:`v-${f.v.venueId}.cell.example.test`});
-  assert.equal((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.cellId])).rows[0].next_address,3);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.cellId])).rows[0].used,1);
   assert.deepEqual(await f.store.provision(f.v.installationId,f.cellId,f.key),Object.fromEntries(Object.entries(remote.configuration).filter(([key])=>key!=='version')));
   const changed=await f.request(f.proof({peerPublicKey:peer()}));assert.equal(changed.status,409);assert.deepEqual(await changed.json(),{error:'placement_conflict'});
   assert.equal(responses[0]!.headers.get('cache-control'),'no-store');
@@ -480,8 +480,8 @@ test('only the signed production pilot box provisions once',async t=>{
   assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
  }
  await untouched(f);
- const nextAddress=async()=>Number((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[productionCell.id])).rows[0].next_address);
- assert.equal(await nextAddress(),2);
+ const usedAddresses=async()=>Number((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[productionCell.id])).rows[0].used);
+ assert.equal(await usedAddresses(),0);
 
  const first=await f.request(productionProof(),target);
  assert.equal(first.status,200,await first.clone().text());
@@ -503,7 +503,7 @@ test('only the signed production pilot box provisions once',async t=>{
  const replacementLease=lease({installationId:other.installationId,publicKey:other.installationKey});
  const replacement=await f.request(other.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),replacementLease),target);
  assert.equal(replacement.status,200,await replacement.clone().text());
- assert.equal(await nextAddress(),3);
+ assert.equal(await usedAddresses(),1);
  assert.deepEqual((await f.db.pool.query('SELECT installation_id FROM remote_placements')).rows,[{installation_id:other.installationId}]);
 });
 
@@ -531,7 +531,7 @@ test('automatic mode provisions only eligible signed boxes and preserves a stopp
   const remote=(view:typeof first)=>view.services.find((s:{service:string})=>s.service==='remote_access');
   assert.notEqual(remote(first).configuration.address,remote(second).configuration.address);
   assert.equal(remote(second).configuration.staffHostname,`staff-v-${other.venueId}.cell.example.test`);
-  assert.equal((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.cellId])).rows[0].next_address,4);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.cellId])).rows[0].used,2);
   await f.db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1 AND service='remote_access'",[f.v.installationId]);
   const stopped=await postFirst();assert.equal(stopped.status,200,await stopped.clone().text());
   assert.equal(remote(await stopped.json()).state,'unconfigured');
@@ -576,18 +576,18 @@ test('production, supersession, unavailable cells and full cells have explicit r
   await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$2 WHERE id=$1',[f.v.installationId,other.installationId]);assert.equal((await f.post()).status,403);
   await f.db.pool.query('UPDATE installations SET revoked_at=NULL,superseded_by=NULL WHERE id=$1',[f.v.installationId]);
   for(const cellId of [randomUUID(),f.cellId]){
-   if(cellId===f.cellId)await f.db.pool.query('UPDATE remote_cells SET next_address=66 WHERE id=$1',[cellId]);
+   if(cellId===f.cellId)await fillCell(f.db,cellId);
    const r=await f.request(f.proof(),createAccountApp({...f.options,tunnelProvision:{installationId:f.v.installationId,cellId}}));
    assert.equal(r.status,503);assert.deepEqual(await r.json(),{error:'temporarily_unavailable'});assert.equal(r.headers.get('retry-after'),'1');
   }
-  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements WHERE installation_id=$1',[f.v.installationId])).rows[0].n,0);
  }finally{await f.db.close();}
 });
 test('a peer already claimed by another installation returns conflict without consuming an address',async()=>{
  const f=await fixture();try{
   const other=await connectedVenue(f.db,f.issuer,origin);await f.store.provision(other.installationId,f.cellId,f.key);
   const r=await f.post();assert.equal(r.status,409);assert.deepEqual(await r.json(),{error:'placement_conflict'});
-  assert.equal((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.cellId])).rows[0].next_address,3);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.cellId])).rows[0].used,1);
   assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements WHERE installation_id=$1',[f.v.installationId])).rows[0].n,0);
  }finally{await f.db.close();}
 });
@@ -607,7 +607,7 @@ test('a same-key existing-mode reply preserves the configuration cleared by a re
   const plans=new OrganisationPlanStore(f.db.pool);await plans.set(f.v.organisationId,'paid');await plans.set(f.v.organisationId,'free');
   const r=await f.post();assert.equal(r.status,200);const reply=await r.json();assert.equal(reply.revision,3);
   const remote=reply.services.find((s:{service:string})=>s.service==='remote_access');assert.equal(remote.state,'unconfigured');assert.deepEqual(remote.configuration,{});
-  assert.equal((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.cellId])).rows[0].next_address,3);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.cellId])).rows[0].used,1);
  }finally{await f.db.close();}
 });
 test('signed bodies and lease strings must keep their canonical JSON bytes',async()=>{

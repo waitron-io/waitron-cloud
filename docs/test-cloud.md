@@ -305,11 +305,12 @@ An allowed Registered owner can choose **Start free trial** in the account
 portal. When a Connected test box submits its signed tunnel key, Cloud assigns
 its addresses in the configured cell. After pairing, check **Remote access**
 for the assigned Staff address. Use the switch on the box to stop access.
-If the cell is still starting, the box can retry with the same key. Once the
-test cell has allocated 64 addresses, a new request returns HTTP 503 and the
-portal shows no assigned address. The box gets the same reply while the cell
-starts. To check capacity, read the configured cell's `remote_cells.next_address`
-value. A value of 66 means it is full.
+If the cell is still starting, the box can retry with the same key. If all 64 addresses
+are in use, a new request returns HTTP 503 and the portal shows no assigned
+address. To check capacity, count the cell’s rows in `remote_placements`
+and add the moves in `remote_cell_moves` that target the cell and have state
+`staged` or `ready`. An expired demo holds its address until cleanup removes
+the placement.
 
 In **Billing**, choose the venue by the name shown under **Restaurants**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from

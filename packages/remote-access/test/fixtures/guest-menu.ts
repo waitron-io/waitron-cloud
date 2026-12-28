@@ -1,4 +1,5 @@
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {RemoteAccessStore} from '../../src/placement.ts';
 import type {Pool} from 'pg';
 import {BillingStore,RegistrationStore,SignupStore} from '@waitron-cloud/registration';
 import {database,signupVerification} from '../../../account-http/test/fixtures.ts';
@@ -30,4 +31,13 @@ export async function publicMenuHost(pool:Pool,{venueId,installationId}:{venueId
  await pool.query("INSERT INTO remote_cells(id,country,provider,environment,suffix,subnet,public_key,endpoint) VALUES($1,'ES','aws','test','menu.example.test',7,'fixture-key','gateway.example.test:51820')",[cell]);
  await pool.query("INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,'10.77.7.2','fixture-peer',443)",[venueId,installationId,cell]);
  await pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'public',$1),('staff-'||$1,$2,'staff','staff-'||$1)",[hostname,venueId]);
+}
+
+export async function fillCell(db:Awaited<ReturnType<typeof database>>,cellId:string,count=64){
+ const {owner}=await guestMenuFixture(db);
+ const store=new RemoteAccessStore(db.pool);
+ for(let i=0;i<count;i++){
+  const venue=await registerGuestMenuInstallation(db.pool,owner,'test');
+  await store.provision(venue.installationId,cellId,randomBytes(32).toString('base64'));
+ }
 }

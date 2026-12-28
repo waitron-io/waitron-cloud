@@ -480,8 +480,9 @@ the account/control API.
 
 Exact retries return the durable stage, readiness, cancellation or completed result.
 A competing move, changed installation revision, revocation or mismatched operation input
-fails without changing the active placement. Cancellation never reuses an uncertain tunnel
-address. If the commit reply is lost, retry `move-commit`; do not create a new operation.
+fails without changing the active placement. Cancelling a move releases its destination
+address. New placements and moves take the lowest free address. If you lose the commit
+reply, retry `move-commit` with the same operation.
 The reconciler preserves route and certificate state across a move, but live public DNS
 changes and production appliance automation remain separate deployment work.
 
