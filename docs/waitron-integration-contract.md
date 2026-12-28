@@ -3801,7 +3801,7 @@ for ordering only.
 
 Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
 but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
-box answers these addresses with a 404 that is not JSON. Not built in the box yet: splitting a bill equally (`split` is always `null`), paying before
+box answers these addresses with a 404 that is not JSON. Not built in the box yet: paying before
 sending (`payFirst`) and [bill links](#bill-link).
 
 ### Rules for every ordering request
@@ -4485,14 +4485,24 @@ interface SplitBody {
   submissionId: string; billId: string;
   set:
     | { kind: "start"; people: number; tip: { percent: number } | { amount: string } | null }
-    | { kind: "change"; people: number };          // everyone still to pay
+    | { kind: "change"; people: number;            // everyone still to pay
+        paid: number;               // `paid` in the split the page shows; a whole number, 0 or more
+        tip: { percent: number } | { amount: string } | null };
 }
 interface SplitView {
   left: number;                     // people nobody has paid or is paying for
+  paid: number;                     // people covered by payments received or waiting, also from before the split started:
+                                    // a phone's share counts its `people`, a share taken at the till one, others none
+  paidSinceStart: number;           // not built in the box yet: `paid` without payments made before the split started
   shares: string[];                 // `owed` divided among them, in the till's own rounding
   tips: string[];                   // the tip each screen starts with; never owed
+  tip: { percent: number } | { amount: string } | null;   // the table's choice; null: none, or the venue takes no tips
+  tipsPaid: string;                 // tips in payments received or waiting since the split started, also on the bills
+                                    // that dishes paid for moved to; "0.00" when the venue takes no tips
 }
 ```
+
+A `change` without `paid` or `tip` is `400 request.invalid`.
 
 Paying for two people is the first two `shares` added together. If two phones start a split at once, the second gets
 `409 split.exists`, and the page reads the bill again.
