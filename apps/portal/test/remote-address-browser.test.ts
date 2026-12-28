@@ -8,7 +8,7 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -16,7 +16,12 @@ for(const entry of ['signed in','login','ordinary link','non-owner','check and c
     page.setDefaultTimeout(3000);
     let signedIn=entry!=='login';
     const save=['verify','leave','email only','lost','taken','unsaved'].includes(entry);
-    const check=save||entry==='check and cancel';
+    const domain=entry.startsWith('domain');
+    const chosen='casa-nandu-cia.es.waitron.io';
+    const own='a'.repeat(49)+'.example';
+    const details=domain||entry==='open'||entry==='blocked';
+    const applies:unknown[]=[];
+    const check=details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
@@ -60,13 +65,19 @@ for(const entry of ['signed in','login','ordinary link','non-owner','check and c
         if(body.label==='offline')return route.abort();
         return route.fulfill({json:{hostname:body.label+'.es.waitron.io',available:body.label!=='admin'}});
       }
-      if(endpoint==='/remote-access/status'||endpoint==='/remote-access/claim-name'){
+      if(endpoint==='/remote-access/apply')applies.push(route.request().postDataJSON());
+      if(endpoint==='/remote-access/apply'||endpoint==='/remote-access/status'||endpoint==='/remote-access/claim-name'){
         if(entry==='lost'&&reads.length===1){reads.push(null);return route.abort();}
+        const current=domain&&!applies.length?own:assigned;
+        const state=entry==='blocked'?'blocked':entry==='domain pending'?'setting-up':'open';
         const saved=claims.length>0&&entry!=='taken'&&entry!=='unsaved';
         reads.push(route.request().postDataJSON());
         return route.fulfill({json:{installationId,revision:1,revoked:false,names:check?{
-          staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current:assigned}
-        }:null,changeable:['public'],venueName:saved?{eligible:true,hostname:'casa-nandu-cia.es.waitron.io',state:'setting-up'}:{eligible:check},openedAddresses:[],
+          staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current}
+        }:null,changeable:['public'],venueName:details&&entry!=='domain without choice'
+          ?{eligible:true,hostname:chosen,state,...(state==='blocked'&&{reason:'Name registered to someone else.',disabledAt:'2026-12-20T14:00:00Z',contactEmail:'help@example.com'})}
+          :saved?{eligible:true,hostname:'casa-nandu-cia.es.waitron.io',state:'setting-up'}:{eligible:check},openedAddresses:details?[...(current===own?[own]:[]),...(entry!=='open'?[assigned]:[]),
+            ...(state==='open'&&entry!=='domain without choice'?[chosen]:[])]:[],
           service:{state:'unconfigured',health:'unknown',observedAt:null,validUntil:null}}});
       }
       return route.fulfill({status:503,json:{error:'unavailable'}});
@@ -83,7 +94,62 @@ for(const entry of ['signed in','login','ordinary link','non-owner','check and c
     assert.deepEqual(reads,opens?[{installationId}]:[]);
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
-    assert.equal(await field.count(),check?1:0);
+    assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(details){
+      const panel=page.locator('.remote-setup');
+      const replacement=entry==='domain'||entry==='open'?chosen:assigned;
+      const list=panel.locator('dl').filter({hasText:'On new links and QR codes'});
+      assert.equal(await list.count(),1);
+      assert.deepEqual(await list.locator('dd').allTextContents(),[
+        ...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),assigned
+      ]);
+      assert.deepEqual(await list.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),
+        [...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),...(entry==='open'?[]:[assigned])].map(a=>'https://'+a));
+      if(entry==='blocked'){
+        await panel.getByText('Blocked by Waitron',{exact:true}).waitFor();
+        await panel.getByText('Links and QR codes with this address no longer work.').waitFor();
+        await panel.getByText('Name registered to someone else.').waitFor();
+        assert.equal(await panel.locator('time').getAttribute('datetime'),'2026-12-20T14:00:00Z');
+        assert.equal(await panel.getByRole('link',{name:'help@example.com'}).getAttribute('href'),'mailto:help@example.com');
+        assert.equal(await panel.getByRole('link',{name:chosen}).count(),0);
+      }
+      const input=panel.locator('wt-input[name=remoteHostname] input');
+      assert.equal(await input.isVisible(),false);
+      if(!domain){
+        await panel.getByText(c.remoteCustom,{exact:true}).click();
+        await input.waitFor();
+        assert.equal(await panel.getByRole('button',{name:/Stop using/}).count(),0);
+        return;
+      }
+      if(entry==='domain without choice'){
+        await field.press('Enter');
+        await panel.getByText('New links and QR codes will keep using '+own+'.').waitFor();
+        await panel.getByRole('button',{name:c.billingBackupCancel}).click();
+      }
+      await panel.getByText('Your own domain',{exact:true}).click();
+      assert.equal(await input.inputValue(),own);
+      assert.ok(await panel.getByRole('button',{name:c.remoteReview}).isDisabled());
+      const stop=panel.getByRole('button',{name:'Stop using '+own});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await stop.click();
+      const heading=panel.getByRole('heading',{name:c.remoteConfirmTitle});
+      assert.ok(await heading.evaluate(el=>el.matches(':focus')));
+      assert.equal(await input.count(),0);
+      const confirmation=panel.locator('wt-disclosure');
+      assert.equal(await confirmation.locator('strong').textContent(),replacement);
+      await confirmation.getByText(c.remoteInterruption).waitFor();
+      await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
+      await confirmation.getByRole('button',{name:c.billingBackupCancel}).click();
+      assert.equal(await input.inputValue(),own);
+      assert.deepEqual(applies,[]);
+      await stop.click();
+      await confirmation.getByRole('button',{name:'Stop using it'}).click();
+      await panel.getByText(c.remoteSaved).waitFor();
+      assert.deepEqual(applies,[{installationId,kind:'public',hostname:replacement,expectedRevision:'1'}]);
+      assert.equal(await list.locator('dd').first().textContent(),replacement);
+      assert.equal(await input.inputValue(),assigned);
+      return;
+    }
     if(save){
       await field.press('Enter');
       await page.getByRole('button',{name:c.addressChoose}).click();

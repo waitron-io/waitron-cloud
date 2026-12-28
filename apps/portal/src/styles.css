@@ -355,3 +355,8 @@ wt-delete-dialog > p { margin: 0 0 var(--wt-space-3); }
 @media (max-width: 40rem) {
  .backup-list .action-proof:lang(es) wt-button { --wt-button-padding-inline: .5rem; }
 }
+.public-addresses dt { color: var(--wt-color-text-muted); margin-block-start: .75rem; }
+.public-addresses dd { margin-block-end: .25rem; }
+.own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }
+.own-domain::part(header), .own-domain::part(body) { padding-inline: 0; }
+.own-domain wt-button { max-inline-size: 100%; }

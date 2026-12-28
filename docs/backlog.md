@@ -183,7 +183,9 @@ each address and keep the chosen name after its first successful opening. Local
 against a cached menu. [DNS tests](../packages/remote-access/test/name-records.test.ts)
 use a local stand-in. The [box configuration test](../packages/account-http/test/installations.test.ts)
 checks that the reminder link disappears when a preparation venue chooses a name
-or uses its own domain. Finish the portal and check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
+or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-browser.test.ts)
+cover the choice, lost replies, verified links, blocked names and removing a custom domain.
+Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
 Upgrade the gateway to a version with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802
