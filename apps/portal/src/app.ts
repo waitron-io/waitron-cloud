@@ -397,7 +397,7 @@ export class PortalApp {
   }
   #offerPasskeys() {
     if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.setupPairing) return;
-    // Offering one starts a new sign-in, which would drop the password one that somebody already sent.
+    // Offering one starts a new sign-in, which would drop the password one that somebody already started.
     if (this.pending || this.authenticator.pending || this.authenticator.challenge) return;
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
@@ -1177,7 +1177,7 @@ export class PortalApp {
     await this.session.check();
     if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusUnlessTyping(); }
   }
-  /** After a wait: whether page, session, account and waiting box are still those of now. */
+  /** Call before a wait. The function it returns says, after the wait, whether page, session, account and waiting box are still the same. */
   #signInUnchanged(link = this.setupPairing) {
     const route = this.#route, {session} = this;
     const account = () => session.state.kind === 'authenticated' ? session.state.accountId : undefined, before = account();
