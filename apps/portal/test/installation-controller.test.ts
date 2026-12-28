@@ -58,6 +58,14 @@ test('an explicit Venues organisation choice replaces the remembered Recovery ch
  assert.equal(controller.selectedOrganisation,third);
 });
 
+test('overview accepts only true for the optional weekly flag',()=>{
+ const services=['remote_access','continuous_backup','retained_snapshots'].map(service=>({service,state:'ready',health:'unknown',observedAt:null}));
+ const valid=(weekly:unknown)=>validInstallation({...view,services,overview:{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null,weekly}});
+ assert.equal(valid(true),true);
+ assert.equal(valid('false'),false);
+ assert.equal(valid(false),false);
+});
+
 test('overview accepts database character limits for Unicode names',()=>{
  const item={...view,services:['remote_access','continuous_backup','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',observedAt:null})),overview:{organisationName:'☀️'.repeat(100),businessName:'🌞'.repeat(200),countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null}};
  assert.equal(validInstallation(item),true);item.overview.businessName+='x';assert.equal(validInstallation(item),false);

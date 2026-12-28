@@ -240,7 +240,7 @@ async function active(client: PoolClient, id: string, mode: PlanMode, customerOn
   return row;
 }
 // Keep weekly service off until monthly recovery and cleanup protect three independent months (A2330 PRs 11 and 12).
-const weeklyServiceSql = (id: string) => `EXISTS(SELECT 1 FROM installation_services WHERE installation_id=${id}
+export const weeklyServiceSql = (id: string) => `EXISTS(SELECT 1 FROM installation_services WHERE installation_id=${id}
   AND service='retained_snapshots' AND state<>'unconfigured' AND configuration->>'schedule'='weekly')`;
 
 export async function provisionRetainedService(client: PoolClient, id: string, bucket: string, previous: string) {
