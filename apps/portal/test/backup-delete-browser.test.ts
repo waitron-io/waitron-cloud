@@ -100,6 +100,7 @@ async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: 
 const practice = {practiceUntil: '2027-01-12T09:15:00.000Z'};
 const ten = [...Array(10).keys()].map(n => point(n)), withPractice = [...ten, point(20, practice), point(21, practice)];
 type Opened = Awaited<ReturnType<typeof open>>;
+const reread = ({page}: Opened) => page.evaluate(() => (window as any).app.backups.reread());
 const parts = ({page, c}: Opened) => {
   const bar = page.locator('.backup-list wt-selecting-header');
   return {bar, boxes: page.locator('.backup-list [data-point] input[type=checkbox]'), all: bar.getByRole('checkbox', {name: c.selectAllFiles, exact: true}),
@@ -127,6 +128,7 @@ test('Select opens both lists and hides Download; Cancel folds back what it open
     assert.deepEqual([await rows.count(), await boxes.count(), await select.count(), await page.locator('[data-download]').count()], [10, 12, 0, 0]);
     await group.locator('input').last().waitFor({state: 'attached'});
     assert.equal(await group.evaluate((e: any) => e.open), true);
+    await group.getByRole('button').first().click(); assert.equal(await group.evaluate((e: any) => e.open), true, 'its heading does not fold it');
     await parts(app).box(1).check(); await stop.click();
     assert.deepEqual([await rows.count(), await boxes.count(), await group.evaluate((e: any) => e.open)], [opened ? 10 : 7, 0, opened]);
     await page.waitForFunction(name => document.activeElement?.textContent?.trim() === name, c.selectFiles); assert.equal(await focused(), c.selectFiles);
@@ -137,17 +139,78 @@ test('Select opens both lists and hides Download; Cancel folds back what it open
   }
 });
 
+test('preparation backups that first arrive while selecting are in sight of Select all, and folded after Cancel', async () => {
+  const app = await open({points: ten}), {page, cloud} = app, {select, stop, all, box, count} = parts(app), group = page.locator('.preparation');
+  await select.click(); cloud.points = withPractice; await reread(app);
+  await all.click(); assert.equal(await count(), '12 selected');
+  assert.deepEqual([await group.evaluate((e: any) => e.open), await box(20).isVisible()], [true, true]);
+  await stop.click(); assert.equal(await group.evaluate((e: any) => e.open), false);
+  await page.close();
+});
+
+/** Where the keyboard is: the heading of the list, the account menu, or neither. */
+const keyboard = async ({page}: Opened) => { await page.waitForTimeout(100); return page.evaluate(() => { const e = document.activeElement!; return e.matches('.backup-list h2') ? 'heading' : e.matches('.account-toggle') ? 'elsewhere' : e.tagName; }); };
+for (const [name, change] of [['deleting is switched off', {deletionAvailable: undefined}], ['the list is no longer whole', {nextCursor: 'more'}]] as const) test(`selecting ends by itself when ${name}, and only a keyboard that was in it moves`, async () => {
+  for (const place of ['bar', 'row', 'window', 'elsewhere']) {
+    const answer: Record<string, unknown> = {}, app = await open({points: withPractice, answer}), {page, dialog, cancel} = app, {select, bar, box, boxes, remove} = parts(app);
+    await select.click(); await box(1).check(); await bar.getByRole('button').first().focus();
+    if (place === 'row') await box(1).focus();
+    if (place === 'window') { await remove.click(); await page.getByRole('dialog').waitFor(); }
+    if (place === 'elsewhere') await page.locator('.account-toggle').focus();
+    Object.assign(answer, change); await reread(app);
+    if (place === 'window' && answer.nextCursor) await cancel.click();
+    assert.deepEqual([await boxes.count(), await select.count(), await page.locator('wt-selecting-header[open]').count(), await dialog.count(), await page.locator('[data-download]').count()], [0, 0, 0, 0, 9], place);
+    assert.equal(await page.locator('.preparation').evaluate((e: any) => e.open), false, place);
+    assert.equal(await keyboard(app), place === 'elsewhere' ? place : 'heading', place);
+    await page.close();
+  }
+});
+
+test('an order under way when deleting is switched off still marks its backup, and the keyboard is left alone', async () => {
+  let finish!: (reply: {status: number}) => void;
+  const answer: Record<string, unknown> = {}, app = await open({answer, orders: [new Promise(resolve => {finish = resolve;})]}), {page, c, cloud, dialog, del} = app, {select, box, remove} = parts(app);
+  await select.click(); await box(1).check(); await remove.click(); await page.getByRole('dialog').waitFor();
+  await Promise.all([page.waitForRequest('**/backups/delete'), del.click()]);
+  answer.deletionAvailable = undefined; await reread(app); assert.equal(await dialog.count(), 0);
+  assert.equal(await keyboard(app), 'heading'); await page.locator('.account-toggle').focus();
+  cloud.points = [point(0), point(1, {deleting: true}), point(2)]; finish({status: 204});
+  await page.locator(`[data-point="${id(1)}"]`).getByText(c.fileDeleting, {exact: true}).waitFor();
+  assert.equal(await keyboard(app), 'elsewhere');
+  await page.close();
+});
+
+test('when this account may no longer delete, the open window says so and its Delete is off', async () => {
+  const app = await open(), {page, c, dialog, del, cancel, focused} = app, {select, box, remove} = parts(app);
+  await select.click(); await box(1).check(); await remove.click(); await page.getByRole('dialog').waitFor();
+  await page.route('**/backups/list', route => route.fulfill({status: 403, json: {error: 'permission_denied'}})); await reread(app);
+  await dialog.getByRole('alert').filter({hasText: c.deleteNotOwner}).waitFor();
+  assert.equal(await del.isDisabled(), true); await page.waitForTimeout(100); assert.equal(await focused(), c.billingBackupCancel);
+  await cancel.click(); assert.equal(await dialog.count(), 0); assert.equal(await keyboard(app), 'heading');
+  await page.close();
+});
+
+test('Cancel with nothing left to select puts the keyboard on the heading', async () => {
+  const app = await open({points: [point(0), point(1, {protection: 'recovery'})], orders: [no(409, 'backup_in_use')]}), {page, cloud, dialog, del, cancel} = app, {select, stop, box, remove} = parts(app);
+  await select.click(); await box(0).check(); await remove.click();
+  cloud.points = [0, 1].map(n => point(n, {protection: 'recovery'})); await del.click();
+  await dialog.locator('[data-test=delete-confirm][disabled]').waitFor(); await cancel.click(); await stop.click();
+  assert.equal(await keyboard(app), 'heading');
+  await page.close();
+});
+
 for (const locale of ['en', 'es'] as const) test(`${locale}: the bar counts the ticks, and "all" leaves out backups being deleted or restored`, async () => {
   const words = locale === 'en' ? ['0 selected', '1 selected', '2 selected', '3 selected'] : ['0 seleccionadas', '1 seleccionada', '2 seleccionadas', '3 seleccionadas'];
-  const app = await open({locale, points: [point(0), point(1, {deleting: true}), point(2, {protection: 'recovery'}), point(3), point(20, practice)]});
-  const {page, c} = app, {select, all, box, remove, count} = parts(app);
+  const app = await open({locale, points: [point(0), point(1, {deleting: true}), point(2, {protection: 'recovery'}), point(3), point(20, practice), point(21, {...practice, protection: 'recovery'})]});
+  const {page, c} = app, {select, all, box, remove, count} = parts(app), why = page.getByText(c.snapshotRecoveryHold, {exact: true});
   const seen = async () => [await count(), await state(all), await remove.isDisabled()];
+  assert.equal(await why.count(), 1, 'a preparation backup gives the reason only beside its greyed box');
   await select.click();
   assert.deepEqual(await seen(), [words[0], 'none', true]);
   assert.deepEqual([await box(1).isDisabled(), await box(2).isDisabled()], [true, true]);
   const spoken = (n: number) => box(n).evaluate((e: HTMLInputElement) => [e.getAttribute('aria-label'), e.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)!.textContent!.trim()).join()]);
   assert.deepEqual(await spoken(0), [locale === 'en' ? '25 Dec 2026 03:50' : '25 dic 2026 03:50', undefined]);
   assert.deepEqual([(await spoken(1))[1], (await spoken(2))[1]], [c.fileDeleting, c.snapshotRecoveryHold], 'a greyed box says why');
+  assert.equal(await box(21).isDisabled(), true); assert.equal((await spoken(21))[1], c.snapshotRecoveryHold);
   const left = (selector: string) => page.locator(`[data-point="${id(2)}"] ${selector}`).evaluate(e => { const words = document.createRange(); words.selectNodeContents(e); return Math.round(words.getBoundingClientRect().left); });
   assert.equal(await left('> p'), await left('time'), 'why stands under the date');
   await box(0).check(); assert.deepEqual(await seen(), [words[1], 'some', false]);
@@ -180,6 +243,14 @@ test('Delete asks about the ticks, its Cancel keeps them, and afterwards the lis
 test('Escape on a row stops selecting', async () => {
   const app = await open(), {select, box, boxes} = parts(app);
   await select.click(); await box(1).check(); await box(1).press('Escape');
+  assert.equal(await boxes.count(), 0);
+  await app.page.waitForFunction(name => document.activeElement?.textContent?.trim() === name, app.c.selectFiles);
+  await app.page.close();
+});
+
+test('Escape on the heading of the preparation backups stops selecting', async () => {
+  const app = await open({points: withPractice}), {select, boxes} = parts(app);
+  await select.click(); await app.page.locator('.preparation').getByRole('button').first().press('Escape');
   assert.equal(await boxes.count(), 0);
   await app.page.waitForFunction(name => document.activeElement?.textContent?.trim() === name, app.c.selectFiles);
   await app.page.close();
@@ -253,6 +324,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: with text at twice 
       }).map(e => e.textContent!.trim())];
     }), [9, []], String(width));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(width));
+    assert.equal(await page.locator('.continuous-copy time').evaluate(e => e.getBoundingClientRect().right <= e.closest('.continuous-copy')!.getBoundingClientRect().right + 1), true, `the continuous copy’s time at ${width}`);
   }
   await page.setViewportSize({width: 390, height: 900}); await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
   for (const row of await page.locator('.file-line').all()) {

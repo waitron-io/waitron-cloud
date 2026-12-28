@@ -272,7 +272,7 @@ section > .venue-link { box-sizing: border-box; }
   margin-block: calc(-1 * var(--wt-space-4));
 }
 .continuous-copy {
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: space-between; gap: 0 1rem;
   min-height: calc(4rem - 2px); margin-block: calc(-1 * var(--wt-space-4));
 }
 .continuous-copy h2 { margin: 0; }

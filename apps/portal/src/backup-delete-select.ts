@@ -17,19 +17,21 @@ const preparation=(app:PortalApp)=>app.root.querySelector<HTMLElement&{open:bool
 let preparationWasOpen=false;
 
 async function start(app:PortalApp){
- const group=preparation(app);
- preparationWasOpen=!!group?.open;
- app.backups.startSelecting();app.draw();
- if(group)group.open=true;
+ preparationWasOpen=!!preparation(app)?.open;
+ app.backups.leave=()=>stop(app,!!app.backups.deletion||!!document.activeElement?.closest('wt-selecting-header, .picking'));
+ app.backups.startSelecting();
  await header(app)?.updateComplete;
  header(app)?.focusCancel();
 }
-function stop(app:PortalApp){
+function stop(app:PortalApp,moveKeyboard=true){
+ const b=app.backups;
+ if(b.deletion){b.deletion.sending=false;app.actionProof.fence();}
+ b.stopSelecting();app.draw();
  const group=preparation(app);
- app.backups.stopSelecting();app.draw();
  if(group)group.open=preparationWasOpen;
- void focusControl(app.root,app.backups.canSelect?'[data-select]':'.backup-list h2');
+ if(moveKeyboard)void focusControl(app.root,b.canSelect?'[data-select]':'.backup-list h2');
 }
+export const escapeStops=(app:PortalApp)=>(event:KeyboardEvent)=>{if(app.backups.selecting)selectionEscape(event,()=>stop(app));};
 
 export function selectButton(app:PortalApp){
  const b=app.backups;
@@ -51,6 +53,6 @@ export function selectionBar(app:PortalApp){
 /** `why` is the id of what says that this backup cannot be ticked. */
 export function tickRow(app:PortalApp,p:BackupPointView,name:string,why:string,words:TemplateResult){
  const b=app.backups,ticked=b.ticked.has(p.id),off=!canTick(p);
- return html`<label class="file-line picking" @keydown=${(event:KeyboardEvent)=>selectionEscape(event,()=>stop(app))}>
+ return html`<label class="file-line picking" @keydown=${escapeStops(app)}>
   <input type="checkbox" aria-label=${name} aria-describedby=${off?why:nothing} .checked=${live(ticked)} .disabled=${off} @change=${()=>b.tick(p.id)}>${tickBox(ticked)}${words}</label>`;
 }

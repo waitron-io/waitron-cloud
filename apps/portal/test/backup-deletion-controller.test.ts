@@ -297,12 +297,24 @@ test('the quiet re-read greys nothing, and a failed one leaves the list and the 
   next(points(3)); await b.open(venue); await b.reread(); assert.equal(reads(), sent + 3, 'a new visit does not wait');
 });
 
+test('selecting and the window end when a quiet re-read says that deleting is switched off, and an order under way still counts', async t => {
+  const slow = deferred(), {b, next, ask, orders} = await open(t, points(3), [slow.reply]);
+  const {deletionAvailable, ...off} = answer(points(3)); next(ok(off), lost);
+  ask(0); const asked = b.deletion, order = b.orderDeletion();
+  assert.equal(await b.reread(), true);
+  assert.deepEqual([b.selecting, [...b.ticked], b.deletion], [false, [], undefined]);
+  assert.equal(await b.orderDeletion(asked), undefined); assert.equal(orders().length, 1);
+  slow.finish(ok(undefined)); assert.equal(await order, 'deleted');
+  assert.equal(shown(b)[0], id(0) + ' deleting');
+});
+
 test('a quiet re-read that finds the session over or the owner changed empties the page and says so', async t => {
   for (const [reply, onPage, inWindow] of [[refused(401, 'unauthenticated'), 'pairSession', 'pairSession'], [refused(403, 'permission_denied'), 'permissionBusiness', 'deleteNotOwner']] as const) {
     const {b, next, ask} = await open(t, points(3));
     ask(0); next(reply);
     assert.equal(await b.reread(), false);
     assert.deepEqual([b.page, [...b.ticked], b.error, b.deletion?.error], [undefined, [], onPage, inWindow]);
+    assert.equal(!!b.deletion?.blocked, inWindow === 'deleteNotOwner', 'signed in again, the same person may still delete');
   }
 });
 
