@@ -14,7 +14,7 @@ export interface ProofPrompt {
 }
 /** 'closed': the action has already left the page. */
 export type ActionResult='done'|'proof'|'closed'|{error:keyof Copy};
-export interface ActionRequest {
+interface ActionDetails {
  /** Stable, for tests. */
  name:string;
  /** Functions, so that a change of language redraws them. */
@@ -26,21 +26,23 @@ export interface ActionRequest {
  danger?:boolean;
  /** The recent identity check the server requires. 'enrolled': a passkey, app or recovery code; an emailed code is refused. */
  proof:false|'any'|'enrolled';
- /** false: no question of its own. With a recent check it runs at once, without a window. */
- ask:boolean;
  /** Must not ask for an identity check of its own: the window has already made it. */
  run:()=>Promise<ActionResult>;
  /** False once what the window names is no longer offered: it closes and sends nothing. */
  valid?:()=>boolean;
- /** The window was closed without success. Not called when the page or account changes while `run` is going: that may be its success. */
+ /** The window was closed without success. Not called when the page or account changes while `run` is going, which may be its success, nor when `valid` turns false with no window open. */
  closed?:()=>void;
- /** `ask: false` only: the action failed with no window open. The page shows the error and moves the keyboard to it. */
- failed?:(error:keyof Copy)=>void;
  /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
  opener?:HTMLElement|null;
  /** Where the keyboard goes after success. By default, back to the opener. */
  after?:()=>HTMLElement|null;
 }
+export type ActionRequest=ActionDetails&({ask:true;failed?:never}|{
+ /** No question of its own. With a recent check it runs at once, without a window. */
+ ask:false;
+ /** The action failed with no window open. The page shows the error and moves the keyboard to it. */
+ failed:(error:keyof Copy)=>void;
+});
 export interface OpenAction extends ProofPrompt {
  request:ActionRequest;opener:HTMLElement|null;
  /** Under way with no window drawn. */
@@ -104,8 +106,9 @@ export async function openAction(app:PortalApp,request:ActionRequest):Promise<vo
  const focused=document.activeElement;
  const asked:OpenAction=app.action={request,hidden:!request.ask,opener:request.opener??(focused instanceof HTMLElement&&focused!==document.body?focused:null)};
  if(request.proof!==false){
-  // A check made for this action must not also finish one that the page was asking for.
+  // A check made for this action must not also set off something else that was waiting for one.
   app.stopProvingFirstMethod();
+  if(app.backups.downloadProof)app.backups.cancelDownload();
   app.actionProof.fence();
  }
  await (request.ask?showWindow(app,asked):submitAction(app));
@@ -155,7 +158,9 @@ async function emailCode(app:PortalApp){
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
  await p.email(app.locale);
  if(app.action!==asked)return;
- if(!p.challengeToken)asked.error=p.waiting?'limited':p.error;
+ // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
+ if(p.refused){await p.load();if(app.action!==asked)return;}
+ if(!p.challengeToken&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
  app.draw();
  await focusControl(app.root,nextControl(app,asked));
 }

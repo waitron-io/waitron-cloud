@@ -6,6 +6,7 @@ import axe from 'axe-core';
 import {build} from 'esbuild';
 import {chromium, type Browser} from 'playwright';
 import {translations} from '../src/locale.ts';
+import type {ActionRequest, ActionResult} from '../src/action-window.ts';
 
 // The page's own code over invented answers. The window is opened directly, on a venue's page, from its Select button.
 const now = '2026-12-25T10:30:00.000Z', late = '2099-01-01T00:00:00.000Z', venue = '20000000-0000-4000-8000-000000000001';
@@ -19,6 +20,13 @@ type Options = {danger?: boolean; proof?: false | 'any' | 'enrolled'; ask?: bool
 type Method = 'email' | 'app' | 'passkey' | 'recovery';
 type Reply = {status: number; json?: unknown} | Promise<{status: number; json?: unknown}>;
 const refused: Reply = {status: 403, json: {error: 'proof_required'}}, passkeyId = Buffer.from('synthetic-passkey').toString('base64'), challenge = 'c'.repeat(43);
+
+// Checked by `pnpm typecheck`: without a window an error has nowhere else to go.
+const quiet = {name: 'quiet', heading: () => '', confirm: () => '', proof: 'any', ask: false, run: async (): Promise<ActionResult> => 'done'} as const;
+({...quiet, failed: () => {}}) satisfies ActionRequest;
+({...quiet, ask: true}) satisfies ActionRequest;
+// @ts-expect-error `failed` is missing.
+({...quiet}) satisfies ActionRequest;
 
 let browser: Browser, script: string, styles: string;
 before(async () => {
@@ -69,6 +77,7 @@ async function open({locale = 'en', from = 'select', section = '', methods = ['a
     if (path.startsWith('/action-proof')) calls.push({path, body: route.request().postDataJSON()});
     if (path === '/action-proof') return route.fulfill({json: {methods: cloud.methods, freshUntil: cloud.fresh}});
     if (path === '/action-proof/passkey/options') return route.fulfill({json: {ceremonyId: venue, options: {challenge: 'YWJj', rpId: 'portal.test', userVerification: 'required'}}});
+    if (path === '/action-proof/email' && cloud.methods[0] !== 'email') return route.fulfill(await refused);
     if (path === '/action-proof/email') return route.fulfill({json: {challengeToken: challenge, expiresAt: late}});
     if (['/action-proof/factor', '/action-proof/email/verify', '/action-proof/passkey/verify'].includes(path)) {
       const reply = await (checks.shift() ?? {status: 204});
@@ -485,6 +494,15 @@ test('an action with ask false and a recent check shows no window, and opens one
   await app.close();
 });
 
+test('without a recent check, an action with ask false opens a window before any passkey prompt', async () => {
+  const {start, confirm, dialog, runs, sent, idle, page, close} = await open({methods: ['passkey']});
+  await start({ask: false, proof: 'any'}); await page.getByRole('dialog').waitFor(); await idle(); await page.waitForTimeout(100);
+  assert.deepEqual([sent('passkey/options').length, await runs()], [0, 0]);
+  await confirm.click(); await dialog.waitFor({state: 'detached'}); await idle();
+  assert.deepEqual([sent('passkey/options').length, await runs()], [1, 1]);
+  await close();
+});
+
 test('with no window open an error goes to the page', async () => {
   const app = await open({fresh: late, from: 'own'}), {page, start, dialog, runs, failures, closes} = app;
   const fails = async (options: Options, error: string, ran: number) => {
@@ -560,6 +578,46 @@ test('a check made for an action does not go on with a passkey that was being ad
   await ask({proof: 'any'}); await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([await runs(), added], [1, []]);
   await app.close();
+});
+
+test('a backup download that waits for its check is dropped, and one that is running goes on', async () => {
+  const worker = ({page}: Opened) => page.evaluate(() => { const w = window as any; w.workers = 0;
+    w.Worker = class { onmessage?: (event: {data: unknown}) => void; constructor() { w.workers++; w.worker = this; } postMessage() {} terminate() { w.ended = true; } }; });
+  const state = ({page}: Opened) => page.evaluate(() => { const w = window as any, b = w.app.backups; return [w.workers, b.downloading, b.downloadProof]; });
+  for (const methods of [['passkey'], ['app']] as Method[][]) {
+    const app = await open({methods, from: 'own'}), {page, ask, box, confirm, dialog, runs, idle} = app, download = page.locator('[data-download=download]');
+    await worker(app); await download.first().click(); await page.locator('.action-proof').waitFor(); await idle();
+    assert.deepEqual(await state(app), [0, false, true]);
+    await ask({proof: 'any'}); if (methods[0] === 'app') await box.fill('123456');
+    await confirm.click(); await dialog.waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(100);
+    assert.deepEqual([await runs(), await state(app), await page.locator('.action-proof').count(), await download.count()], [1, [0, false, false], 0, 2]);
+    await app.close();
+  }
+  const app = await open({fresh: late, from: 'own'}), {page, ask, confirm, dialog, runs} = app;
+  await worker(app); await page.locator('[data-download=download]').first().click(); await page.waitForFunction(() => (window as any).workers === 1);
+  await ask({proof: 'any'}); await confirm.click(); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended)], [1, [1, true, false], false]);
+  // The same download, stopped halfway because its check ran out.
+  app.cloud.fresh = null; await page.evaluate(() => { void (window as any).worker.onmessage({data: {kind: 'proof'}}); }); await page.locator('.action-proof').waitFor(); await app.idle();
+  assert.deepEqual(await state(app), [1, true, true]);
+  await ask({proof: 'any'}); await app.box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'}); await app.idle();
+  assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended), await page.locator('.action-proof').count()], [1, [1, false, false], true, 0]);
+  await app.close();
+});
+
+test('an account that gained another method meanwhile is asked for that one', async () => {
+  for (const method of ['app', 'passkey'] as const) {
+    const app = await open({methods: ['email'], checks: [refused]}), {page, cloud, c, w, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
+    await ask({proof: 'any'}); await email.click(); await field.waitFor(); cloud.methods = [method];
+    await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
+    await email.click(); await email.waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(50);
+    assert.deepEqual([await confirm.isDisabled(), await dialog.getByRole('alert').filter({hasText: /\S/}).count(), await runs()], [false, 0, 0]);
+    if (method === 'app') { assert.deepEqual([await inField(app), await field.getByLabel(c.deleteCode).count()], [true, 1]); await box.fill('654321'); }
+    else await app.keyboard(w.confirm);
+    await confirm.click(); await dialog.waitFor({state: 'detached'});
+    assert.deepEqual([await runs(), sent(method === 'app' ? 'factor' : 'passkey/verify').length], [1, 1]);
+    await app.close();
+  }
 });
 
 test('the check fits and passes axe in both languages, themes and widths', async () => {
