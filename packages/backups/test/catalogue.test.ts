@@ -383,6 +383,58 @@ test("key-vault failure does not change archive verification status", async () =
   );
 });
 
+test('only a newer checked weekly copy releases the previous one after recovery closes', async () => {
+  const historical = await capture(a, 21);
+  await verifyPointFixture(db.pool, store, historical.point.id);
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  const old = await capture(a, 14, 'monthly');
+  await verifyPointFixture(db.pool, store, old.point.id);
+  const missing = await store.reserveCapture(a.installationId, randomUUID());
+  await assert.rejects(store.publish(a.installationId, missing.id, old.metadata), /NoSuchKey/);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  const next = await capture(a, 7);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  assert.equal(await verifyPointFixture(db.pool, store, next.point.id,
+    async (_s, _k, r) => verificationOutput(r, 'invalid', 'archive_invalid')), 'failed');
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  assert(objects.has('venue-a/' + old.point.objectKey));
+  const account = (await db.pool.query('SELECT id FROM cloud_accounts')).rows[0].id;
+  await db.pool.query(`INSERT INTO backup_recoveries(id,venue_id,point_id,account_id,target_public_key,mode)
+    VALUES($1,$2,$3,$4,'held-by-owner','failure')`, [randomUUID(), a.venueId, old.point.id, account]);
+  await verifyPointFixture(db.pool, store, next.point.id);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  await db.pool.query("UPDATE backup_recoveries SET status='closed'");
+  await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '9 days' WHERE point_id=$1", [next.point.id]);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  await verifyPointFixture(db.pool, store, next.point.id);
+  assert.equal(await store.cleanupOne(a.venueId), old.point.id);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  assert(objects.has('venue-a/' + historical.point.objectKey));
+  assert(objects.has('venue-a/' + next.point.objectKey));
+});
+
+test('a daily fallback cannot release the last weekly file when the replacement is missing', async () => {
+  const daily = await capture(a, 40);
+  await verifyPointFixture(db.pool, store, daily.point.id);
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  const old = await capture(a, 10), next = await capture(a, 3);
+  await verifyPointFixture(db.pool, store, old.point.id);
+  await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '10 days' WHERE point_id=$1", [old.point.id]);
+  await verifyPointFixture(db.pool, store, next.point.id);
+  objects.delete('venue-a/' + next.point.objectKey);
+  const cleanup = new BackupCatalogue(db.pool, vault, location => ({
+    ...storage(location),
+    async look(key) {
+      const file = objects.get(location.bucket + '/' + key);
+      return {main: file ? [{id: key, marker: false, latest: true, size: file.length}] : [], second: null};
+    },
+  }));
+  await assert.rejects(cleanup.cleanupOne(a.venueId), /no_checked_copy/);
+  assert(objects.has('venue-a/' + old.point.objectKey));
+});
+
 test("retention preserves every snapshot when no verification has succeeded", async () => {
   const old = await capture(a, 60),
     latest = await capture(a, 50);

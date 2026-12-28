@@ -65,6 +65,8 @@ The local monitor checks configured services for preparation venues and engineer
   service. Check the venue's internet connection and Waitron box.
 - **Old snapshots:** no currently verified snapshot was captured in the last 48 hours.
   A newly monitored snapshot service with no verified copy gets 48 hours to produce one.
+  For weekly backups both periods are eight days. See the [monitor tests](../packages/registration/test/monitoring.test.ts).
+  The portal still uses 48 hours. Leave weekly service off.
   Check the box's backups. A successful verification of an old archive
   does not make its captured data newer. A copy that
   [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check

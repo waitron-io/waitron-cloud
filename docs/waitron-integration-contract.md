@@ -89,6 +89,21 @@ within the original 150-minute deadline. A full 15-minute grant will generally
 no longer fit in the last 15 minutes. Scheduled downloads keep their
 archive keys. See the [local checks](../packages/backups/test/continuous-recovery.test.ts).
 
+## Weekly backups (A2330, local only)
+
+Keep the daily schedule unless the configured `retained_snapshots` service returns
+`configuration.schedule` set to `weekly`. Leave this setting absent until the box
+and portal support weekly service. The [installation settings](../packages/registration/src/installations.ts)
+carry it with the existing storage configuration.
+
+Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
+separately on first publication. A retry preserves that choice. See the
+[publication tests](../packages/backups/test/venue-service-captures.test.ts).
+A weekly file can go as soon as a newer weekly file passes the
+[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
+The owner list's `expiresAt` uses the daily or monthly mark and does not predict
+weekly replacement.
+
 ## Owner backup download (D765, local)
 
 Waitron [#6993](https://github.com/clintongormley/waitron/pull/6993) supplies

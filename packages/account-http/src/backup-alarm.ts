@@ -1,9 +1,10 @@
 import type {Pool} from 'pg';
 import {transaction, type BackupProblemVenue, type EmailOutbox} from '@waitron-cloud/registration';
-import {passedCheckSql as passed} from '@waitron-cloud/backups/retention';
+import {passedCheckSql} from '@waitron-cloud/backups/retention';
 import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
+const passed = (alias: string) => passedCheckSql(alias, 'alarm');
 const warnAboveBytes = 256 * 1024 * 1024;
 // backup_points_catalogue covers these conditions, so each venue reads only its kept and ordered copies.
 const kept = (alias: string) =>

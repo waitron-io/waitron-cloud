@@ -239,6 +239,12 @@ async function active(client: PoolClient, id: string, mode: PlanMode, customerOn
   if(mode==='test-venue-levels' && (await client.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0]?.configuration.testCloudEnabled===false)backupFail('permission_denied');
   return row;
 }
+// The schedule belongs to the installation at publication. The box's monthly mark is independent.
+const insertSnapshot = `INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,weekly)
+  VALUES($1,$2,$3,$4,'snapshot',$5,$6,$7,$8,$9,$10,$11,EXISTS(
+    SELECT 1 FROM installation_services WHERE installation_id=$3 AND service='retained_snapshots'
+      AND state<>'unconfigured' AND configuration->>'schedule'='weekly'))`;
+
 const metadataColumns = `p.id,p.venue_id AS "venueId",p.installation_id AS "installationId",p.key_version AS "keyVersion",p.kind,p.object_key AS "objectKey",p.digest,p.size,p.captured_at AS "capturedAt",p.retention,p.source_node_id AS "sourceNodeId",p.modules,p.deleting,p.deleted_at AS "deletedAt"`;
 const pointColumns = `${metadataColumns},CASE WHEN p.kind='snapshot' THEN COALESCE(q.current_verification,'pending') ELSE p.verification END AS verification`;
 export const keptPracticeSql = `p.deleting AND p.ordered_at IS NULL AND p.keep_until > clock_timestamp()
@@ -741,7 +747,7 @@ export class BackupCatalogue {
         if(finalCapture.expired)backupFail("capture_expired");
         await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
         await client.query(
-          `INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules) VALUES($1,$2,$3,$4,'snapshot',$5,$6,$7,$8,$9,$10,$11)`,
+          insertSnapshot,
           [
             id,
             install.venue_id,
@@ -806,7 +812,7 @@ export class BackupCatalogue {
         await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
         if(prior){if(!sameMetadata(prior,m))backupFail('conflict');return prior;}
         if(latest.expired)backupFail('capture_expired');
-        await client.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules) VALUES($1,$2,$3,$4,'snapshot',$5,$6,$7,$8,$9,$10,$11)`,
+        await client.query(insertSnapshot,
           [id,first.venueId,installationId,first.keyVersion,objectKey,m.digest,m.size,m.capturedAt,m.retention,m.sourceNodeId,m.modules]);
         return (await point(client,id))!;
       });
@@ -934,19 +940,23 @@ export class BackupCatalogue {
       const {rows: [clock]} = await client.query<{agrees: boolean}>('SELECT abs(extract(epoch FROM clock_timestamp()-$1::timestamptz))<300 AS agrees', [new Date()]);
       if (!clock?.agrees) return 'clock_wrong' as const;
       // A mark or a past date alone passes nothing.
-      const {rows: due} = await client.query<{id: string; key: string; practice: boolean; day: string}>(
-        `SELECT p.id,p.object_key AS key,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
+      const {rows: due} = await client.query<{id: string; key: string; weekly: boolean; practice: boolean; day: string}>(
+        `SELECT p.id,p.object_key AS key,p.weekly,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
           FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL AND p.ordered_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
           AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
+            WHEN p.weekly THEN EXISTS(SELECT 1 FROM backup_points q WHERE q.venue_id=p.venue_id AND q.weekly
+              AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL AND (q.captured_at,q.id)>(p.captured_at,p.id)
+              AND ${passedCheckSql('q')})
             ELSE (${retentionExpirySql})<=$2 AND p.id IS DISTINCT FROM (SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot'
               AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) END
-          ORDER BY p.keep_until IS NULL,p.deleting DESC,p.captured_at,p.id`, [venueId, now]);
+          -- A daily fallback can itself be due. Skipping it must never select a weekly file under the daily rule.
+          ORDER BY p.keep_until IS NULL,p.weekly DESC,p.deleting DESC,p.captured_at,p.id`, [venueId, now]);
       if (due.every(p => p.practice)) await this.#withinCeiling(client, l, 0);
       const first = due.find(p => !skip.includes(p.id));
       if (!first) return null;
       if (first.practice) return {...first, location: location(l), kept: null, due: due.filter(p => !p.practice)};
-      const objects = this.#objects(location(l)), kept = await this.#keptCopy(client, venueId, objects);
+      const objects = this.#objects(location(l)), kept = await this.#keptCopy(client, venueId, objects, undefined, first.weekly ? first.id : undefined);
       const routine = due.filter(p => !p.practice && p.id !== kept);
       if (!kept) {
         await this.#unmark(client, venueId, objects, routine.map(p => p.id), routine);
@@ -1007,9 +1017,10 @@ export class BackupCatalogue {
       UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE kind='verify' AND status='completed' AND target_id IN(SELECT id FROM back)`, [back]);
   }
   /** The newest copy, or the one named, that passed its latest check and whose file stands in both places. */
-  async #keptCopy(client: PoolClient, venueId: string, objects: ObjectStore, only?: string): Promise<string | null> {
+  async #keptCopy(client: PoolClient, venueId: string, objects: ObjectStore, only?: string, replacing?: string): Promise<string | null> {
     const {rows} = await client.query<{id: string; key: string; size: string}>(`SELECT q.id,q.object_key AS key,q.size FROM backup_points q
-      WHERE q.venue_id=$1 AND ($2::uuid IS NULL OR q.id=$2) AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL AND ${passedCheckSql('q')} ORDER BY ${keepOrderSql('q')}`, [venueId, only]);
+      WHERE q.venue_id=$1 AND ($2::uuid IS NULL OR q.id=$2) AND q.kind='snapshot'
+        AND ($3::uuid IS NULL OR q.weekly AND (q.captured_at,q.id)>(SELECT captured_at,id FROM backup_points WHERE id=$3)) AND NOT q.deleting AND q.deleted_at IS NULL AND ${passedCheckSql('q')} ORDER BY ${keepOrderSql('q')}`, [venueId, only, replacing]);
     const end = Date.now() + searchLimitMs;
     for (const q of rows) {
       if (Date.now() > end) throw new Error('backup.search_timeout');

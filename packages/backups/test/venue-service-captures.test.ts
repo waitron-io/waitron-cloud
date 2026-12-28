@@ -113,6 +113,25 @@ for(const enrolled of [false,true])test(`venue capture ${enrolled?'registered':'
   assert.equal(f.grants.length,0);assert.deepEqual(await state(f),before);
  }finally{await f.close();}
 });
+test('weekly publication keeps the monthly mark and a retry keeps the original schedule',async()=>{
+ const f=await fixture();
+ try{
+  await provision(f);
+  const id=randomUUID(),bytes=Buffer.from('weekly fixture');
+  const reservation=await f.captures.execute('backup-reserve',f.proof('backup-reserve',id));
+  assert.ok('incomingKey' in reservation);
+  f.objects.set(reservation.incomingKey,bytes);
+  const publish=f.proof('backup-publish',id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'monthly',sourceNodeId:randomUUID(),modules:{core:1}});
+  await f.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`,[f.installation]);
+  await f.captures.execute('backup-publish',publish);
+  await f.pool.query(`UPDATE installation_services SET configuration=configuration-'schedule'
+    WHERE installation_id=$1 AND service='retained_snapshots'`,[f.installation]);
+  await f.captures.execute('backup-publish',publish);
+  assert.deepEqual((await f.pool.query('SELECT weekly,retention FROM backup_points WHERE id=$1',[id])).rows,
+    [{weekly:true,retention:'monthly'}]);
+ }finally{await f.close();}
+});
 test('a public capture address changes only the signed reservation reply',async()=>{
  const f=await fixture('https://cloud.example.test');try{
   await provision(f);

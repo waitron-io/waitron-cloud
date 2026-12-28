@@ -138,7 +138,12 @@ the old storage, [version by version](database-recovery.md#check-the-venues-stor
 the change touches. Take each `id` from `backup_captures` for those venues (`snapshots/<id>` and `incoming/<id>`), never
 everything in the bucket. Then start the worker.
 
-A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
+On the weekly schedule, Cloud keeps a file until a newer weekly file passes.
+An unfinished upload, a failed check or an open restore leaves the previous file in place.
+The monthly mark on a weekly file does not extend its stay in Spain.
+See the [weekly replacement test](../packages/backups/test/catalogue.test.ts).
+
+On the usual schedule a copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
 its next one, and whose file is seen in both places. The pass must be from a check in the last eight days.
 
@@ -271,8 +276,8 @@ has a backup location, a box that has not been removed and any of these problems
 
 - the newest copy with a check result was refused;
 - a copy whose upload began more than 24 hours ago is unchecked, and no newer copy has passed;
-- a copy that passed has waited more than 24 hours for its next check, weekly or after the checker
-  changed, and no newer copy has passed;
+- a copy that passed has waited more than 24 hours for its next check, after a checker change
+  or a routine recheck fell due, and no newer copy has passed;
 - the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
 - the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
   256 MB too.
@@ -292,11 +297,12 @@ a Waitron release, the checker is probably older than the box.
 No email comes if copies still pass, which can happen when a release changes a module's checks, package
 version or dependencies without a new migration. Updated boxes are then offered none.
 
-A separate email tells you once when a connected box has sent no copy for over three days, and once when a
+A separate email tells you once when a connected box has sent no copy for over three days
+(nine on the weekly schedule), and once when a
 copy arrives again, whatever its check says. The days count from when the upload of its last copy began, or
 from when its present box got its backup location if that is later or no copy was ever sent. A box just back
 from a closure gets about a day to send first, unless it was also switched on earlier, two days or more
-after that copy. Removing Waitron Cloud backups on a connected box also causes the email: Cloud cannot tell
+after that copy (eight on the weekly schedule). See the [operator checks](../packages/account-http/test/backup-alarm.test.ts). Removing Waitron Cloud backups on a connected box also causes the email: Cloud cannot tell
 the difference. Each of these emails is sent only to the address the operator's account had when Cloud
 queued it. If that address changes first, the email is not sent and does not come again.
 

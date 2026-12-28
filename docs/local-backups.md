@@ -412,7 +412,7 @@ contains no secret key values. Recovery targets prove possession of a fresh boun
 Ed25519 key that has never been used by another recovery operation. Owner removal, account disabling, closure and expiry stop new access;
 already-issued storage credentials remain usable until their 15-minute expiry.
 
-Daily points expire after 30 days, monthly points after 12 calendar months, counted from the
+Outside the [weekly schedule](authenticated-captures.md#delete-expired-copies-for-good), daily points expire after 30 days, monthly points after 12 calendar months, counted from the
 later of the box's date and the day Cloud received them. Cleanup protects active recovery
 references. Except for practice copies after go-live and [copies that their owner ordered deleted](authenticated-captures.md#delete-the-copies-an-owner-orders), it deletes nothing until Cloud's record says that another
 snapshot passed its latest check and stays. After a database restore that record can be out of date;
@@ -550,7 +550,10 @@ completed counts, due work (including expired leases), attempts across runs and 
 oldest due time. Inspect `backup_jobs.last_error` for fixed diagnostic codes.
 
 Only configured test venues are eligible. Verification runs immediately for new
-snapshots and weekly after success; retention and upload cleanup run every minute.
+snapshots. After success, only files from the usual schedule get routine rechecks every
+seven days. A change to the checker still queues both kinds of file again
+(`packages/backups/src/verification-admission.ts`, `setVerificationPolicy`).
+Retention and upload cleanup run every minute.
 Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
 attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search in
 storage is given up after 20 to 40 seconds and a deletion after 20, each about 25 more if the database does not answer.

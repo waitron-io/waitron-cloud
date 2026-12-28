@@ -264,6 +264,17 @@ const line = (venue: Venue, reason: 'stopped' | 'arrived') => [{venueId: venue.v
 const told = async (venue: Venue) =>
   (await db.pool.query('SELECT stopped_told_at AS at FROM backup_locations WHERE venue_id=$1', [venue.venueId])).rows[0].at !== null;
 
+test('a missed weekly delivery does not repeat as unchecked, but an unchecked file still warns after a day', async () => {
+  const late = await venueWithPlace(), waiting = await venueWithPlace();
+  const passed = await copy(late, {hours: 217, result: 'verified'});
+  const pending = await copy(waiting, {hours: 25});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[passed, pending]]);
+  await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '9 days' WHERE point_id=$1", [passed]);
+  await db.pool.query("UPDATE backup_jobs SET status='completed',available_at=clock_timestamp()-interval '2 days' WHERE target_id=$1", [passed]);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: waiting.venueId, reasons: ['unchecked']}]]);
+});
+
 test('a weekly box warns the operator once after nine days and once on arrival', async () => {
   const venue = await connectedPlace();
   await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
