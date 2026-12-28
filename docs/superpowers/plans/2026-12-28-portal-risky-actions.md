@@ -79,6 +79,8 @@ export interface ActionRequest {
   valid?: () => boolean;
   /** The window was closed without success. */
   closed?: () => void;
+  /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
+  opener?: HTMLElement | null;
   /** Where the keyboard goes after success. By default, back to the opener. */
   after?: () => HTMLElement | null;
 }
@@ -98,6 +100,8 @@ export function actionWindow(app: PortalApp): TemplateResult | typeof nothing;
 Behaviour the signatures leave open:
 
 - `run` answers `'done'` (close, then `after`), `'closed'` (the action has already left the page, for example to sign-in) or an error, shown in red above the buttons with the window still open. `'proof'` belongs to Task 2.
+- A `run` that throws reads as `{error: 'requestFailed'}`; the error is not logged.
+- `#resolveVenue` changes the page without `navigate()`, so it clears the window too.
 - `actionWindow` checks `valid` on every draw, and `submitAction` checks it again before sending.
 - Use `<wt-dialog class="action-window">` with a footer of `wt-form-actions` holding Cancel (`slot="cancel"`) and the confirm button (`variant` `danger` or `primary`). While `sending`, set `.dismissible=${false}` and disable both.
 - **`wt-dialog` does not focus Cancel by itself, and loses the keyboard to the page body when sending ends or the window is removed (tried in Chromium).** So: after `updateComplete`, focus Cancel for a red window without a code field, otherwise the field or the confirm button. After a failure, focus the field or the confirm button. After success, focus `after()` or the opener. When the opener has gone, focus the page's `h1`.
