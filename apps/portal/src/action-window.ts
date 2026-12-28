@@ -31,8 +31,10 @@ export interface ActionRequest {
  run:()=>Promise<ActionResult>;
  /** False once what the window names is no longer offered: it closes and sends nothing. */
  valid?:()=>boolean;
- /** The window was closed without success. */
+ /** The window was closed without success. Not called when the page or account changes while `run` is going: that may be its success. */
  closed?:()=>void;
+ /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
+ opener?:HTMLElement|null;
  /** Where the keyboard goes after success. By default, back to the opener. */
  after?:()=>HTMLElement|null;
 }
@@ -53,7 +55,7 @@ export async function openAction(app:PortalApp,request:ActionRequest):Promise<vo
  if(request.proof!==false)throw new Error('The action window cannot check who you are yet');
  if(app.action)return;
  const focused=document.activeElement;
- app.action={request,opener:focused instanceof HTMLElement&&focused!==document.body?focused:null};
+ app.action={request,opener:request.opener??(focused instanceof HTMLElement&&focused!==document.body?focused:null)};
  app.draw();
  // The dialog moves the keyboard itself as it opens.
  await app.root.querySelector<LitElement>('.action-window')?.updateComplete;
@@ -64,7 +66,7 @@ export async function openAction(app:PortalApp,request:ActionRequest):Promise<vo
 export function dropAction(app:PortalApp):void{
  const asked=app.action;
  app.action=undefined;
- asked?.request.closed?.();
+ if(!asked?.sending)asked?.request.closed?.();
 }
 
 export function closeAction(app:PortalApp):void{
@@ -81,7 +83,8 @@ export async function submitAction(app:PortalApp):Promise<void>{
  const {request}=asked;
  if(request.valid?.()===false){closeAction(app);return;}
  asked.sending=true;asked.error=undefined;app.draw();
- const result=await request.run();
+ let result:ActionResult;
+ try{result=await request.run();}catch{result={error:'requestFailed'};}
  // Whatever changes the page or the account has taken this window away.
  if(app.action!==asked)return;
  if(result==='done'||result==='closed'){

@@ -220,6 +220,7 @@ export class PortalApp {
     this.sentReports = new SentReportsController(() => this.draw());
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
+      const asked = this.action;
       this.#resolveVenue();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
@@ -231,6 +232,7 @@ export class PortalApp {
       if (this.countryFeatureRequests.venueId && !this.installations.visible.some(i => i.venueId === this.countryFeatureRequests.venueId
         && i.countryFeatureRequestsAvailable)) this.countryFeatureRequests.close();
       this.draw();
+      if (asked && !this.action) this.#focusTitleIfLost();
     });
     this.session = this.#session();
     window.addEventListener('popstate', () => this.navigate(location.pathname, false));
@@ -403,8 +405,7 @@ export class PortalApp {
     }
     else this.draw();
     if (signInAgain) this.focusHeading();
-    // A new card shows its title only after its first update.
-    if (windowLost) queueMicrotask(() => { if (document.activeElement === document.body) this.focusHeading(); });
+    if (windowLost) this.#focusTitleIfLost();
     this.#offerPasskeys();
   }
   /** Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step. */
@@ -535,6 +536,7 @@ export class PortalApp {
     const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === route?.[2]);
     if (target) {
       if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
+        dropAction(this);
         this.path = '/account/' + route[1] + '/' + target.venueId;
         history.replaceState(null, '', this.path);
       }
@@ -556,6 +558,7 @@ export class PortalApp {
     const sole = !route && this.#soleVenue;
     const next = sole ? list + '/' + sole.venueId : list;
     if (next !== this.path) {
+      dropAction(this);
       this.path = next;
       history.replaceState(null, '', next);
       if (sole) this.#openRestaurantBackups(sole);
@@ -754,6 +757,8 @@ export class PortalApp {
     try { localStorage.setItem('cloud.locale', locale); } catch { /* The current tab still changes language. */ }
     this.draw();
   }
+  /** After a window went with its page. A new card shows its title only after its first update. */
+  #focusTitleIfLost() { queueMicrotask(() => { if (document.activeElement === document.body) this.focusHeading(); }); }
   focusHeading() { this.root.querySelector<HTMLElement>('h1')?.focus(); }
   /** Starting another attempt clears the last refusal. A field that is still wrong keeps its message. */
   #clearRefusal() {

@@ -14,7 +14,7 @@ const points = [0, 1].map(n => ({id: `1000000${n}-1111-4111-8111-111111111111`, 
 const words = {
   en: {heading: 'Remove the passkey “Office laptop”?', body: 'You will no longer be able to sign in with it.', confirm: 'Remove passkey'},
   es: {heading: '¿Quitar la clave de acceso «Portátil de la oficina»?', body: 'Ya no podrás iniciar sesión con ella.', confirm: 'Quitar clave de acceso'}};
-type Result = 'done' | 'proof' | 'closed' | 'wait' | {error: string};
+type Result = 'throw' | 'done' | 'proof' | 'closed' | 'wait' | {error: string};
 type Options = {danger?: boolean; proof?: false | 'any' | 'enrolled'; after?: string; results?: Result[]};
 
 let browser: Browser, script: string, styles: string;
@@ -26,10 +26,10 @@ before(async () => {
    import {openAction,submitAction} from './src/action-window.ts';
    applyTokens(document.body);
    const app=window.app=new PortalApp(document.querySelector('#portal')),words=${JSON.stringify(words)};
-   Object.assign(window,{runs:0,closes:0,offered:true,submitAction,openAction:({danger=true,proof=false,after,results=['done']}={})=>{
+   Object.assign(window,{runs:0,closes:0,offered:true,submitAction,openAction:({danger=true,proof=false,after,results=['done'],opener}={})=>{
     window.runs=window.closes=0;window.offered=true;
-    return openAction(app,{name:'test',danger,proof,ask:true,heading:()=>words[app.locale].heading,body:()=>html\`<p>\${words[app.locale].body}</p>\`,confirm:()=>words[app.locale].confirm,
-     run:()=>{window.runs++;const result=results.shift();return result==='wait'?new Promise(resolve=>{window.finish=resolve;}):Promise.resolve(result);},
+    return openAction(app,{name:'test',danger,proof,ask:true,heading:()=>words[app.locale].heading,body:()=>html\`<p>\${words[app.locale].body}</p>\`,confirm:()=>words[app.locale].confirm,opener,
+     run:()=>{window.runs++;const result=results.shift();if(result==='throw')return Promise.reject(new Error('private detail'));return result==='wait'?new Promise(resolve=>{window.finish=resolve;}):Promise.resolve(result);},
      valid:()=>window.offered,closed:()=>{window.closes++;},...after&&{after:()=>document.querySelector(after)}});
    }});
   `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
@@ -39,8 +39,8 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function open({locale = 'en', from = 'select'}: {locale?: 'en' | 'es'; from?: 'select' | 'own'} = {}) {
-  const c = translations[locale], cloud = {session: {status: 200, json: {accountId: 'owner', expiresAt: late} as Record<string, unknown>}};
+async function open({locale = 'en', from = 'select', section = ''}: {locale?: 'en' | 'es'; from?: 'select' | 'own'; section?: string} = {}) {
+  const c = translations[locale], cloud = {session: {status: 200, json: {accountId: 'owner', expiresAt: late} as Record<string, unknown>}, installations: [] as Record<string, unknown>[]};
   const context = await browser.newContext({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}}), page = await context.newPage();
   page.setDefaultTimeout(4000);
   await addVirtualAuthenticator(context, page);
@@ -50,20 +50,22 @@ async function open({locale = 'en', from = 'select'}: {locale?: 'en' | 'es'; fro
     overview: {organisationName: 'Sol SL', businessName: 'Sol SL', venueName: 'Café Sol', countryCode: 'ES', latestSnapshotAt: points[0]!.capturedAt, verifiedSnapshotAt: points[0]!.capturedAt},
     services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service, state: 'ready', health: 'healthy', failure: null, observedAt: now})),
     monitoring: {enabled: false, fresh: false, checkedAt: null, incidents: [], remoteChecks: null}};
+  cloud.installations = [installation];
   await page.route('https://portal.test/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/account', '');
     if (!route.request().url().includes('/api/')) return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
     if (path === '/session' || path === '/session/activity') return route.fulfill(cloud.session);
     if (path === '/logout') { cloud.session = {status: 401, json: {error: 'credentials_invalid'}}; return route.fulfill({status: 204}); }
     if (path === '/action-proof') return route.fulfill({json: {methods: ['app', 'recovery'], freshUntil: null}});
-    if (path === '/installations') return route.fulfill({json: {installations: [installation]}});
+    if (path === '/installations') return route.fulfill({json: {installations: cloud.installations}});
     if (path === '/backups/list') return route.fulfill({json: {venueId: venue, points, nextCursor: null, defaultPointId: null, exportAvailable: true, deletionAvailable: true, continuousRecovery: null}});
     return route.fulfill({status: 503, json: {error: 'unavailable'}});
   });
-  await page.goto('https://portal.test/account/venues/' + venue);
+  await page.goto('https://portal.test/account/venues/' + venue + section);
   await page.addStyleTag({content: styles});
   await page.addScriptTag({content: script});
-  await page.waitForFunction(() => !!(window as any).app.backups.page);
+  await page.waitForFunction(() => !!(window as any).app.installations.loaded);
+  if (!section) await page.waitForFunction(() => !!(window as any).app.backups.page);
   // An opener that the test can take away without upsetting the page's own drawing.
   if (from === 'own') await page.evaluate(() => { const opener = document.createElement('button'); opener.id = 'own'; opener.textContent = 'Own opener'; document.body.append(opener); });
   const opener = from === 'own' ? page.locator('#own') : page.getByRole('button', {name: c.selectFiles, exact: true});
@@ -132,10 +134,12 @@ test('Escape closes an idle window, and does nothing while sending', async () =>
 });
 
 const check = ({page}: Opened) => page.evaluate(() => (window as any).app.session.check({fresh: true}));
+const reload = ({page}: Opened) => page.evaluate(() => (window as any).app.installations.load());
 const leaving: Record<string, (app: Opened) => Promise<unknown>> = {
   'another page': ({page}) => page.evaluate(() => (window as any).app.navigate('/account')),
   'the Back button': ({page}) => page.evaluate(() => { history.replaceState(null, '', '/account'); dispatchEvent(new PopStateEvent('popstate')); }),
   'closing the page': ({page}) => page.evaluate(() => { dispatchEvent(new PageTransitionEvent('pagehide')); }),
+  'a list without this venue': app => { app.cloud.installations = []; return reload(app); },
   'signing out': ({page}) => page.evaluate(() => (window as any).app.logout()),
   'a session that ended': app => { app.cloud.session = {status: 401, json: {error: 'session_expired'}}; return check(app); },
   'a session that cannot be read': app => { app.cloud.session = {status: 503, json: {error: 'unavailable'}}; return check(app); },
@@ -156,8 +160,17 @@ test('leaving the page, signing out or changing account closes the window and ne
     const before = await sent.focused(), drawn = await sent.page.locator('#portal').innerText();
     await sent.finish('done'); await sent.keyboard(before!, name);
     assert.deepEqual([await sent.dialog.count(), await sent.runs(), await sent.page.locator('#portal').innerText()], [0, 1, drawn], name);
+    assert.equal(await sent.closes(), 0, `${name}: it went while its own action was being sent`);
     await sent.close();
   }
+});
+
+test('a section that this venue no longer has closes the window', async () => {
+  const app = await open({section: '/remove', from: 'own'}), {page, cloud, ask, dialog, runs, closes} = app;
+  await ask(); cloud.installations = [{...cloud.installations[0], canRevoke: false}]; await reload(app);
+  assert.equal(await page.evaluate(() => location.pathname), '/account/venues/' + venue);
+  assert.deepEqual([await dialog.count(), await runs(), await closes()], [0, 0, 1]); await app.keyboard(await page.locator('h1').innerText());
+  await app.close();
 });
 
 test('a sign-out that fails has closed the window too', async () => {
@@ -230,6 +243,30 @@ test('Cancel and Escape put the keyboard on the title when the opener has gone',
     await app.keyboard(await page.locator('h1').innerText(), key);
     await app.close();
   }
+});
+
+test('closing goes back to the pressed button, and does not scroll, where a click does not focus it', async () => {
+  const app = await open({from: 'own'}), {page, opener, cancel, press, dialog} = app;
+  await opener.evaluate((e: HTMLButtonElement) => { e.style.cssText = 'display:block;margin-block-start:2000px';
+    // As in Safari.
+    e.onclick = event => { e.blur(); void (window as any).openAction({opener: event.currentTarget}); }; });
+  for (const [name, leave] of [['Cancel', () => cancel.click()], ['Escape', () => page.keyboard.press('Escape')], ['success', press]] as const) {
+    await opener.click(); await page.getByRole('dialog').waitFor();
+    const scrolled = await page.evaluate(() => scrollY); assert.ok(scrolled > 500);
+    await leave(); await dialog.waitFor({state: 'detached'}); await app.keyboard('Own opener', name);
+    assert.equal(await page.evaluate(() => scrollY), scrolled, name);
+  }
+  await app.close();
+});
+
+test('an action that throws reads as a refusal, and says nothing of the error anywhere', async () => {
+  const app = await open(), {page, c, w, ask, press, dialog, runs} = app, logged: string[] = [];
+  page.on('console', message => logged.push(message.text())); page.on('pageerror', error => logged.push(String(error)));
+  await ask({results: ['throw', 'done']}); await press();
+  await dialog.getByRole('alert').filter({hasText: c.requestFailed}).waitFor(); await app.keyboard(w.confirm);
+  assert.equal(logged.some(text => text.includes('private detail')), false);
+  await page.keyboard.press('Enter'); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 2);
+  await app.close();
 });
 
 test('changing the language redraws the open window', async () => {
