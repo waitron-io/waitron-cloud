@@ -338,9 +338,10 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .selecting > :is(.backup-file, .preparation) { margin-inline: calc(-1 * var(--edge)); }
 .selecting .preparation::part(header) { padding-inline: var(--edge); }
 .selecting .backup-file > * { padding-inline: var(--edge); }
+.selecting .backup-file > p { padding-inline-start: calc(var(--edge) + var(--wt-space-5) + .75rem); }
 .selecting .backup-file:has(:checked) { background: var(--wt-color-row-selected); }
 .backup-list .picking { position: relative; justify-content: start; gap: .75rem; cursor: pointer; }
-.picking input { position: absolute; scroll-margin-block-start: calc(var(--wt-tap-min) + var(--wt-space-5)); inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.picking input { position: absolute; scroll-margin-block-start: calc(2 * var(--wt-tap-min) + var(--wt-space-5)); inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .picking .tick-box { flex: none; }
 .picking .tick-box:not([data-ticked]) { background: var(--wt-color-surface); }
 .picking:has(:disabled) { cursor: not-allowed; }

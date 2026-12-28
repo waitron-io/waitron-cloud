@@ -148,6 +148,8 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the bar counts the 
   const spoken = (n: number) => box(n).evaluate((e: HTMLInputElement) => [e.getAttribute('aria-label'), e.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)!.textContent!.trim()).join()]);
   assert.deepEqual(await spoken(0), [locale === 'en' ? '25 Dec 2026 03:50' : '25 dic 2026 03:50', undefined]);
   assert.deepEqual([(await spoken(1))[1], (await spoken(2))[1]], [c.fileDeleting, c.snapshotRecoveryHold], 'a greyed box says why');
+  const left = (selector: string) => page.locator(`[data-point="${id(2)}"] ${selector}`).evaluate(e => { const words = document.createRange(); words.selectNodeContents(e); return Math.round(words.getBoundingClientRect().left); });
+  assert.equal(await left('> p'), await left('time'), 'why stands under the date');
   await box(0).check(); assert.deepEqual(await seen(), [words[1], 'some', false]);
   await box(20).check(); assert.deepEqual(await seen(), [words[2], 'some', false]);
   await all.click(); assert.deepEqual(await seen(), [words[3], 'all', false]);
@@ -197,8 +199,8 @@ test('Select is not there when nothing can be ticked, or while a download runs',
 
 test('the bar and a ticked row run to the edges of the card, and the bar stays at the top', async () => {
   const app = await open({points: [...Array(30).keys()].map(n => point(n))}), {page} = app, {select, box, bar} = parts(app);
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({width, height: 900});
+  for (const [width, text] of [[390, ''], [1280, ''], [320, '200%']] as const) {
+    await page.setViewportSize({width, height: 900}); await page.evaluate(size => { document.documentElement.style.fontSize = size; }, text);
     const heading = page.locator('.backup-list h2'), at = () => heading.evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY)), before = await at();
     await select.click(); await box(1).check();
     assert.equal(await at(), before, 'the heading does not move');
@@ -209,10 +211,12 @@ test('the bar and a ticked row run to the edges of the card, and the bar stays a
     }
     const colour = (n: number) => page.locator(`[data-point="${id(n)}"]`).evaluate(e => getComputedStyle(e).backgroundColor);
     assert.equal(await colour(1), await bar.evaluate(e => getComputedStyle(e).backgroundColor)); assert.notEqual(await colour(2), await colour(1));
-    await box(20).scrollIntoViewIfNeeded(); await page.mouse.wheel(0, 300);
+    await box(20).scrollIntoViewIfNeeded();
+    const wheeled = await page.evaluate(() => Math.min(scrollY + 300, document.documentElement.scrollHeight - innerHeight)); await page.mouse.wheel(0, 300);
+    await page.waitForFunction(y => Math.abs(scrollY - y) < 2, wheeled);
     await page.waitForFunction(() => document.querySelector('wt-selecting-header')!.getBoundingClientRect().top === 0);
     const covered = async (n: number) => (await box(n).boundingBox())!.y < (await bar.boundingBox())!.height;
-    await box(27).focus(); for (let n = 26; n > 5; n--) { await page.keyboard.press('Shift+Tab'); assert.equal(await covered(n), false, `the bar does not cover the row the keyboard is on: ${n}`); }
+    await box(27).focus(); for (let n = 26; n > 5; n--) { await page.keyboard.press('Shift+Tab'); assert.equal(await covered(n), false, `the bar does not cover the row the keyboard is on: ${n}, at ${width}`); }
     await parts(app).stop.click(); await page.evaluate(() => scrollTo(0, 0));
   }
   await page.close();
