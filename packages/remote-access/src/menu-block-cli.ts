@@ -50,7 +50,7 @@ try{
   const {hostname,reason}=JSON.parse(await text(process.stdin));
   if(typeof hostname!=='string'||typeof reason!=='string'||!reason.trim())throw new Error();
   result=await transaction(pool,async client=>{
-   await client.query('SELECT id FROM venues WHERE id=$1 FOR UPDATE',[venueId]);
+   await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[venueId]);
    const {rows:[box]}=await client.query(`SELECT i.id FROM installations i JOIN remote_placements p ON p.installation_id=i.id
     WHERE i.venue_id=$1 AND p.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL FOR UPDATE OF i`,[venueId]);
    const disabled=await client.query(`UPDATE venue_names SET disabled_at=clock_timestamp(),reason=$3

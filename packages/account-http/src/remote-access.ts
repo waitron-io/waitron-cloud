@@ -72,7 +72,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
    if(action==='check-name'){await authorize(client);return result;}
    const placement=await readRemotePlacement(client,id,true);
    await client.query(`UPDATE installation_services SET configuration=configuration || jsonb_build_object('publicHostnames',$2::text[])
-    WHERE installation_id=$1 AND service='remote_access'`,[id,placement!.publicHostnames]);
+    WHERE installation_id=$1::uuid AND service='remote_access' AND configuration->>'installationId'=($1::uuid)::text`,[id,placement!.publicHostnames]);
   }
   const choice=eligible?(await client.query('SELECT hostname,disabled_at,reason FROM venue_names WHERE venue_id=$1',[binding.venue_id])).rows[0]:undefined;
   const opened:string[]=names.find(row=>row.kind==='public')?.opened_names??[];

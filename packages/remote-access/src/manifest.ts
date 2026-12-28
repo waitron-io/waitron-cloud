@@ -1,7 +1,7 @@
 import {sign,verify,type KeyObject} from 'node:crypto';
 export interface GatewayRoute {
  installationId:string;venueId:string;staffHostname:string;
- publicHostnames:string[];
+ publicHostnames:string[];chosenHostname?:string;
  address:string;port:number;peerPublicKey:string;
 }
 export function addRouteNames(names:Set<string>,staff:unknown,hosts:unknown):boolean{
@@ -49,8 +49,9 @@ function validate(v:unknown,now:number):asserts v is AcceptedGatewayManifest {
  if(reporting&&(!object(v.reporter,['gatewayId','generation'])||!isUuid(v.reporter.gatewayId)||!Number.isSafeInteger(v.reporter.generation)||Number(v.reporter.generation)<1))invalid();
  const ids=new Set(),venues=new Set(),names=new Set<string>(),addresses=new Set(),keys=new Set();
  for(const r of v.routes){
-  if(!object(r,['installationId','venueId','staffHostname','publicHostnames','address','port','peerPublicKey',...(reporting?['revision']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
-   ||!addRouteNames(names,r.staffHostname,r.publicHostnames)||!isAddress(r.address)||!isPeerKey(r.peerPublicKey)
+  if(!object(r,['installationId','venueId','staffHostname','publicHostnames','address','port','peerPublicKey',...(reporting?['revision']:[]),...(r?.chosenHostname!==undefined?['chosenHostname']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
+   ||!addRouteNames(names,r.staffHostname,r.publicHostnames)||(r.chosenHostname!==undefined&&(!Array.isArray(r.publicHostnames)||!r.publicHostnames.includes(r.chosenHostname)))
+   ||!isAddress(r.address)||!isPeerKey(r.peerPublicKey)
    ||!Number.isInteger(r.port)||Number(r.port)<1||Number(r.port)>65535||ids.has(r.installationId)||venues.has(r.venueId)||addresses.has(r.address)||keys.has(r.peerPublicKey))invalid();
   if(reporting&&(!Number.isSafeInteger(r.revision)||Number(r.revision)<0))invalid();
   ids.add(r.installationId);venues.add(r.venueId);addresses.add(r.address);keys.add(r.peerPublicKey);

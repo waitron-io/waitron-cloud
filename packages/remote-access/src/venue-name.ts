@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import {isHostname} from './manifest.ts';
 
-const services=new Set(['prep','mail','www','gateway','api','cloud','staff','admin','support','status','portal']);
+const services=new Set(['prep','mail','www','gateway','api','cloud','staff','admin','support','status','portal','login','account','pay','help','security','autodiscover']);
 
 export const reservedVenueLabel=(name:string)=>services.has(name)||/^(v-|staff-|xn--)/.test(name);
 

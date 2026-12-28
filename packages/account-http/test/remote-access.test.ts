@@ -442,6 +442,14 @@ test('checking a public name leaves it free and claiming it once keeps the print
  assert.deepEqual((await db.pool.query('SELECT hostname FROM venue_names')).rows,[{hostname}]);
 });
 
+test('claiming after a lapse leaves empty settings until the box reconnects',async()=>{
+ await customerNames();
+ await db.pool.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE service='remote_access'");
+ assert.equal((await request('claim-name',{label:'north'})).status,200);
+ const box=await transaction(db.pool,client=>installationView(client,venue.installationId));
+ assert.deepEqual(box.services.find(service=>service.service==='remote_access')!.configuration,{});
+});
+
 test('public name checks require ownership and claims also require recent proof',async()=>{
  await customerNames();
  const choice={label:'sol'};
@@ -474,7 +482,7 @@ test('public names reserve service and gateway addresses and accept only one ASC
   assert.equal((await (await request('check-name',{label})).json()).available,true,label);
  for(const label of ['','-a','a-','a.b','a b','a_1','K','z'.repeat(64)])
   assert.equal((await request('check-name',{label})).status,400,label);
- for(const label of ['prep','mail','www','gateway','EDGE42','v-sol','Staff-sol','xn--abc']){
+ for(const label of ['prep','mail','www','gateway','EDGE42','login','account','pay','help','security','autodiscover','v-sol','Staff-sol','xn--abc']){
   assert.equal((await (await request('check-name',{label})).json()).available,false,label);
   assert.deepEqual(await (await request('claim-name',{label})).json(),{error:'hostname_conflict'});
  }
@@ -514,6 +522,14 @@ test('removing a custom domain uses this venue’s opened choice without a DNS l
  assert.deepEqual(result.openedAddresses,[hostname]);
  const box=await transaction(db.pool,client=>installationView(client,venue.installationId));
  assert.equal(box.services.find(service=>service.service==='remote_access')!.configuration.publicHostname,hostname);
+ resolve=async name=>[name.startsWith('_acme-challenge.')?'_acme-challenge.'+generated:generated];
+ const again=await (await apply(custom,result.revision)).json();
+ assert.deepEqual(again.openedAddresses,[hostname]);
+ const remote=new RemoteAccessStore(db.pool,'existing',undefined,true);
+ await assert.rejects(remote.setHostname(venue.installationId,kind,hostname,again.revision,resolve,async()=>{
+  await db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Disputed' WHERE hostname=$1",[hostname]);
+  return owner.accountId;
+ }),/revision_conflict/);
 });
 
 test('a disputed choice shows the appeal contact and disappears from opened addresses',async()=>{

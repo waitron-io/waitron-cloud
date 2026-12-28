@@ -139,6 +139,8 @@ test('preparation placement refuses a pending cell move and a historical peer',a
    publicKey:publicKey(),endpoint:`gateway-${subnet}.example.test:51820`});
  }
  await store.provision(source.installationId,cells.preparation,publicKey());
+ const choice='north.go-live-64.example.test';
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[source.venueId,choice]);
  const operationId=randomUUID(),historicalKey=publicKey();
  await store.stageMove({operationId,installationId:source.installationId,targetCellId:stagedCell,
   targetPeerPublicKey:historicalKey,expectedRevision:1});
@@ -153,7 +155,9 @@ test('preparation placement refuses a pending cell move and a historical peer',a
  // A replacement may go live before it has reclaimed the preparation route from its predecessor.
  const replacement=await transaction(db.pool,client=>insertVenueInstallation(client,source.venueId,publicKey(),source.installationId));
  await move(publicKey(),replacement.id);
- assert.equal((await store.manifest(cells.production)).routes[0]?.venueId,source.venueId);
+ const route=(await store.manifest(cells.production)).routes[0];
+ assert.equal(route?.venueId,source.venueId);
+ assert.ok(route?.publicHostnames.includes(choice));
 });
 
 test('a placement is named under the country zone, not the cell suffix',async()=>{

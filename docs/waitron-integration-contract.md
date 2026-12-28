@@ -4852,8 +4852,9 @@ At the one-host proxy's 400-connection limit, up to 16 more connections (four pe
 
 ### When the box cannot be reached
 
-When a Waitron-issued `v-<venue ID>` address loses its route on a production menu gateway, that gateway remembers
-the name until the last signed route expires or the gateway restarts. With a working certificate
+When a venue loses its whole route on a production menu gateway, the gateway remembers
+the generated `v-<venue ID>` address and the chosen name until the last signed route expires
+or the gateway restarts. A custom domain or a name withdrawn on its own gets no retry page. With a working certificate
 and no current route, menu pages including `/` get a 503 with a button to retry the same address.
 Ordering pages get the ordering card without contact details. Order API requests get
 `503 venue.unavailable`. These replies use neither a saved menu nor a connection to a box.

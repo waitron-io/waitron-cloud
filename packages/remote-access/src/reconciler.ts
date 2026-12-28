@@ -1,9 +1,9 @@
 import {readStaffRequest,publishStaffCertificate,type StaffCertificateRequest} from './staff-exchange.ts';
 import {createHash,createPrivateKey,randomUUID,X509Certificate,type KeyObject} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
-import {transaction,type PlanMode,publicNamesSql} from '@waitron-cloud/registration';
+import {transaction,type PlanMode} from '@waitron-cloud/registration';
 import {eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
-import {RemoteAccessStore,gatewayRoute,staffNameColumn,type CertificateAuthorization,type TrafficCoverageJournal} from './placement.ts';
+import {RemoteAccessStore,gatewayRoute,routeNamesSql,staffNameColumn,type CertificateAuthorization,type TrafficCoverageJournal} from './placement.ts';
 import {certificateNeedsRenewal} from './renewal.ts';
 import {crypto as acmeCrypto} from 'acme-client';
 import {matchesCname,validateCsr,type CertificateValidation} from './certificates.ts';
@@ -94,13 +94,13 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
   LEFT JOIN remote_forward_reporters r ON r.cell_id=c.id WHERE ($1::uuid IS NULL OR c.id=$1) ORDER BY c.id`:'SELECT id,environment,suffix FROM remote_cells WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[cellId])).rows;
  const targets:DesiredTarget[]=[];
  const active=installationId?[]:(await client.query(`SELECT p.cell_id,p.installation_id,p.venue_id,host(p.address) AS address,p.port,p.peer_public_key,
-    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,${publicNamesSql('u')} AS public_hostnames,i.configuration_revision
+    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,${routeNamesSql},i.configuration_revision
    FROM remote_placements p JOIN installations i ON i.id=p.installation_id
    JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
    WHERE i.revoked_at IS NULL AND ($1::uuid IS NULL OR p.cell_id=$1) ORDER BY p.cell_id,p.venue_id`,[cellId])).rows;
  const staged=installationId?[]:(await client.query(`SELECT m.target_cell_id AS cell_id,m.installation_id,m.venue_id,host(m.target_address) AS address,m.target_port AS port,m.target_peer_public_key AS peer_public_key,
-    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,${publicNamesSql('u')} AS public_hostnames,i.configuration_revision
+    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,${routeNamesSql},i.configuration_revision
    FROM remote_cell_moves m JOIN installations i ON i.id=m.installation_id
    JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'
@@ -110,7 +110,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
  for(const row of [...active,...staged]){
   if(eligible&&!eligible.has(row.installation_id))continue;
   let routes=routesByCell.get(row.cell_id);if(!routes){routes=[];routesByCell.set(row.cell_id,routes);}
-  routes.push({...(forwardReports||mode==='test-venue-levels'?{revision:Number(row.configuration_revision)}:{}),installationId:row.installation_id,venueId:row.venue_id,address:row.address,port:row.port,peerPublicKey:row.peer_public_key,staffHostname:row.staff_hostname,publicHostnames:row.public_hostnames});
+  routes.push({...(forwardReports||mode==='test-venue-levels'?{revision:Number(row.configuration_revision)}:{}),installationId:row.installation_id,venueId:row.venue_id,address:row.address,port:row.port,peerPublicKey:row.peer_public_key,staffHostname:row.staff_hostname,publicHostnames:row.publicHostnames,chosenHostname:row.chosenHostname});
  }
  for(const cell of cells){
   const routesDigest=publicationDigest(routesByCell.get(cell.id)??[],forwardReports&&cell.gateway_id&&!cell.revoked_at?{gatewayId:cell.gateway_id,generation:Number(cell.generation)}:undefined,mode==='test-venue-levels');

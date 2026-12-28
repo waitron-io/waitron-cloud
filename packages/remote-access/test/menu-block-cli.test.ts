@@ -174,11 +174,18 @@ test('disabling a disputed name keeps it reserved and restores the printed addre
  await pool.query(`UPDATE installation_services SET state='ready',configuration=configuration || jsonb_build_object(
   'publicHostname',$2::text,'publicHostnames',ARRAY[$3::text,$2::text]) WHERE installation_id=$1 AND service='remote_access'`,
   [installationId,hostname,generated]);
+ await assert.rejects(remote.createCell({id:randomUUID(),country:'ES',provider:'aws',environment:'production',
+  suffix:'other.example.test',subnet:50,publicKey:key(),endpoint:hostname+':51820'}),/hostname_conflict/);
  const input=JSON.stringify({hostname,reason}),count=await rows();
  assert.deepEqual(await run(args,input,{CLOUD_CONTACT_EMAIL:''}),refused(contactFailure));
  assert.deepEqual(await run(args,JSON.stringify({hostname:generated,reason})),refused());
  assert.deepEqual(await run(args,JSON.stringify({hostname,reason:' '})),refused());
- const reply=await run(args,input);
+ const reply=await transaction(pool,async client=>{
+  await client.query('SELECT id FROM venues WHERE id=$1 FOR KEY SHARE',[venueId]);
+  const url=new URL(connection);
+  url.searchParams.set('options',(url.searchParams.get('options')??'')+' -c lock_timeout=1500');
+  return run(args,input,{DATABASE_URL:url.href});
+ });
  assert.equal(reply.code,0,reply.stderr);
  const claim=(await pool.query('SELECT * FROM venue_names WHERE venue_id=$1',[venueId])).rows[0];
  assert.equal(claim.hostname,hostname);

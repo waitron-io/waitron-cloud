@@ -255,7 +255,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    // This gate owns the slot even if its authority reader fails to settle on cancellation.
    try{
     const allowed=await Promise.race([menu.authorize(route,signal,hostname),cancelled]);
-    if(!allowed){
+    const generated=route.publicHostnames.at(-1)!;
+    if(!allowed&&(hostname===generated||!await Promise.race([menu.authorize(route,signal,generated),cancelled]))){
      contacts.drop(venue);
      for(const read of pendingPages)if(read.venue===venue)pendingPages.delete(read);
     }

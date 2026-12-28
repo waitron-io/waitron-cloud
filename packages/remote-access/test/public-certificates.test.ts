@@ -228,6 +228,7 @@ test('a move waits for the chosen name, which has its own DNS challenge and cert
  await s.run();
  const printed=await s.read(s.target);
  await f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[venueId,chosen]);
+ for(const cell of [placement.cellId,s.target])assert.equal((await f.store.manifest(cell)).routes[0]!.chosenHostname,chosen);
  await assert.rejects(f.store.completeMove(move.operationId,1),/move_destination_incomplete/);
  await s.run();
  assert.deepEqual(s.validations.at(-1),{type:'dns-01',dnsName:'_acme-challenge.'+chosen});

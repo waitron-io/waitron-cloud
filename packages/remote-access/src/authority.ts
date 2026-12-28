@@ -19,10 +19,10 @@ export class GatewayAuthority {
   return Object.freeze({cellId:manifest.cellId,...manifest.reporter,installationId:route.installationId,venueId:route.venueId,
    revision:route.revision,routeId:'public_availability',routeBinding:routeBinding(route),manifestSequence:manifest.sequence,manifestExpiresAt:manifest.expiresAt});
  }
- #withdrawn=new Map<string,number>();
+ #withdrawn=new Map<string,{expiry:number;venueId:string}>();
  get retryNames(){
   const now=this.#now();
-  for(const [name,expiry] of this.#withdrawn)if(expiry<=now)this.#withdrawn.delete(name);
+  for(const [name,{expiry}] of this.#withdrawn)if(expiry<=now)this.#withdrawn.delete(name);
   return [...this.#withdrawn.keys()];
  }
  get sequence(){return this.#sequence;}
@@ -34,9 +34,14 @@ export class GatewayAuthority {
   if(value.version===3&&!this.#hooks.allowHostedStaff)throw new Error('invalid_manifest');
   try{
    if(!retry){await this.#hooks.persist(envelope);this.#sequence=value.sequence;this.#pending={payload:candidate!.payload!,signature:candidate!.signature!};}
-   // A withdrawal grants no forwarding rights. Only the printed name can outlive its route.
-   if(this.#manifest)for(const route of this.#manifest.routes)
-    for(const name of route.publicHostnames)if(name.startsWith('v-'+route.venueId+'.'))this.#withdrawn.set(name,this.#manifest.expiresAt);
+   // A name removed from a continuing venue may be disputed. Only a whole withdrawal gets a retry page.
+   const active=new Set(value.routes.map(route=>route.venueId));
+   for(const [name,prior] of this.#withdrawn)if(active.has(prior.venueId)&&!value.routes.some(r=>r.publicHostnames.includes(name)))this.#withdrawn.delete(name);
+   if(this.#manifest)for(const {venueId,publicHostnames,chosenHostname} of this.#manifest.routes){
+    if(active.has(venueId))continue;
+    for(const name of publicHostnames)if(name===chosenHostname||name.startsWith('v-'+venueId+'.'))
+     this.#withdrawn.set(name,{expiry:this.#manifest.expiresAt,venueId});
+   }
    await this.#hooks.apply(value.routes.map(route=>({...route,publicHostnames:[...route.publicHostnames]})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
    for(const route of value.routes){
     for(const name of route.publicHostnames)this.#withdrawn.delete(name);
