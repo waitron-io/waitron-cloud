@@ -535,7 +535,7 @@ Cloud opens each venue's menu in turn through its public name, then waits a minu
 
 `CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed and both the Cloud and the Waitron version that tell the old box its venue went live are installed: an old box that Cloud refuses before then never learns it. To turn it on, add it to the `.env` file and run `compose up -d account`.
 
-If Cloud already holds the venue’s backup location, [configure backup storage](#leave-disk-space-for-backup-copies) before the switch. Without it, Cloud refuses the last step and the preparation box stays current.
+If Cloud already holds the venue’s backup location, [configure backup storage](#leave-disk-space-for-backup-copies) before the switch. Cloud checks the settings when the connected practice box signs the request and again at completion. If the settings are missing, the practice box stays current.
 
 Do not edit an imported menu on the real box until it is connected: Waitron refuses with "<menu> has changed since import." until the menu is put back exactly as it was.
 
@@ -543,7 +543,7 @@ Check [the worker’s jobs](#check-that-it-works) before starting. The menu can
 close between the switch and the gateway loading the new installation. If the
 worker is stopped, that wait can last until it runs again.
 
-The venue owner approves the request in the portal. The same gateway keeps the tunnel key, address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
+When the practice box signs the request, you can skip portal approval and keep the tunnel key. For an import or Start again, the venue owner approves the request in the portal and the new box can use a fresh tunnel key. The same gateway keeps the address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 

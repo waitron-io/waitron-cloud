@@ -1,13 +1,14 @@
+import {recordMail} from '../../registration/src/billing-allowances.ts';
 import {fillCell} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
-import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import {createHmac,createHash,createPublicKey,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {encryptFactorSecret} from '@waitron-cloud/identity';
-import {SignupStore,createLeaseIssuer,encodeMachine,transaction} from '@waitron-cloud/registration';
+import {login,encryptFactorSecret} from '@waitron-cloud/identity';
+import {insertVenueInstallation,OwnerTransferStore,SignupStore,createLeaseIssuer,encodeMachine,transaction} from '@waitron-cloud/registration';
 import {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import type {CaptureOptions} from '@waitron-cloud/backups/captures';
 import {BackupKeyVault} from '@waitron-cloud/backups/keys';
@@ -17,7 +18,7 @@ import {pairingPayload,type PairingClaims} from '../../registration/src/pairing-
 import {startAccountServer} from '../src/server.ts';
 import {createAccountApp} from '../src/app.ts';
 import {accountHttpConfig} from '../src/config.ts';
-import {database,completeEmailProof,emailLoginPolicy} from './fixtures.ts';
+import {signupVerification,database,completeEmailProof,emailLoginPolicy} from './fixtures.ts';
 let db:Awaited<ReturnType<typeof database>>;let app:ReturnType<typeof createAccountApp>;
 let owner:{accountId:string;organisationId:string;legalBusinessId:string};let cookie:string;let csrf:string;
 const origin='https://cloud.example.test',password='A long enough café password';
@@ -735,16 +736,16 @@ async function preparationInstallation() {
   return {venueId, sourceInstallationId: installationId, sourceKey: source.privateKey};
 }
 
-function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells) {
-  const keys = generateKeyPairSync('ed25519');
+function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells,
+  keys = generateKeyPairSync('ed25519'), tunnelPublicKey = randomBytes(32).toString('base64')) {
   const requestId = randomUUID(), publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
-  const binding = {...source, nodeId: randomUUID(), tunnelPublicKey: randomBytes(32).toString('base64')};
+  const binding = {...source, nodeId: randomUUID(), tunnelPublicKey};
   const code = '78432165';
   const target = createAccountApp({pool, outbox: db.outbox, config: settings(), leaseIssuer: issuer, preparationGoLive: true, captures,
     tunnelProvision: cells && {mode: 'customer', cells}});
-  function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}) {
+  function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}, business: string[] = []) {
     const b = {...binding, ...changed};
-    const args = action === 'start' ? [code, 'Name from the new box'] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
+    const args = action === 'start' ? [code, 'Name from the new box', ...business] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
     const bytes = Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1', origin, action, requestId, publicKey,
       'production', Date.now(), b.venueId, b.sourceInstallationId, b.nodeId, b.tunnelPublicKey, args]));
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
@@ -779,6 +780,7 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal((await inspected.json()).venueName, 'Café Sol');
   assert.equal((await box.account('approve', {legalBusinessId: randomUUID()})).status, 403);
   assert.equal((await box.account('approve')).status, 200);
+  await answers(await sourceStart(box, source), 400, 'binding_conflict');
   assert.equal((await (await box.call('status')).json()).state, 'awaiting_local');
   for (const changed of [{nodeId: randomUUID()}, {sourceInstallationId: randomUUID()}, {tunnelPublicKey: randomBytes(32).toString('base64')}]) {
     assert.equal((await box.call('complete', changed)).status, 400);
@@ -807,6 +809,35 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [result.registration.installationId]);
   assert.equal((await box.call('status')).status, 400);
   assert.equal((await box.call('complete')).status, 400);
+});
+
+test('browser-approved import replaces the practice key on the same route and refuses another venue’s key', async () => {
+  const source = await preparationInstallation(), other = await preparationInstallation();
+  const remote = new RemoteAccessStore(db.pool), cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const practice = await remote.provision(source.sourceInstallationId, cells.cellId, randomBytes(32).toString('base64'));
+  const taken = await remote.provision(other.sourceInstallationId, cells.cellId, randomBytes(32).toString('base64'));
+  const routes = async () => (await remote.manifest(cells.cellId)).routes;
+  const before = await routes();
+  const conflict = goLive(source, db.pool, undefined, cells, undefined, taken.peerPublicKey);
+  assert.equal((await conflict.call('start')).status, 200);
+  assert.equal((await conflict.account('approve')).status, 200);
+  await answers(await conflict.call('complete'), 409, 'placement_conflict');
+  assert.deepEqual(await routes(), before);
+
+  const box = goLive(source, db.pool, undefined, cells);
+  assert.equal((await box.call('start')).status, 200);
+  assert.equal((await box.account('approve')).status, 200);
+  const complete = await box.call('complete');
+  assert.equal(complete.status, 200, await complete.clone().text());
+  const {registration} = await complete.json();
+  const after = await routes();
+  assert.equal(after.some(route => route.peerPublicKey === practice.peerPublicKey), false);
+  assert.deepEqual(after.filter(route => route.venueId === source.venueId), [{
+    ...before.find(route => route.venueId === source.venueId),
+    installationId: registration.installationId, peerPublicKey: box.tunnelPublicKey,
+  }]);
 });
 
 test('go-live keeps the route and block on a full customer gateway', async t => {
@@ -1348,4 +1379,311 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
     assert.equal((await place())[0].installation_id,brief?next.installationId:first.installationId);
     if(!brief)assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('lock timeout')));
   }finally{await locker.query('ROLLBACK');locker.release();}
+});
+
+function sourceStart(box: ReturnType<typeof goLive>, source: Awaited<ReturnType<typeof preparationInstallation>>, target = box.target,
+  taxNumber = 'B12345678', organisation = owner.organisationId) {
+  const proof = box.proof('start', {}, [organisation, owner.legalBusinessId, 'ES', taxNumber, 'Live SL']);
+  const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
+  return request('/api/pairing/start', {...proof, sourceSignature}, {}, target);
+}
+
+for (const existing of [true,false]) test('source-signed business switch '+(existing?'matches':'creates')+' within the organisation', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  const sibling = await preparationInstallation();
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B11111111' WHERE id=$1",[owner.legalBusinessId]);
+  await transaction(db.pool,client=>recordMail(client,{...owner,venueId:source.venueId,
+    installationId:source.sourceInstallationId,operationId:randomUUID(),binding:'practice email'}));
+  const cellId=randomUUID(), gateway=randomUUID(), processId=randomUUID();
+  await new RemoteAccessStore(db.pool).createCell({id:cellId,environment:'test',suffix:'prep.example.test',subnet:31,
+    country:'ES',provider:'aws',publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.prep.example.test:51820'});
+  const scope=[cellId,gateway,owner.organisationId,owner.legalBusinessId,source.venueId,source.sourceInstallationId];
+  await db.pool.query(`INSERT INTO remote_traffic_coverage(cell_id,gateway_id,generation,manifest_digest,manifest_sequence,
+    issued_at,expires_at,kind,organisation_id,legal_business_id,venue_id,installation_id,configuration_revision,route_binding,channel)
+    VALUES($1,$2,1,repeat('a',64),1,now(),now()+interval '1 minute','route',$3,$4,$5,$6,1,repeat('b',64),'public')`,scope);
+  await db.pool.query(`INSERT INTO remote_traffic_processes(cell_id,gateway_id,generation,process_id,reporter_public_key,
+    start_manifest_digest,started_at,start_payload,start_signature,last_until)
+    VALUES($1,$2,1,$3,'key',repeat('a',64),now(),'e30',repeat('a',86),now())`,[cellId,gateway,processId]);
+  await db.pool.query(`INSERT INTO remote_traffic_samples(cell_id,gateway_id,generation,process_id,sequence,organisation_id,
+    legal_business_id,venue_id,installation_id,configuration_revision,route_binding,channel,from_at,until_at,complete,
+    ingress,egress,report_digest,report_payload,report_signature)
+    VALUES($1,$2,1,$7,1,$3,$4,$5,$6,1,repeat('b',64),'public',now(),now()+interval '1 minute',true,1,2,
+      repeat('c',64),'e30',repeat('a',86))`,[...scope,processId]);
+  const elsewhere = randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Separate')",[elsewhere]);
+  await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
+    VALUES($1,$2,'Separate SL','ES','B12345678')`,[randomUUID(),elsewhere]);
+  const match = existing ? await otherBusiness() : null;
+  if (match) await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[match]);
+  await answers(await sourceStart(box,source,box.target,'B12345678',randomUUID()),400,'binding_conflict');
+  assert.equal((await sourceStart(box,source)).status,200);
+  await answers(await sourceStart(box,source,box.target,'B99999999'),400,'binding_conflict');
+  const complete = await box.call('complete');
+  assert.equal(complete.status,200,await complete.clone().text());
+  const result = await complete.json();
+  const id = result.registration.legalBusinessId;
+  assert.notEqual(id,owner.legalBusinessId);
+  if (match) assert.equal(id,match);
+  assert.equal(result.legalBusinessId,id);
+  for (const table of ['billing_allowance_reservations','remote_traffic_samples','remote_traffic_coverage'])
+    assert.deepEqual((await db.pool.query(`SELECT legal_business_id FROM ${table} WHERE venue_id=$1`,
+    [source.venueId])).rows,[{legal_business_id:owner.legalBusinessId}]);
+  assert.deepEqual(await (await box.call('complete')).json(),result);
+  assert.deepEqual(await (await box.call('status')).json(),result);
+  assert.deepEqual((await db.pool.query(`SELECT v.id,b.tax_number,b.name FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id
+    WHERE v.organisation_id=$1 ORDER BY v.environment`,[owner.organisationId])).rows,[
+    {id:source.venueId,tax_number:existing?'b-12345678':'B12345678',name:existing?'Second SL':'Live SL'},
+    {id:sibling.venueId,tax_number:'B11111111',name:'Café Sol SL'}]);
+});
+
+for (const table of ['billing_venues','billing_service_authority']) test('source-signed business change stops before switching with '+table, async () => {
+  const source=await preparationInstallation(), box=goLive(source);
+  const scope=[owner.organisationId,owner.legalBusinessId,source.venueId];
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B11111111' WHERE id=$1",[owner.legalBusinessId]);
+  if(table==='billing_venues'){
+    await db.pool.query('INSERT INTO billing_businesses(organisation_id,legal_business_id) VALUES($1,$2)',scope.slice(0,2));
+    await db.pool.query('INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id) VALUES($1,$2,$3)',scope);
+  }else await db.pool.query('INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision) VALUES($1,$2,$3,1)',scope);
+  await answers(await sourceStart(box,source),400,'billing_business_change');
+  assert.equal(await saved(box.requestId),undefined);
+  assert.equal((await db.pool.query(`SELECT 1 FROM installations i JOIN venues v ON v.id=i.venue_id
+    WHERE i.id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND v.venue_kind='preparation'
+      AND v.legal_business_id=$2`,[source.sourceInstallationId,owner.legalBusinessId])).rowCount,1);
+  assert.equal((await sourceStart(box,source,box.target,'B11111111')).status,200);
+});
+
+test('source-signed business refuses ambiguous matches and control characters', async () => {
+  const source=await preparationInstallation(), box=goLive(source);
+  await otherBusiness();
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B12345678' WHERE organisation_id=$1",[owner.organisationId]);
+  await answers(await sourceStart(box,source),409,'business_match_ambiguous');
+  await answers(await sourceStart(box,source,box.target,'B123\u000045678'),401,'invalid_proof');
+  await answers(await sourceStart(box,source,box.target,'B123\ud80045678'),401,'invalid_proof');
+});
+
+test('source-signed business switch refuses a changed practice binding', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  assert.equal((await sourceStart(box,source)).status,200);
+  await db.pool.query('UPDATE venues SET legal_business_id=$2 WHERE id=$1',[source.venueId,await otherBusiness()]);
+  await answers(await box.call('status'),400,'pairing_unavailable');
+  await answers(await box.call('complete'),400,'binding_conflict');
+});
+
+test('source-signed go-live keeps the business without a browser and recovers a lost reply', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  await db.pool.query("UPDATE legal_businesses SET tax_number='B12345678' WHERE id=$1",[owner.legalBusinessId]);
+  const started = await sourceStart(box, source);
+  assert.equal(started.status, 200, await started.clone().text());
+  const pending = await started.json();
+  assert.equal(pending.state, 'awaiting_local');
+  assert.equal(pending.organisationId, owner.organisationId);
+  assert.equal(pending.legalBusinessId, owner.legalBusinessId);
+  assert.deepEqual(await (await sourceStart(box, source)).json(), pending);
+  await answers(await box.call('start'), 400, 'binding_conflict');
+  assert.equal((await box.account('approve')).status, 400);
+  assert.equal((await box.account('inspect')).status, 400);
+  assert.equal((await box.call('status', {nodeId: randomUUID()})).status, 400);
+  const complete = await box.call('complete');
+  assert.equal(complete.status, 200, await complete.clone().text());
+  const result = await complete.json();
+  assert.equal(result.registration.venueId, source.venueId);
+  assert.deepEqual(await (await box.call('status')).json(), result);
+  assert.deepEqual(await (await box.call('complete')).json(), result);
+  assert.deepEqual((await db.pool.query(`SELECT actor_kind,actor_id FROM security_audit_events
+    WHERE event_type='pairing.local_approved' AND subject_id=$1`, [box.requestId])).rows,
+    [{actor_kind:'installation', actor_id:source.sourceInstallationId}]);
+});
+
+test('source-signed go-live refuses the practice signing key before stopping', async () => {
+  const source = await preparationInstallation();
+  const box = goLive(source, db.pool, undefined, undefined,
+    {privateKey:source.sourceKey, publicKey:createPublicKey(source.sourceKey)});
+  await answers(await sourceStart(box, source), 400, 'binding_conflict');
+});
+
+test('source-signed go-live checks both signatures and the active practice installation', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  const details = [owner.organisationId, owner.legalBusinessId, 'ES', 'B12345678', 'Live SL'];
+  const proof = box.proof('start', {}, details);
+  const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
+  const changed = box.proof('start', {tunnelPublicKey: randomBytes(32).toString('base64')}, details);
+  assert.equal((await request('/api/pairing/start', {...changed, sourceSignature}, {}, box.target)).status, 401);
+  assert.equal((await sourceStart(box, source, app)).status, 401);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1', [source.sourceInstallationId]);
+  assert.equal((await sourceStart(goLive(source), source)).status, 400);
+  assert.equal((await box.call('status')).status, 400);
+  assert.equal((await box.call('complete')).status, 400);
+});
+
+test('source-signed go-live renews only the latest attempt and refuses its predecessor', async () => {
+  const source = await preparationInstallation(), a = goLive(source), b = goLive(source, db.secondPool);
+  for (const box of [a,b]) assert.equal((await sourceStart(box, source)).status, 200);
+  await answers(await sourceStart(a, source), 400, 'pairing_unavailable');
+  await answers(await a.call('complete'), 400, 'pairing_unavailable');
+  await db.pool.query("UPDATE pairing_requests SET expires_at=now()-interval '1 minute' WHERE id IN ($1,$2)", [a.requestId,b.requestId]);
+  assert.equal((await a.call('status')).status, 400);
+  assert.equal((await b.call('status', {nodeId: randomUUID()})).status, 400);
+  assert.equal((await b.call('complete')).status, 400);
+  const renewed = await (await b.call('status')).json();
+  assert.equal(renewed.state, 'awaiting_local');
+  assert.ok(Date.parse(renewed.expiresAt) > Date.now());
+  const replies = await Promise.all([a.call('complete'), b.call('complete')]);
+  assert.deepEqual(replies.map(r=>r.status), [400,200]);
+  assert.equal((await a.call('status')).status, 400);
+  await db.pool.query('DELETE FROM pairing_requests WHERE id=$1', [a.requestId]);
+  assert.equal((await a.call('status')).status, 400);
+});
+
+for (const key of ['current','retired','held elsewhere']) test('source-signed switch checks a tunnel key '+key, async () => {
+  const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
+  const cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const box = goLive(source, db.pool, undefined, cells);
+  const holder = key==='held elsewhere' ? await preparationInstallation() : source;
+  await remote.provision(holder.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
+  if (key!=='held elsewhere') {
+    if(key==='current'){
+      const targetCellId=randomUUID(), operationId=randomUUID();
+      await remote.createCell({id:targetCellId,environment:'test',suffix:'other.example.test',subnet:32,
+        country:'ES',provider:'aws',publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.other.example.test:51820'});
+      await remote.stageMove({operationId,installationId:source.sourceInstallationId,targetCellId,
+        targetPeerPublicKey:box.tunnelPublicKey,expectedRevision:1});
+      await remote.cancelMove(operationId,1);
+    }
+    await db.pool.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[source.venueId]);
+    await db.pool.query('DELETE FROM remote_placements WHERE venue_id=$1',[source.venueId]);
+    if(key==='current')await answers(await sourceStart(goLive(source,db.pool,undefined,cells),source),409,'placement_conflict');
+    assert.equal((await sourceStart(box,source)).status,200);
+    if(key==='current'){
+      assert.equal((await box.call('complete')).status,200);
+      return;
+    }
+    const replacement=machine();
+    const installation=await transaction(db.pool,c=>insertVenueInstallation(c,source.venueId,replacement.c.publicKey,source.sourceInstallationId));
+    const current={...source,sourceInstallationId:installation.id,sourceKey:replacement.privateKey};
+    const next=goLive(current,db.pool,undefined,cells,undefined,box.tunnelPublicKey);
+    await answers(await sourceStart(next,current),409,'placement_conflict');
+    return;
+  }
+  await answers(await sourceStart(box, source), 409, 'placement_conflict');
+});
+
+test('source-signed switch keeps the printed name on a full gateway and refuses a different tunnel key', async () => {
+  const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
+  const cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const box = goLive(source, db.pool, undefined, cells);
+  const printed = await remote.provision(source.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
+  await fillCell(db,cells.cellId,63);
+  const other = goLive(source, db.pool, undefined, cells);
+  assert.equal((await sourceStart(other, source)).status, 409);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  const route = async () => (await remote.manifest(cells.cellId)).routes.find(r=>r.venueId===source.venueId);
+  assert.equal((await route())?.publicHostnames[0], printed.publicHostname);
+  assert.equal((await box.call('complete')).status, 200);
+  assert.equal((await route())?.publicHostnames[0], printed.publicHostname);
+  assert.equal((await route())?.address, printed.address);
+});
+
+test('source-signed switch requires backup settings before stopping and rolls back if settings disappear', async () => {
+  const source = await preparationInstallation();
+  const captures = {vault: new BackupKeyVault(randomBytes(32)), customerSnapshotsOnly: true,
+    objects() { throw Error('switch does not access the archive'); },
+    async grant() { throw Error('switch does not issue storage grants'); }};
+  await new BackupCatalogue(db.pool, captures.vault, captures.objects, 'existing', undefined, true)
+    .provision(source.sourceInstallationId, {endpoint: 'https://store.test', bucket: 'preparation', region: 'local'});
+  const box = goLive(source, db.pool, captures), missing = goLive(source).target;
+  await answers(await sourceStart(box, source, missing), 400, 'backup_settings_missing');
+  assert.equal((await sourceStart(box, source)).status, 200);
+  await answers(await box.call('complete', {}, missing), 400, 'backup_settings_missing');
+  assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL', [source.venueId])).rows,
+    [{id: source.sourceInstallationId}]);
+  assert.equal((await box.call('complete')).status, 200);
+  assert.equal((await box.call('status', {}, missing)).status, 200);
+});
+
+test('source-signed go-live requires an active owner at start and again at completion', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1', [owner.accountId]);
+  const start = await sourceStart(goLive(source), source);
+  const complete = await box.call('complete');
+  await answer(start, 403, 'permission_denied');
+  await answer(complete, 403, 'permission_denied');
+});
+
+test('simultaneous signed starts leave exactly one usable request', async t => {
+  const source=await preparationInstallation(), boxes=[goLive(source),goLive(source,db.secondPool)];
+  const blocker=await db.pool.connect();
+  let requests:Promise<Response[]>|undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE',[owner.organisationId]);
+    requests=Promise.all(boxes.map(box=>sourceStart(box,source)));
+    await t.waitFor(async () => {
+      const waiting=await blocker.query(`SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND
+        (pg_backend_pid()=ANY(pg_blocking_pids(pid)) OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(pid)) parent
+          WHERE pg_backend_pid()=ANY(pg_blocking_pids(parent))))`);
+      assert.equal(waiting.rowCount,2);
+    },{timeout:3000});
+  }finally{
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await requests;
+  }
+  const starts=await requests;
+  assert.deepEqual(starts.map(r=>r.status),[200,200]);
+  const replies=await Promise.all(boxes.map(box=>box.call('status')));
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,400]);
+  assert.equal((await boxes[replies.findIndex(r=>r.ok)]!.call('complete')).status,200);
+});
+
+test('source-signed completion lets an ownership transfer clear the saved reply address', async t => {
+  const source = await preparationInstallation(), box = goLive(source);
+  await db.pool.query("UPDATE venues SET waitron_mail_reply_to='bar@example.test' WHERE id=$1", [source.venueId]);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  const email='recipient@example.test', signup=new SignupStore(db.pool,db.outbox);
+  await signup.request(email);
+  const recipient=await signup.complete((await signupVerification(db,email)).token,
+    {password,organisationName:'Second',legalBusinessName:'Second SL',countryCode:'ES'});
+  const session=await transaction(db.pool,c=>login(c,{email,password}));
+  await prepareConnectionProof(db.pool,recipient.accountId,session.token);
+  const store=new OwnerTransferStore(db.secondPool,db.outbox);
+  const offer=await store.create(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,owner.organisationId,email,'es');
+  const transfer = await db.secondPool.connect(), policy=await db.pool.connect();
+  let completion: Promise<Response> | undefined;
+  try {
+    await policy.query('BEGIN');
+    await policy.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR UPDATE');
+    await transfer.query('BEGIN');
+    await transfer.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE', [owner.organisationId]);
+    const decision=store.decide(session.token,session.csrfToken,offer.id,'accept');
+    await t.waitFor(async () => {
+      assert.ok((await transfer.query('SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))')).rowCount);
+    }, {timeout:3000});
+    completion = Promise.resolve(box.call('complete'));
+    await t.waitFor(async () => {
+      assert.ok((await transfer.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+        AND EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(pid)) blocker
+          WHERE pg_backend_pid()=ANY(pg_blocking_pids(blocker)))`)).rowCount);
+    }, {timeout: 3000});
+    await transfer.query('COMMIT');
+    assert.equal((await decision).state,'accepted');
+    await t.waitFor(async () => {
+      assert.ok((await policy.query('SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))')).rowCount);
+    },{timeout:3000});
+    await transfer.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE NOWAIT',[owner.accountId]);
+    await policy.query('COMMIT');
+    assert.equal((await db.pool.query('SELECT waitron_mail_reply_to FROM venues WHERE id=$1',[source.venueId])).rows[0].waitron_mail_reply_to,null);
+    assert.equal((await completion).status, 200);
+  } finally {
+    await policy.query('ROLLBACK');
+    policy.release();
+    await transfer.query('ROLLBACK');
+    transfer.release();
+    await completion?.catch(() => undefined);
+  }
 });

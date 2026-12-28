@@ -614,28 +614,73 @@ transport. The fresh box signs this compact JSON array with its Cloud Ed25519 ke
 
 `requestId` identifies the switch. `venueId` and `sourceInstallationId` identify the
 Cloud venue and its current preparation installation. `nodeId` identifies the new
-local node. Supply the current WireGuard public key in its existing 32-byte format and
+local node. Supply the WireGuard public key in its existing 32-byte format and
 the signing key in the existing pairing format. Use a fresh millisecond timestamp.
 Cloud binds the local node ID and tunnel key to the pairing attempt. When the
-venue has a saved route, only its installation ID changes. The address, staff and
-menu names, tunnel key and menu block stay in place. A different gateway, source
-installation or tunnel key returns `409`. An unfinished gateway move returns
+venue has a saved route, its address, staff and menu names and menu block stay
+in place. A connected switch requires the current tunnel key. For an import or
+Start again with owner approval in the browser, you can supply a fresh key.
+Cloud replaces the key and installation ID together on the same route.
+A different gateway or source installation, a key in use elsewhere or a change
+of key on a connected switch returns `409`. An unfinished gateway move returns
 `503`. The preparation installation stays current on refusal.
 
-Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
+For browser approval send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
-go-live. The owner sees the name saved on the existing venue and approves its
-organisation and legal business through the existing account pairing routes.
+go-live. Without a second signature, the owner sees the saved venue name and
+approves its organisation and legal business through the account pairing routes.
+
+For a connected switch, send `[code, venueName, organisationId, legalBusinessId,
+countryCode, taxNumber, legalName]` at `start`. Use the practice registration’s
+two IDs and the box’s Live business details. Use the same practice IDs on every
+`complete`, even when retrying a lost reply. Send `[]` for `status`.
+
+Include `sourceSignature` on connected `start` only. The current
+Preparation installation signs the same decoded payload bytes with its Cloud
+Ed25519 key. Encode both signatures as unpadded base64url. Cloud checks both IDs
+against that installation’s venue. A mismatch returns `400 binding_conflict`.
+Cloud matches the country and tax number only within that organisation, ignoring
+spaces, hyphens and letter case in the number. Malformed Unicode or control characters in the
+business name or tax number return `401 invalid_proof`. Multiple matches return
+`409 business_match_ambiguous`. If switching businesses would move a venue with a
+billing plan row or service authority, Cloud returns `400 billing_business_change`.
+These checks run at `start`, before practice stops. Email allowances and traffic
+history remain with the practice business. At completion Cloud checks again
+and creates a business if none matches. Save the returned registration, whose
+business ID can differ from the practice ID. An active owner
+with access to that organisation is required at start and completion (`403 permission_denied`). Cloud returns
+`awaiting_local` without a browser step and refuses browser approval for this
+request. If the venue has backups or a menu route, Cloud checks the corresponding
+backup settings or existing tunnel key at start. Even without a saved route,
+a key held by another venue or retired by this venue returns
+`409 placement_conflict`. A signing key already registered
+to an installation returns `400 binding_conflict`. Completion checks again.
+Cloud records the approving practice installation in `pairing.local_approved`.
+
+When Cloud accepts a different signed request from the same practice installation,
+it cancels the earlier pending signed request. Repeating its `start`, checking
+its `status` or trying to complete it returns `400 pairing_unavailable`.
+Only the latest successor can renew an expired pending request. Its signed
+`status` gives it ten more minutes if the practice installation is still current
+and the business still matches. A deleted request cannot be renewed.
+
 Keep the attempt ID and signed binding until the successor is registered. If a
-completion reply is lost, use signed `status` to read the saved registration or
-retry `complete` if the venue is still waiting for the box. Cloud returns the same
+completion reply is lost or `complete` returns `400 pairing_unavailable` near
+expiry, use signed `status` to read the saved registration. Retry `complete`
+if the venue is still waiting for the box. Cloud returns the same
 registration while its successor remains current.
 
+If a connected `complete` returns `403 permission_denied` because there is no
+active owner, retry once the organisation has an active owner again.
+For `billing_business_change` or `business_match_ambiguous`, keep the attempt
+and report the conflict. Retrying while the billing link or duplicate match
+remains will give the same refusal.
+
 When an existing snapshot location is present, the switch assigns it to the real
-box and rotates its recovery key. This needs the account's backup settings:
-without them, `complete` returns `400` and the preparation box stays current.
-Cloud closes the preparation recoveries and
-retires their snapshot points. Keep the setting off on a deployed Cloud until the
+box and rotates its recovery key. If the account's backup settings are missing,
+a connected `start` or a `complete` returns `400 backup_settings_missing` and the
+preparation box stays current. On success, Cloud closes the preparation
+recoveries and retires their snapshot points. Keep the setting off on a deployed Cloud until the
 paired Waitron check has passed for setup import, fresh sales history, the menu
 at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
@@ -4962,7 +5007,7 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
 - **Known limit:** a phone that opens the ordering page in the first minute after the box goes can get the shared copy of it, which has no
   number yet. Opening it again after that minute shows Cloud's page.
 - **Known limit:** on the Kubernetes set-up the state folder is lost with the pod, and the number with it until the next contact response. The one
-  machine for the pilot keeps it through a restart, but not when the gateway changes cell, as at go-live, or after a database restore
+  machine for the pilot keeps it through a restart, but not when the gateway changes cell or after a database restore
   into a new project.
 
 ### The paths

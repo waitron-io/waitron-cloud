@@ -47,9 +47,11 @@ test('traffic schema refuses fractional overflow crossed scope and unbound proce
   for(const change of [{generation:'0'},{sequence:'0'},{sequence:'1.5'},{configuration_revision:'-1'},{ingress:'0.5'},
    {ingress:'-1'},{ingress:'9223372036854775807',egress:'1'},{channel:'operational'},{from_at:f.sampleRow.until_at},
    {until_at:'infinity'},{report_digest:'invalid'},{report_signature:'bad'}])await assert.rejects(f.sampleInsert(change),{code:'23514'});
-  for(const change of [{organisation_id:f.foreign.organisationId},{legal_business_id:f.other.legalBusinessId},{venue_id:f.venues[1]},
+  for(const change of [{organisation_id:f.foreign.organisationId},{legal_business_id:f.foreign.legalBusinessId},{venue_id:f.venues[1]},
    {process_id:randomUUID()},{cell_id:randomUUID()}])await assert.rejects(f.sampleInsert(change),{code:'23503'});
   assert.equal((await f.pool.query('SELECT count(*) FROM remote_traffic_samples')).rows[0].count,'0');
+  const history=await f.sampleInsert({legal_business_id:f.other.legalBusinessId,sequence:'2'});
+  assert.equal(history.rows[0].legal_business_id,f.other.legalBusinessId);
   const max=(await f.sampleInsert({ingress:'9223372036854775807',egress:'0'})).rows[0];assert.equal(max.ingress,'9223372036854775807');
  }finally{await f.close();}
 });

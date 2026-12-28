@@ -37,10 +37,14 @@ export function setupPairingRequest(pool: Pool, setup: Setup, value: unknown) {
 
 export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
   const {pool,origin,ip,consume,goLive}=options;
+  function requireBackups() {
+    if (!goLive?.backups) throw new AccountHttpError(400,'backup_settings_missing');
+    return goLive.backups;
+  }
   const store=new PairingStore(pool,options.pairingCodeKeys,goLive && {
+    requireBackups,
     reclaimBackup(client,id,location) {
-      if (!goLive.backups) throw new PairingError('pairing_unavailable');
-      return goLive.backups.provision(id,location,client);
+      return requireBackups().provision(id,location,client);
     },
     async movePlacement(client,binding) {
       try { await new RemoteAccessStore(pool,'existing',undefined,true).movePreparationPlacement(client,binding,goLive.cells); }
@@ -64,9 +68,9 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   if(machine) {
     if(c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
     await consume([{scope:`pairing-${action}-ip`,subject:ip,limit:action==='start'?10:60,windowSeconds:action==='start'?900:60}]);
-    const body=await readAccountBody(c.req.raw,['payload','signature']);
+    const body=await readAccountBody(c.req.raw,['payload','signature'],action==='start'?['sourceSignature']:[]);
     const consumeKey = (publicKey: string) => consume([{scope:`pairing-${action}-key`,subject:publicKey,limit:action==='start'?10:60,windowSeconds:action==='start'?900:60}]);
-    if (setup) {
+    if (setup && body.sourceSignature===undefined) {
       const formats = 'publicKey' in setup
         ? [[4, verifyPairingV4Proof, null], [5, verifyPairingV5Proof, null]] as const
         : [
@@ -98,10 +102,16 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
         }
       }
     }
-    const claims=(goLive && readGoLivePairing(body.payload!,body.signature!,origin,action))
+    const live=goLive && readGoLivePairing(body.payload!,body.signature!,origin,action);
+    if(body.sourceSignature!==undefined&&!live)throw new PairingError('invalid_proof');
+    const claims=live
       ?? verifyPairingProof(body.payload!,body.signature!,origin,action);
     await consumeKey(claims.publicKey);
-    return c.json(await (action==='start'?store.start(claims):action==='status'?store.status(claims):store.complete(claims)));
+    if(action==='start'){
+      const source=body.sourceSignature===undefined?undefined:{payload:body.payload!,signature:body.sourceSignature};
+      return c.json(await store.start(claims,source));
+    }
+    return c.json(await (action==='status'?store.status(claims):store.complete(claims)));
   }
   if(c.req.method==='POST'&&c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
   if (setup && action === 'cancel') {

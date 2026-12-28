@@ -155,17 +155,30 @@ export class RemoteAccessStore {
    return await saveProvisioning(client,installationId,this.#customerGuestMenu);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
  }
- /** The switch holds the venue and source installation locks and has already installed the successor. */
- async movePreparationPlacement(client:PoolClient,{venueId,sourceInstallationId,installationId,peerPublicKey}:{
-  venueId:string;sourceInstallationId:string;installationId:string;peerPublicKey:string;
+ /** A null successor checks the route before the box stops practice. */
+ async movePreparationPlacement(client:PoolClient,{venueId,sourceInstallationId,installationId,peerPublicKey,browserApproved}:{
+  venueId:string;sourceInstallationId:string;installationId:string|null;peerPublicKey:string;browserApproved?:boolean;
  },cells?:CustomerMenuCells):Promise<void>{
   const {rows:[prior]}=await client.query('SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[venueId]);
-  if(!prior)return;
-  if(!cells||prior.cell_id!==cells.cellId||prior.installation_id!==sourceInstallationId||prior.peer_public_key!==peerPublicKey)
+  if(prior&&(!cells||prior.cell_id!==cells.cellId||prior.installation_id!==sourceInstallationId))
    fail('placement_conflict');
+  // The current key can also appear in a past move or replacement.
+  const currentKey=prior?.peer_public_key??(await client.query(`SELECT configuration->>'peerPublicKey' AS key
+   FROM installation_services WHERE installation_id=$1 AND service='remote_access'`,[sourceInstallationId])).rows[0]?.key;
+  if(currentKey!==peerPublicKey){
+   if(currentKey&&!browserApproved)fail('placement_conflict');
+   await rejectRetiredPeer(client,venueId,peerPublicKey);
+  }
+  if(!prior||currentKey!==peerPublicKey){
+   await claimPlacementPeer(client,peerPublicKey);
+   if((await client.query('SELECT 1 FROM remote_placements WHERE peer_public_key=$1',[peerPublicKey])).rowCount)
+    fail('placement_conflict');
+  }
+  if(!prior)return;
   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
    fail('move_in_progress');
-  await client.query('UPDATE remote_placements SET installation_id=$2 WHERE venue_id=$1',[venueId,installationId]);
+  if(installationId===null)return;
+  await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[venueId,installationId,peerPublicKey]);
   await saveProvisioning(client,installationId,this.#customerGuestMenu);
  }
  async stageMove(input:StageMoveInput):Promise<CellMove>{

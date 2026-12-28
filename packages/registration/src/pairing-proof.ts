@@ -3,7 +3,8 @@ import {PairingError,type PairingClaims} from '@waitron-io/contract';
 export {PairingError,pairingPayload,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,type PairingDemoClaims,type PairingAction,type PairingClaims,type PairingV4Claims} from '@waitron-io/contract';
 export const isPairingUuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
-export type GoLiveBinding = {sourceInstallationId: string; nodeId: string; tunnelPublicKey: string};
+export type LiveBusiness = {organisationId:string;legalBusinessId:string;country:string;taxNumber:string;name:string};
+export type GoLiveBinding = {business?:LiveBusiness; sourceInstallationId: string; nodeId: string; tunnelPublicKey: string};
 export type PairingAttempt = PairingClaims & {goLive?: GoLiveBinding};
 
 export function readGoLivePairing(payload: string, signature: string, origin: string, action: string): PairingAttempt | undefined {
@@ -22,7 +23,17 @@ export function readGoLivePairing(payload: string, signature: string, origin: st
     || !/^[A-Za-z0-9_-]{86}$/.test(signature) || bytes.toString('base64url') !== payload
     || !bytes.equals(Buffer.from(JSON.stringify(tuple)))) return invalid();
   let code = '', venueName = '', organisationId = '', legalBusinessId = '';
-  if (action === 'start' && args.length === 2 && typeof args[0] === 'string' && /^\d{8}$/.test(args[0])
+  let business: LiveBusiness | undefined;
+  if (action === 'start' && args.length === 7) {
+    const [, , organisationId, legalBusinessId, country, taxNumber, name] = args;
+    if (!isPairingUuid(organisationId) || !isPairingUuid(legalBusinessId)
+      || typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)
+      || typeof taxNumber !== 'string' || !taxNumber.replace(/[\s-]/g,'') || [...taxNumber].length > 32
+      || typeof name !== 'string' || !name.trim() || [...name].length > 200
+      || [taxNumber,name].some(value=>/[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u.test(value))) return invalid();
+    business = {organisationId,legalBusinessId,country,taxNumber,name};
+  }
+  if (action === 'start' && (args.length === 2 || business) && typeof args[0] === 'string' && /^\d{8}$/.test(args[0])
     && typeof args[1] === 'string' && [...args[1]].length <= 120) [code, venueName] = args;
   else if (action === 'complete' && args.length === 2 && isPairingUuid(args[0]) && isPairingUuid(args[1])) [organisationId, legalBusinessId] = args;
   else if (action !== 'status' || args.length !== 0) return invalid();
@@ -33,5 +44,5 @@ export function readGoLivePairing(payload: string, signature: string, origin: st
       || signed.toString('base64url') !== signature || !verify(null, bytes, key, signed)) return invalid();
   } catch { return invalid(); }
   return {origin, action: action as PairingClaims['action'], requestId, venueId, publicKey, environment, issuedAt,
-    code, venueName, organisationId, legalBusinessId, goLive: {sourceInstallationId, nodeId, tunnelPublicKey}};
+    code, venueName, organisationId, legalBusinessId, goLive: {business, sourceInstallationId, nodeId, tunnelPublicKey}};
 }
