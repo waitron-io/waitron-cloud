@@ -134,6 +134,7 @@ export class PortalApp {
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'||this.billing?.error==='billingBackupProof'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.recovery?.error==='pairEnrollment')this.recovery.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.recovery?.error==='actionProofUnavailable'||this.recovery?.error==='recoveryProofRequired'))this.recovery.error=undefined;
+      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
       if(!this.actionProof.pending&&this.backups?.downloadProof){
         if(this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.backups.downloadError==='pairEnrollment')this.backups.downloadError=undefined;
         if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
@@ -1093,7 +1094,7 @@ export class PortalApp {
     const result=await this.authenticator[action]();if(route!==this.#route)return;
     if(!result){
       if(passkeyRecovery&&this.authenticator.error){
-        this.passkeys.error=this.authenticator.error==='credentials'?'passkeyPasswordInvalid':this.authenticator.error;this.authenticator.error=undefined;this.draw();
+        this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;this.draw();
         const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
       }
       return;
@@ -1163,7 +1164,7 @@ export class PortalApp {
     if(commentId)await controller.hideComment(requestId,commentId);
     else await controller.hideFeature(requestId);
     if(route!==this.#route)return;
-    if(controller.error==='cloudActionsProofRequired')await this.#requireActionProof();
+    if(controller.error==='actionProofUnavailable')await this.#requireActionProof();
     else if(!controller.confirmFeatureId&&!controller.confirmCommentId){
       const target=commentId?this.root.querySelector<HTMLElement>(`#show-comments-${requestId}`):null;
       (target??this.root.querySelector<HTMLElement>('#operator-feature-requests'))?.focus();
@@ -1177,7 +1178,7 @@ export class PortalApp {
     await this.operatorVenues.resumePaidMail(venue);
     if(route!==this.#route)return;
     if(this.operatorVenues.resumedPaidMail)this.root.querySelector<HTMLElement>('#operator-paid-mail-status')?.focus();
-    if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
+    if(this.operatorVenues.error==='actionProofUnavailable')await this.#requireActionProof();
   }
   #focusOperatorAction(){
     const target=this.root.querySelector<HTMLElement>(this.#operatorProofTarget)
@@ -1188,7 +1189,7 @@ export class PortalApp {
     this.#operatorProofTarget='#operator-venue-switch';
     if(!await this.#requireActionProof())return;
     await this.operatorVenues.set(venue);
-    if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
+    if(this.operatorVenues.error==='actionProofUnavailable')await this.#requireActionProof();
   }
   async #requireActionProof(add?: PasskeyAddRequest) {
     const current = this.sameView();

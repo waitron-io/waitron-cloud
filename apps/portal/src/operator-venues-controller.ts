@@ -49,7 +49,7 @@ export class OperatorVenuesController {
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+reply.retryAfterMs);
   const signedOut=reply.status===401||reply.status===403&&reply.code!=='proof_required';
   if(signedOut)this.clear();
-  this.error=reply.code==='proof_required'?'cloudActionsProofRequired':reply.status===403?'cloudActionsDenied':
+  this.error=reply.code==='proof_required'?'actionProofUnavailable':reply.status===403?'cloudActionsDenied':
    reply.status===401?'pairSession':reply.status===404?'linkUnavailable':reply.status===429?'limited':
    reply.status===400?'operatorVenueSearchHint':'unavailable';
   if(signedOut)this.#changed();

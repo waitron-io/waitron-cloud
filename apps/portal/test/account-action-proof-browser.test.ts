@@ -181,3 +181,33 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
     } finally { await replacement?.close(); await virtual.close(); await context.close(); await f.close(); }
   });
 }
+
+for (const locale of ['en', 'es'] as const) test(`${locale}: an operator page says that the identity was not verified until it has been`, async () => {
+  const operator = randomUUID(), f = await startPortalFixture(undefined, undefined, undefined, undefined, false, false, {id: operator, venues: true});
+  const words = locale === 'en' ? 'Your identity could not be verified.' : 'No se ha podido verificar tu identidad.';
+  const page = await f.browser.newPage({locale}), c = translations[locale], venue = {id: randomUUID(), name: 'Café Sol', stopped: false}, late = '2099-01-01T00:00:00.000Z';
+  page.setDefaultTimeout(7000);
+  let fresh: string | null = late;
+  try {
+    await page.route('**/api/account/**', route => {
+      const path = new URL(route.request().url()).pathname.replace('/api/account', '');
+      // Cloud finds the ten minutes over just as the change arrives.
+      if (['/operator/actions/requests', '/operator/venues/address-lookup'].includes(path)) { fresh = null; return route.fulfill({status: 403, json: {error: 'proof_required'}}); }
+      if (path === '/action-proof/factor') { fresh = late; return route.fulfill({status: 204}); }
+      const json = {'/session': {accountId: operator, expiresAt: late}, '/session/activity': {accountId: operator, expiresAt: late}, '/action-proof': {methods: ['app'], freshUntil: fresh},
+        '/operator/actions': {actions: [{id: 'machine_drain', policy: 'ask-first', available: false}], requests: [], operatorVenues: true}, '/operator/venues/read': {venues: [venue]}}[path];
+      return route.fulfill(json ? {json} : {status: 503, json: {error: 'unavailable'}});
+    });
+    for (const [path, press] of [['/operator/actions', '#cloud-proposal #submit'], [`/operator/venues#venue=${venue.id}`, '#operator-venue-switch']] as const) {
+      fresh = late;
+      await page.goto(f.origin + path); await page.locator(press).click();
+      const line = page.locator('main [role=alert]').getByText(words, {exact: true});
+      await line.waitFor();
+      // Cloud actions reads the check again only at the next press.
+      if (path === '/operator/actions') await page.locator(press).click();
+      await page.locator('.action-proof input[name=actionProofCode]').fill('123456');
+      await page.getByRole('button', {name: c.factorTotp, exact: true}).click();
+      await line.waitFor({state: 'detached'});
+    }
+  } finally { await page.close(); await f.close(); }
+});
