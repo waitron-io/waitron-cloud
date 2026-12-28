@@ -721,6 +721,13 @@ nowhere.
 | Store the finished copy | `s3:PutObject`, only if the name is free, with `kms:GenerateDataKey` | `snapshots/` |
 | Remove the upload, in the ordinary way | `s3:DeleteObject` | `incoming/` |
 | Read a finished copy, for an owner's download or when a repeated store finds the file already there | `s3:GetObject`, with `kms:Decrypt` | `snapshots/` |
+| Check for a weekly file without downloading it | `s3:ListBucket` with a prefix under `snapshots/` | Spanish snapshot bucket |
+
+Before enabling weekly backups, check that the server can list a snapshot by
+name. Without this right, including on today's single machine, a missing file
+with no recorded failure or completed deletion gives `unknown`. The
+[local test](../packages/backups/test/amazon-rights.test.ts) removes the right
+in imitation storage.
 
 "Only if the name is free" is the condition `"Null": {"s3:if-none-match": "false"}` on the right
 ([Amazon's page](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)). The server

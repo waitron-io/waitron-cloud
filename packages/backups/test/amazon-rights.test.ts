@@ -71,10 +71,10 @@ async function storeCopies(without?:string){
  }finally{objects.close();}
  return failed;
 }
-test('the account server stores copies under its declared rights and needs every one of them',async()=>{
+test('the account server needs every storage right except listing to store copies',async()=>{
  assert.deepEqual(await storeCopies(),[]);
- assert.deepEqual(server.map(right=>right.Sid),['StoreNewFiles','ReadFiles','HideUploads','FileEncryption']);
- for(const {Sid} of server)assert.notDeepEqual(await storeCopies(Sid),[],Sid);
+ assert.deepEqual(server.map(right=>right.Sid),['StoreNewFiles','ReadFiles','ListSnapshots','HideUploads','FileEncryption']);
+ for(const {Sid} of server)if(Sid!=='ListSnapshots')assert.notDeepEqual(await storeCopies(Sid),[],Sid);
 });
 /** The account server as a box meets it, with its storage in the imitation under the declared rights. */
 async function boxAndServer(extra:Right[]=[]){
@@ -174,4 +174,27 @@ test('live copy sessions last fifteen minutes and separate writing, observation 
  }
  await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>assert.rejects(issuer.grant(place,'*','writer',fake.ca),/backup.storage_scope/));
  await withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>assert.rejects(issuer.grant({...place,bucket:declaredBucket},venue,'writer',fake.ca),/backup.storage_scope/));
+});
+
+test('the Spanish listing distinguishes a missing weekly file from refused access',async()=>{
+ const f=await recoveryFixture(db),id=f.point.id,box=f.installed.installationId;
+ const bucket=(await db.pool.query('UPDATE backup_locations SET endpoint=$2,region=$3 WHERE venue_id=$1 RETURNING bucket',[f.installed.venueId,fake.endpoint,region])).rows[0].bucket;
+ const storage=new BackupObjects({endpoint:fake.endpoint,region,bucket},key,fake.ca);
+ const catalogue=new BackupCatalogue(db.pool,f.vault,()=>storage);
+ try{
+  rights(bucket);
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1',[id]);
+  fake.files.set(bucket+'/snapshots/'+id,Buffer.from('copy'));
+  const other=await recoveryFixture(db);
+  const start=fake.calls.length;
+  assert.equal(await catalogue.weeklyPresence(other.installed.installationId,id),'unknown');
+  assert.equal(fake.calls.length,start);
+  assert.equal(await catalogue.weeklyPresence(box,id),'present');
+  assert.deepEqual(fake.calls.slice(start),[API+' GET '+bucket+'/ allowed']);
+  fake.files.delete(bucket+'/snapshots/'+id);
+  assert.equal(await catalogue.weeklyPresence(box,id),'gone');
+  await assert.rejects(storage.newestUpload('incoming/'),{name:'AccessDenied'});
+  rights(bucket,'ListSnapshots');
+  assert.equal(await catalogue.weeklyPresence(box,id),'unknown');
+ }finally{storage.close();}
 });

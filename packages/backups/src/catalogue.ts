@@ -54,6 +54,7 @@ interface BufferedObjectStore {
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
   /** Only the clean-up's storage asks held, before each single deletion. */
   remove(key: string, options?: StageOptions, held?: () => Promise<unknown>): Promise<void>;
+  newestUpload?(prefix: string): Promise<Date | undefined>;
   /** What stands under one name in each place. Every real storage has it; only in-memory test storage may not. */
   look?(key: string): Promise<StoredCopy>;
 };
@@ -684,6 +685,36 @@ export class BackupCatalogue {
       );
       return version;
     });
+  }
+  async weeklyPresence(installationId: string, id: string, fence?: MutationFence) {
+    if (!uuid(id)) backupFail("conflict");
+    const result = await transaction(this.#pool, async (client) => {
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly);
+      const l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly);
+      await fence?.(client);
+      await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
+      if (l.installation_id !== installationId) return;
+      const {rows: [row]} = await client.query(
+        `SELECT p.deleted_at, p.deleting, q.current_verification FROM ${qualifiedPoints}
+         WHERE p.id=$1 AND p.venue_id=$2 AND p.installation_id=$3 AND p.kind='snapshot' AND p.weekly`,
+        [id, install.venue_id, installationId],
+      );
+      if (!row) return;
+      return {row, storage: location(l)};
+    });
+    if (!result) return "unknown";
+    const {row, storage} = result;
+    if (row.deleted_at) return "gone";
+    if (row.deleting) return "unknown";
+    if (row.current_verification === "failed") return "failed";
+    try {
+      const objects = this.#objects(storage);
+      if (!objects.newestUpload) return "unknown";
+      if (!await objects.newestUpload("snapshots/" + id)) return "gone";
+      return row.current_verification === "verified" ? "present" : "unknown";
+    } catch {
+      return "unknown";
+    }
   }
   async reserveCapture(installationId: string, id: string, fence?: MutationFence) {
     if (!uuid(id)) backupFail("conflict");

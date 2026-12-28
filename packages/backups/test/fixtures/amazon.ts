@@ -83,7 +83,12 @@ export async function amazon(){
     .filter(action=>!may(action,action==='s3:ListBucket'?listBucket:action.startsWith('kms:')?storageKey:object));
   state.calls.push(`${key.role} ${method} ${path} ${missing.length?'refused':'allowed'}`);
   if(missing.length)return refuse(403,'AccessDenied','not authorized to perform '+missing);
-  if(needs.includes('s3:ListBucket'))return reply(200,'<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+  if(needs.includes('s3:ListBucket')){
+   const root=path.split('/')[0]+'/';
+   const entries=[...state.files.keys()].filter(k=>k.startsWith(root+(query.get('prefix')??'')))
+    .map(k=>'<Contents><Key>'+k.slice(root.length)+'</Key><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>');
+   return reply(200,'<ListBucketResult><IsTruncated>false</IsTruncated>'+entries.join('')+'</ListBucketResult>');
+  }
   const file=state.files.get(path);
   if(method==='PUT'){
    if(request.headers['if-none-match']==='*'&&file)return refuse(412,'PreconditionFailed');

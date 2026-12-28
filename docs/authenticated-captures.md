@@ -370,7 +370,12 @@ expiry. Cloud enforces the 512 MiB archive ceiling at publication for direct upl
 
 POST `/api/installations/backup-reserve` or `/api/installations/backup-publish` with the
 existing canonical signed machine envelope. Use the capture UUID as `operationId`.
-The signed reserve body is exactly `{}` for a scoped storage session or
+To check the last weekly file, sign exactly `{"check":"weekly"}` for
+`backup-reserve` with that file's ID. This [check](waitron-integration-contract.md#weekly-backups-a2330-local-only)
+returns only the ID and the result. It creates no reservation and issues no key
+or upload link. See the [signed request tests](../packages/account-http/test/captures.test.ts).
+
+To upload a file, the signed reserve body is exactly `{}` for a scoped storage session or
 `{"upload":"presigned-put-v1"}` for a signed upload URL. Publish signs the metadata JSON string.
 
 A box that can reach direct HTTPS storage can opt in to receive `uploadUrl` in
