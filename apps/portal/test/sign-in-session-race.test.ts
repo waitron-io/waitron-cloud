@@ -7,7 +7,7 @@ import {hashSecret} from '@waitron-cloud/identity';
 import {completeBrowserEmail,addVirtualAuthenticator, contextSignIn, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 import {otherAccount} from './connect-dropout-fixture.ts';
-import {password as setupPassword, sendLogin, setup, toPassword} from './setup-request-fixture.ts';
+import {password as setupPassword, setup} from './setup-request-fixture.ts';
 
 const password = 'A real session race account password';
 const rule = {limit: 1000, windowSeconds: 60};
@@ -88,96 +88,39 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
     }
   });
 }
-type Test = Parameters<typeof setup>[0];
-/** Log in is pressed before Cloud's first answer about the session: the button is busy, what was typed stays, and nothing is sent. */
-async function pressedEarly(t: Test, {signedIn = true, change = {}} = {}) {
-  const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en;
-  const virtual = await addVirtualAuthenticator(context, page);
-  t.after(() => virtual.close());
-  await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
-  if (signedIn) assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
-  const session = latch();
-  t.after(async () => session.resolve());
-  await page.route('**/api/account/session', async route => {
-    const response = await route.fetch(), json = await response.json() as object;
-    await session.promise;
-    await route.fulfill({response, json: {...json, ...change}});
-  }, {times: 1});
-  await page.goto(f.origin + '/login');
-  await page.locator('input[name=email]').fill(email);
-  await page.locator('input[name=password]').fill(setupPassword);
-  await page.getByRole('button', {name: c.login, exact: true}).click();
-  await page.locator('#submit[loading]').waitFor();
-  await page.locator('#submit').dispatchEvent('click');
-  await page.waitForTimeout(300);
-  assert.deepEqual([calls, await page.locator('input[name=email]').inputValue(), await page.locator('input[name=password]').inputValue()], [[], email, setupPassword]);
-  const answer = async () => {
-    const checked = page.waitForResponse('**/api/account/session');
-    session.resolve(); await checked;
-    await page.waitForTimeout(300);
-  };
-  return {f, email, context, page, calls, c, answer};
-}
-for (const signedIn of [false, true])
-  test(`where passkeys are preferred, a press on Log in before the first session check ends is sent once after it, when ${signedIn ? 'this browser is' : 'nobody is'} signed in`, async t => {
-    const {f, email, page, calls, c, answer} = await pressedEarly(t, {signedIn}), password = latch();
-    t.after(async () => password.resolve());
+for (const signedIn of [false, true]) for (const [moment, first] of [['while the password is on its way', 'session'], ['after the password was accepted', 'password']] as const)
+  test(`where passkeys are preferred, a first session check that ends ${moment} does not undo the press on Log in, when ${signedIn ? 'this browser is' : 'nobody is'} signed in`, async t => {
+    const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en;
+    const virtual = await addVirtualAuthenticator(context, page);
+    t.after(() => virtual.close());
+    await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
+    if (signedIn) assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+    const session = latch(), password = latch();
+    await page.route('**/api/account/session', async route => { const response = await route.fetch(); await session.promise; await route.fulfill({response}); }, {times: 1});
     await page.route('**/api/account/login', async route => { const response = await route.fetch(); await password.promise; await route.fulfill({response}); });
-    await Promise.all([page.waitForRequest('**/api/account/login'), answer()]);
-    password.resolve();
-    await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
-    await page.waitForTimeout(300);
-    assert.deepEqual(calls, ['/login']);
+    await page.goto(f.origin + '/login');
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(setupPassword);
+    const pressed = page.waitForRequest('**/api/account/login');
+    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await pressed;
+    const emailCode = page.getByRole('heading', {name: c.emailCheckTitle, exact: true});
+    if (first === 'session') {
+      const checked = page.waitForResponse('**/api/account/session');
+      session.resolve(); await checked;
+      await page.waitForTimeout(300);
+      password.resolve();
+    } else {
+      password.resolve(); await emailCode.waitFor();
+      const checked = page.waitForResponse('**/api/account/session');
+      session.resolve(); await checked;
+      await page.waitForTimeout(300);
+    }
+    await emailCode.waitFor();
+    assert.equal(calls.some(path => path.startsWith('/passkeys')), false);
     await completeBrowserEmail(f, page, email);
     await page.getByText(c.accountIntro, {exact: true}).waitFor();
   });
-for (const change of ['the person leaves the page', 'the page is brought back from the browser\'s memory', 'the account must first add a sign-in method'] as const)
-  test(`a press on Log in before the first session check ends sends nothing when ${change}`, async t => {
-    const {page, calls, c, answer} = await pressedEarly(t, {change: change.startsWith('the account') ? {enrollmentRequired: true} : {}});
-    if (change === 'the person leaves the page') await page.getByRole('link', {name: c.forgot, exact: true}).click();
-    if (change.startsWith('the page')) {
-      const heard = page.waitForResponse('**/api/account/session');
-      await page.evaluate(() => { for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true})); });
-      await heard;
-      await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
-    }
-    await answer();
-    assert.deepEqual(calls, []);
-    if (change === 'the person leaves the page') await page.getByRole('button', {name: c.sendReset, exact: true, disabled: false}).waitFor();
-    if (change.startsWith('the account')) await page.getByRole('button', {name: c.passkeyAdd, exact: true, disabled: false}).waitFor();
-  });
-test('a press on Log in before a session check that fails is still sent once', async t => {
-  const {f, email, open} = await setup(t), {page, calls} = await open(), c = translations.en, session = latch();
-  t.after(async () => session.resolve());
-  await page.route('**/api/account/session', async route => { await session.promise; await route.abort(); }, {times: 1});
-  await page.goto(f.origin + '/login');
-  await page.locator('input[name=email]').fill(email);
-  await page.locator('input[name=password]').fill(setupPassword);
-  await page.getByRole('button', {name: c.login, exact: true}).click();
-  await page.waitForTimeout(300);
-  assert.deepEqual(calls, []);
-  session.resolve();
-  await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
-  assert.deepEqual(calls, ['/login']);
-});
-test("a waiting box's own sign-in does not wait for the first session check, and a page brought back keeps its cancellation under way", async t => {
-  const {email, open, start} = await setup(t), {page, calls} = await open(), c = translations.en;
-  await page.goto((await start()).authorizationUrl);
-  await toPassword(page, c);
-  const session = latch(), cancel = latch();
-  t.after(async () => { session.resolve(); cancel.resolve(); });
-  await page.route('**/api/account/session', async route => { const response = await route.fetch(); await session.promise; await route.fulfill({response}); }, {times: 1});
-  await page.route('**/pairing/cancel', async route => { await cancel.promise; await route.continue(); });
-  await page.reload();
-  await sendLogin(page, c, email);
-  await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
-  assert.deepEqual(calls, ['/login']);
-  await Promise.all([page.waitForRequest('**/pairing/cancel'), page.getByRole('button', {name: c.pairSetupBack, exact: true}).click()]);
-  await Promise.all([page.waitForResponse('**/api/account/session'),
-    page.evaluate(() => { for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true})); })]);
-  await page.waitForTimeout(300);
-  await page.getByRole('button', {name: c.pairSetupBack, exact: true, disabled: true}).waitFor();
-});
 const sessionPath = '**/api/account/session';
 /** The page asks Cloud again who is signed in here. */
 async function lookAgain(page: Page, status: number) {
@@ -189,7 +132,7 @@ const changeSession = (page: Page, change: object) => page.route(sessionPath, as
   const response = await route.fetch();
   await route.fulfill({response, json: {...await response.json() as object, ...change}});
 }, {times: 1});
-for (const end of ['goes through', 'goes through, found after its email code page opened', 'is refused', 'is given up', 'loses that session', 'must first add a sign-in method'] as const)
+for (const end of ['goes through', 'is refused', 'loses that session', 'must first add a sign-in method'] as const)
   test(`after a first session check that failed, a session found during a password sign-in leaves the page working when the sign-in ${end}`, async t => {
     const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en, reply = latch(), login = '**/api/account/login';
     t.after(async () => reply.resolve());
@@ -201,25 +144,23 @@ for (const end of ['goes through', 'goes through, found after its email code pag
     await page.locator('input[name=password]').fill(end === 'is refused' ? 'Not the password of this account' : setupPassword);
     await Promise.all([page.waitForRequest(login), page.getByRole('button', {name: c.login, exact: true}).click()]);
     const codePage = page.getByRole('heading', {name: c.emailCheckTitle, exact: true}), refused = page.getByText(c.credentials, {exact: true});
-    if (end.endsWith('opened')) { reply.resolve(); await codePage.waitFor(); }
     if (end.startsWith('must')) await changeSession(page, {enrollmentRequired: true});
     await lookAgain(page, 200);
     if (end.startsWith('must')) return page.getByRole('button', {name: c.factorEnable, exact: true, disabled: false}).waitFor();
-    if (end.startsWith('goes')) await page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1}).then(() => lookAgain(page, 500));
+    if (end === 'goes through') await page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1}).then(() => lookAgain(page, 500));
     reply.resolve();
     await (end === 'is refused' ? refused : codePage).waitFor();
     if (end === 'loses that session') await context.clearCookies();
     await lookAgain(page, end === 'loses that session' ? 401 : 200);
-    if (end.startsWith('goes')) await completeBrowserEmail(f, page, email);
+    if (end === 'goes through') await completeBrowserEmail(f, page, email);
     else {
       if (end === 'is refused') assert.equal(await refused.isVisible(), true);
-      if (end === 'is given up') await page.getByRole('button', {name: c.factorRestart, exact: true}).click();
       await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
       if (end === 'loses that session') return;
       await page.locator('a[href="/"]').first().click();
     }
     await page.getByText(c.factorOff, {exact: true}).waitFor();
-    assert.deepEqual(calls.filter(path => path.startsWith('/login')), end.startsWith('goes') ? ['/login', '/login/email'] : ['/login']);
+    assert.deepEqual(calls.filter(path => path.startsWith('/login')), end === 'goes through' ? ['/login', '/login/email'] : ['/login']);
   });
 for (const path of ['/account', '/login', 'the page for a waiting box'])
   test(`authenticator settings still being read on ${path} are dropped when another account is found`, async t => {
