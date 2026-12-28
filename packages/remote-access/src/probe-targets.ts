@@ -1,3 +1,4 @@
+import {publicNamesSql} from '@waitron-cloud/registration';
 import type {Pool} from 'pg';
 import {customerGuestMenuVenueSql,type CustomerMenuCells} from './guest-menu.ts';
 import {waitronBlockedSql} from './menu-block.ts';
@@ -37,6 +38,7 @@ export interface GuestReadinessScope {venueId:string;cellId:string;environment?:
 interface GuestProbeTarget extends Pick<RemoteProbeTarget,'installationId'|'publicHostname'|'revision'> {
  /** Rises with every change by the owner or Waitron. */
  sharingRevision:string;
+ names:string[];
  blocked:boolean;
  moved:boolean;
 }
@@ -58,7 +60,7 @@ export async function guestProbeScopes(client:Pick<Pool,'query'>,{production,pre
 
 export async function guestProbeTarget(client:Pick<Pool,'query'>,{venueId,cellId,environment='production'}:GuestReadinessScope):Promise<GuestProbeTarget|undefined>{
  const {rows}=await client.query<GuestProbeTarget>(`
-  SELECT i.id AS "installationId",i.configuration_revision AS revision,h.hostname AS "publicHostname",
+  SELECT i.id AS "installationId",i.configuration_revision AS revision,h.hostname AS "publicHostname",${publicNamesSql('h')} AS names,
    (COALESCE(m.revision,0)+(SELECT count(*)+count(w.lifted_at) FROM menu_blocks w WHERE w.venue_id=v.id))::text AS "sharingRevision",
    (m.state IS NOT DISTINCT FROM 'blocked' OR ${waitronBlockedSql}) AS blocked,
    h.record_moved_at IS NOT NULL AND h.hostname<>h.assigned_hostname AS moved

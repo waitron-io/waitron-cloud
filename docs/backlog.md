@@ -219,12 +219,12 @@ check that the new box keeps the printed address, chosen name and custom domain.
 The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
 check that a gateway move waits for the chosen name’s certificate and disabling that
 name keeps the printed and custom certificates.
-The [menu checks](../packages/remote-access/src/probe-targets.ts) still cover only the preferred
-address. Check each name independently in PR 2 before rollout. Local
+The [menu checks](../packages/remote-access/test/guest-readiness.test.ts) exercise
+each address and keep the chosen name after its first successful opening. Local
 [account tests](../packages/account-http/test/remote-access.test.ts) cover checking and claiming a name.
 [Gateway tests](../packages/remote-access/test/public-gate.test.ts) check a disputed name
 against a cached menu. [DNS tests](../packages/remote-access/test/name-records.test.ts)
-use a local stand-in. Finish menu checks, dispute handling and the portal,
+use a local stand-in. Finish the portal and check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,

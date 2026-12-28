@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {text} from 'node:stream/consumers';
 import {Pool,type PoolClient} from 'pg';
-import {EmailOutbox,migrationNames,normaliseEmail,transaction} from '@waitron-cloud/registration';
+import {EmailOutbox,readRemotePlacement,migrationNames,normaliseEmail,transaction} from '@waitron-cloud/registration';
 import {isUuid} from './manifest.ts';
 import {blockMenuAndEmailOwner,liftMenuBlock,listMenuBlocks,menuBlockOwnerEmails,parseMenuBlock,type MenuBlock} from './menu-block.ts';
 
@@ -24,7 +24,8 @@ const failed='Menu block failed; check the command, its input, the current block
 try{
  const [mode,venueId,...extra]=process.argv.slice(2);
  if(extra.length||(venueId!==undefined&&!isUuid(venueId))
-  ||!(mode==='block'?venueId===undefined:mode==='lift'?venueId!==undefined:mode==='reports'?venueId===undefined:mode==='list'))throw new Error();
+  ||!(mode==='block'?venueId===undefined:mode==='lift'||mode==='disable-name'?venueId!==undefined:mode==='reports'?venueId===undefined:mode==='list'))throw new Error();
+ if(mode==='disable-name'&&!normaliseEmail(process.env.CLOUD_CONTACT_EMAIL))refuse('CLOUD_CONTACT_EMAIL to a valid email address');
  const settings=mode==='block'?blockSettings(process.env):undefined;
  const connection=new URL(process.env.DATABASE_URL??'');
  if(!['postgres:','postgresql:'].includes(connection.protocol)||!connection.hostname)throw new Error();
@@ -45,7 +46,27 @@ try{
   const emails=await menuBlockOwnerEmails(client,blocks.map(block=>block.id));
   return blocks.map(block=>({...block,ownerEmail:emails.get(block.id)??null}));
  };
- if(input&&settings){
+ if(mode==='disable-name'){
+  const {hostname,reason}=JSON.parse(await text(process.stdin));
+  if(typeof hostname!=='string'||typeof reason!=='string'||!reason.trim())throw new Error();
+  result=await transaction(pool,async client=>{
+   await client.query('SELECT id FROM venues WHERE id=$1 FOR UPDATE',[venueId]);
+   const {rows:[box]}=await client.query(`SELECT i.id FROM installations i JOIN remote_placements p ON p.installation_id=i.id
+    WHERE i.venue_id=$1 AND p.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL FOR UPDATE OF i`,[venueId]);
+   const disabled=await client.query(`UPDATE venue_names SET disabled_at=clock_timestamp(),reason=$3
+    WHERE venue_id=$1 AND hostname=$2 AND disabled_at IS NULL RETURNING hostname,disabled_at`,[venueId,hostname,reason.trim()]);
+   if(!disabled.rowCount)throw new Error();
+   if(box){
+    const placement=await readRemotePlacement(client,box.id);
+    if(!placement)throw new Error();
+    const {publicHostname,publicHostnames}=placement;
+    await client.query(`UPDATE installation_services SET configuration=(configuration-'publicHostnames') || $2::jsonb
+     WHERE installation_id=$1::uuid AND service='remote_access' AND configuration->>'installationId'=($1::uuid)::text`,
+     [box.id,{publicHostname,publicHostnames}]);
+   }
+   return disabled.rows[0];
+  });
+ }else if(input&&settings){
   const {outbox,...options}=settings;
   const [placed]=await transaction(pool,async client=>withEmails(client,[await blockMenuAndEmailOwner(client,outbox,input,options)]));
   result=placed!.ownerEmail?placed:{...placed,warning:'The menu is blocked, but the venue has no owner to email. Send the reasons another way.'};

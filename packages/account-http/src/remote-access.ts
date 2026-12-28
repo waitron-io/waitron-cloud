@@ -56,7 +56,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   const installation=(await client.query('SELECT configuration_revision,revoked_at,lease_expires_at FROM installations WHERE id=$1 FOR SHARE',[id])).rows[0];
   const venueEmail=permission&&!installation.revoked_at&&paid
    ?await readVenueEmailSettings(client,binding.venue_id,id,options.venueMailDnsSuffix,options.testInbox):undefined;
-  const names=(await client.query(`SELECT h.kind,h.assigned_hostname,h.hostname,h.record_moved_at
+  const names=(await client.query(`SELECT h.kind,h.assigned_hostname,h.hostname,h.record_moved_at,h.opened_names
    FROM remote_placements p JOIN remote_hostnames h ON h.venue_id=p.venue_id
    WHERE p.installation_id=$1`,[id])).rows;
   const name=(kind:'staff'|'public')=>{
@@ -75,8 +75,11 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
     WHERE installation_id=$1 AND service='remote_access'`,[id,placement!.publicHostnames]);
   }
   const choice=eligible?(await client.query('SELECT hostname,disabled_at,reason FROM venue_names WHERE venue_id=$1',[binding.venue_id])).rows[0]:undefined;
+  const opened:string[]=names.find(row=>row.kind==='public')?.opened_names??[];
+  const openedAddresses=opened.filter(name=>name===publicName?.assigned||name===publicName?.current||
+   (name===choice?.hostname&&!choice.disabled_at));
   const venueName=choice?{eligible,hostname:choice.hostname,...(choice.disabled_at?
-   {state:'blocked',reason:choice.reason,disabledAt:choice.disabled_at.toISOString()}:{state:'setting-up'})}:{eligible};
+   {state:'blocked',reason:choice.reason,contactEmail:options.contactEmail,disabledAt:choice.disabled_at.toISOString()}:{state:openedAddresses.includes(choice.hostname)?'open':'setting-up'})}:{eligible};
   const service=(await client.query("SELECT s.state,o.health,o.observed_at,o.received_at,o.revision FROM installation_services s LEFT JOIN installation_observations o USING(installation_id,service) WHERE s.installation_id=$1 AND s.service='remote_access'",[id])).rows[0];
   const includeForward=action==='status'||action==='recheck';
   const publicForward=includeForward?await new ForwardObservationStore(pool,options.planMode).readCurrent(client,id):undefined;
@@ -87,7 +90,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   // A verified guest menu says nothing about reachability of the staff endpoint.
   const current=paid&&!productionMenu&&!installation.revoked_at&&service?.revision===installation.configuration_revision&&deadline>Date.now();
   const liveMenu=options.liveGuestMenu?binding.environment==='test':productionMenu;
-  return {...(options.customerGuestMenu?{venueName}:{}),...(venueEmail?{venueEmail}:{}),...(liveMenu?{guestMenu:{venueId:binding.venue_id,...await guestMenuStatus(client,binding.venue_id,options.contactEmail),live:true}}:{}),...(includeForward?{publicForward}:{}),...(permission?.level==='registered'?{connectedRequired:true}:{}),...(options.customerGuestMenu?{changeable:['public']}:{}),installationId:id,revision:installation.configuration_revision,revoked:!!installation.revoked_at,names:staff&&publicName?{staff,public:publicName}:null,service:{state:paid?(service?.state??'unconfigured'):'unconfigured',health:current?service.health:'unknown',observedAt:service?.observed_at?.toISOString()??null,validUntil:current?new Date(deadline).toISOString():null}};
+  return {...(options.customerGuestMenu?{venueName,openedAddresses}:{}),...(venueEmail?{venueEmail}:{}),...(liveMenu?{guestMenu:{venueId:binding.venue_id,...await guestMenuStatus(client,binding.venue_id,options.contactEmail),live:true}}:{}),...(includeForward?{publicForward}:{}),...(permission?.level==='registered'?{connectedRequired:true}:{}),...(options.customerGuestMenu?{changeable:['public']}:{}),installationId:id,revision:installation.configuration_revision,revoked:!!installation.revoked_at,names:staff&&publicName?{staff,public:publicName}:null,service:{state:paid?(service?.state??'unconfigured'):'unconfigured',health:current?service.health:'unknown',observedAt:service?.observed_at?.toISOString()??null,validUntil:current?new Date(deadline).toISOString():null}};
  });
  try{
   if(naming||action==='status')return c.json(await status());

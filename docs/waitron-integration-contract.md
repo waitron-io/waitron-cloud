@@ -1046,7 +1046,13 @@ HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
 its `configuration` is `{version:1,...Placement}`, with the peer address,
 gateway public key and endpoint, staff/public hostnames, cell and port.
-Use `publicHostname` for new links. The optional `publicHostnames` list starts with
+Use `publicHostname` for new links. A custom domain takes precedence. Otherwise
+Cloud uses the generated address until the chosen address first opens the menu.
+A later outage keeps the choice. Disabling the choice restores the generated
+address when there is no custom domain. Read the address even when the revision
+is unchanged (see `packages/remote-access/test/guest-readiness.test.ts`).
+
+The optional `publicHostnames` list starts with
 the generated address and includes the venue’s enabled choice and custom domain
 when present. The box can accept an order from any listed address and return the guest to the
 address they used. Without the list, use only `publicHostname`. The placement,

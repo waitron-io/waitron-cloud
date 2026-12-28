@@ -87,7 +87,9 @@ export const publicNamesSql=(alias:'u'|'h')=>`array_remove(ARRAY[
 export async function readRemotePlacement(client:PoolClient,id:string,customerGuestMenu=false):Promise<RemotePlacement|undefined>{
  const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
   host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
-  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",${publicNamesSql('u')} AS hosts
+  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",COALESCE(NULLIF(u.hostname,u.assigned_hostname),
+   (SELECT n.hostname FROM venue_names n WHERE n.venue_id=u.venue_id AND n.disabled_at IS NULL AND n.hostname=ANY(u.opened_names)),
+   u.assigned_hostname) AS "publicHostname",${publicNamesSql('u')} AS hosts
   FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);

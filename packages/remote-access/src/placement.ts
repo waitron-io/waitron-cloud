@@ -250,8 +250,10 @@ export class RemoteAccessStore {
   return transaction(this.#pool,async client=>{
   await requireRemotePlan(client,id,this.#planMode);
   const identity=this.#planMode==='test-venue-levels'?',i.venue_id AS installation_venue_id,i.public_key':'';
-  const row=(await client.query(`SELECT p.venue_id,h.assigned_hostname,i.revoked_at${identity} FROM remote_placements p JOIN installations i ON i.id=p.installation_id JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind=$2 WHERE i.id=$1`,[id,kind])).rows[0];
-  if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');return {hostname:row.assigned_hostname,
+  const row=(await client.query(`SELECT p.venue_id,h.assigned_hostname,i.revoked_at${identity},
+   (SELECT n.hostname FROM venue_names n WHERE h.kind='public' AND n.venue_id=p.venue_id AND n.disabled_at IS NULL
+    AND n.hostname=ANY(h.opened_names)) AS fallback FROM remote_placements p JOIN installations i ON i.id=p.installation_id JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind=$2 WHERE i.id=$1`,[id,kind])).rows[0];
+  if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');return {hostname:row.assigned_hostname,fallback:row.fallback,
    binding:this.#planMode==='test-venue-levels'?{venueId:row.installation_venue_id,publicKey:row.public_key}:undefined};
   });
  }
@@ -259,6 +261,8 @@ export class RemoteAccessStore {
  async setHostname(id:string,kind:'staff'|'public',custom:string,expectedRevision:number,resolve:typeof resolveCname=resolveCname,authorize?:(client:PoolClient)=>Promise<string>):Promise<Placement>{
   const admitted=await this.#assigned(id,kind),assigned=admitted.hostname;
   if(!isHostname(custom)||custom.length>237||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)fail('invalid_hostname');
+  const removing=custom===admitted.fallback;
+  if(removing)custom=assigned;
   // The complete operator namespace is reserved, including names for venues not provisioned yet.
   if(custom!==assigned){
    if((await this.#pool.query("SELECT suffix FROM remote_cells WHERE $1=suffix OR right($1,length(suffix)+1)='.'||suffix UNION ALL SELECT suffix FROM remote_country_zones WHERE $1=suffix OR right($1,length(suffix)+1)='.'||suffix",[custom])).rowCount)fail('hostname_conflict');
@@ -271,10 +275,14 @@ export class RemoteAccessStore {
    if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');if(row.configuration_revision!==expectedRevision)fail('revision_conflict');
    // DNS delegation belongs to the installation identity admitted before the lookup.
    if(admitted.binding&&(row.venue_id!==admitted.binding.venueId||row.public_key!==admitted.binding.publicKey))fail('permission_denied');
+   if(removing&&!(await client.query('SELECT 1 FROM venue_names WHERE venue_id=$1 AND hostname=$2 AND disabled_at IS NULL FOR SHARE',
+    [row.venue_id,admitted.fallback])).rowCount)fail('revision_conflict');
    // Assigned names are reserved even when a venue elects to use a custom name.
    const reserved=(await client.query(`SELECT venue_id FROM remote_hostnames WHERE assigned_hostname=$1 AND venue_id<>$2`,[custom,row.venue_id])).rowCount;
    if(reserved)fail('hostname_conflict');
-   await client.query('UPDATE remote_hostnames SET hostname=$3,record_moved_at=NULL WHERE venue_id=$1 AND kind=$2',[row.venue_id,kind,custom]);
+   await client.query(`UPDATE remote_hostnames SET hostname=$3,record_moved_at=NULL,
+    opened_names=CASE WHEN hostname<>assigned_hostname AND hostname<>$3 THEN array_remove(opened_names,hostname) ELSE opened_names END
+    WHERE venue_id=$1 AND kind=$2`,[row.venue_id,kind,custom]);
    const result=(await placement(client,id,this.#customerGuestMenu))!;
    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[id,{version:1,...result}]);
    await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[id]);

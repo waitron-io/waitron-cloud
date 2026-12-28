@@ -416,7 +416,7 @@ for(const [condition,status,error] of [['revoked',403,'revoked'],['unplaced',409
 async function customerNames(){
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  const {cell_id:preparation}=(await db.pool.query('SELECT cell_id FROM remote_placements')).rows[0];
- app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
+ app=createAccountApp({...options(),config:{...options().config,contactEmail:'appeals@example.test'},leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
 }
 
@@ -490,4 +490,40 @@ test('a test plan cannot claim a name, and an existing address stays unavailable
  assert.deepEqual(await (await request('check-name',{label:'sol'})).json(),{hostname:'sol.cell.example.test',available:false});
  assert.equal((await request('claim-name',{label:'sol'})).status,409);
  assert.equal((await request('claim-name',{label:'sol2'})).status,200);
+});
+
+test('removing a custom domain uses this venue’s opened choice without a DNS lookup',async()=>{
+ await customerNames();
+ const hostname='north.cell.example.test',kind='public',custom='menu.north.example';
+ const claim=await (await request('claim-name',{label:'north'})).json();
+ const generated=claim.names.public.assigned;
+ const apply=(hostname:string,revision:number)=>request('apply',{kind,hostname,expectedRevision:String(revision)});
+ assert.equal((await apply(hostname,claim.revision)).status,400);
+ resolve=async name=>[name.startsWith('_acme-challenge.')?'_acme-challenge.'+generated:generated];
+ const added=await (await apply(custom,claim.revision)).json();
+ assert.equal(added.names.public.current,custom);
+ await db.pool.query("UPDATE remote_hostnames SET opened_names=$1 WHERE kind='public'",[[custom,hostname]]);
+ const view=await (await request('status')).json();
+ assert.equal(view.venueName.state,'open');
+ assert.deepEqual(view.openedAddresses.sort(),[custom,hostname].sort());
+ resolve=async()=>assert.fail('the fallback is managed by Waitron');
+ const removed=await apply(hostname,view.revision);
+ assert.equal(removed.status,200);
+ const result=await removed.json();
+ assert.equal(result.names.public.current,generated);
+ assert.deepEqual(result.openedAddresses,[hostname]);
+ const box=await transaction(db.pool,client=>installationView(client,venue.installationId));
+ assert.equal(box.services.find(service=>service.service==='remote_access')!.configuration.publicHostname,hostname);
+});
+
+test('a disputed choice shows the appeal contact and disappears from opened addresses',async()=>{
+ await customerNames();
+ const hostname='north.cell.example.test',reason='This address is disputed.';
+ await db.pool.query('INSERT INTO venue_names(venue_id,hostname,disabled_at,reason) VALUES($1,$2,now(),$3)',[venue.venueId,hostname,reason]);
+ await db.pool.query("UPDATE remote_hostnames SET opened_names=ARRAY[assigned_hostname,$1::text] WHERE kind='public'",[hostname]);
+ const view=await (await request('status')).json();
+ assert.equal(view.venueName.state,'blocked');
+ assert.equal(view.venueName.reason,reason);
+ assert.equal(view.venueName.contactEmail,'appeals@example.test');
+ assert.deepEqual(view.openedAddresses,[view.names.public.assigned]);
 });

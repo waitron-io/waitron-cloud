@@ -408,7 +408,11 @@ Add an address record for each cell's endpoint name, pointing to this machine, a
 
 Give the worker its own AWS key with only this permission. Keep the three `Null` conditions: without them, a request that leaves a field out is allowed. The [Cloud DNS policy](../aws/modules/dns/main.tf) uses the same shape. This example has not been tried on AWS.
 
-A restaurant can choose a name like `casa-sol.es.waitron.io`. The second statement
+Before rollout, check the [weekly certificate allowance](../../docs/superpowers/plans/2026-12-28-d800-venue-name.md#pr-2--cloud-lets-an-owner-check-and-claim-a-name)
+by hand. Budget one certificate per extra name. Subtract other counted issues
+under the same registered domain from the default 50 per week.
+
+The account API accepts a name like `casa-sol.es.waitron.io`. The second statement
 allows the worker to create or replace a CNAME (an alias) under `es.waitron.io`.
 That permission covers other subdomains too. Keep this key with the worker.
 Before writing a chosen name, the worker checks the installation and active claim

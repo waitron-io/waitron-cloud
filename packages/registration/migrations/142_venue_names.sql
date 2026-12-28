@@ -5,3 +5,5 @@ CREATE TABLE venue_names (
  reason text,
  CHECK ((disabled_at IS NULL) = (reason IS NULL))
 );
+
+ALTER TABLE remote_hostnames ADD COLUMN opened_names text[] NOT NULL DEFAULT '{}';
