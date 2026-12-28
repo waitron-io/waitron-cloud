@@ -1,5 +1,5 @@
 import {createHash,createPublicKey,randomUUID} from 'node:crypto';
-import {readFile,readdir,realpath,unlink,rename,mkdir,open} from 'node:fs/promises';
+import {readFile,readdir,realpath,rm,unlink,rename,mkdir,open} from 'node:fs/promises';
 import {isAbsolute,join,relative,sep} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn,execFileSync,type ChildProcess} from 'node:child_process';
@@ -156,7 +156,10 @@ async function refreshInput(){
   const accepted=await readFile(join(root,'accepted.json'),'utf8');
   if(manifest!==accepted)throw new Error('invalid_manifest');
  }
- for(const {venueId} of candidate.routes){
+ for(const {venueId,printedHostname} of candidate.routes){
+  const printed=venueId+'.printed';
+  if(printedHostname&&Object.hasOwn(certificates,printed))await atomic(printed+'.pem',certificates[printed]!,publicCertificates);
+  if(!printedHostname)await rm(join(publicCertificates,printed+'.pem'),{force:true});
   if(Object.hasOwn(certificates,venueId))await atomic(venueId+'.pem',certificates[venueId]!,publicCertificates);
  }
  if(manifest!==lastInput){await authority.accept(signed);lastInput=manifest;}

@@ -84,6 +84,13 @@ test('volume-backed remote reconciler publishes paid routes and trusted certific
  await plans.set(venues[0].organisationId,'paid');await drain(restarted.worker);assert.equal((await manifest()).routes.length,1,'upgrade alone must not restore setup');
  await store.provision(venues[0].installationId,runtime.cellId,venues[0].placement.peerPublicKey);await drain(restarted.worker);assert.equal((await manifest()).routes.length,2);
  await assert.rejects(api.openTestRemoteRuntime({...options,mode:'invalid'}),/test_cloud.plan_mode/);
+ const {installationId,placement}=venues[1],custom='menu.restaurant.example.test';
+ const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
+ await store.setHostname(installationId,'public',custom,revision,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ await drain(restarted.worker);
+ assert.equal(await readFile(join(directory,'public-certs',placement.venueId+'.printed.pem'),'utf8'),publicBytes[1]);
+ // The local issuer only signs its own suffix.
+ assert.equal((await db.pool.query("SELECT last_error FROM remote_configuration_jobs WHERE kind='certificate_public' AND target_id=$1",[installationId])).rows[0].last_error,'reconcile_failed');
  // Durable state is authoritative; a mismatched cell must not be silently overwritten.
  await db.pool.query("UPDATE remote_cells SET endpoint='elsewhere.example.test:51820' WHERE id=$1",[runtime.cellId]);
  await assert.rejects(api.openTestRemoteRuntime(options),/test_cloud.remote_cell_conflict/);
@@ -237,7 +244,7 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
   await copyFile(new URL('../../packages/remote-access/src/'+file,import.meta.url),join(source,file));
  }
  await writeFile(join(source,'package.json'),'{"type":"module"}');
- const acme=await startAcme({tlsAlpn:true});
+ const acme=await startAcme({tlsAlpn:true,http:{zone:'test-cloud.example.test',challengeDirectory:http,accountWebroot:directory}});
  let container;
  t.after(async()=>{try{if(container)docker('rm','-f',container);}finally{await acme.close();}});
  const defaultCAs=getCACertificates('default');
@@ -252,6 +259,10 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
  const store=new RemoteAccessStore(db.pool,mode);
  const peer=generateKeyPairSync('x25519').publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('base64');
  const placement=await store.provision(installation,cellId,peer);
+ await worker.schedule();
+ await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>'certificate_public'");
+ assert.equal(await worker.runOnce(),true);
+ const original=await readFile(join(directory,'public-certs',venue+'.pem'),'utf8');
  await acme.point(hostname,placement.publicHostname);
  const {configuration_revision:revision}=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installation])).rows[0];
  await store.setHostname(installation,'public',hostname,revision,acme.resolveCname);
@@ -301,6 +312,9 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
   t.diagnostic(docker('logs','--tail','15',acme.name+'-ca'));
  }
  assert.deepEqual(job,{applied:true,last_error:null});
+ assert.equal(await readFile(join(directory,'public-certs',venue+'.printed.pem'),'utf8'),original);
+ const printed=new X509Certificate(original);
+ assert.equal(printed.checkHost(placement.publicHostname),placement.publicHostname);
  const pem=await readFile(join(directory,'public-certs',venue+'.pem'),'utf8');
  const [leaf,intermediate]=pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map(bytes=>new X509Certificate(bytes));
  assert.equal(leaf.checkHost(hostname),hostname);

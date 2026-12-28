@@ -173,6 +173,8 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
   const placement=await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell.id,key(),443,'restore-any','production'));
   assert.equal(await check(venue.venueId,venue.installationId,cell.id,placement.publicHostname),expected);
  }
+ await db.pool.query("UPDATE remote_hostnames SET hostname='custom.example.test' WHERE venue_id=$1 AND kind='public'",[f.venueId]);
+ assert.equal(await check(f.venueId,f.installationId,preparation.id,'custom.example.test'),204);
  const menuName=`v-${f.venueId}.lasting-menu.example.test`;
  assert.equal(await check(f.venueId,f.installationId,production.id,menuName),404);
  assert.equal(await check(f.venueId,demo.installationId,preparation.id,menuName),404);

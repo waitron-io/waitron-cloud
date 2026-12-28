@@ -38,7 +38,7 @@ export async function loadPublicRemoteSettings(directory,environment){
   createPrivateKey(accountKey);return{zone,endpoint:zone+':51820',directoryUrl,accountKey,challengeDirectory,tlsChallengeDirectory,statusDirectory};
  }finally{await lease.release();}
 }
-function publicTarget(directory,id){if(!isUuid(id))throw Error('test_cloud.remote_target');return join(directory,'remote',id);}
+function publicTarget(directory,id,printed){if(!isUuid(id))throw Error('test_cloud.remote_target');return join(directory,'remote',printed?id+'.printed':id);}
 export async function issueTestRemoteCertificate(directory,target,publicRemote){
  target.signal.throwIfAborted();validateCsr(target.csr,target.hostname);
  if(publicRemote){
@@ -115,20 +115,21 @@ export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,re
  });
  await mkdir(join(directory,'remote'),{recursive:true,mode:0o700});
  const artifacts={
-  async readPublicCertificate(id){
-   if(publication)return publication.readPublicCertificate(id);
-   const target=publicTarget(directory,id);
+  async readPublicCertificate(id,printed){
+   if(publication)return publication.readPublicCertificate(id,printed);
+   const target=publicTarget(directory,id,printed);
    try{return {pem:await privateFile(join(target,'key.pem'))+await privateFile(join(target,'certificate.pem')),csr:await privateFile(join(target,'request.pem'))};}catch(error){if(error.code!=='ENOENT')throw error;}
   },
-  async publishPublicCertificate(id,venueId,cells,copy){
+  async publishPublicCertificate(id,venueId,cells,copy,printed,single){
    if(!isUuid(venueId)||!cells.length||cells.some(cell=>cell!==cellId))throw Error('test_cloud.remote_target');
-   const target=publicTarget(directory,id),begin=copy.pem.indexOf('-----BEGIN CERTIFICATE-----');if(begin<0)throw Error('test_cloud.remote_state_invalid');
+   const target=publicTarget(directory,id,printed),begin=copy.pem.indexOf('-----BEGIN CERTIFICATE-----');if(begin<0)throw Error('test_cloud.remote_state_invalid');
    const key=createPrivateKey(copy.pem).export({format:'pem',type:'pkcs8'}),chain=copy.pem.slice(begin);
    if(publication){
-    await publication.publishPublicCertificate(id,venueId,copy);
+    await publication.publishPublicCertificate(id,venueId,copy,printed,single);
     return {copied:cells,complete:true};
    }
-   await atomic(join(directory,'public-certs',venueId+'.pem'),copy.pem);
+   await atomic(join(directory,'public-certs',venueId+(printed?'.printed.pem':'.pem')),copy.pem);
+   if(single)await rm(join(directory,'public-certs',venueId+'.printed.pem'),{force:true});
    await mkdir(target,{recursive:true,mode:0o700});
    await atomic(join(target,'key.pem'),key);await atomic(join(target,'request.pem'),copy.csr);await atomic(join(target,'certificate.pem'),chain);
    if(id!==venueId)await rm(join(directory,'public-certs',id+'.pem'),{force:true});return {copied:cells,complete:true};

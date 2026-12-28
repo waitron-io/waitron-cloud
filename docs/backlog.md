@@ -215,6 +215,8 @@ waits for a free place. The proxy closes the connection after about three second
 **Readable venue names (D800).** Build the [one-time address choice](superpowers/plans/2026-12-28-d800-venue-name.md)
 before venues print table codes. Local [replacement tests](../packages/backups/test/replacement.test.ts)
 check that the new box keeps the printed address alongside the current custom domain.
+The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
+cover moving both addresses together and returning to the printed address.
 Upgrade boxes and gateways before serving both names. The reminder drawing still awaits approval.
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,

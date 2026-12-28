@@ -138,3 +138,31 @@ test('an expired eighth public claim is reclaimed and completed instead of parke
 test('status exposes a public retry during its backoff',async()=>{
  const s=await fixture();s.fail();await s.run();const status=await remoteConfigurationStatus(f.db.pool);assert.equal(status.failed,0);assert.equal(status.retrying,1);
 });
+
+test('a move needs both the printed and custom certificates at the destination',async()=>{
+ const s=await fixture(),{installationId,placement,venueId}=s.venue,custom='menu.cafe.example.test';
+ await s.run();const original=await s.copy();
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ const move=await f.store.stageMove({operationId:randomUUID(),installationId,targetCellId:s.target,targetPeerPublicKey:placement.peerPublicKey,expectedRevision:2});
+ await f.store.markMoveReady(move.operationId,2,(await f.store.manifest(s.target)).sequence);
+ s.fail();await s.run();
+ const printed=join(root,s.target,venueId+'.printed.pem');
+ assert.equal(await readFile(printed,'utf8'),original!.pem);
+ await assert.rejects(f.store.completeMove(move.operationId,2),/move_destination_incomplete/);
+ s.recover();await s.run();
+ assert.equal(new X509Certificate(await s.read(s.target)).checkHost(custom),custom);
+ assert.equal((await f.store.completeMove(move.operationId,2)).state,'completed');
+ await s.run();await assert.rejects(readFile(join(root,placement.cellId,venueId+'.printed.pem')),{code:'ENOENT'});
+});
+
+test('removing a custom domain leaves one copy of the printed certificate without reissuing it',async()=>{
+ const s=await fixture(),{installationId,placement,venueId}=s.venue,custom='menu.cafe.example.test';
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ await s.run();
+ const printed=join(root,placement.cellId,venueId+'.printed.pem'),pem=await readFile(printed,'utf8');
+ await f.store.setHostname(installationId,'public',placement.publicHostname,2);
+ await s.run();
+ assert.equal(s.issues(),2);
+ assert.equal(await s.read(placement.cellId),pem);
+ await assert.rejects(readFile(printed),{code:'ENOENT'});
+});

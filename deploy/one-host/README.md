@@ -387,6 +387,12 @@ CLOUD_DNS_PREPARATION_SUFFIX=prep.es.waitron.io
 
 **Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cells.
 
+Upgrade the boxes and gateways before you publish a custom domain alongside a printed address.
+Wait for the boxes to refresh their settings. Check that the signed configuration includes both
+addresses in `publicHostnames` and that each opens the menu over HTTPS before you print codes.
+The worker keeps separate certificates for the two names in the same folder
+(`packages/remote-access/src/reconciler-files.ts`, `publishPublicCertificate`).
+
 ### Set the names, port and AWS permission
 
 Menu names sit directly under `es.waitron.io`, for real and preparation venues alike. A preparation venue's staff name sits under `prep.es.waitron.io`.

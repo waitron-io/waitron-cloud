@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomBytes} from 'node:crypto';
+import {X509Certificate,generateKeyPairSync,randomBytes} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -25,12 +25,12 @@ test('a moved CNAME preserves the last public certificate and retries until DNS 
  const worker=new RemoteConfigurationReconciler(f.db.pool,{artifacts,resolveCname,now:()=>now,
   gatewayStatus:{async read(){return [new Set([hostname])];}},
   async issueCertificate(target){
-   orders++;
+   if(target.hostname===hostname)orders++;
    const certificate=forge.pki.createCertificate();certificate.publicKey=forge.pki.certificationRequestFromPem(target.csr).publicKey!;
-   certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject([{name:'commonName',value:hostname}]);
+   certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject([{name:'commonName',value:target.hostname}]);
    certificate.setIssuer(certificate.subject.attributes);
    certificate.validity.notBefore=new Date(now-1000);certificate.validity.notAfter=new Date(now+90*86400000);
-   certificate.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:hostname}]}]);certificate.sign(ca);
+   certificate.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:target.hostname}]}]);certificate.sign(ca);
    return forge.pki.certificateToPem(certificate);
   },
  });
@@ -46,6 +46,10 @@ test('a moved CNAME preserves the last public certificate and retries until DNS 
  assert.equal(orders,1);
  now+=61*86400000;lookupError='ETIMEOUT';
  await run();assert.equal(orders,1);assert.equal(await record(),null);
+ const renewed=await artifacts.readPublicCertificate(installationId,true);
+ assert.ok(renewed);
+ assert.equal(new X509Certificate(renewed.pem).checkHost(assigned),assigned);
+ assert.ok(Date.parse(new X509Certificate(renewed.pem).validTo)>now+60*86400000);
  for(const code of ['ENODATA','ENOTFOUND']){
   lookupError=code;
   await run();assert.ok((await record()) instanceof Date,code);

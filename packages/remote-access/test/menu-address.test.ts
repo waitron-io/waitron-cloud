@@ -9,6 +9,11 @@ import {guestMenuFixture,publicMenuHost} from './fixtures/guest-menu.ts';
 const host='sol.menu.example.test';
 let f:Awaited<ReturnType<typeof guestMenuFixture>>;
 before(async()=>{f=await guestMenuFixture();await publicMenuHost(f.db.pool,f,host);});
+test('a printed menu link still resolves to its own address',async()=>{
+ const printed='printed.example.test';
+ await f.db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[printed,f.venueId]);
+ assert.equal(await publicMenuUrl(f.db.pool,'https://'+printed+'/bar'),'https://printed.example.test/bar');
+});
 after(async()=>f?.db.close());
 
 test('a typed address gives the menu it shows, built from the host in our records',async()=>{

@@ -23,8 +23,8 @@ export interface RemoteConfigurationJob {
 interface ExecuteContext {signal:AbortSignal;isCurrent:()=>Promise<boolean>}
 export interface PublicCertificateCopy {pem:string;csr:string}
 export interface ReconcilerArtifacts {
- readPublicCertificate:(installationId:string)=>Promise<PublicCertificateCopy|undefined>;
- publishPublicCertificate:(installationId:string,venueId:string,cellIds:string[],copy:PublicCertificateCopy)=>Promise<{copied:string[];complete:boolean}>;
+ readPublicCertificate:(installationId:string,printed?:boolean)=>Promise<PublicCertificateCopy|undefined>;
+ publishPublicCertificate:(installationId:string,venueId:string,cellIds:string[],copy:PublicCertificateCopy,printed?:boolean,single?:boolean)=>Promise<{copied:string[];complete:boolean}>;
  publishManifest:(cellId:string,envelope:string)=>Promise<void>;
  hasChallengeFolder?:(cellId:string)=>Promise<boolean>;
  writeChallenge?:(cellId:string,file:ChallengeFile)=>Promise<void>;
@@ -337,35 +337,64 @@ export class RemoteConfigurationReconciler {
  }
  async #publicCertificate(job:RemoteConfigurationJob,signal:AbortSignal){
   if(!this.#artifacts||!this.#issueCertificate)throw new Error('reconciler_not_configured');
-  const target=(await this.#pool.query("SELECT p.venue_id,h.hostname FROM remote_placements p JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind='public' WHERE p.installation_id=$1",[job.targetId])).rows[0];
+  const target=(await this.#pool.query("SELECT p.venue_id,h.hostname,h.assigned_hostname,i.configuration_revision FROM remote_placements p JOIN installations i ON i.id=p.installation_id JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind='public' WHERE p.installation_id=$1",[job.targetId])).rows[0];
   if(!target)throw new Error('placement_changed');
-  const cells=await transaction(this.#pool,client=>routeCells(client,job.targetId)),copy=await this.#artifacts.readPublicCertificate(job.targetId);
-  let usable=false;
-  if(copy)try{validateCsr(copy.csr,target.hostname);usable=!certificateNeedsRenewal(copy.pem,copy.csr,target.hostname,this.#now(),false)&&new X509Certificate(copy.pem).checkPrivateKey(createPrivateKey(copy.pem));}catch{}
+  const cells=await transaction(this.#pool,client=>routeCells(client,job.targetId));
+  const names:string[]=[...new Set<string>([target.assigned_hostname,target.hostname])];
+  const delivered=new Map<string,string[]>();
+  let failure:unknown;
+  for(const hostname of names){
+   signal.throwIfAborted();
+   try{await this.#publicName(job,signal,target,cells,hostname,copied=>delivered.set(hostname,copied));}
+   catch(error){failure=error;}
+  }
+  // A move can use a still-valid copy during a failed renewal, but needs every name.
+  const copied=cells.filter(id=>names.every(name=>delivered.get(name)?.includes(id)));
+  if(failure){
+   await this.#complete(job,async client=>{
+    const authority={hostname:target.hostname,assigned:target.assigned_hostname,dnsName:'_acme-challenge.'+target.assigned_hostname,revision:Number(target.configuration_revision)};
+    await client.query('UPDATE remote_configuration_jobs SET applied_digest=$3 WHERE kind=$1 AND target_id=$2',[job.kind,job.targetId,copied.length?certificateDigest(job.targetId,'public',authority,copied):null]);
+   },true);
+   throw failure;
+  }
+  await this.#complete(job,async()=>{});
+ }
+ async #publicName(job:RemoteConfigurationJob,signal:AbortSignal,target:{hostname:string;venue_id:string;assigned_hostname:string},cells:string[],hostname:string,delivered:(cells:string[])=>void){
+  const printed=hostname!==target.hostname,single=target.hostname===target.assigned_hostname;
+  let copy:PublicCertificateCopy|undefined;
+  for(const slot of printed||single?[printed,!printed]:[printed]){
+   const candidate=await this.#artifacts!.readPublicCertificate(job.targetId,slot);
+   if(!candidate)continue;
+   try{
+    validateCsr(candidate.csr,hostname);
+    if(!certificateNeedsRenewal(candidate.pem,candidate.csr,hostname,this.#now(),false)&&new X509Certificate(candidate.pem).checkPrivateKey(createPrivateKey(candidate.pem))){
+     copy=candidate;break;
+    }
+   }catch{}
+  }
   const publish=async(value:PublicCertificateCopy,authority:CertificateAuthorization,renewal=false,checkDeadline?:()=>void)=>{
    let complete=false;
    await this.#complete(job,async client=>{
     await this.#store.publishAuthorizedCertificate(client,job.targetId,'public',value.csr,authority,async()=>{
      if(!await this.#current(job,client))throw new Error('stale_claim');signal.throwIfAborted();
-     if(certificateDigest(job.targetId,'public',authority,await routeCells(client,job.targetId))!==job.desiredDigest)throw new Error('placement_changed');
+     if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},await routeCells(client,job.targetId))!==job.desiredDigest)throw new Error('placement_changed');
      checkDeadline?.();
      if(certificateNeedsRenewal(value.pem,value.csr,authority.hostname,this.#now(),false))throw new Error('invalid_certificate');
-     const result=await this.#artifacts!.publishPublicCertificate(job.targetId,target.venue_id,cells,value);complete=result.complete;
-     // Only cells that received this copy can qualify a move; other deliveries keep retrying.
-     await client.query('UPDATE remote_configuration_jobs SET applied_digest=$3,last_success_at=clock_timestamp() WHERE kind=$1 AND target_id=$2',[job.kind,job.targetId,certificateDigest(job.targetId,'public',authority,result.copied)]);
+     const result=await this.#artifacts!.publishPublicCertificate(job.targetId,target.venue_id,cells,value,printed,single);
+     complete=result.complete;
+     delivered(result.copied);
     });
    },true);
-   if(!renewal){if(!complete)throw new Error('public_copy_incomplete');await this.#complete(job,async()=>{});}
+   if(!renewal&&!complete)throw new Error('public_copy_incomplete');
   };
-  if(copy&&usable){
-   const authority=await this.#store.authorizeCertificate(job.targetId,'public',copy.csr);
-   if(certificateDigest(job.targetId,'public',authority,cells)!==job.desiredDigest)throw new Error('stale_configuration');
+  if(copy){
+   const authority=await this.#store.authorizeCertificate(job.targetId,'public',copy.csr,printed);
+   if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},cells)!==job.desiredDigest)throw new Error('stale_configuration');
    const renewal=certificateNeedsRenewal(copy.pem,copy.csr,authority.hostname,this.#now());await publish(copy,authority,renewal);if(!renewal)return;
   }
-  if(!usable)await this.#complete(job,async client=>{await client.query('UPDATE remote_configuration_jobs SET applied_digest=NULL WHERE kind=$1 AND target_id=$2',[job.kind,job.targetId]);},true);
   // The Common Name field holds at most 64 characters. The DNS name field carries the full hostname.
-  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:target.hostname.length<=64?target.hostname:undefined,altNames:[target.hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr);
-  if(certificateDigest(job.targetId,'public',authority,cells)!==job.desiredDigest)throw new Error('stale_configuration');
+  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:hostname.length<=64?hostname:undefined,altNames:[hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr,printed);
+  if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},cells)!==job.desiredDigest)throw new Error('stale_configuration');
   const {certificate,checkDeadline}=await this.#order(job,{...authority,installationId:job.targetId,kind:'public',csr},signal,cells);
   if(certificateNeedsRenewal(certificate,csr,authority.hostname,this.#now()))throw new Error('invalid_certificate');
   await publish({pem:key.toString()+certificate,csr},authority,false,checkDeadline);

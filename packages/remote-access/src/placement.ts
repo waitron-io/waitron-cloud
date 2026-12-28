@@ -50,13 +50,13 @@ async function saveProvisioning(client:PoolClient,installationId:string,customer
  await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
  return result;
 }
-async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode,customerGuestMenu:boolean):Promise<CertificateAuthorization>{
+async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode,customerGuestMenu:boolean,printed=false):Promise<CertificateAuthorization>{
  await requireRemotePlan(client,id,mode);
  const row=(await client.query(`SELECT i.revoked_at,i.configuration_revision,i.venue_id AS installation_venue_id,i.public_key,p.venue_id,${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned
   FROM installations i JOIN remote_placements p ON p.installation_id=i.id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
   WHERE i.id=$1 FOR ${lock==='update'?'UPDATE':'SHARE'} OF i`,[id])).rows[0];
- if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');const hostname=row[kind+'_hostname'],assigned=row[kind+'_assigned'];validateCsr(csr,hostname);
+ if(!row)fail('installation_unavailable');if(row.revoked_at)fail('revoked');const assigned=row[kind+'_assigned'],hostname=printed&&kind==='public'?assigned:row[kind+'_hostname'];validateCsr(csr,hostname);
  return {hostname,assigned,dnsName:'_acme-challenge.'+assigned,revision:Number(row.configuration_revision),
   ...(mode==='test-venue-levels'?{binding:{venueId:row.installation_venue_id,publicKey:row.public_key}}:{})};
 }
@@ -309,13 +309,13 @@ export class RemoteAccessStore {
    await client.query('UPDATE remote_hostnames SET record_moved_at=NULL WHERE venue_id=$1 AND kind=$2',[current.venue_id,kind]);
   });
  }
- async authorizeCertificate(id:string,kind:'staff'|'public',csr:string){
+ async authorizeCertificate(id:string,kind:'staff'|'public',csr:string,printed=false){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode,this.#customerGuestMenu));
+  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode,this.#customerGuestMenu,printed));
  }
  async publishAuthorizedCertificate(client:PoolClient,id:string,kind:'staff'|'public',csr:string,expected:CertificateAuthorization,publish:()=>Promise<void>){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode,this.#customerGuestMenu);
+  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode,this.#customerGuestMenu,expected.hostname===expected.assigned);
   if(JSON.stringify(current)!==JSON.stringify(expected))fail('placement_changed');await publish();return current;
  }
  async manifest(cellId:string,now=Date.now()):Promise<GatewayManifest>{
