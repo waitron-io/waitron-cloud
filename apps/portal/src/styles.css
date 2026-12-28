@@ -336,7 +336,8 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list.selecting { --edge: calc(var(--wt-space-4) + 1px); }
 .selecting wt-selecting-header { --wt-form-actions-surface: transparent; margin-inline: calc(-1 * var(--edge)); padding-inline: calc(var(--edge) - var(--wt-space-2)) var(--wt-space-2); border-radius: 0; margin-block-end: 0; border-block-end: 1px solid var(--wt-color-border); }
 .selecting > :is(.backup-file, .preparation) { margin-inline: calc(-1 * var(--edge)); }
-.selecting .preparation::part(header) { padding-inline: var(--edge); }
+.selecting .preparation::part(header) { padding-inline: var(--edge); background: transparent; cursor: default; }
+.selecting .preparation::part(chevron) { visibility: hidden; }
 .selecting .backup-file > * { padding-inline: var(--edge); }
 .selecting .backup-file > p { padding-inline-start: calc(var(--edge) + var(--wt-space-5) + .75rem); }
 .selecting .backup-file:has(:checked) { background: var(--wt-color-row-selected); }

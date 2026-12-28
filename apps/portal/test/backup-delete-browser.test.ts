@@ -122,6 +122,8 @@ test('Select opens both lists and hides Download; Cancel folds back what it open
   for (const opened of [false, true]) {
     const app = await open({points: withPractice}), {page, c, focused} = app, {select, stop, boxes, bar} = parts(app);
     const group = page.locator('.preparation'), rows = page.locator('.backup-list > [data-point]');
+    const looksPressable = async () => { const head = group.getByRole('button').first(); await head.hover(); const [cursor, colour] = await head.evaluate(e => [getComputedStyle(e).cursor, getComputedStyle(e).backgroundColor]);
+      return [await group.locator('[part=chevron]').isVisible(), cursor === 'pointer', colour !== 'rgba(0, 0, 0, 0)']; };
     if (opened) { await page.getByRole('button', {name: c.showMore, exact: true}).click(); await group.getByRole('button').first().click(); }
     await select.click();
     await page.waitForFunction(cancel => document.activeElement?.shadowRoot?.activeElement?.textContent?.trim() === cancel, c.billingBackupCancel);
@@ -129,10 +131,12 @@ test('Select opens both lists and hides Download; Cancel folds back what it open
     await group.locator('input').last().waitFor({state: 'attached'});
     assert.equal(await group.evaluate((e: any) => e.open), true);
     await group.getByRole('button').first().click(); assert.equal(await group.evaluate((e: any) => e.open), true, 'its heading does not fold it');
+    assert.deepEqual(await looksPressable(), [false, false, false], 'no arrow, hand or hover colour while a press does nothing');
     await parts(app).box(1).check(); await stop.click();
     assert.deepEqual([await rows.count(), await boxes.count(), await group.evaluate((e: any) => e.open)], [opened ? 10 : 7, 0, opened]);
     await page.waitForFunction(name => document.activeElement?.textContent?.trim() === name, c.selectFiles); assert.equal(await focused(), c.selectFiles);
     assert.equal(await bar.evaluate((e: any) => e.open), false);
+    assert.deepEqual(await looksPressable(), [true, true, true], 'after Cancel it folds again');
     await select.click(); assert.equal(await parts(app).count(), '0 selected', 'Cancel cleared the ticks');
     assert.equal(await group.evaluate((e: any) => e.open), true, 'the group opens every time');
     await page.close();
