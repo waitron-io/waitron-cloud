@@ -247,7 +247,11 @@ export class PortalApp {
       }
       void this.#returnEndedSetup();
       if (event.persisted) {
-        if (this.signInPage && !this.enrollmentPage) this.passkeys.fence();
+        if (this.signInPage && !this.enrollmentPage) {
+          this.passkeys.fence();
+          // Without a waiting box, only a password that waits for the old session's first answer is pending here.
+          if (!this.setupPairing) this.pending = false;
+        }
         this.session = this.#session();
         this.#sessionHeard = false;
         if (this.turnstileSiteKey) this.#pageHidden=false;
@@ -394,7 +398,7 @@ export class PortalApp {
   #offerPasskeys() {
     if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.setupPairing) return;
     // Offering one starts a new sign-in, which would drop the password one that somebody already sent.
-    if (this.authenticator.pending || this.authenticator.challenge) return;
+    if (this.pending || this.authenticator.pending || this.authenticator.challenge) return;
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
@@ -887,6 +891,7 @@ export class PortalApp {
       return;
     }
     if(this.path==='/login'){
+      if(!this.setupPairing&&!this.#sessionHeard&&!await this.#firstSessionAnswer(this))return;
       const route=this.#route;const previouslyAnonymous=this.session.state.kind==='anonymous';const result=await this.authenticator.startLogin(f.email,f.password,this.locale);this.fields.password='';
       if(route!==this.#route)return;await this.#factorLoginResult(result,route,previouslyAnonymous);return;
     }
@@ -1178,17 +1183,17 @@ export class PortalApp {
     const account = () => session.state.kind === 'authenticated' ? session.state.accountId : undefined, before = account();
     return () => route === this.#route && session === this.session && link === this.setupPairing && before === account();
   }
-  /** The first answer drops a passkey sign-in already under way when it names an account, so the press waits for it. True when the sign-in may start: page, session, account and waiting box are still the same, and nothing else is under way. */
-  async #firstSessionAnswer() {
-    if (this.passkeys.pending) return false;
+  /** The first answer drops a passkey or password sign-in already under way when it names an account, so the press waits for it, with its button busy. True when the sign-in may start: page, session, account and waiting box are still the same, and nothing else is under way. */
+  async #firstSessionAnswer(button: {pending: boolean} = this.passkeys) {
+    if (button.pending) return false;
     const route = this.#route, session = this.session, link = this.setupPairing;
-    // As at the start of any passkey sign-in: a password still being sent would replace the session waited for.
+    // As at the start of any sign-in: a password still being sent would replace the session waited for.
     this.authenticator.fence();
-    this.passkeys.pending = true;
+    button.pending = true;
     this.draw();
     await session.check();
     if (route !== this.#route || session !== this.session) return false;
-    this.passkeys.pending = false;
+    button.pending = false;
     const unchanged = this.#signInUnchanged(link);
     await this.#setupResume;
     this.draw();

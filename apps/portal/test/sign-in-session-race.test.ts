@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {hashSecret} from '@waitron-cloud/identity';
-import {completeBrowserEmail,addVirtualAuthenticator, startPortalFixture, mailFor} from './fixtures.ts';
+import {completeBrowserEmail,addVirtualAuthenticator, contextSignIn, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 import {password as setupPassword, setup} from './setup-request-fixture.ts';
 
@@ -86,35 +86,75 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
     }
   });
 }
-for (const [moment, first] of [['while the password is on its way', 'session'], ['after the password was accepted', 'password']] as const)
-  test(`where passkeys are preferred, a first session check that ends ${moment} does not undo the press on Log in`, async t => {
-    const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en;
-    const virtual = await addVirtualAuthenticator(context, page);
-    t.after(() => virtual.close());
-    await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
-    const session = latch(), password = latch();
-    await page.route('**/api/account/session', async route => { const response = await route.fetch(); await session.promise; await route.fulfill({response}); }, {times: 1});
+type Test = Parameters<typeof setup>[0];
+/** Log in is pressed before Cloud's first answer about the session: the button is busy, what was typed stays, and nothing is sent. */
+async function pressedEarly(t: Test, {signedIn = true, change = {}} = {}) {
+  const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en;
+  const virtual = await addVirtualAuthenticator(context, page);
+  t.after(() => virtual.close());
+  await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
+  if (signedIn) assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+  const session = latch();
+  t.after(async () => session.resolve());
+  await page.route('**/api/account/session', async route => {
+    const response = await route.fetch(), json = await response.json() as object;
+    await session.promise;
+    await route.fulfill({response, json: {...json, ...change}});
+  }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(setupPassword);
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  await page.locator('#submit[loading]').waitFor();
+  await page.locator('#submit').dispatchEvent('click');
+  await page.waitForTimeout(300);
+  assert.deepEqual([calls, await page.locator('input[name=email]').inputValue(), await page.locator('input[name=password]').inputValue()], [[], email, setupPassword]);
+  const answer = async () => {
+    const checked = page.waitForResponse('**/api/account/session');
+    session.resolve(); await checked;
+    await page.waitForTimeout(300);
+  };
+  return {f, email, context, page, calls, c, answer};
+}
+for (const signedIn of [false, true])
+  test(`where passkeys are preferred, a press on Log in before the first session check ends is sent once after it, when ${signedIn ? 'this browser is' : 'nobody is'} signed in`, async t => {
+    const {f, email, page, calls, c, answer} = await pressedEarly(t, {signedIn}), password = latch();
+    t.after(async () => password.resolve());
     await page.route('**/api/account/login', async route => { const response = await route.fetch(); await password.promise; await route.fulfill({response}); });
-    await page.goto(f.origin + '/login');
-    await page.locator('input[name=email]').fill(email);
-    await page.locator('input[name=password]').fill(setupPassword);
-    const pressed = page.waitForRequest('**/api/account/login');
-    await page.getByRole('button', {name: c.login, exact: true}).click();
-    await pressed;
-    const emailCode = page.getByRole('heading', {name: c.emailCheckTitle, exact: true});
-    if (first === 'session') {
-      const checked = page.waitForResponse('**/api/account/session');
-      session.resolve(); await checked;
-      await page.waitForTimeout(300);
-      password.resolve();
-    } else {
-      password.resolve(); await emailCode.waitFor();
-      const checked = page.waitForResponse('**/api/account/session');
-      session.resolve(); await checked;
-      await page.waitForTimeout(300);
-    }
-    await emailCode.waitFor();
-    assert.equal(calls.some(path => path.startsWith('/passkeys')), false);
+    await Promise.all([page.waitForRequest('**/api/account/login'), answer()]);
+    password.resolve();
+    await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(calls, ['/login']);
     await completeBrowserEmail(f, page, email);
     await page.getByText(c.accountIntro, {exact: true}).waitFor();
   });
+for (const change of ['the person leaves the page', 'the page is brought back from the browser\'s memory', 'the account must first add a sign-in method'] as const)
+  test(`a press on Log in before the first session check ends sends nothing when ${change}`, async t => {
+    const {page, calls, c, answer} = await pressedEarly(t, {change: change.startsWith('the account') ? {enrollmentRequired: true} : {}});
+    if (change === 'the person leaves the page') await page.getByRole('link', {name: c.forgot, exact: true}).click();
+    if (change.startsWith('the page')) {
+      const heard = page.waitForResponse('**/api/account/session');
+      await page.evaluate(() => { for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true})); });
+      await heard;
+      await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
+    }
+    await answer();
+    assert.deepEqual(calls, []);
+    if (change === 'the person leaves the page') await page.getByRole('button', {name: c.sendReset, exact: true, disabled: false}).waitFor();
+    if (change.startsWith('the account')) await page.getByRole('button', {name: c.passkeyAdd, exact: true, disabled: false}).waitFor();
+  });
+test('a press on Log in before a session check that fails is still sent once', async t => {
+  const {f, email, open} = await setup(t), {page, calls} = await open(), c = translations.en, session = latch();
+  t.after(async () => session.resolve());
+  await page.route('**/api/account/session', async route => { await session.promise; await route.abort(); }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill(setupPassword);
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(calls, []);
+  session.resolve();
+  await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
+  assert.deepEqual(calls, ['/login']);
+});
