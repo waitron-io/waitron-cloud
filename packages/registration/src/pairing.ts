@@ -179,8 +179,14 @@ async function activeOwner(client:PoolClient,venueId:string,accountId:string|nul
     WHERE ($1::uuid IS NULL OR a.id=$1) AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
       AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
     FOR SHARE OF a,m FOR UPDATE OF o`, [accountId, venueId])).rows[0];
-  // A transfer can replace the membership while the first query waits on the old account.
-  const owner = await readOwner() ?? (accountId === null ? await readOwner() : undefined);
+  if (accountId === null) await client.query('SAVEPOINT pairing_owner');
+  let owner = await readOwner();
+  if (!owner && accountId === null) {
+    // A transfer can replace the membership while we wait. Release the old account before locking the new one.
+    await client.query('ROLLBACK TO SAVEPOINT pairing_owner');
+    owner = await readOwner();
+  }
+  if (accountId === null) await client.query('RELEASE SAVEPOINT pairing_owner');
   if (!owner) throw new PairingError('permission_denied');
   return owner;
 }

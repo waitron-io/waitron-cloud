@@ -1429,6 +1429,7 @@ test('source-signed business refuses ambiguous matches and control characters', 
   await db.pool.query("UPDATE legal_businesses SET tax_number='B12345678' WHERE organisation_id=$1",[owner.organisationId]);
   await answers(await sourceStart(box,source),409,'business_match_ambiguous');
   await answers(await sourceStart(box,source,box.target,'B123\u000045678'),401,'invalid_proof');
+  await answers(await sourceStart(box,source,box.target,'B123\ud80045678'),401,'invalid_proof');
 });
 
 test('source-signed business switch refuses a changed practice binding', async () => {
@@ -1505,18 +1506,30 @@ test('source-signed go-live renews only the latest attempt and refuses its prede
   assert.equal((await a.call('status')).status, 400);
 });
 
-for (const retired of [false,true]) test('source-signed switch refuses a tunnel key '+(retired?'from history':'held elsewhere'), async () => {
+for (const key of ['current','retired','held elsewhere']) test('source-signed switch checks a tunnel key '+key, async () => {
   const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
   const cells = {cellId: randomUUID()};
   await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
     country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
   const box = goLive(source, db.pool, undefined, cells);
-  const holder = retired ? source : await preparationInstallation();
+  const holder = key==='held elsewhere' ? await preparationInstallation() : source;
   await remote.provision(holder.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
-  if (retired) {
+  if (key!=='held elsewhere') {
+    if(key==='current'){
+      const targetCellId=randomUUID(), operationId=randomUUID();
+      await remote.createCell({id:targetCellId,environment:'test',suffix:'other.example.test',subnet:32,
+        country:'ES',provider:'aws',publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.other.example.test:51820'});
+      await remote.stageMove({operationId,installationId:source.sourceInstallationId,targetCellId,
+        targetPeerPublicKey:box.tunnelPublicKey,expectedRevision:1});
+      await remote.cancelMove(operationId,1);
+    }
     await db.pool.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[source.venueId]);
     await db.pool.query('DELETE FROM remote_placements WHERE venue_id=$1',[source.venueId]);
     assert.equal((await sourceStart(box,source)).status,200);
+    if(key==='current'){
+      assert.equal((await box.call('complete')).status,200);
+      return;
+    }
     const replacement=machine();
     const installation=await transaction(db.pool,c=>insertVenueInstallation(c,source.venueId,replacement.c.publicKey,source.sourceInstallationId));
     const current={...source,sourceInstallationId:installation.id,sourceKey:replacement.privateKey};
@@ -1572,9 +1585,26 @@ test('source-signed go-live requires an active owner at start and again at compl
   await answer(complete, 403, 'permission_denied');
 });
 
-test('simultaneous signed starts leave exactly one usable request', async () => {
+test('simultaneous signed starts leave exactly one usable request', async t => {
   const source=await preparationInstallation(), boxes=[goLive(source),goLive(source,db.secondPool)];
-  const starts=await Promise.all(boxes.map(box=>sourceStart(box,source)));
+  const blocker=await db.pool.connect();
+  let requests:Promise<Response[]>|undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE',[owner.organisationId]);
+    requests=Promise.all(boxes.map(box=>sourceStart(box,source)));
+    await t.waitFor(async () => {
+      const waiting=await blocker.query(`SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND
+        (pg_backend_pid()=ANY(pg_blocking_pids(pid)) OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(pid)) parent
+          WHERE pg_backend_pid()=ANY(pg_blocking_pids(parent))))`);
+      assert.equal(waiting.rowCount,2);
+    },{timeout:3000});
+  }finally{
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await requests;
+  }
+  const starts=await requests;
   assert.deepEqual(starts.map(r=>r.status),[200,200]);
   const replies=await Promise.all(boxes.map(box=>box.call('status')));
   assert.deepEqual(replies.map(r=>r.status).sort(),[200,400]);
@@ -1593,9 +1623,11 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
   await prepareConnectionProof(db.pool,recipient.accountId,session.token);
   const store=new OwnerTransferStore(db.secondPool,db.outbox);
   const offer=await store.create(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,owner.organisationId,email,'es');
-  const transfer = await db.secondPool.connect();
+  const transfer = await db.secondPool.connect(), policy=await db.pool.connect();
   let completion: Promise<Response> | undefined;
   try {
+    await policy.query('BEGIN');
+    await policy.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR UPDATE');
     await transfer.query('BEGIN');
     await transfer.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE', [owner.organisationId]);
     const decision=store.decide(session.token,session.csrfToken,offer.id,'accept');
@@ -1610,9 +1642,16 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
     }, {timeout: 3000});
     await transfer.query('COMMIT');
     assert.equal((await decision).state,'accepted');
+    await t.waitFor(async () => {
+      assert.ok((await policy.query('SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))')).rowCount);
+    },{timeout:3000});
+    await transfer.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE NOWAIT',[owner.accountId]);
+    await policy.query('COMMIT');
     assert.equal((await db.pool.query('SELECT waitron_mail_reply_to FROM venues WHERE id=$1',[source.venueId])).rows[0].waitron_mail_reply_to,null);
     assert.equal((await completion).status, 200);
   } finally {
+    await policy.query('ROLLBACK');
+    policy.release();
     await transfer.query('ROLLBACK');
     transfer.release();
     await completion?.catch(() => undefined);

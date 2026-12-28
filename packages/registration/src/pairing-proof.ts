@@ -30,7 +30,7 @@ export function readGoLivePairing(payload: string, signature: string, origin: st
       || typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)
       || typeof taxNumber !== 'string' || !taxNumber.replace(/[\s-]/g,'') || [...taxNumber].length > 32
       || typeof name !== 'string' || !name.trim() || [...name].length > 200
-      || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(taxNumber+name)) return invalid();
+      || [taxNumber,name].some(value=>/[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u.test(value))) return invalid();
     business = {organisationId,legalBusinessId,country,taxNumber,name};
   }
   if (action === 'start' && (args.length === 2 || business) && typeof args[0] === 'string' && /^\d{8}$/.test(args[0])
