@@ -103,8 +103,8 @@ test('a paid notice needs no consent or price plan, and stays in the test inbox'
  assert.equal(await worker.runOnce(),false);
  assert.equal(provider.connections,0);
  assert.equal((await f.pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
- const inbox=await captured(process.env.MAILPIT_TEST_URL!,'El servidor arrancó sin confirmación de la copia',paid.recipient);
- assert.match(inbox.Text,/no pudo confirmar en la ubicación de la copia de seguridad que seguía siendo el principal/);
+ const inbox=await captured(process.env.MAILPIT_TEST_URL!,'El servidor no pudo confirmar que seguía siendo el principal',paid.recipient);
+ assert.match(inbox.Text,/no pudo confirmar que seguía siendo el principal, porque no recibió una respuesta válida de la ubicación de la copia de seguridad o, si está conectado, de Waitron Cloud/);
  assert.equal((await f.row(paid.messageId)).payload,null);
  const {facts,...hourDetails}=paid;
  const hours={...hourDetails,messageId:randomUUID(),class:'monthly_hours_reminder',

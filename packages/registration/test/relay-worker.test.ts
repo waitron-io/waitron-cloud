@@ -59,7 +59,7 @@ test('password codes accept only the verified Dashboard and refuse a Dashboard f
  assert.equal(await worker.runOnce(),true);
  const raw=readable(s.captured[0]!);
  assert.ok(raw.includes(body.code));
- assert.ok(raw.includes('Enter it in Password at '+dashboardOrigin));
+ assert.match(raw,/\r?\n\r?\nhttps:\/\/manage\.example\.test\r?\n/);assert.ok(!raw.includes('Enter it in Password'));
  assert.ok(raw.includes('href="'+dashboardOrigin+'"'));
 });
 test('a login code goes to the assigned outside Dashboard until the box deadline', async t => {
