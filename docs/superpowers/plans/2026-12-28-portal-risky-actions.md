@@ -83,6 +83,8 @@ export interface ActionRequest {
   opener?: HTMLElement | null;
   /** Where the keyboard goes after success. By default, back to the opener. */
   after?: () => HTMLElement | null;
+  /** Task 3. False: the confirm button is off and nothing is sent. */
+  ready?: () => boolean;
   /** Task 2. `ask: false` only, and required there by the type: the action failed with no window open. The page shows the error and moves the keyboard to it. */
   failed?: (error: keyof Copy) => void;
 }
@@ -106,7 +108,7 @@ Behaviour the signatures leave open:
 - `#resolveVenue` changes the page without `navigate()`, so it clears the window too.
 - `actionWindow` checks `valid` on every draw, and `submitAction` checks it again before sending.
 - Use `<wt-dialog class="action-window">` with a footer of `wt-form-actions` holding Cancel (`slot="cancel"`) and the confirm button (`variant` `danger` or `primary`). While `sending`, set `.dismissible=${false}` and disable both.
-- **`wt-dialog` does not focus Cancel by itself, and loses the keyboard to the page body when sending ends or the window is removed (tried in Chromium).** So: after `updateComplete`, focus Cancel for a red window without a code field, otherwise the field or the confirm button. After a failure, focus the field or the confirm button. After success, focus `after()` or the opener. When the opener has gone, focus the page's `h1`.
+- **`wt-dialog` does not focus Cancel by itself, and loses the keyboard to the page body when sending ends or the window is removed (tried in Chromium).** So: after `updateComplete`, focus the code field if there is one; otherwise Cancel in a window that asks its own question (`ask: true`), red or not, so that a second Enter never confirms; otherwise the confirm button. After a failure, focus the field or the confirm button. After success, focus `after()` or the opener. When the opener has gone, focus the page's `h1`.
 
 - [ ] **Step 1: Write the failing tests** in `action-window-browser.test.ts`. Copy the stand-in from `backup-delete-browser.test.ts` (`open()` with routed replies and a virtual authenticator); expose `window.app`, `openAction` and a `runs` counter whose `run` shifts results from a list.
 
@@ -170,6 +172,7 @@ test('leaving during a check never runs the action');
 | Remove passkey (red) | "Remove {name}?" «¿Quitar {name}?» |
 | Remove authenticator (red) | "Remove your authenticator app?" «¿Quitar tu aplicación de autenticación?» |
 | New recovery codes | "Replace your recovery codes?" «¿Reemplazar tus códigos de recuperación?» |
+| The same, with no unused codes | "Create recovery codes?" «¿Crear códigos de recuperación?» |
 
 The body says what is true afterwards. What sign-in asks for was read in `packages/registration/src/password-login.ts:81-91` and `passkeys.ts:225`:
 
@@ -178,11 +181,11 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 | Another passkey | "You can still sign in with your other passkeys." | «Podrás seguir entrando con tus otras llaves de acceso.» |
 | The app, after the last passkey | "This is your last passkey. You will sign in with your password and app code." | «Es tu última llave de acceso. Entrarás con tu contraseña y el código de la app.» |
 | A passkey, after the app | "You will sign in with a passkey, or your password and an emailed code." | «Entrarás con una llave de acceso, o con tu contraseña y un código por correo.» |
-| Neither | "You will sign in with your password. We may also email you a code. Your recovery codes will stop working." | «Entrarás con tu contraseña. Puede que también te enviemos un código por correo. Tus códigos de recuperación dejarán de funcionar.» |
+| Neither | "You will sign in with your password. We may also email you a code." Only with unused codes: "Your recovery codes will stop working." | «Entrarás con tu contraseña. Puede que también te enviemos un código por correo.» «Tus códigos de recuperación dejarán de funcionar.» |
 
-- If the passkey list or the app's status has not loaded, leave out the sentence about signing in; the window still asks.
-- New codes: "The old codes stop working." «Los códigos anteriores dejarán de funcionar.» Removing the app and replacing codes add `c.factorSessions`. Removing a passkey signs nobody out, so it does not.
-- When a transfer you sent is pending, add "Your pending transfer will be cancelled." «Se cancelará tu traspaso pendiente.» The server does that for each of these, and for a new password or email (Task 5).
+- Opening the window reads the passkey list, the app's status and the transfers again, because another tab or an earlier removal may have changed them. Until they answer, the window says `c.wait` and `ready` is false. If one cannot be read, leave out the sentences that depend on it; the window still asks. After a removal, read the app's status and the transfers again, and drop a set-up QR code the server has cancelled.
+- New codes: "The old codes stop working." «Los códigos anteriores dejarán de funcionar.» only when there are unused codes. Removing the app and replacing codes add `c.factorSessions`. Removing a passkey signs nobody out, so it does not.
+- When a transfer is pending, sent or received, add "Your pending transfer will be cancelled." «Se cancelará tu traspaso pendiente.» The server cancels both kinds (`owner-transfer.ts:122`) for each of these, and for a new password or email (Task 5).
 - On the forced set-up page (`app.enrollmentPage`) and while a box connects (`app.connect.active`), keep today's section and `#requireActionProof` path unchanged.
 - Map results: an `error` of `'actionProofUnavailable'` gives `'proof'` and clears it; any other gives `{error}`. Read `notice === 'passkeyRemoved'` before calling `session.check`, which can clear it, and give `'done'`. Removing the app or replacing codes leaves for sign-in, so `'closed'`.
 - After a passkey is removed, the keyboard goes to `#passkey-feedback`.
@@ -230,7 +233,7 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 
 **Files:** modify `owner-transfer-screen.ts`, `owner-transfer-controller.ts`, `app.ts` (`transferOwnership`), `locale.ts`; test `owner-transfer-browser.test.ts`, `owner-transfer-controller.test.ts`, `account-pages-browser.test.ts`.
 
-**Interfaces:** `OwnerTransferController` gains `emailError: keyof Copy | undefined`, and `act('create', locale, {organisationId, email})` takes what the window named instead of reading its own fields, which a list refresh can change. Produces `PortalApp.askTransfer(action: 'create' | 'accept' | 'cancel', id?: string): void`. `ActionRequest` gains `ready?: () => boolean` (false: the confirm button is off and nothing is sent) and `cancel?: () => string` (the other button's words; by default `c.billingBackupCancel`), each with a test in `action-window-browser.test.ts`.
+**Interfaces:** `OwnerTransferController` gains `emailError: keyof Copy | undefined`, and `act('create', locale, {organisationId, email})` takes what the window named instead of reading its own fields, which a list refresh can change. Produces `PortalApp.askTransfer(action: 'create' | 'accept' | 'cancel', id?: string): void`. `ActionRequest` gains `cancel?: () => string` (the other button's words; by default `c.billingBackupCancel`), with a test in `action-window-browser.test.ts`.
 
 - **Send:** check the address first. A bad one marks the field with `c.emailError`, moves the keyboard to it and opens nothing. Otherwise a red window, heading "Transfer to {email}?" «¿Traspasar a {email}?». The body lists every business that goes (`app.businesses.data`, the chosen organisation) with its venues (`app.installations`, loaded when the window opens), then "You will lose access. They have 24 hours to accept." «Perderás el acceso. Tiene 24 horas para aceptar.», then "Each venue's email settings will be cleared." «Se borrarán los ajustes de correo de cada local.» Button "Transfer". Enter in the address field opens this window; it never sends.
 - `valid` compares the organisation and its business ids with those listed when the window opened. If they differ, it closes and sends nothing.
