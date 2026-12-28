@@ -34,7 +34,17 @@ To tell Cloud that your replacement box can use a live copy, append the string
 Cloud remembers the choice on the first request and refuses a different choice
 for the same request ID. This flag alone grants no access to a backup.
 
-For a test restaurant with a signed live copy, the portal can receive
+In customer mode, leave the stream role unset to offer scheduled copies alone.
+With the role configured, a Live restaurant needs its own Connected or Hosted
+level, including an active trial. Cloud checks this when the box configures or
+checks the copy, when you approve it, when the replacement selects and reads it
+and when you replace the box. A lapse or a downgrade to Registered that has
+taken effect stops live access. Scheduled copies keep their own rules.
+The [local checks](../packages/backups/test/continuous-recovery.test.ts) use UTC
+days and simulate billing changes. Keep rollout off until
+[Billing applies them](backlog/billing.md).
+
+For an eligible restaurant with a signed live copy, the portal can receive
 `snapshotCheck.status` of `live`. That means Cloud checked the signed details
 of the upload. The replacement box still has to check the data. The owner
 authorises the restaurant once, using the existing venue approval.
@@ -739,7 +749,8 @@ For Live `prepare` and `reissue` only, you can append a tenth element after
 decoded bytes. Both signatures cover it. Keep nine elements for `status`.
 Cloud checks the encoding and length. It does not interpret the list.
 Sign `"production"` for a Live restaurant and `"test"` for a test or Preparation restaurant.
-Customer mode accepts only snapshot replacements. Trial mode requires a test restaurant.
+Customer mode also accepts a replacement after an [approved live recovery](#requesting-a-live-copy-in-local-recovery-a2330).
+Trial mode requires a test restaurant.
 Its two signatures, owner approval, source node, installation and activation checks
 remain required. No separate local venue identifier appears in its proposal or reply.
 

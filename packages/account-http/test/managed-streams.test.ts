@@ -10,6 +10,8 @@ import type {ManagedStreamAuthority,ManagedStreamProvision} from "../../backups/
 import type {StorageLocation,StorageScope} from "../../backups/src/storage.ts";
 import {createAccountApp} from "../src/app.ts";
 import {database} from "./fixtures.ts";
+import {BillingStore} from '@waitron-cloud/registration';
+import {event} from '../../registration/test/fixtures/venue-service.ts';
 
 const origin="https://cloud.example.test",installationKey=generateKeyPairSync("ed25519"),otherInstallationKey=generateKeyPairSync("ed25519"),pointerKey=generateKeyPairSync("ed25519");
 const issuer=createLeaseIssuer(generateKeyPairSync("ed25519").privateKey.export({type:"pkcs8",format:"der"}).toString("base64url"));
@@ -122,4 +124,27 @@ test('signed configure distinguishes a retired writer still within its lifetime 
  assert.equal((await db.pool.query("SELECT installation_id FROM backup_managed_streams WHERE venue_id=$1",[venueId])).rows[0].installation_id,retired);
  grant.writerReference="writer:"+venueId;
  assert.equal((await configure()).status,200);
+});
+
+
+test('customer live route rechecks the venue after provisioning writer credentials',async()=>{
+ const {rows:[venue]}=await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1 RETURNING organisation_id,legal_business_id",[venueId]);
+ const billing=new BillingStore(db.pool),scope={organisationId:venue.organisation_id,legalBusinessId:venue.legal_business_id};
+ await billing.execute(scope,event(),{type:'ensure_business'});
+ await billing.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:0,value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+ app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,customerSnapshotsOnly:true}});
+ lease=await renew();
+ const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
+ const desired=configuration(revision);
+ const configure=()=>request('backup-stream-configure',proof('backup-stream-configure',desired));
+ provisionHook=async()=>{await db.secondPool.query("UPDATE billing_venues SET level='registered' WHERE venue_id=$1",[venueId]);};
+ const refused=await configure();
+ assert.equal(refused.status,403,await refused.clone().text());
+ assert(provisions.has(venueId));
+ assert.equal((await db.pool.query('SELECT * FROM backup_managed_streams WHERE venue_id=$1',[venueId])).rowCount,0);
+ provisionHook=async()=>{};
+ await db.pool.query("UPDATE billing_venues SET level='hosted' WHERE venue_id=$1",[venueId]);
+ const approved=await configure();
+ assert.equal(approved.status,200,await approved.clone().text());
+ assert.equal((await approved.json()).venueId,venueId);
 });

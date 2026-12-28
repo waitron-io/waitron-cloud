@@ -26,7 +26,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
  const owner=c.req.path.startsWith('/api/account/'),action=c.req.path.split('/').at(-1)!;
  if(!(owner?['inspect','approve','close','replace']:['start','status','info','read','restored','points','select']).includes(action))throw new AccountHttpError(404,'not_found');
  if(owner?c.req.header('origin')!==origin:c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
- const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly,options.customerGuestMenu);
+ const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly,options.customerGuestMenu,!!captures.managedStreams);
  const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.customerSnapshotsOnly,captures.managedStreams),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.customerSnapshotsOnly,captures.managedStreams);
  try{
   if(owner){

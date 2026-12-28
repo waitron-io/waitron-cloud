@@ -120,7 +120,8 @@ The [local live recovery checks](../packages/backups/test/continuous-recovery.te
 cover selecting a live copy by code, renewing temporary access and switching to
 a checked scheduled copy. Before enabling live recovery, rehearse a full restore
 in Test Cloud with temporary access that cannot write or delete (A2330).
-Its storage adapter still needs to list the newest upload in a generation.
+Check the newest upload time against real storage in that rehearsal. Keep the
+[Spain configuration](../deploy/kubernetes/render.test.mjs) off until [Billing](backlog/billing.md) applies service changes.
 Include [resuming live uploads on the replacement](backlog/venue-registration.md)
 with temporary access in that rehearsal.
 The older two-restaurant run stops at `scripts/test-local-backups.mjs:523` because it expects `secrets/backup.env` among the unpacked files while Waitron reports sealed recovery data (`apps/server/scripts/cloud-backup-fixture.ts:133–152` at `126e901474`).
