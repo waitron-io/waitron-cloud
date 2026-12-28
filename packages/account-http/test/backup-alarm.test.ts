@@ -264,6 +264,25 @@ const line = (venue: Venue, reason: 'stopped' | 'arrived') => [{venueId: venue.v
 const told = async (venue: Venue) =>
   (await db.pool.query('SELECT stopped_told_at AS at FROM backup_locations WHERE venue_id=$1', [venue.venueId])).rows[0].at !== null;
 
+test('a weekly box warns the operator once after nine days and once on arrival', async () => {
+  const venue = await connectedPlace();
+  await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
+  await copy(venue, {hours: 215, result: 'verified'});
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  assert.deepEqual(await emails(), []);
+  await hoursPass(2);
+  await stoppedPass();
+  await stoppedPass();
+  const stopped = [{venueId: venue.venueId, reasons: ['weekly_stopped']}];
+  assert.deepEqual(await emails(), [stopped]);
+  await copy(venue);
+  await stoppedPass();
+  await stoppedPass();
+  assert.deepEqual(await emails(), [stopped, line(venue, 'arrived')]);
+});
+
 test('no copy for three days sends one email, none for 40 more days, and one when a copy arrives', async () => {
   const venue = await connectedPlace();
   await copy(venue, {hours: 73});

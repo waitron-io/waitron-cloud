@@ -175,6 +175,8 @@ test('the backup email says when copies stop and arrive, and its subject changes
    venues: [first, second].slice(0, reasons.length).map((venueId, index) => ({venueId, reasons: [reasons[index]]}))};
   return accountMail(new URL('https://cloud.example.test'), 'operator_notice', notice);
  };
+ assert.match(mail('en', 'weekly_stopped').text, /nine days/);
+ assert.match(mail('es', 'weekly_stopped').text, /nueve días/);
  assert.deepEqual(mail('en', 'stopped', 'arrived'), {subject: 'Waitron Cloud: backup problems', text: `Venue ID: ${first}
 - No backup has arrived for over three days. The box is still connected.
 

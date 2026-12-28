@@ -220,7 +220,7 @@ export function validBackupTransferNotice(message:AccountNotification):message i
     &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
 }
 
-export const backupProblemCodes=['refused','unchecked','large','stopped','arrived','no_checked_copy','too_many_due','clock_wrong','second_place_unknown',
+export const backupProblemCodes=['refused','unchecked','large','stopped','weekly_stopped','arrived','no_checked_copy','too_many_due','clock_wrong','second_place_unknown',
   'copy_on_its_way','copy_state_unknown','copy_still_stored','storage_refused','operation_failed','cleanup_not_run','unrecorded'] as const;
 export type BackupProblem=typeof backupProblemCodes[number];
 /** dueDays goes with too_many_due and files, at most five, with unrecorded. */
