@@ -1131,8 +1131,14 @@ export class PortalApp {
   }
   // The fields stay open while a passkey is checked, so someone can already be typing a password.
   #focusUnlessTyping() { if (!this.root.querySelector('wt-input:focus-within')) this.#focusRefusal(); }
-  async proposeCloudAction(){if(await this.#requireActionProof())await this.cloudActions.propose();}
-  async decideCloudAction(request:CloudActionRequest,decision:'approved'|'rejected'){if(await this.#requireActionProof())await this.cloudActions.decide(request,decision);}
+  async #writeCloudAction(write:()=>Promise<void>){
+    if(!await this.#requireActionProof())return;
+    const route=this.#route;
+    await write();
+    if(route===this.#route&&this.cloudActions.error==='actionProofUnavailable')await this.#requireActionProof();
+  }
+  proposeCloudAction(){return this.#writeCloudAction(()=>this.cloudActions.propose());}
+  decideCloudAction(request:CloudActionRequest,decision:'approved'|'rejected'){return this.#writeCloudAction(()=>this.cloudActions.decide(request,decision));}
   async loadOperatorVenues(){
     const route=this.#route;
     await this.cloudActions.load();

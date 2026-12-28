@@ -31,3 +31,20 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   limited=true;await remove.click();await section.getByRole('alert').getByText(c.limited,{exact:true}).waitFor();assert.equal(writes.length,2);assert.equal(await remove.isDisabled(),true);assert.equal(await add.isDisabled(),true);
  }finally{await browser.close();}
 });
+for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes refused for a passkey account says in Passkeys that the identity was not verified`,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale}),c=translations[locale];page.setDefaultTimeout(4000);
+  await page.route('https://portal.test/**',route=>{
+   const path=new URL(route.request().url()).pathname.replace('/api/account',''),late='2099-01-01T00:00:00Z';
+   if(path==='/account')return route.fulfill({contentType:'text/html',body:'<!doctype html><div id="portal" class="portal"></div>'});
+   if(path==='/authenticator/regenerate')return route.fulfill({status:403,json:{error:'credentials_invalid'}});
+   const json={'/session':{accountId:'owner',expiresAt:late},'/session/activity':{accountId:'owner',expiresAt:late},'/action-proof':{methods:['passkey'],freshUntil:late},
+    '/passkeys':{passkeys:[{id,createdAt:'2026-10-24T12:00:00Z',lastUsedAt:null}]},'/authenticator':{active:false,version:0,recoveryCodesRemaining:0,available:true}}[path];
+   return route.fulfill(json?{json}:{status:503,json:{error:'temporarily_unavailable'}});
+  });
+  await page.goto('https://portal.test/account');await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+  await page.locator('.passkeys').getByRole('button',{name:c.factorRegenerate,exact:true}).click();
+  await page.locator('.passkeys [role=alert]').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
+ }finally{await browser.close();}
+});

@@ -203,8 +203,6 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: an operator page sa
       await page.goto(f.origin + path); await page.locator(press).click();
       const line = page.locator('main [role=alert]').getByText(words, {exact: true});
       await line.waitFor();
-      // Cloud actions reads the check again only at the next press.
-      if (path === '/operator/actions') await page.locator(press).click();
       await page.locator('.action-proof input[name=actionProofCode]').fill('123456');
       await page.getByRole('button', {name: c.factorTotp, exact: true}).click();
       await line.waitFor({state: 'detached'});
