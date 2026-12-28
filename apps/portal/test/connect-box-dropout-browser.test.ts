@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
-import {dropReturn, failedReturn, hearSession, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
+import {dropReturn, failedReturn, hearSession, logIn, lookAgain, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
 import {heading, knownAccount, press, redLines} from './connect-password-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {password as fixturePassword, returned, setup, toPassword, type SetupFixture} from './setup-request-fixture.ts';
@@ -57,8 +57,6 @@ const holder = async (f: SetupFixture, requestId: string) =>
 /** What the row of this button says. */
 const rowOf = async (page: Page, name: string) => (await page.locator('wt-form-actions').filter({has: page.getByRole('button', {name, exact: true})})
   .locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
-/** The person comes back to this tab, and the page asks again who is signed in. */
-const comeBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
 test("on the box's first page, an accepted passkey whose return failed reaches the box on the next press", async t => {
   const {page, calls, c} = await atRetry(t);
@@ -149,10 +147,10 @@ for (const [name, reload] of [['', false], [' and a reload whose return fails to
     await code.fill('123');
     await page.route('**/api/account/session', route => route.abort(), {times: 1});
     const dropped = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/session'));
-    await comeBack(page);
+    await lookAgain(page);
     await dropped;
     const read = page.waitForResponse('**/api/account/session');
-    await comeBack(page);
+    await lookAgain(page);
     assert.equal((await read).status(), 200);
     assert.equal(await code.inputValue(), '123');
     await completeBrowserEmail(f, page, other.email);
@@ -171,7 +169,7 @@ test('on the password page, a session read while another password is being sent 
   await logIn(page, c, other.email, 'A wrong synthetic password');
   await sent;
   const read = page.waitForResponse('**/api/account/session');
-  await comeBack(page);
+  await lookAgain(page);
   assert.equal((await read).status(), 200);
   send();
   await page.getByText(c.credentials, {exact: true}).waitFor();
@@ -253,7 +251,7 @@ test("on the box's first page, once the request is gone after a failed return, t
   await page.clock.install();
   await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
   await page.clock.setSystemTime(Date.now() + 61 * 60_000);
-  await comeBack(page);
+  await lookAgain(page);
   await page.waitForURL('**/login');
   await page.getByText(c.connectTakenBefore, {exact: true}).waitFor();
   // The first page heard the answer, so the sign-in page does not ask again.
