@@ -89,7 +89,7 @@ export class BackupController {
   const inUse=result.code==='backup_in_use';
   const known=inUse?'snapshotRecoveryHold':result.status===401?'pairSession':result.status===429?'limited':result.code==='permission_denied'?'deleteNotOwner':
    result.code==='enrollment_required'?'pairEnrollment':result.code==='forbidden'?'forbidden':undefined;
-  asked.error=known??'requestFailed';
+  asked.error=known??(asked.blocked?'deleteNotOwner':'requestFailed');
   // Without a known answer the order may have gone through. A backup missing from part of a list proves nothing.
   if((inUse||!known)&&await this.reread()&&this.page){
    const {points,nextCursor}=this.page,whole=nextCursor===null;

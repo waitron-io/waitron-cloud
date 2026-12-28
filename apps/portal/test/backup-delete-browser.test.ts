@@ -189,6 +189,37 @@ test('when this account may no longer delete, the open window says so and its De
   await page.close();
 });
 
+for (const [status, error] of [[403, 'permission_denied'], [401, 'session_expired']] as const) test(`a quiet re-read answered ${status} ends selecting and puts the keyboard on the heading`, async () => {
+  for (const place of ['bar', 'row', 'group']) {
+    const app = await open({points: withPractice}), {page} = app, {select, bar, box, boxes} = parts(app);
+    await select.click();
+    await (place === 'row' ? box(1) : (place === 'bar' ? bar : page.locator('.preparation')).getByRole('button').first()).focus();
+    await page.route('**/backups/list', route => route.fulfill({status, json: {error}})); await reread(app);
+    assert.deepEqual([await boxes.count(), await bar.count(), await keyboard(app)], [0, 0, 'heading'], place);
+    await page.close();
+  }
+});
+
+test('a re-read that blocks the window while its order is being sent stops a passkey prompt', async () => {
+  let finish!: (reply: {status: number; json: unknown}) => void;
+  const app = await open({methods: ['passkey'], orders: [new Promise(resolve => {finish = resolve;})]}), {page, c, cloud, ask, dialog, del, count} = app;
+  await ask(1); await Promise.all([page.waitForRequest('**/backups/delete'), del.click()]);
+  cloud.fresh = null; await page.route('**/backups/list', route => route.fulfill({status: 403, json: {error: 'permission_denied'}})); await reread(app);
+  finish({status: 403, json: {error: 'proof_required'}}); await page.waitForFunction(() => !(window as any).app.backups.deletion?.sending);
+  assert.equal(count('/action-proof/passkey/options'), 0);
+  assert.equal(await dialog.getByRole('alert').filter({hasText: c.deleteNotOwner}).count(), 1);
+  await page.close();
+});
+
+test('a code half typed in the window is gone from the next identity check after selecting ended by itself', async () => {
+  const answer: Record<string, unknown> = {}, app = await open({fresh: null, answer}), {page, box, dialog} = app, {select, remove, box: row} = parts(app);
+  await select.click(); await row(1).check(); await remove.click(); await box.fill('12');
+  answer.deletionAvailable = undefined; await reread(app); assert.equal(await dialog.count(), 0);
+  await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
+  assert.equal(await page.locator('.action-proof wt-input[name=actionProofCode] input').inputValue(), '');
+  await page.close();
+});
+
 test('Cancel with nothing left to select puts the keyboard on the heading', async () => {
   const app = await open({points: [point(0), point(1, {protection: 'recovery'})], orders: [no(409, 'backup_in_use')]}), {page, cloud, dialog, del, cancel} = app, {select, stop, box, remove} = parts(app);
   await select.click(); await box(0).check(); await remove.click();
@@ -249,8 +280,10 @@ test('Escape on a row stops selecting', async () => {
 });
 
 test('Escape on the heading of the preparation backups stops selecting', async () => {
-  const app = await open({points: withPractice}), {select, boxes} = parts(app);
-  await select.click(); await app.page.locator('.preparation').getByRole('button').first().press('Escape');
+  const app = await open({points: withPractice}), {select, boxes} = parts(app), heading = app.page.locator('.preparation').getByRole('button').first();
+  await heading.press('Escape'); await app.page.waitForTimeout(100);
+  assert.equal(await heading.evaluate(e => e.matches(':focus')), true, 'before Select it leaves the keyboard alone');
+  await select.click(); await heading.press('Escape');
   assert.equal(await boxes.count(), 0);
   await app.page.waitForFunction(name => document.activeElement?.textContent?.trim() === name, app.c.selectFiles);
   await app.page.close();

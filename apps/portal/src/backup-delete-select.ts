@@ -24,12 +24,12 @@ async function start(app:PortalApp){
  header(app)?.focusCancel();
 }
 function stop(app:PortalApp,moveKeyboard=true){
- const b=app.backups;
+ const b=app.backups,held=document.activeElement;
  if(b.deletion){b.deletion.sending=false;app.actionProof.fence();}
  b.stopSelecting();app.draw();
  const group=preparation(app);
  if(group)group.open=preparationWasOpen;
- if(moveKeyboard)void focusControl(app.root,b.canSelect?'[data-select]':'.backup-list h2');
+ if(moveKeyboard||!held?.isConnected)void focusControl(app.root,b.canSelect?'[data-select]':'.backup-list h2');
 }
 export const escapeStops=(app:PortalApp)=>(event:KeyboardEvent)=>{if(app.backups.selecting)selectionEscape(event,()=>stop(app));};
 

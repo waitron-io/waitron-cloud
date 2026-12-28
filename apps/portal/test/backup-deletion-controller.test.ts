@@ -318,6 +318,16 @@ test('a quiet re-read that finds the session over or the owner changed empties t
   }
 });
 
+test('an order answered after a re-read found the owner changed keeps that reason', async t => {
+  for (const reply of [refused(500, 'internal_error'), refused(403, 'proof_required')]) {
+    const slow = deferred(), {b, next, ask} = await open(t, points(2), [slow.reply]);
+    ask(0); const order = b.orderDeletion();
+    next(refused(403, 'permission_denied')); await b.reread();
+    slow.finish(reply); await order;
+    assert.deepEqual([b.deletion?.error, b.deletion?.blocked], ['deleteNotOwner', true]);
+  }
+});
+
 test('a fresh list wins over a quiet re-read that was under way', async t => {
   const {b, next} = await open(t, points(1)), slow = deferred(), listing = b.listing;
   next(slow.reply, points(3));

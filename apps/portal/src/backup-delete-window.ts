@@ -55,7 +55,7 @@ export async function deleteBackups(app:PortalApp){
    return;
   }
   if(asked.error==='pairSession')void app.session.check({fresh:true});
-  if(outcome!=='proof'||b.deletion!==asked)break;
+  if(outcome!=='proof'||b.deletion!==asked||asked.blocked)break;
   // The ten minutes ran out since the window read the check. A second refusal is no longer that.
   if(refused){asked.error='actionProofUnavailable';break;}
   refused=true;
