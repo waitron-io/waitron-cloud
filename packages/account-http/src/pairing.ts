@@ -37,11 +37,14 @@ export function setupPairingRequest(pool: Pool, setup: Setup, value: unknown) {
 
 export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
   const {pool,origin,ip,consume,goLive}=options;
+  function requireBackups() {
+    if (!goLive?.backups) throw new AccountHttpError(400,'backup_settings_missing');
+    return goLive.backups;
+  }
   const store=new PairingStore(pool,options.pairingCodeKeys,goLive && {
-    backupsConfigured:!!goLive.backups,
+    requireBackups,
     reclaimBackup(client,id,location) {
-      if (!goLive.backups) throw new PairingError('pairing_unavailable');
-      return goLive.backups.provision(id,location,client);
+      return requireBackups().provision(id,location,client);
     },
     async movePlacement(client,binding) {
       try { await new RemoteAccessStore(pool,'existing',undefined,true).movePreparationPlacement(client,binding,goLive.cells); }

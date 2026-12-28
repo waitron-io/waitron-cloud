@@ -3,7 +3,7 @@ import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fix
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
-import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import {createHmac,createHash,createPublicKey,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {encryptFactorSecret} from '@waitron-cloud/identity';
@@ -735,8 +735,8 @@ async function preparationInstallation() {
   return {venueId, sourceInstallationId: installationId, sourceKey: source.privateKey};
 }
 
-function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells) {
-  const keys = generateKeyPairSync('ed25519');
+function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells,
+  keys = generateKeyPairSync('ed25519')) {
   const requestId = randomUUID(), publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
   const binding = {...source, nodeId: randomUUID(), tunnelPublicKey: randomBytes(32).toString('base64')};
   const code = '78432165';
@@ -779,6 +779,7 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal((await inspected.json()).venueName, 'Café Sol');
   assert.equal((await box.account('approve', {legalBusinessId: randomUUID()})).status, 403);
   assert.equal((await box.account('approve')).status, 200);
+  await answers(await sourceStart(box, source), 400, 'binding_conflict');
   assert.equal((await (await box.call('status')).json()).state, 'awaiting_local');
   for (const changed of [{nodeId: randomUUID()}, {sourceInstallationId: randomUUID()}, {tunnelPublicKey: randomBytes(32).toString('base64')}]) {
     assert.equal((await box.call('complete', changed)).status, 400);
@@ -1365,6 +1366,7 @@ test('source-signed go-live keeps the business without a browser and recovers a 
   assert.equal(pending.organisationId, owner.organisationId);
   assert.equal(pending.legalBusinessId, owner.legalBusinessId);
   assert.deepEqual(await (await sourceStart(box, source)).json(), pending);
+  await answers(await box.call('start'), 400, 'binding_conflict');
   assert.equal((await box.account('approve')).status, 400);
   assert.equal((await box.account('inspect')).status, 400);
   assert.equal((await box.call('status', {nodeId: randomUUID()})).status, 400);
@@ -1374,6 +1376,16 @@ test('source-signed go-live keeps the business without a browser and recovers a 
   assert.equal(result.registration.venueId, source.venueId);
   assert.deepEqual(await (await box.call('status')).json(), result);
   assert.deepEqual(await (await box.call('complete')).json(), result);
+  assert.deepEqual((await db.pool.query(`SELECT actor_kind,actor_id FROM security_audit_events
+    WHERE event_type='pairing.local_approved' AND subject_id=$1`, [box.requestId])).rows,
+    [{actor_kind:'installation', actor_id:source.sourceInstallationId}]);
+});
+
+test('source-signed go-live refuses the practice signing key before stopping', async () => {
+  const source = await preparationInstallation();
+  const box = goLive(source, db.pool, undefined, undefined,
+    {privateKey:source.sourceKey, publicKey:createPublicKey(source.sourceKey)});
+  await answers(await sourceStart(box, source), 400, 'binding_conflict');
 });
 
 test('source-signed go-live checks both signatures and the active practice installation', async () => {
@@ -1390,21 +1402,23 @@ test('source-signed go-live checks both signatures and the active practice insta
   assert.equal((await box.call('complete')).status, 400);
 });
 
-test('source-signed go-live renews only on bound status and allows one concurrent winner', async () => {
+test('source-signed go-live renews only the latest attempt and refuses its predecessor', async () => {
   const source = await preparationInstallation(), a = goLive(source), b = goLive(source, db.secondPool);
   for (const box of [a,b]) assert.equal((await sourceStart(box, source)).status, 200);
-  await db.pool.query("UPDATE pairing_requests SET expires_at=now()-interval '1 minute' WHERE id=$1", [a.requestId]);
-  assert.equal((await a.call('status', {nodeId: randomUUID()})).status, 400);
-  assert.equal((await a.call('complete')).status, 400);
-  const renewed = await (await a.call('status')).json();
+  await answers(await sourceStart(a, source), 400, 'pairing_unavailable');
+  await answers(await a.call('complete'), 400, 'pairing_unavailable');
+  await db.pool.query("UPDATE pairing_requests SET expires_at=now()-interval '1 minute' WHERE id IN ($1,$2)", [a.requestId,b.requestId]);
+  assert.equal((await a.call('status')).status, 400);
+  assert.equal((await b.call('status', {nodeId: randomUUID()})).status, 400);
+  assert.equal((await b.call('complete')).status, 400);
+  const renewed = await (await b.call('status')).json();
   assert.equal(renewed.state, 'awaiting_local');
   assert.ok(Date.parse(renewed.expiresAt) > Date.now());
   const replies = await Promise.all([a.call('complete'), b.call('complete')]);
-  assert.deepEqual(replies.map(r=>r.status).sort(), [200,400]);
-  const loser = replies[0]!.ok ? b : a;
-  assert.equal((await loser.call('status')).status, 400);
-  await db.pool.query('DELETE FROM pairing_requests WHERE id=$1', [loser.requestId]);
-  assert.equal((await loser.call('status')).status, 400);
+  assert.deepEqual(replies.map(r=>r.status), [400,200]);
+  assert.equal((await a.call('status')).status, 400);
+  await db.pool.query('DELETE FROM pairing_requests WHERE id=$1', [a.requestId]);
+  assert.equal((await a.call('status')).status, 400);
 });
 
 test('source-signed switch keeps the printed name on a full gateway and refuses a different tunnel key', async () => {
@@ -1433,9 +1447,9 @@ test('source-signed switch requires backup settings before stopping and rolls ba
   await new BackupCatalogue(db.pool, captures.vault, captures.objects, 'existing', undefined, true)
     .provision(source.sourceInstallationId, {endpoint: 'https://store.test', bucket: 'preparation', region: 'local'});
   const box = goLive(source, db.pool, captures), missing = goLive(source).target;
-  assert.equal((await sourceStart(box, source, missing)).status, 400);
+  await answers(await sourceStart(box, source, missing), 400, 'backup_settings_missing');
   assert.equal((await sourceStart(box, source)).status, 200);
-  assert.equal((await box.call('complete', {}, missing)).status, 400);
+  await answers(await box.call('complete', {}, missing), 400, 'backup_settings_missing');
   assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL', [source.venueId])).rows,
     [{id: source.sourceInstallationId}]);
   assert.equal((await box.call('complete')).status, 200);

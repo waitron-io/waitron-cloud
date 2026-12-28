@@ -23,7 +23,7 @@ interface Row {
   cloud_session_id?:string|null;cloud_security_revision?:number|null;
   id:string;public_key:string;requested_venue_id:string|null;venue_name:string|null;environment:string;code_hash:string;expires_at:Date;
   failed_codes:number;cloud_account_id:string|null;organisation_id:string|null;legal_business_id:string|null;result:Registration|null;
-  go_live:GoLiveBinding|null;replaces_installation_id:string|null;venue_in_other_business:boolean;
+  go_live:(GoLiveBinding & {superseded?:boolean})|null;replaces_installation_id:string|null;venue_in_other_business:boolean;
 }
 export interface PairingView {
   requestId:string;venueId:string;environment:string;expiresAt:string;
@@ -37,6 +37,7 @@ export interface PairingView {
   refusal?:'venue_in_other_business';
 }
 function machineBinding(row:Row,c:PairingAttempt) {
+  if(row.go_live?.superseded)throw new PairingError('pairing_unavailable');
   if(row.public_key!==c.publicKey||(row.requested_venue_id??'')!==c.venueId||row.environment!==c.environment)throw new PairingError('binding_conflict');
   if(row.go_live?.sourceInstallationId!==c.goLive?.sourceInstallationId || row.go_live?.nodeId!==c.goLive?.nodeId
     || row.go_live?.tunnelPublicKey!==c.goLive?.tunnelPublicKey)throw new PairingError('binding_conflict');
@@ -161,7 +162,12 @@ type ReclaimBackup = (client: PoolClient, installationId: string, location: {end
 type MovePreparationPlacement = (client: PoolClient, binding: {
   venueId: string; sourceInstallationId: string; installationId: string|null; peerPublicKey: string;
 }) => Promise<void>;
-type GoLiveServices = {backupsConfigured:boolean;reclaimBackup: ReclaimBackup;movePlacement: MovePreparationPlacement};
+type GoLiveServices = {requireBackups:()=>void;reclaimBackup: ReclaimBackup;movePlacement: MovePreparationPlacement};
+
+async function requireFreshSigningKey(client:PoolClient,publicKey:string) {
+  if ((await client.query('SELECT 1 FROM installations WHERE public_key=$1', [publicKey])).rowCount)
+    throw new PairingError('binding_conflict');
+}
 
 async function activeOwner(client:PoolClient,venueId:string,accountId:string|null) {
   const owner = (await client.query<{organisation_id: string}>(`
@@ -201,8 +207,7 @@ async function switchVenue(client:PoolClient,input:{
   const source = await client.query(`SELECT id FROM installations WHERE id=$1 AND venue_id=$2
     AND revoked_at IS NULL AND superseded_by IS NULL FOR UPDATE`, [sourceInstallationId, venueId]);
   if (!source.rowCount) throw new PairingError('binding_conflict');
-  if ((await client.query('SELECT 1 FROM installations WHERE public_key=$1', [publicKey])).rowCount)
-    throw new PairingError('binding_conflict');
+  await requireFreshSigningKey(client,publicKey);
   const {rows: [location]} = await client.query<{endpoint: string; bucket: string; region: string}>(
     'SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE', [venueId]);
 
@@ -233,6 +238,9 @@ export class PairingStore {
   }
   async start(c:PairingAttempt,proof?:SourceProof):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
+      // Concurrent starts have different request IDs. Serialize before either locks a request.
+      if(proof&&c.goLive)await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':go-live'),hashtext($1))",
+        [c.goLive.sourceInstallationId]);
       await client.query(`INSERT INTO pairing_requests(id,public_key,requested_venue_id,environment,code_hash,venue_name,go_live) VALUES($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT(id) DO NOTHING`,[c.requestId,c.publicKey,c.venueId||null,c.environment,this.#codes.protect({id:c.requestId,public_key:c.publicKey,requested_venue_id:c.venueId||null,environment:c.environment},c.code),c.goLive?null:c.venueName||null,c.goLive??null]);
       const row=await lock(client,c.requestId);machineBinding(row,c);
@@ -241,13 +249,18 @@ export class PairingStore {
       if(proof){
         if(!row.go_live||!this.#goLive||row.cloud_account_id)throw new PairingError('binding_conflict');
         if(!row.result){
+          // Lock requests before the venue, as completion does. A refused start rolls this back.
+          await client.query(`UPDATE pairing_requests SET go_live=go_live || '{"superseded":true}'::jsonb
+            WHERE id<>$1 AND go_live->>'sourceInstallationId'=$2 AND NOT (go_live ? 'superseded')
+              AND organisation_id IS NOT NULL AND cloud_account_id IS NULL AND result IS NULL`,
+            [row.id,row.go_live.sourceInstallationId]);
           const owner=await activeOwner(client,c.venueId,null);
           const source=await practiceSource(client,row);
           if(source.organisation_id!==owner.organisation_id)throw new PairingError('binding_conflict');
           verifySource(proof,source.public_key);
-          if(!this.#goLive.backupsConfigured && (await client.query(
-            'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)
-            throw new PairingError('pairing_unavailable');
+          await requireFreshSigningKey(client,c.publicKey);
+          if((await client.query(
+            'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)this.#goLive.requireBackups();
           await this.#goLive.movePlacement(client,{
             venueId:c.venueId,sourceInstallationId:row.go_live.sourceInstallationId,
             installationId:null,peerPublicKey:row.go_live.tunnelPublicKey,
@@ -412,7 +425,10 @@ export class PairingStore {
     });
   }
   async #saveResult(client:PoolClient,row:Row,registered:Registration){
-    await recordSecurityAuditEvent(client,{organisationId:registered.organisationId,venueId:registered.venueId,type:'pairing.local_approved',actorKind:'local_authority',actorId:row.id,subjectKind:'pairing_request',subjectId:row.id,sourceId:row.id});
+    const actor=fromSource(row)
+      ? {actorKind:'installation' as const,actorId:row.go_live!.sourceInstallationId}
+      : {actorKind:'local_authority' as const,actorId:row.id};
+    await recordSecurityAuditEvent(client,{organisationId:registered.organisationId,venueId:registered.venueId,type:'pairing.local_approved',...actor,subjectKind:'pairing_request',subjectId:row.id,sourceId:row.id});
     if(!fromSource(row))await pendingAuthority(client,row);
     await available(client,row);
     await client.query('UPDATE pairing_requests SET result=$2 WHERE id=$1',[row.id,registered]);row.result=registered;

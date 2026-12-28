@@ -27,7 +27,7 @@ const shapes:Record<SecurityAuditEventType,{actors:SecurityAuditActorKind[];subj
  'backup.deleted':{actors:['account'],subject:'backup',venue:'required'},
  'backup.downloaded':{actors:['account'],subject:'venue',venue:'required'},
  'pairing.cloud_approved':{actors:['account'],subject:'pairing_request',venue:'forbidden'},
- 'pairing.local_approved':{actors:['local_authority'],subject:'pairing_request',venue:'required'},
+ 'pairing.local_approved':{actors:['local_authority','installation'],subject:'pairing_request',venue:'required'},
  'installation.credentials_renewed':{actors:['installation'],subject:'installation',venue:'required'},
  'installation.revoked':{actors:['account','installation'],subject:'installation',venue:'required'},
  'recovery.approved':{actors:['account'],subject:'recovery',venue:'required'},

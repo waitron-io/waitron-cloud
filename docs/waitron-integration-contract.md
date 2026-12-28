@@ -634,21 +634,28 @@ organisation and legal business from that installation's venue. An active owner
 with access to that organisation is required at start and completion. Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding
-backup settings or existing tunnel key at start.
-Completion checks again. A signed `status` from the same successor renews an
-expired pending request for ten minutes if the practice installation is still
-current and the business still matches. A deleted request cannot be renewed.
+backup settings or existing tunnel key at start. A signing key already registered
+to an installation returns `400 binding_conflict`. Completion checks again.
+Cloud records the approving practice installation in `pairing.local_approved`.
+
+When Cloud accepts a different signed request from the same practice installation,
+it cancels the earlier pending signed request. Repeating its `start`, checking
+its `status` or trying to complete it returns `400 pairing_unavailable`.
+Only the latest successor can renew an expired pending request. Its signed
+`status` gives it ten more minutes if the practice installation is still current
+and the business still matches. A deleted request cannot be renewed.
 
 Keep the attempt ID and signed binding until the successor is registered. If a
-completion reply is lost, use signed `status` to read the saved registration or
-retry `complete` if the venue is still waiting for the box. Cloud returns the same
+completion reply is lost or `complete` returns `400 pairing_unavailable` near
+expiry, use signed `status` to read the saved registration. Retry `complete`
+if the venue is still waiting for the box. Cloud returns the same
 registration while its successor remains current.
 
 When an existing snapshot location is present, the switch assigns it to the real
-box and rotates its recovery key. This needs the account's backup settings:
-without them, `complete` returns `400` and the preparation box stays current.
-Cloud closes the preparation recoveries and
-retires their snapshot points. Keep the setting off on a deployed Cloud until the
+box and rotates its recovery key. If the account's backup settings are missing,
+a connected `start` or a `complete` returns `400 backup_settings_missing` and the
+preparation box stays current. On success, Cloud closes the preparation
+recoveries and retires their snapshot points. Keep the setting off on a deployed Cloud until the
 paired Waitron check has passed for setup import, fresh sales history, the menu
 at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
