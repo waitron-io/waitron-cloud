@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
-import {mailFor} from './fixtures.ts';
+import {forgetMail, mailFor} from './fixtures.ts';
 import {returned, sendLogin, setup} from './setup-request-fixture.ts';
 import {atFirstMethod, c, count, device, emails, field, fillAppCode, fillWrongAppCode, focused, heading, minute, press, redLines} from './connect-method-fixture.ts';
 
@@ -137,7 +137,7 @@ async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
   await page.locator('#submit').click();
   await page.getByText(c.accountIntro, {exact: true}).waitFor();
   await context.clearCookies({name: 'cloud_session'});
-  await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  await forgetMail(email);
   await page.goto((await kit.start()).authorizationUrl);
   await password();
   await heading(page, c.connectTitle);
@@ -177,7 +177,7 @@ for (const [first, then] of [['passkey', 'passkey'], ['app', 'app'], ['app', 'pa
   });
 
 test('a limit on the emailed code keeps its sentence and its wait, and a reload offers both methods again', async t => {
-  const {f, page, enter} = await rememberedAtFirstMethod(t);
+  const {f, page, email, enter} = await rememberedAtFirstMethod(t);
   await press(page, c.connectUseApp);
   await page.route('**/api/account/action-proof/email', route =>
     route.fulfill({status: 429, headers: {'retry-after': '2'}, json: {error: 'rate_limited'}}), {times: 1});
@@ -196,7 +196,7 @@ test('a limit on the emailed code keeps its sentence and its wait, and a reload 
   await f.db.pool.query('UPDATE cloud_sign_in_checks SET attempts=attempt_limit WHERE consumed_at IS NULL');
   await press(page, c.factorVerify);
   await field(page, 'actionProofCode').getByText(c.connectCodeWrong, {exact: true}).waitFor();
-  await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  await forgetMail(email);
   await press(page, c.actionProofEmail);
   await page.getByRole('button', {name: c.actionProofEmail, exact: true}).waitFor({state: 'detached'});
   assert.deepEqual([await redLines(page), await page.getByText(c.connectCodeWrong).count()], [[], 0]);
