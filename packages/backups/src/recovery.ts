@@ -284,6 +284,11 @@ export class BackupRecovery {
         if(error.message!=='backup.temporarily_unavailable'||!(await offeredPoints(client,venueId,snapshotRecoveryTarget(request.verification_target))).length)throw error;
         return undefined;
       });
+      const attachLive=async (digest?:string)=>{
+        const updated=await client.query(`UPDATE backup_recoveries SET live_digest=$2,
+          expires_at=created_at+interval '150 minutes' WHERE id=$1 RETURNING expires_at`,[input.id,digest??null]);
+        return updated.rows[0].expires_at;
+      };
       const prior = (
         await client.query("SELECT * FROM backup_recoveries WHERE id=$1", [
           input.id,
@@ -311,7 +316,7 @@ export class BackupRecovery {
           const live=await approvalCopy();
           if(live){
             prior.live_digest=live.source.sourceDigest;
-            await client.query('UPDATE backup_recoveries SET live_digest=$2 WHERE id=$1',[input.id,prior.live_digest]);
+            prior.expires_at=await attachLive(prior.live_digest);
           }
         }
         if(continuous&&request?.protocol_version===2)backupFail('unverified');
@@ -372,10 +377,8 @@ export class BackupRecovery {
         )
       ).rows[0];
       if(wantsLive && (!this.#customerSnapshotsOnly || live || seen?.failed)){
-        const updated=await client.query(`UPDATE backup_recoveries SET live_digest=$2,
-          expires_at=created_at+interval '150 minutes' WHERE id=$1 RETURNING expires_at`,[input.id,live?.source.sourceDigest??null]);
         row.live_digest=live?.source.sourceDigest;
-        row.expires_at=updated.rows[0].expires_at;
+        row.expires_at=await attachLive(row.live_digest);
       }
       if(!continuous){if(p)await snapshotBinding(client,row);if(!request.operation_id&&!await requestCurrent(client,input.id))backupFail('unavailable');}
       await requirePendingConnectionProof(client,session.accountId,session.sessionId,session.securityRevision);

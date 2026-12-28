@@ -39,7 +39,9 @@ With the role configured, a Live restaurant needs its own Connected or Hosted
 level, including an active trial. Cloud checks this when the box configures or
 checks the copy, when you approve it, when the replacement selects and reads it
 and when you replace the box. A lapse or a downgrade to Registered that has
-taken effect stops live access. Scheduled copies keep their own rules.
+taken effect stops new live access. An active trial still counts after a
+downgrade. You can close the recovery or collect a completed registration
+after a lapse. Scheduled copies keep their own rules.
 The [local checks](../packages/backups/test/continuous-recovery.test.ts) use UTC
 days and simulate billing changes. Keep rollout off until
 [Billing applies them](backlog/billing.md).
