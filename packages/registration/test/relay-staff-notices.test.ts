@@ -833,7 +833,7 @@ for (const [locale, missing, action] of [
 for (const [locale, stop, upload, start, bank, paused] of [
   ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'Apagada en pausa'],
   ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'Apagada en pausa'],
-  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmación', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
+  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmar se seguía a ser o principal', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
 ] as const) {
   test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
     for (const [facts] of paidAlerts) {

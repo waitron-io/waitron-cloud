@@ -41,6 +41,7 @@ PACKAGE_SHA512 = {name: {base64.b64decode(value) for value in values} for name, 
         'gGwSlYHiwmFO3CLIWIDfwXkHmEObj8mSEnTxNfXHcW7adZgO1RdG4o8kSjwp2wDWsB+G5BNihRjUC364Vl5J4w==',
         'jkc7i+2/n9Ah021ctPFUS2jLuZ8Fm1nO3OneDEGSbw6XcKWy66eS3smanMV5jcZjNwwXhZpYmek6jxXWRSitOw==',
         'C2JwPUDnAPUY9WAwlT7+48j455nGXXJtUZggH7wY1FT8UtU6UGbrAcsVm5u4KamRLtuGMHWCqjgX1IgbIa/dRQ==',
+        'QQCA/SzL6qx0meRPxBVTCAT5ZW8b2gIpuLxMpYRdioLzq88p1ubK4kcBxwQNnDDJ+sSogFEWyUbksz0/sol9Ng==',
         'UZt3L0r7BrRFEy9Huw8PwmDAHC9tm4PJLVrthSwqh/Vm+CN/ieWM7AAyGBDtjmA58ZAj89hqFFoPPrQWbl2GxA==',
     ],
     'contract-0.2.9.tgz': ['L69COV7C5WiqiuyVGfICKwnK0irYLClis8AKCtDnIJtTiOByROrnu8rnbc2YFCFwQ98MdGr5BPeyW9Wk2VRY3g=='],
@@ -65,6 +66,7 @@ PACKAGE_SHA512 = {name: {base64.b64decode(value) for value in values} for name, 
     'contract-0.2.181.tgz': ['7/sV6Gm1kSsPBSM99I+CkP5XXnp14uucoZwp0A9buKJ2wvypWPfTkfvN50dlZ7Vi6klPyFLAAKOp/AphuFAYiA=='],
     'contract-0.2.187.tgz': ['hSlGXijnBCiNepT7Lts0zTUy7qJ7mnY8+fpQVMWK/qsi4GMiQuyjJOC9k1gawxuSwacaRA3ChFEXqZFwFuDxBg=='],
     'contract-0.2.191.tgz': ['uGaL8xxPDaERR3utxoSRkI4O6NCaOt4BtRhgdYVGd9frsZFPVBuExW0XWn8iTxkaZlkbBl7LHIq3QiPSFcImNQ=='],
+    'contract-0.2.195.tgz': ['Fd+bOoasHaDwH2KeZxoKmMgAyJs1ClyWRue3S2T4jcZ0Fo5ebcAOd3Mpm5dO37twr+VOkd0kgOySWW3xgp3RjA=='],
 }.items()}
 CONTROL = host.ROOT/'control'
 OPERATIONS = host.ROOT/'operations'

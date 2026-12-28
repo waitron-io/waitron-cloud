@@ -97,10 +97,15 @@ existing package access and authenticated install and image build paths.
 ## Prepare private signing packages for disposable tests
 
 The signing package is published from Waitron as `@waitron-io/contract`. Cloud's
-registration package pins `0.2.191` and re-exports its signing functions and
+registration package pins `0.2.195` and re-exports its signing functions and
 Spanish tax-number validator. The
 disposable-test adapter recognizes the reviewed archive alongside the UI package.
 Historical captures continue to select their own approved releases.
+
+[Publication run 52376227856](https://github.com/clintongormley/waitron/actions/runs/52376227856)
+published `0.2.195` from Waitron `ad60fe649e3274ff45c9cc07baedafb673e27cff`.
+Comparing the installed contract with `0.2.191` using `diff -qr` showed differences
+only in `README.md` and `package.json`.
 
 [Publication run 52268400222](https://github.com/clintongormley/waitron/actions/runs/52268400222)
 published `0.2.191` from Waitron `6d35e1408d747863e6fcd97bafbc9629dc4ffceb`.
@@ -218,7 +223,7 @@ It does not need your personal credential.
 
 ## Verify the consumer
 
-Cloud pins `@waitron-io/ui-core@0.2.191` and Lit `3.3.3` in `apps/portal`,
+Cloud pins `@waitron-io/ui-core@0.2.195` and Lit `3.3.3` in `apps/portal`,
 `packages/ui-smoke` and the workspace lockfile. The registration package pins the same UI release for email. Install from that lockfile,
 then run:
 
@@ -235,9 +240,9 @@ autocomplete, button interaction and light/dark tokens. Its declaration check ke
 `skipLibCheck` disabled. A local file dependency fails the version check. The normal
 `pnpm test` includes this fixture; it is test infrastructure, not an account screen.
 
-Version `0.2.191` records Waitron source
-`6d35e1408d747863e6fcd97bafbc9629dc4ffceb`, matching
-[publication run 52268400222](https://github.com/clintongormley/waitron/actions/runs/52268400222). Its installed `dist/LICENSE` and
+Version `0.2.195` records Waitron source
+`ad60fe649e3274ff45c9cc07baedafb673e27cff`, matching
+[publication run 52376227856](https://github.com/clintongormley/waitron/actions/runs/52376227856). Its installed `dist/LICENSE` and
 `dist/LICENSE-GRANTS.md` match that source commit byte for byte. The source
 package's own version remains `0.1.0`; publication assigns the registry version
 without changing the source manifest. The earlier `0.2.1` local qualification used the GitHub CLI
