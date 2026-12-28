@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import type {Page} from 'playwright';
 import {dropReturn, otherAccount} from './connect-dropout-fixture.ts';
 import {heading, knownAccount, press} from './connect-password-fixture.ts';
-import {contextSignIn} from './fixtures.ts';
+import {contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
 import {password, returned} from './setup-request-fixture.ts';
 
 type Test = Parameters<typeof knownAccount>[0];
@@ -27,6 +27,17 @@ async function hold(t: Test, page: Page, url: string, change?: object) {
     await page.waitForTimeout(300);
   };
 }
+/** The browser puts the page away and brings it back from its memory. */
+const restore = (page: Page) => page.evaluate(() => {
+  for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true}));
+});
+/** The page hears who is signed in now. */
+async function hearSession(page: Page, how: () => Promise<unknown>) {
+  const [heard] = await Promise.all([page.waitForResponse(session), how()]);
+  assert.equal(heard.status(), 200);
+  await page.waitForTimeout(300);
+}
+const lookAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 /** This device holds the account's passkey. */
 async function device(t: Test, signedIn: boolean) {
   const kit = await knownAccount(t, {passkey: true}), {f, context, page, calls, email, c} = kit;
@@ -135,4 +146,75 @@ test('a first session answer that asks for a first sign-in method drops the pres
   await page.getByRole('button', {name: c.passkeySignIn, exact: true}).waitFor({state: 'detached'});
   await page.getByRole('button', {name: c.factorEnable, exact: true}).waitFor();
   assert.deepEqual(calls, []);
+});
+
+test('a page brought back from the browser\'s memory, once or again, drops the press that was waiting and takes the next one', async t => {
+  const {f, page, c, calls, pressEarly} = await device(t, true);
+  const answer = await hold(t, page, session);
+  await page.goto(f.origin + '/login');
+  await heading(page, c.login);
+  await pressEarly();
+  await hearSession(page, () => restore(page));
+  await answer();
+  assert.equal(calls.length, 0);
+  const answerAgain = await hold(t, page, session);
+  await restore(page);
+  await pressEarly();
+  await hearSession(page, () => restore(page));
+  const answerOptions = await hold(t, page, options);
+  await Promise.all([page.waitForRequest(options), press(page, c.passkeySignIn)]);
+  await answerAgain();
+  assert.equal(await page.locator('wt-button[loading]').count(), 1);
+  await answerOptions();
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
+});
+
+for (const change of ['the person leaves the page', 'another account takes over', 'the page is brought back from the browser\'s memory'] as const)
+  test(`a press that waits for the return to the box is dropped when ${change}`, async t => {
+    const {f, context, page, openProved, c, calls, pressEarly} = await device(t, true), other = await otherAccount(f);
+    const answer = await hold(t, page, session), answerReturn = await hold(t, page, '**/pairing/authorize');
+    await openProved(page);
+    await heading(page, c.connectKnownTitle);
+    await pressEarly();
+    await Promise.all([page.waitForRequest('**/pairing/authorize'), answer()]);
+    if (change === 'the person leaves the page') {
+      await page.getByRole('link', {name: c.forgot, exact: true}).click();
+      await heading(page, c.forgot);
+    } else if (change === 'another account takes over') {
+      assert.equal((await contextSignIn(f, context, other.email, password)).status(), 200);
+      await hearSession(page, () => lookAgain(page));
+    } else await hearSession(page, () => restore(page));
+    await answerReturn();
+    assert.deepEqual(calls, [returns]);
+  });
+
+test('a press before the first session answer asks for no passkey once the box has stopped waiting', async t => {
+  const {page, openLink, requestId, expire, calls, pressEarly} = await device(t, false);
+  await page.clock.install();
+  const answer = await hold(t, page, session), answerEnd = await hold(t, page, '**/pairing/cancel');
+  await openLink(page);
+  await page.waitForURL('**/connect-box');
+  await pressEarly();
+  await expire(requestId);
+  await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+  await Promise.all([page.waitForRequest('**/pairing/cancel'), lookAgain(page)]);
+  await answer();
+  await answerEnd();
+  assert.equal((await returned(page)).get('error'), 'expired');
+  assert.deepEqual(calls, ['/pairing/cancel']);
+});
+
+test('a passkey saved while the page is brought back again is listed', async t => {
+  const {f, context, page, email, c} = await knownAccount(t);
+  assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
+  await page.goto(f.origin + '/account');
+  await page.getByText(c.passkeyNone, {exact: true}).waitFor();
+  await hearSession(page, () => restore(page));
+  await prepareBrowserActionWindow(f, page);
+  const saving = '**/passkeys/registration/verify', answerSave = await hold(t, page, saving);
+  await Promise.all([page.waitForRequest(saving), press(page, c.passkeyAdd)]);
+  await hearSession(page, () => restore(page));
+  await answerSave();
+  assert.deepEqual([await page.locator('.passkey-list li').count(), await page.getByText(c.passkeyNone, {exact: true}).count()], [1, 0]);
 });
