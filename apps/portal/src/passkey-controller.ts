@@ -54,6 +54,7 @@ export class PasskeyController {
   #asking?: Promise<void>;
   #listRead?: Promise<void>;
   #enrollingAfter?: Promise<void>;
+  #reads = 0;
   #changed: () => void;
   #request: Request;
   #browser: PasskeyBrowser;
@@ -123,6 +124,7 @@ export class PasskeyController {
   }
 
   async #list(generation: number): Promise<boolean> {
+    this.#reads++;
     const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
     if (generation !== this.#generation) return false;
     this.loaded = true;
@@ -145,6 +147,22 @@ export class PasskeyController {
     this.#listRead = read;
     this.#changed();
     await read;
+  }
+
+  /** Reads the list again without holding up the page. False if that failed, which leaves the page as it was. */
+  async reread(): Promise<boolean> {
+    if (!this.#account || this.waiting) return false;
+    const generation = this.#generation, read = ++this.#reads;
+    const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
+    // A change that began meanwhile reads the list itself.
+    if (generation !== this.#generation || read !== this.#reads) return false;
+    if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
+    else {
+      if (!this.listLoaded) this.error = undefined;
+      this.passkeys = result.value.passkeys; this.loaded = this.listLoaded = true;
+    }
+    this.#changed();
+    return result.ok;
   }
 
   async refresh() {

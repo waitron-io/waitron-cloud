@@ -51,6 +51,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             if (endpoint === '/installations') return route.fulfill({json: {installations: []}});
             return route.fulfill({status: 503, json: {error: 'unavailable'}});
           });
+          let open = 0; page.on('request', () => { open++; }); page.on('requestfinished', () => { open--; }); page.on('requestfailed', () => { open--; });
           await page.goto('https://portal.test' + path); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
           if (action === 'passkey-add' || action === 'passkey-remove') {  await page.clock.runFor(1000); }
           if (action === 'session-revoke') await page.locator('.sessions summary').click();
@@ -64,6 +65,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const buttons = page.locator(login ? '.passkey-signin wt-button' : action.startsWith('session') ? '.sessions wt-button' : '.passkeys wt-button');
           assert.ok(await buttons.count() > 0);
           assert.equal(await buttons.evaluateAll(elements => elements.every(element => (element as HTMLElement & {disabled: boolean}).disabled)), true, 'affected controls are disabled during the wait');
+          // A reply that lands while the clock is moving redraws the page and starts its one-second timer again.
+          await t.waitFor(() => assert.equal(open, 0), {timeout: 4000}); await page.evaluate(() => new Promise<void>(resolve => { const {port1, port2} = new MessageChannel(); port1.onmessage = () => resolve(); port2.postMessage(0); }));
           const countdown = page.getByRole('status').filter({hasText: c.cooldown});
           assert.equal(await countdown.textContent(), `${c.cooldown} 2 ${c.seconds}`);
           await page.clock.runFor(1000);

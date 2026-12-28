@@ -12,7 +12,7 @@ const id = '12345678-1234-4234-8234-123456789abc', addedId = '22345678-1234-4234
 const key = {id, createdAt: '2026-09-26T00:00:00.000Z', lastUsedAt: null};
 const labels = {
   en: {check: 'Check passkeys', registration: 'Check your passkeys. To add one, verify security and start a new prompt. Choose another passkey if it is already registered. Password sign-in remains available.', removal: 'Check your passkeys. If this key is still listed, verify security and remove it again. Password sign-in remains available.'},
-  es: {check: 'Comprobar llaves de acceso', registration: 'Comprueba tus llaves de acceso. Para añadir una, verifica tu seguridad e inicia una nueva solicitud. Elige otra llave si ya está registrada. Puedes seguir entrando con tu contraseña.', removal: 'Comprueba tus llaves de acceso. Si esta llave sigue en la lista, verifica tu seguridad y elimínala de nuevo. Puedes seguir entrando con tu contraseña.'},
+  es: {check: 'Comprobar llaves de acceso', registration: 'Comprueba tus llaves de acceso. Para añadir una, verifica tu seguridad e inicia una nueva solicitud. Elige otra llave si ya está registrada. Puedes seguir entrando con tu contraseña.', removal: 'Comprueba tus llaves de acceso. Si esta llave sigue en la lista, verifica tu seguridad y quítala de nuevo. Puedes seguir entrando con tu contraseña.'},
 };
 const bodyGuidance = {
   en: {408: 'This passkey request was interrupted.', 413: 'This passkey request’s size wasn’t accepted. Retrying may not help.', 415: 'This passkey request arrived in an unsupported format.'},

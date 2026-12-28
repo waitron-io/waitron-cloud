@@ -37,11 +37,11 @@ before(async () => {
    import {openAction,submitAction} from './src/action-window.ts';
    applyTokens(document.body);
    const app=window.app=new PortalApp(document.querySelector('#portal')),words=${JSON.stringify(words)};
-   Object.assign(window,{runs:0,closes:0,offered:true,submitAction,openAction:({danger=true,proof=false,ask=true,after,results=['done'],opener,again}={})=>{
+   Object.assign(window,{runs:0,closes:0,offered:true,prepared:true,submitAction,openAction:({danger=true,proof=false,ask=true,after,results=['done'],opener,again}={})=>{
     if(!again)Object.assign(window,{runs:0,closes:0,failures:[],offered:true});
     return openAction(app,{name:'test',danger,proof,ask,heading:()=>words[app.locale].heading,body:()=>html\`<p>\${words[app.locale].body}</p>\`,confirm:()=>words[app.locale].confirm,opener,
      run:()=>{window.runs++;const result=results.shift();if(result==='throw')return Promise.reject(new Error('private detail'));return result==='wait'?new Promise(resolve=>{window.finish=resolve;}):Promise.resolve(result);},
-     valid:()=>window.offered,closed:()=>{window.closes++;},failed:error=>{window.failures.push(error);},...after&&{after:()=>document.querySelector(after)}});
+     valid:()=>window.offered,...ask&&{ready:()=>window.prepared},closed:()=>{window.closes++;},failed:error=>{window.failures.push(error);},...after&&{after:()=>document.querySelector(after)}});
    }});
   `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
   script = bundle.outputFiles[0]!.text;
@@ -131,11 +131,40 @@ test('a red window opens with the keyboard on Cancel, and Enter there changes no
   await app.close();
 });
 
-test('a window that is not red opens with the keyboard on its button', async () => {
-  const {ask, dialog, focused, w, page, runs, close} = await open();
-  await ask({danger: false}); assert.equal(await focused(), w.confirm); assert.equal(await dialog.locator('wt-button[variant=primary]').count(), 1);
-  await page.keyboard.press('Enter'); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
+test('an asking window that is not red opens on Cancel too, so a second Enter never confirms', async () => {
+  const {ask, dialog, focused, c, page, runs, close} = await open();
+  await ask({danger: false}); assert.equal(await focused(), c.billingBackupCancel); assert.equal(await dialog.locator('wt-button[variant=primary]').count(), 1);
+  await page.keyboard.press('Enter'); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 0);
   await close();
+});
+
+test('a window that does not ask opens with the keyboard on its button', async () => {
+  const app = await open({methods: ['passkey']}); await app.start({ask: false, proof: 'any', danger: false}); await app.page.getByRole('dialog').waitFor(); await app.idle();
+  await app.keyboard(app.w.confirm); await app.close();
+});
+
+test('a window that is not ready sends nothing, and keeps the keyboard when that changes', async () => {
+  const prepare = (page: Opened['page'], prepared: boolean) => page.evaluate(prepared => { const w = window as any; w.prepared = prepared; w.app.draw(); }, prepared);
+  const app = await open(), {page, c, w, ask, confirm, dialog, runs} = app;
+  await prepare(page, false); await ask();
+  assert.equal(await confirm.isDisabled(), true); await app.keyboard(c.billingBackupCancel);
+  await page.evaluate(() => { const w = window as any; return w.submitAction(w.app); }); assert.equal(await runs(), 0);
+  await prepare(page, true); assert.equal(await confirm.isEnabled(), true); await app.keyboard(c.billingBackupCancel);
+  await page.keyboard.press('Tab'); await app.keyboard(w.confirm); await prepare(page, false); await app.keyboard(c.billingBackupCancel);
+  await prepare(page, true); await confirm.click(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
+  await app.close();
+
+  const code = await open(); await prepare(code.page, false); await code.ask({proof: 'any'}); await code.box.waitFor(); await code.idle();
+  await code.page.waitForTimeout(50); assert.equal(await inField(code), true); await code.page.keyboard.type('123456'); await code.page.keyboard.press('Enter');
+  await code.page.waitForTimeout(50); assert.deepEqual([await code.runs(), code.sent('factor').length, await inField(code)], [0, 0, true]);
+  await prepare(code.page, true); assert.equal(await inField(code), true); await code.page.keyboard.press('Enter');
+  await code.dialog.waitFor({state: 'detached'}); assert.deepEqual([await code.runs(), code.sent('factor').length], [1, 1]);
+  await code.close();
+
+  // Not ready any more by the time the check is made.
+  let answer = (_: {status: number}) => {}; const late = await open({checks: [new Promise(resolve => { answer = resolve; })]});
+  await late.ask({proof: 'any'}); await late.box.fill('123456'); await late.confirm.click(); await prepare(late.page, false); answer({status: 204});
+  await late.idle(); assert.deepEqual([await late.runs(), await late.dialog.count()], [0, 1]); await late.keyboard(c.billingBackupCancel); await late.close();
 });
 
 test('a double click on the red button runs the action once', async () => {

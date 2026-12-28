@@ -92,6 +92,16 @@ export class AuthenticatorController {
     this.loadAttempted=true;
     const result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return;
     this.pending=false;this.loaded=result.ok;if(result.ok)this.status=result.value;else this.#failure(result);this.#changed();}
+  /** Reads the status again without holding up the page. False if that failed, which leaves the page as it was. */
+  async reread():Promise<boolean>{
+    if(!this.#account||this.waiting)return false;const generation=this.#generation;
+    const result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return false;
+    if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
+    else{if(!this.loaded)this.error=undefined;this.status=result.value;this.loaded=true;}
+    this.#changed();return result.ok;
+  }
+  /** Cloud cancels an unfinished set-up when another sign-in method changes. */
+  dropEnrolment(){this.enrolment=undefined;this.confirmation='';}
   async refresh(){
     if(!this.#account||this.pending||this.waiting)return;
     this.enrolment=undefined;this.status=undefined;this.loaded=false;this.#clearInput();

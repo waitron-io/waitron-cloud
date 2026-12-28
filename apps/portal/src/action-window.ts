@@ -22,7 +22,7 @@ interface ActionDetails {
  body?:()=>unknown;
  /** The button names the action. */
  confirm:()=>string;
- /** A red button, and the keyboard starts on Cancel. */
+ /** A red button. */
  danger?:boolean;
  /** The recent identity check the server requires. 'enrolled': a passkey, app or recovery code; an emailed code is refused. */
  proof:false|'any'|'enrolled';
@@ -37,9 +37,13 @@ interface ActionDetails {
  /** Where the keyboard goes after success. By default, back to the opener. */
  after?:()=>HTMLElement|null;
 }
-export type ActionRequest=ActionDetails&({ask:true;failed?:never}|{
+export type ActionRequest=ActionDetails&({
+ /** The window asks a question, so the keyboard starts on Cancel: a second Enter must not answer it. */
+ ask:true;
+ /** While false the confirm button is off and nothing is sent. */
+ ready?:()=>boolean;failed?:never}|{
  /** No question of its own. With a recent check it runs at once, without a window. */
- ask:false;
+ ask:false;ready?:never;
  /** The action failed with no window open. The page shows the error and moves the keyboard to it. */
  failed:(error:keyof Copy)=>void;
 });
@@ -82,14 +86,16 @@ function lacksMethod({actionProof:{status}}:PortalApp,{request,error}:OpenAction
 function emailOnly({actionProof:{status}}:PortalApp,{request}:OpenAction){
  return request.proof==='any'&&!!status&&!status.freshUntil&&status.methods.includes('email');
 }
+const unready=({request}:OpenAction)=>request.ready?.()===false;
 function confirmOff(app:PortalApp,asked:OpenAction){
- return !!asked.codeMissing||lacksMethod(app,asked)||emailOnly(app,asked)&&!app.actionProof.challengeToken;
+ return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||emailOnly(app,asked)&&!app.actionProof.challengeToken;
 }
 /** The control that takes the next step. */
 function nextControl(app:PortalApp,asked:OpenAction){
  if(lacksMethod(app,asked))return cancelButton;
  if(asked.request.proof!==false&&takesCode(app,asked))return codeField;
- return confirmOff(app,asked)?emailButton:confirmButton;
+ if(emailOnly(app,asked)&&!app.actionProof.challengeToken)return emailButton;
+ return unready(asked)?cancelButton:confirmButton;
 }
 
 /** To `place`, or to the page's title when that has gone or cannot take the keyboard. */
@@ -118,7 +124,7 @@ async function showWindow(app:PortalApp,asked:OpenAction){
  const {request}=asked,p=app.actionProof;
  asked.hidden=asked.sending=false;app.draw();
  const reading=request.proof!==false&&!p.status?p.load():undefined;
- const place=()=>{const next=nextControl(app,asked);return request.danger&&next===confirmButton?cancelButton:next;};
+ const place=()=>{const next=nextControl(app,asked);return request.ask&&next===confirmButton?cancelButton:next;};
  // The dialog moves the keyboard itself as it opens.
  await app.root.querySelector<LitElement>('.action-window')?.updateComplete;
  const first=place();
@@ -181,6 +187,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
    if(app.action!==asked)return;
   }
   if(request.valid?.()===false){asked.sending=false;closeAction(app);return;}
+  if(unready(asked))break;
   if(!request.ask&&!asked.hidden){asked.hidden=true;app.draw();asked.opener?.focus();}
   let result:ActionResult;
   try{result=await request.run();}catch{result={error:'requestFailed'};}
@@ -222,6 +229,8 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
   queueMicrotask(()=>{if(app.action===asked)closeAction(app);});
   return nothing;
  }
+ // A button that goes off takes the keyboard with it.
+ if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
  return html`<wt-dialog class="action-window" open .heading=${request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
   ${request.body?.()}

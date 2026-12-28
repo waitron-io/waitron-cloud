@@ -34,8 +34,8 @@ import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusControl, focusRedLine } from './page-parts.ts';
-import {dropAction, openAction, type ActionResult, type OpenAction} from './action-window.ts';
-import {afterSecurityChange} from './passkey-screen.ts';
+import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
+import {afterSecurityChange, type SecurityRead} from './passkey-screen.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -1211,11 +1211,13 @@ export class PortalApp {
   askFactor(action:'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.manageFactor(action,passkeyRecovery);return;}
     const remove=action==='remove',f=this.authenticator;
-    void openAction(this,{name:`factor-${action}`,ask:true,proof:'any',danger:remove,opener,
-      heading:()=>remove?this.copy.factorRemoveAsk:this.copy.factorRegenerateAsk,body:()=>afterSecurityChange(this,action),
+    this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
+      heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
       confirm:()=>remove?this.copy.factorRemove:this.copy.factorRegenerate,
       valid:()=>!!f.status?.active||!remove&&!!this.passkeys.passkeys.length,
       run:async()=>{
+        if(f.waiting)return {error:'limited'};
+        f.error=undefined;
         if(await this.#changeFactor(action))return 'closed';
         if(passkeyRecovery&&f.error==='credentials')f.error='actionProofUnavailable';
         const refused=this.#refused(f);
@@ -1223,9 +1225,20 @@ export class PortalApp {
         return refused;
       }});
   }
-  /** A change that says nothing was never sent. */
-  #refused(from:{error:keyof Copy|undefined;waiting:number}):ActionResult{
-    if(from.error!=='actionProofUnavailable')return {error:from.error??(from.waiting?'limited':'requestFailed')};
+  /** Asks about a change to how the person signs in, once what the window says of it has been read again. */
+  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
+    if(this.action)return;
+    let read:SecurityRead|undefined;
+    void openAction(this,{...request,ask:true,proof:'any',body:()=>afterSecurityChange(this,change,read),ready:()=>!!read});
+    const asked=this.action as OpenAction|undefined;
+    void Promise.all([this.passkeys.reread(),this.authenticator.reread(),this.transfers.reread()]).then(([passkeys,app,transfers])=>{
+      read={passkeys,app,transfers};
+      if(asked&&this.action===asked)this.draw();
+    });
+  }
+  /** What a change that did not happen came to. The caller clears earlier errors, so none means that nothing was sent. */
+  #refused(from:{error:keyof Copy|undefined}):ActionResult{
+    if(from.error!=='actionProofUnavailable')return {error:from.error??'requestFailed'};
     from.error=undefined;return 'proof';
   }
   async signInWithPasskey(autofill = false) {
@@ -1452,14 +1465,20 @@ export class PortalApp {
   askRemovePasskey(id:string,name:string,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.removePasskey(id);return;}
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
-    void openAction(this,{name:'passkey-remove',ask:true,proof:'any',danger:true,opener,
-      heading:()=>this.copy.passkeyRemoveAsk.replace('{name}',()=>name),body:()=>afterSecurityChange(this,{passkey:id}),
+    this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
+      heading:()=>this.copy.passkeyRemoveAsk.replace('{name}',()=>name),
       confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
       run:async()=>{
+        if(this.passkeys.waiting)return {error:'limited'};
+        const current=this.sameView();
+        this.passkeys.error=undefined;
         await this.passkeys.remove(id,'');
         // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
         if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
+        this.authenticator.dropEnrolment();
         await this.session.check({fresh:true});
+        // The removal may have ended recovery codes and a pending transfer.
+        if(current()&&!this.enrollmentPage){void this.authenticator.reread();void this.transfers.reread();}
         return 'done';
       }});
   }

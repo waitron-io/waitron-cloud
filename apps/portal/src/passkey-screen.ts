@@ -19,19 +19,24 @@ export function passkeySignInScreen(app: PortalApp, refusal: string) {
   </div>`;
 }
 
-/** How the person will sign in without that passkey or app. Nothing until both have been read, as it could be untrue. */
-function signInAfter({copy: c, passkeys, authenticator}: PortalApp, removed: {passkey: string} | 'app') {
-  if (!passkeys.listLoaded || !authenticator.loaded) return undefined;
-  if (removed === 'app') return passkeys.passkeys.length ? c.signInPasskeyLeft : c.signInPasswordLeft;
+/** Which answers came when the window read them again. */
+export interface SecurityRead {passkeys: boolean; app: boolean; transfers: boolean}
+
+/** How the person will sign in without that passkey or app. Nothing unless both were read, as it could be untrue. */
+function signInAfter({copy: c, passkeys, authenticator}: PortalApp, removed: {passkey: string} | 'app', read: SecurityRead) {
+  if (!read.passkeys || !passkeys.listLoaded || !read.app) return undefined;
+  const password = authenticator.status?.recoveryCodesRemaining ? `${c.signInPasswordLeft} ${c.signInCodesEnd}` : c.signInPasswordLeft;
+  if (removed === 'app') return passkeys.passkeys.length ? c.signInPasskeyLeft : password;
   return passkeys.passkeys.some(({id}) => id !== removed.passkey) ? c.signInOtherPasskeys
-    : authenticator.status?.active ? c.signInAppLeft : c.signInPasswordLeft;
+    : authenticator.status?.active ? c.signInAppLeft : password;
 }
 
 /** What is true after removing one passkey, removing the app or replacing the recovery codes. */
-export function afterSecurityChange(app: PortalApp, change: {passkey: string} | 'remove' | 'regenerate') {
+export function afterSecurityChange(app: PortalApp, change: {passkey: string} | 'remove' | 'regenerate', read: SecurityRead | undefined) {
   const c = app.copy;
-  return [change === 'regenerate' ? c.factorOldCodes : signInAfter(app, change === 'remove' ? 'app' : change),
-    typeof change === 'string' ? c.factorSessions : undefined, app.transfers.sentPending ? c.transferWillCancel : undefined]
+  if (!read) return html`<p role="status">${c.wait}</p>`;
+  return [change !== 'regenerate' ? signInAfter(app, change === 'remove' ? 'app' : change, read) : read.app && app.authenticator.status?.recoveryCodesRemaining ? c.factorOldCodes : undefined,
+    typeof change === 'string' ? c.factorSessions : undefined, read.transfers && app.transfers.offerPending ? c.transferWillCancel : undefined]
     .map(sentence => sentence ? html`<p>${sentence}</p>` : nothing);
 }
 
