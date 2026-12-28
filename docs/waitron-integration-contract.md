@@ -101,7 +101,9 @@ carry it with the existing storage configuration.
 Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
 separately on first publication. A retry preserves that choice. See the
 [publication tests](../packages/backups/test/venue-service-captures.test.ts).
-Replacement and reclamation carry the schedule to the new box.
+Replacement and reclamation carry the schedule to the new box. Going Live
+starts daily backups even if practice used weekly backups. A practice file
+awaiting automatic removal stays separate for 30 days from the switch.
 On the same box, a weekly file can go as soon as a later weekly upload passes the
 [cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
 The owner list's `expiresAt` uses the daily or monthly mark and does not predict
