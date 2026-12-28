@@ -38,8 +38,8 @@ single lookup, deadline and redaction.
 ## Portal journey failure at `journey.test.ts:68`
 
 **Open.** This test failed in CI on 28 December 2026 and passed when run again. From #1760
-(25 December) two other portal test files emptied the inbox that all portal test files share; a forced
-run showed that this can remove another file's message. That is the likely cause, not proved. They now
-delete only their own address's messages (`forgetMail` in `apps/portal/test/fixtures.ts`). If the test
+(25 December) one other portal test file, and from #1794 (27 December) two, emptied the inbox that all
+portal test files share; a forced run showed that this can remove another file's message. That is the
+likely cause, not proved. They now delete only their own address's messages (`forgetMail` in `apps/portal/test/fixtures.ts`). If the test
 fails again, start from the mail evidence it prints. The investigations above are older than those
 deletes.
