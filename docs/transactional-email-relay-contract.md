@@ -115,8 +115,9 @@ not sign in. You can use all five languages.
 For a forgotten password, send the box’s own Dashboard address in `dashboardOrigin`.
 Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
 empty value, a path or a different address, including the remote Dashboard name.
-When an older box omits the field, Cloud still sends the temporary password and
-its expiry without a link.
+With the field, the email links to the Dashboard. The shared template in
+`@waitron-io/ui-core` 0.2.191 also names the **Password** field.
+When a box omits the field, the email ends at the expiry and has no link.
 
 Email change carries a code and opens Account settings at `/profile`
 at the same address. Cloud refuses caller-provided

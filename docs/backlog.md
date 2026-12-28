@@ -219,6 +219,10 @@ multi-gateway coordination remain production gates.
 
 Before a box runs Waitron [#7575](https://github.com/clintongormley/waitron/pull/7575), upgrade the mail workers,
 then the API, to Cloud with [A2407 login codes and grouped temporary passwords](transactional-email-relay-contract.md#proposed-wire-exchange).
+Before switching to linked reset emails in Waitron [#7569](https://github.com/clintongormley/waitron/pull/7569),
+update `@waitron-io/ui-core` to a release containing #7575’s shorter reset message.
+Check in all five languages that the password, expiry and Dashboard link remain and
+the field instruction is gone from both text and HTML.
 Local relay tests cover both forms. Check the full reset on a test box and test Cloud before release.
 Once every box sends grouped passwords and queued resets have drained, remove six-digit support for forgotten
 passwords. Keep six digits for invitations, login, PIN recovery and email changes.
