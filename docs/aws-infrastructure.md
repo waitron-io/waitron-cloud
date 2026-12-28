@@ -723,9 +723,15 @@ nowhere.
 | Read a finished copy, for an owner's download or when a repeated store finds the file already there | `s3:GetObject`, with `kms:Decrypt` | `snapshots/` |
 | Check for a weekly file without downloading it | `s3:ListBucket` with a prefix under `snapshots/` | Spanish snapshot bucket |
 
-Before enabling weekly backups, check that the server can list a snapshot by
-name. Without this right, including on today's single machine, a missing file
-with no recorded failure or completed deletion gives `unknown`. The
+The listing right also lets anyone holding the server's storage credentials
+discover all names under `snapshots/` without access to the database.
+
+Before enabling weekly backups, use the account server's role in a rehearsal.
+List the name of a known snapshot under `snapshots/`, then a name you know is
+absent. Check that the first listing returns the file and the second succeeds
+with no files. A refused listing gives `unknown` without a separate warning.
+Without this right, including on today's single machine, a missing file with
+no recorded failure or completed deletion gives `unknown`. The
 [local test](../packages/backups/test/amazon-rights.test.ts) removes the right
 in imitation storage.
 
