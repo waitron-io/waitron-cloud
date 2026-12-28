@@ -83,6 +83,8 @@ export interface ActionRequest {
   opener?: HTMLElement | null;
   /** Where the keyboard goes after success. By default, back to the opener. */
   after?: () => HTMLElement | null;
+  /** Task 2. `ask: false` only: the action failed with no window open. The page shows the error and moves the keyboard to it. */
+  failed?: (error: keyof Copy) => void;
 }
 export interface OpenAction extends ProofPrompt { request: ActionRequest; opener: HTMLElement | null }
 
@@ -132,6 +134,7 @@ test('both languages, themes and widths fit without sideways scrolling and pass 
 - `takesCode` and `proveInWindow` are today's `takesCode` and `prove` from `backup-delete-window.ts`, moved. That file imports them.
 - `'proof'` from `run` means the ten minutes ran out: check again once, as `deleteBackups` does. A second `'proof'` shows `c.actionProofUnavailable`.
 - `ask: false`: with a recent check it runs with no window. Without one, the window opens, and once proved closes and then runs. If `run` gives `'proof'` with no window open, the window opens once. Errors go to the page's own field or red line, which takes the keyboard.
+  With no window open the error goes to `failed`, which the caller uses to mark its field or line; a `run` that throws arrives there as `requestFailed`. A second press while it runs does nothing, and leaving the page forgets it, as with a window.
 - `proof: 'any'` and `status.methods` includes `'email'`: the window offers **Email a code** (`c.actionProofEmail`), and the field then takes that code through `actionProof.verify('email')`. The confirm button stays off for an email-only account until a code has been sent. A passkey or app comes first when the account has one.
 - `proof: 'enrolled'` with no method but email: show `c.pairEnrollment` with the link to Account security at once, confirm button off. Backup deletion keeps this rule.
 - `readFields()` takes the first `actionProofCode` on the page, so it must prefer the one in an open window.
