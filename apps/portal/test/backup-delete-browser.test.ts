@@ -232,6 +232,30 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
   await page.close();
 });
 
+for (const locale of ['en', 'es'] as const) test(`${locale}: with text at twice the size every button of the list is whole and inside the card`, async () => {
+  const stream = {recoverableAt: now, checkedAt: now, sourceNodeId: venue};
+  const {page} = await open({locale, points: ten, answer: {continuousRecovery: stream}});
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width, height: 700});
+    assert.deepEqual(await page.locator('.backup-list').evaluate(list => {
+      const edge = list.getBoundingClientRect(), buttons = [...list.querySelectorAll('wt-button')];
+      return [buttons.length, buttons.filter(e => {
+        const button = e.shadowRoot!.querySelector('button')!, {left, right} = button.getBoundingClientRect(), words = document.createRange();
+        words.selectNodeContents(e); const text = words.getBoundingClientRect();
+        return right > edge.right + 1 || left < edge.left - 1 || text.right > right || text.left < left;
+      }).map(e => e.textContent!.trim())];
+    }), [9, []], String(width));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(width));
+  }
+  await page.setViewportSize({width: 390, height: 900}); await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  for (const row of await page.locator('.file-line').all()) {
+    const [words, button] = [(await row.locator('time').boundingBox())!, (await row.locator('wt-button').boundingBox())!];
+    assert.ok(words.y > button.y && words.y < button.y + button.height, 'at the usual size Download stays beside the time');
+  }
+  await page.close();
+});
+
 for (const locale of ['en', 'es'] as const) test(`${locale}: the window names what goes and what is left`, async () => {
   const words = locale === 'en' ? {two: 'Delete 2 backups?', one: 'Delete the backup from 24 Dec 03:50?', old: 'Delete the backup from 20 Dec 2025 03:50?', undone: 'This can’t be undone.',
     left: 'This deletes the newest verified backup. The newest one left will be from 24 Dec 03:50.', none: 'No verified backup will be left in Waitron Cloud.', cancel: 'Cancel', del: 'Delete'}
