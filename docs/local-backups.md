@@ -117,8 +117,11 @@ uses `CLOUD_BACKUP_STAGE_ROOT` with backup storage configured
 The LAN test worker uses `CLOUD_EXIT_STAGE_ROOT` instead. Keep
 the account mount private so only its worker can use it. Both launchers require
 Linux `flock` for this option. At startup the [worker](../packages/account-http/src/exit-stage.ts) locks
-the directory before clearing any abandoned `exit-download` stage inside it. A second
-worker using the same directory refuses to start. Export `CLOUD_EXIT_RANGE_DOWNLOADS=1`
+the directory, then clears what a killed server left there: an `exit-download` stage and any
+`cloud-backup-object-…` folder of a copy being published. Give the backup worker a different directory, because its
+own downloads have the same names. A second
+account server using the same directory refuses to start. The account server creates the directory if
+only its last folder is missing. Export `CLOUD_EXIT_RANGE_DOWNLOADS=1`
 before starting either LAN test account mode with this overlay to accept verified
 encrypted archives up to 512 MiB.
 

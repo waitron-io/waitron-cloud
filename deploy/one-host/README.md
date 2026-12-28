@@ -560,6 +560,25 @@ compose rm --stop --force gateway menu-worker
 docker volume rm one-host_gateway-state-production one-host_gateway-state-preparation
 ```
 
+## Leave disk space for backup copies
+
+Cloud backups are off here: this Compose file gives the account server no backup settings. It does prepare the folder they need. While a box sends a copy, the account server holds the whole file until storage has it. That file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
+
+When you switch backups on, put `CLOUD_BACKUP_MASTER_KEY` in the settings file that Compose reads. Compose names the folder only when it finds the key there. With backup settings but no key in that file, the account server does not start. Naming the folder also switches on the owner's **Download** button, for one download at a time on the whole server.
+
+The database is on the same disk, and the volume has no size limit. Each copy can be up to 512 MiB:
+
+| At the same time | Disk needed |
+| --- | --- |
+| One copy being sent | 512 MiB |
+| Two copies being sent | 1 GiB |
+| Ten copies being sent, the most the server's ten database connections allow | 5 GiB |
+| One download, on top of these | just over 1 GiB |
+
+A copy sent again after storage already saved it can take twice its size. Before you switch backups on, have at least 7 GiB free on top of what the [nightly database backup](../../docs/database-recovery.md) asks for, which is twice the database's size plus 1 GiB. If the disk fills, copies fail and the database refuses changes until there is space again.
+
+If the server is killed, it deletes the copies it was holding at its next start. They stay on the disk if you switch backups off before that start.
+
 ## Renew the certificate
 
 [certbot](https://certbot.eff.org/) can renew the portal's certificate on an Amazon Linux 2023 machine. It proves that you own the name with a temporary DNS record in Route 53, so port 80 stays closed. After each successful run of certbot's own service, whether or not it renewed, [`install.sh`](certificate/install.sh) checks the newest certificate and hands it to the proxy without dropping requests. If a check fails, the portal keeps serving the old one, the run is marked failed, and the next run tries again.
