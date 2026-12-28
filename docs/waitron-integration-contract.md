@@ -4536,8 +4536,9 @@ body of the wrong shape, which includes a `quantity` with more than three decima
 payments of all that is owed, with `receipt` `none`: the printed receipt is enough, and the box sends no email and prints no second copy.
 Anything else on that bill is `409 bill.closed`. So is every payment for a printed bill in an area that pays before sending, for a bill whose
 receipt was never sent to a printer or failed to print for good, and for a bill staff have opened again, even once it is printed again.
-A receipt still waiting to print, or about to be tried again, counts as printed. While a bill's receipt has not gone to a printer or has
-failed for good, or while the bill is open again, `printed` is false and `tillOnly` is true. When a
+A receipt still waiting to print, or about to be tried again, counts as printed. Once staff have asked for the bill's receipt, `printed` is false
+and `tillOnly` is true while that receipt has not gone to a printer or has failed for good. The same holds while the bill is open again, or while
+a dish on it is still on the receipt of another bill that staff opened again. An ordinary open bill has `printed` false and no `tillOnly`. When a
 bill is `printed` and has no `payPrinted`, or has it while `phonePayment` is false, the page offers no **Pay** and says "The bill has been printed." It reads the
 bill again after a `409 bill.closed`.
 
