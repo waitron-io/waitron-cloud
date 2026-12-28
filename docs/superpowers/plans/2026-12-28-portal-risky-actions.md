@@ -83,7 +83,7 @@ export interface ActionRequest {
   opener?: HTMLElement | null;
   /** Where the keyboard goes after success. By default, back to the opener. */
   after?: () => HTMLElement | null;
-  /** Task 2. `ask: false` only: the action failed with no window open. The page shows the error and moves the keyboard to it. */
+  /** Task 2. `ask: false` only, and required there by the type: the action failed with no window open. The page shows the error and moves the keyboard to it. */
   failed?: (error: keyof Copy) => void;
 }
 export interface OpenAction extends ProofPrompt { request: ActionRequest; opener: HTMLElement | null }
@@ -196,9 +196,9 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 
 **Files:** modify `passkey-screen.ts`, `authenticator-screen.ts`, `account-security-screen.ts`, `app.ts` (`addPasskey`, `manageFactor`), `locale.ts`; test `account-action-proof-browser` (its Add cases), `passkey-enrollment-*-browser`, `authenticator-app-links-browser`, `authenticator-code-*-browser`, `authenticator-required-browser`.
 
-**Interfaces:** produces `PortalApp.askFactor('begin')` and routes `addPasskey()` through `openAction`. Both use `ask: false, proof: 'any'`, heading `c.actionProofTitle`, no body.
+**Interfaces:** produces `PortalApp.askFactor('begin')` and routes `addPasskey()` through `openAction`. Both use `ask: false, proof: 'any'`, heading `c.actionProofTitle`, no body. `ActionRequest.run` becomes `(checked: boolean) => Promise<ActionResult>`; `checked` is true when the window has made the check since the press.
 
-- **Add passkey:** `run` calls `#enrollPasskey(true)` when the window has just checked you, otherwise `#enrollPasskey()`. That keeps today's second step: if the browser refuses a second prompt, the page says `c.passkeyAddAgain` and focuses `#passkey-add`.
+- **Add passkey:** `run` calls `#enrollPasskey(true)` when `checked`, otherwise `#enrollPasskey()`. That keeps today's second step: if the browser refuses a second prompt, the page says `c.passkeyAddAgain` and focuses `#passkey-add`.
 - **Set up or replace the app:** success is `authenticator.enrolment` being set. Focus the confirmation field.
 - `accountActionProofScreen` is no longer drawn by `accountSecurityScreen`. Password and email changes use the window from this task on, with today's screen. `openAccountSecurity` still focuses the Account security heading.
 - "Add a passkey" uses the existing `in-place` class.
@@ -229,12 +229,12 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 
 **Files:** modify `owner-transfer-screen.ts`, `owner-transfer-controller.ts`, `app.ts` (`transferOwnership`), `locale.ts`; test `owner-transfer-browser.test.ts`, `owner-transfer-controller.test.ts`, `account-pages-browser.test.ts`.
 
-**Interfaces:** `OwnerTransferController` gains `emailError: keyof Copy | undefined`, and `act('create', locale, {organisationId, email})` takes what the window named instead of reading its own fields, which a list refresh can change. Produces `PortalApp.askTransfer(action: 'create' | 'accept' | 'cancel', id?: string): void`.
+**Interfaces:** `OwnerTransferController` gains `emailError: keyof Copy | undefined`, and `act('create', locale, {organisationId, email})` takes what the window named instead of reading its own fields, which a list refresh can change. Produces `PortalApp.askTransfer(action: 'create' | 'accept' | 'cancel', id?: string): void`. `ActionRequest` gains `ready?: () => boolean` (false: the confirm button is off and nothing is sent) and `cancel?: () => string` (the other button's words; by default `c.billingBackupCancel`), each with a test in `action-window-browser.test.ts`.
 
 - **Send:** check the address first. A bad one marks the field with `c.emailError`, moves the keyboard to it and opens nothing. Otherwise a red window, heading "Transfer to {email}?" «¿Traspasar a {email}?». The body lists every business that goes (`app.businesses.data`, the chosen organisation) with its venues (`app.installations`, loaded when the window opens), then "You will lose access. They have 24 hours to accept." «Perderás el acceso. Tiene 24 horas para aceptar.», then "Each venue's email settings will be cleared." «Se borrarán los ajustes de correo de cada local.» Button "Transfer". Enter in the address field opens this window; it never sends.
 - `valid` compares the organisation and its business ids with those listed when the window opened. If they differ, it closes and sends nothing.
-- If the businesses or venues have not loaded, the window says `c.wait` and its button is off. If they cannot load, it shows the error. Never send without the list on screen.
-- **Accept:** "Accept {businesses} from {email}?", button "Accept". **Refuse** (an incoming offer; now called "Cancel handover"): "Refuse this transfer?", button "Refuse". **Cancel** (one you sent): "Cancel this transfer?", button "Cancel transfer", and the other button reads "Back" so two buttons never both say Cancel. All use `ask: true`. Accept is `proof: 'enrolled'`, because the server refuses an emailed code there; send, refuse and cancel are `'any'`. Afterwards the keyboard goes to `#owner-transfer-heading`.
+- If the businesses or venues have not loaded, the window says `c.wait` and `ready` is false. If they cannot load, it shows the error. Never send without the list on screen.
+- **Accept:** "Accept {businesses} from {email}?", button "Accept". **Refuse** (an incoming offer; now called "Cancel handover"): "Refuse this transfer?", button "Refuse". **Cancel** (one you sent): "Cancel this transfer?", button "Cancel transfer", and the other button reads "Back" (`cancel`) so two buttons never both say Cancel. All use `ask: true`. Accept is `proof: 'enrolled'`, because the server refuses an emailed code there; send, refuse and cancel are `'any'`. Afterwards the keyboard goes to `#owner-transfer-heading`.
 - Incoming pending offers come first in the section, above the form, without the "you lose access" text. The form and its warning show only to somebody with an organisation to hand over.
 - Pending offers show "Expires {time}"; expired ones "Expired {time}"; accepted and cancelled ones no date, because the server does not record when.
 - The visible words change from "handover" to "transfer" throughout this section, in both languages.
