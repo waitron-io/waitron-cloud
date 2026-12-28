@@ -42,3 +42,12 @@ read the queue states, attempt counts, worker outcomes, SMTP handoff and inbox
 matches before deciding which boundary failed. Keep the original assertion,
 single lookup, deadline and redaction.
 [Account HTTP reset-mail investigation](https://github.com/waitron-io/waitron-cloud/pull/558)
+
+## Portal journey failure at `journey.test.ts:68`
+
+**Open.** This test failed in CI on 28 December 2026 and passed when run again. From #1760
+(25 December) one other portal test file, and from #1794 (27 December) two, emptied the inbox that all
+portal test files share; a forced run showed that this can remove another file's message. That is the
+likely cause, not proved. They now delete only their own address's messages (`forgetMail` in `apps/portal/test/fixtures.ts`). If the test
+fails again, start from the mail evidence it prints. The investigations above are older than those
+deletes.

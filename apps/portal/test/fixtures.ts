@@ -111,6 +111,11 @@ export async function startPortalFixture(captures?:CaptureOptions,remoteResolve?
     };
   } catch (error) { translations?.close(); await browser?.close(); await running?.close(); await db.close(); throw error; }
 }
+/** Every test file shares one inbox, so a test empties it only of its own address. Mailpit also matches part of an address: pass a whole one that no other file uses. */
+export async function forgetMail(email: string) {
+  const query = encodeURIComponent(`to:"${email}"`);
+  assert.equal((await fetch(`${process.env.MAILPIT_TEST_URL!}/api/v1/search?query=${query}`, {method: 'DELETE'})).status, 200);
+}
 export async function mailFor(email: string, subject: string, evidence?: () => Promise<object>): Promise<string> {
   const inbox = process.env.MAILPIT_TEST_URL!;
   const response = await fetch(`${inbox}/api/v1/messages`);

@@ -53,6 +53,16 @@ checked locally, in English and Spanish. The package guides and tests describe t
   `60dcf75a5132`, 20 November 2026) and port security fixes with failing regression tests in each
   affected repository. Local till staff need no Cloud account. Browser credential synchronisation is an
   optional follow-up.
+- **A late first session answer on the sign-in page.** When the page's first session check answers
+  late and names an account, it drops a password already being sent, and the page for the emailed
+  code, without a word. Tried on 28 December 2026 with the answers held back. The passkey button waits
+  for that answer; doing the same for the password would change what `sign-in-session-race.test.ts`
+  expects, which is that the password is sent first.
+- **A passkey press on a waiting box while Cloud is asked whether the box still waits.** The page asks
+  this when the device's clock says that the box's hour is over. If another account signs in to the same
+  browser meanwhile, the press still opens the prompt, and the passkey chosen there connects the box.
+  Shown on 28 December 2026 in a browser test, on code from before the passkey button's wait too. The wait
+  in `settleTie` (`apps/portal/src/app.ts`) looks the same but was only read.
 - **Unexplained.** The sign-out prompt failure in CI40331684104, the earlier
   authenticator-rotation lock probes and the English/light/1280 sign-in timeouts have no captured
   ordering. Capture the request and locator stage on a recurrence and reproduce the cause before

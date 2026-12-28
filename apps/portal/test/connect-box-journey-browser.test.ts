@@ -257,8 +257,11 @@ test('a limit on the return that this page starts by itself stops nothing here',
 
 test('a passkey added after another session gave the account one leads to the first page of the box, which signs in with it', async t => {
   const {page, f, c} = await atNewPassword(t);
+  // Cloud says what the account has before the passkey comes. With the passkey already there, the page asks to sign in again before the first press.
+  const reads = Promise.all(['action-proof', 'passkeys'].map(read => page.waitForResponse('**/api/account/' + read)));
   await sendPassword(page, c);
   await heading(page, c.connectTitle);
+  await reads;
   await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials WHERE email=$2', [Buffer.alloc(32, 7), ana]);
   await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
     SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [ana]);

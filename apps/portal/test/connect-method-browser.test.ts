@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {addVirtualAuthenticator, prepareBrowserActionWindow} from './fixtures.ts';
+import {addVirtualAuthenticator, forgetMail, prepareBrowserActionWindow} from './fixtures.ts';
 import {returned, setup} from './setup-request-fixture.ts';
 import {apps, atFirstMethod, c, count, device, emails, field, fillAppCode, fillWrongAppCode, focused, heading, minute, press, reachFirstMethod, redLines, unused} from './connect-method-fixture.ts';
 
@@ -246,7 +246,7 @@ for (const next of ['passkey', 'app', 'app code'] as const)
   test(`a passkey that another session added meanwhile leads from the ${next} button to the sign-in`, async t => {
     const kit = await atFirstMethod(t), {f, page} = kit;
     if (next === 'app code') { await press(page, c.connectUseApp); await fillAppCode(page); }
-    await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+    await forgetMail(kit.email);
     const other = await kit.open();
     t.after(() => other.context.close());
     await device(t, other);
@@ -331,7 +331,7 @@ test('an account that already has a passkey connects the box with the password a
   await first.close();
   await device(t, opened);
   await context.clearCookies();
-  await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  await forgetMail(kit.email);
 
   const {requestId, authorizationUrl} = await kit.start(), saved = 'SELECT id,credential_id FROM cloud_passkeys';
   const before = (await f.db.pool.query(saved)).rows;
