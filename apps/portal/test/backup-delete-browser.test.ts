@@ -211,6 +211,8 @@ test('the bar and a ticked row run to the edges of the card, and the bar stays a
     assert.equal(await colour(1), await bar.evaluate(e => getComputedStyle(e).backgroundColor)); assert.notEqual(await colour(2), await colour(1));
     await box(20).scrollIntoViewIfNeeded(); await page.mouse.wheel(0, 300);
     await page.waitForFunction(() => document.querySelector('wt-selecting-header')!.getBoundingClientRect().top === 0);
+    const covered = async (n: number) => (await box(n).boundingBox())!.y < (await bar.boundingBox())!.height;
+    await box(27).focus(); for (let n = 26; n > 5; n--) { await page.keyboard.press('Shift+Tab'); assert.equal(await covered(n), false, `the bar does not cover the row the keyboard is on: ${n}`); }
     await parts(app).stop.click(); await page.evaluate(() => scrollTo(0, 0));
   }
   await page.close();

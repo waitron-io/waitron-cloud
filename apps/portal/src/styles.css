@@ -340,7 +340,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .selecting .backup-file > * { padding-inline: var(--edge); }
 .selecting .backup-file:has(:checked) { background: var(--wt-color-row-selected); }
 .backup-list .picking { position: relative; justify-content: start; gap: .75rem; cursor: pointer; }
-.picking input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.picking input { position: absolute; scroll-margin-block-start: calc(var(--wt-tap-min) + var(--wt-space-5)); inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .picking .tick-box { flex: none; }
 .picking .tick-box:not([data-ticked]) { background: var(--wt-color-surface); }
 .picking:has(:disabled) { cursor: not-allowed; }
