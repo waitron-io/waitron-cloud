@@ -237,16 +237,21 @@ test('a first passkey saved on the sign-in page while the page is brought back a
 
 test('a press after a password whose answer is lost still signs in', async t => {
   const {f, page, c, calls, email} = await device(t, false);
-  const answer = await hold(t, page, session), login = '**/api/account/login';
+  const login = '**/api/account/login';
   let lose!: () => void;
   const held = new Promise<void>(resolve => { lose = resolve; });
   t.after(async () => lose());
   await page.route(login, async route => { await held; await route.abort(); }, {times: 1});
-  await page.goto(f.origin + '/login');
+  await Promise.all([page.waitForResponse(session), page.goto(f.origin + '/login')]);
   await heading(page, c.login);
+  // The first return from memory also stops a password being sent; a later one does not.
+  await Promise.all([page.waitForResponse(session), restore(page)]);
+  await page.waitForTimeout(300);
   await page.locator('input[name=email]').fill(email);
   await page.locator('input[name=password]').fill(password);
   await Promise.all([page.waitForRequest(login), press(page, c.login)]);
+  const answer = await hold(t, page, session);
+  await restore(page);
   await press(page, c.passkeySignIn);
   await Promise.all([page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/login')), lose()]);
   await page.waitForTimeout(300);
