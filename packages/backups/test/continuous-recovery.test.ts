@@ -90,8 +90,8 @@ async function liveFixture(box=machineTarget(),customer=false){
  return {authority,vault,objects,requests,box,session,recovery,installationId,venueId,body,signature,
   upload(time:string){latest=time;},
   store(value:Buffer){bytes=value;},
-  advance(){
-   const next={...body,writtenAt:'2026-09-25T19:00:00.000Z'};
+  advance(writtenAt='2026-09-25T19:00:00.000Z',withRecovery=true){
+   const next={...body,writtenAt,recovery:withRecovery?body.recovery:undefined};
    const message=JSON.stringify({pointer:next,purpose:'waitron.stream.pointer.v1'});
    bytes=Buffer.from(JSON.stringify({body:next,signature:sign(null,Buffer.from(message),signer.privateKey).toString('base64')}));
   }};
@@ -187,7 +187,7 @@ test('a later upload in the same generation changes the offered time and invalid
 });
 
 test('live kits require temporary read access within approval and recheck after renewal',async t=>{
- const {requests,box,session,venueId,recovery,authority,vault,objects,upload}=await liveFixture();
+ const {requests,box,session,venueId,recovery,authority,vault,objects,upload,advance,store,body,signature}=await liveFixture();
  await requests.approve(box.id,box.code,session.token,session.csrfToken,
   {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
  const {live}=await recovery.points(box.id,box.envelope('points'));
@@ -224,6 +224,14 @@ test('live kits require temporary read access within approval and recheck after 
   assert.equal(kit.bucket.prefix,'streams/'+venueId+'/');
   assert.equal('recoveryKey' in kit,false);
  }
+ advance(new Date(now+120_000).toISOString());
+ assert.equal((await read()).status,503);
+ const restored=await app.request(origin+'/api/recovery/restored',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify(box.envelope('restored',live.sourceDigest))},{incoming:{socket:{remoteAddress:'192.0.2.77'}}});
+ assert.equal(restored.status,503);
+ await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[box.id]);
+ assert.equal((await read()).status,410);
+ store(Buffer.from(JSON.stringify({body,signature})));
  await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()+interval '1 minute' WHERE id=$1",[box.id]);
  assert.equal((await read()).status,503);
  authority.reader=async()=>{
@@ -234,9 +242,13 @@ test('live kits require temporary read access within approval and recheck after 
 });
 
 test('a failed live-only approval can be retried',async()=>{
- const {authority,requests,box,session,venueId,recovery}=await liveFixture(machineTarget(otherTarget()));
+ const {authority,requests,box,session,venueId,recovery,advance,store,body,signature}=await liveFixture(machineTarget(otherTarget()));
  const approve=()=>requests.approve(box.id,box.code,session.token,session.csrfToken,
   {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ advance(new Date(Date.now()+120_000).toISOString());
+ assert.deepEqual((await requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId})).snapshotCheck,{venueId,status:'unavailable'});
+ await assert.rejects(approve(),/temporarily_unavailable/);
+ store(Buffer.from(JSON.stringify({body,signature})));
  const read=authority.read;
  authority.read=async()=>{throw Error('offline');};
  assert.deepEqual((await requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId})).snapshotCheck,{venueId,status:'unavailable'});
@@ -264,6 +276,27 @@ test('storage reads do not hold the database connection',async()=>{
  assert.deepEqual(locks,[0,0,0,0]);
  authority.read=async()=>{throw Error('offline');};
  await assert.rejects(recovery.target(box.id,'restored',box.envelope('restored',live.sourceDigest)),/temporarily_unavailable/);
+});
+
+test('a future live copy warns until the clock catches up',async t=>{
+ const {requests,box,session,venueId,body,signature,store,upload,advance}=await liveFixture(machineTarget(),true);
+ let now=Date.now();
+ t.mock.method(Date,'now',()=>now);
+ upload(new Date(now).toISOString());
+ const writtenAt=new Date(now+120_000).toISOString();
+ const inspect=async()=>(await requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId})).snapshotCheck;
+ store(Buffer.from(JSON.stringify({body:{...body,writtenAt},signature})));
+ assert.deepEqual(await inspect(),{venueId,status:'checked'});
+ advance(writtenAt,false);
+ assert.deepEqual(await inspect(),{venueId,status:'checked'});
+ advance(writtenAt);
+ assert.deepEqual(await inspect(),{venueId,status:'checked',liveUnavailable:true});
+ now+=60_000;
+ assert.deepEqual(await inspect(),{venueId,status:'live'});
+ advance(new Date(now+120_000).toISOString());
+ await requests.approve(box.id,box.code,session.token,session.csrfToken,{source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ const {rows:[row]}=await db.pool.query('SELECT extract(epoch from expires_at-created_at)::int AS seconds FROM backup_recoveries WHERE id=$1',[box.id]);
+ assert.equal(row.seconds,3600);
 });
 
 test('a scheduled fallback survives a storage outage and the owner can approve the missing live copy again',async()=>{

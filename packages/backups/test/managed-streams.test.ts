@@ -299,6 +299,14 @@ test("observation accepts only the registered venue, node and signer and never m
     pointer(item.venueId, desired.sourceNodeId, correct.privateKey, "2026-09-25T17:00:00.000Z"),
   );
   assert.deepEqual(await streams.observe(item.installationId, configured.configurationRevision), observed);
+  const future = new Date(Date.now() + 120_000).toISOString();
+  storePointer(configured, pointer(item.venueId, desired.sourceNodeId, correct.privateKey, future));
+  await assert.rejects(
+    streams.observe(item.installationId, configured.configurationRevision),
+    /backup.invalid_stream_pointer/,
+  );
+  assert.equal((await streams.recovery(item.venueId, configured.configurationRevision))?.recoverableAt, observed.recoverableAt);
+
   const crossed = pointer(randomUUID(), desired.sourceNodeId, correct.privateKey);
   storePointer(configured, crossed);
   await assert.rejects(

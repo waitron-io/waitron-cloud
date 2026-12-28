@@ -376,7 +376,7 @@ export class BackupRecovery {
           ],
         )
       ).rows[0];
-      if(wantsLive && (!this.#customerSnapshotsOnly || live || seen?.failed)){
+      if(wantsLive && !seen?.future && (!this.#customerSnapshotsOnly || live || seen?.failed)){
         row.live_digest=live?.source.sourceDigest;
         row.expires_at=await attachLive(row.live_digest);
       }
@@ -530,14 +530,13 @@ export class BackupRecovery {
       if(first.source_kind==='snapshot'||first.live_digest)await lockVerificationPolicy(client);
       // Approval outlives observation freshness; the comparison below still binds delivery to the exact frozen generation.
       const l = await lockVenue(client, first.venue_id,this.#customerSnapshotsOnly),row = await operation(client,id),continuous=row.source_kind==='continuous',p=continuous||row.point_id===null?undefined:await pointMetadata(client,row.point_id);
+      if(row.status==='closed'||!(await operationCurrent(client,id)))backupFail('unavailable');
       const live=continuous&&row.live_digest?await this.#live(client,row.venue_id,seen):undefined;
       if(continuous&&row.live_digest&&live?.source.sourceDigest!==row.live_digest)backupFail('unavailable');
       const stream=live?{...live.row,generation:live.point.generation,recoverable_at:new Date(live.source.recoverableAt)}
         :continuous?await currentStream(client,row.venue_id,true,false):undefined;
       const version=live?{version:2 as const}:{};
       if (
-        row.status === "closed" ||
-        !(await operationCurrent(client,id)) ||
         (!continuous&&row.point_id!==null&&(!p||p.kind!=="snapshot"||p.deleting||p.deletedAt))||
         (continuous&&(stream!.configuration_revision!==row.stream_configuration_revision||stream!.generation!==row.stream_generation||stream!.recoverable_at!.getTime()!==row.stream_recoverable_at.getTime()||stream!.source_node_id!==row.stream_source_node_id))
       )
