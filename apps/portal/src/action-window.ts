@@ -1,6 +1,7 @@
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-dialog';
 import '@waitron-io/ui-core/components/wt-form-actions';
+import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing,type LitElement,type TemplateResult} from 'lit';
 import {focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -33,14 +34,61 @@ export interface ActionRequest {
  valid?:()=>boolean;
  /** The window was closed without success. Not called when the page or account changes while `run` is going: that may be its success. */
  closed?:()=>void;
+ /** `ask: false` only: the action failed with no window open. The page shows the error and moves the keyboard to it. */
+ failed?:(error:keyof Copy)=>void;
  /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
  opener?:HTMLElement|null;
  /** Where the keyboard goes after success. By default, back to the opener. */
  after?:()=>HTMLElement|null;
 }
-export interface OpenAction extends ProofPrompt {request:ActionRequest;opener:HTMLElement|null}
+export interface OpenAction extends ProofPrompt {
+ request:ActionRequest;opener:HTMLElement|null;
+ /** Under way with no window drawn. */
+ hidden?:boolean;
+ /** The server has asked for the identity check once already. */
+ refused?:boolean;
+}
 
-const cancelButton='.action-window wt-button[slot=cancel]',confirmButton='.action-window wt-button:not([slot])';
+const cancelButton='.action-window wt-button[slot=cancel]',confirmButton='.action-window [data-confirm]';
+const emailButton='.action-window [data-email]',codeField='.action-window wt-input[name=actionProofCode]';
+
+/** An emailed code once one was sent. Otherwise an app or recovery code: at once for an account without a passkey, or once the passkey has failed. */
+export function takesCode({actionProof:{status,challengeToken}}:PortalApp,asked:ProofPrompt):boolean{
+ return !!status&&!status.freshUntil&&(!!challengeToken||status.methods.some(m=>m==='app'||m==='recovery')&&(!!asked.passkeyFailed||!status.methods.includes('passkey')));
+}
+
+/** One try at the identity check. What it came to, if not proved, is left in `asked`. */
+export async function proveInWindow(app:PortalApp,asked:ProofPrompt):Promise<boolean>{
+ const p=app.actionProof;
+ if(p.waiting)asked.error='limited';
+ else if(!p.status)asked.error=p.error==='pairSession'?p.error:'requestFailed';
+ else if(takesCode(app,asked)&&p.code.trim()){
+  if(await p.verify(p.challengeToken?'email':/^\d{6}$/.test(p.code.replace(/\s/g,''))?'app':'recovery'))return true;
+  if(p.refused||p.error==='factorCodeInvalid')asked.codeError='connectCodeWrong';
+  else asked.error=p.error==='limited'||p.error==='pairSession'?p.error:'requestFailed';
+ }else if(p.status.methods.includes('passkey')){
+  if(await app.proveWithPasskey())return true;
+  asked.passkeyFailed=true;asked.error=p.error;asked.notice=p.notice;
+ }else if(takesCode(app,asked))asked.codeError='factorCodeRequired';
+ return false;
+}
+
+/** The server lists the emailed code only for an account with no passkey or app, so there a recent check is not enough either. */
+function lacksMethod({actionProof:{status}}:PortalApp,{request,error}:OpenAction){
+ return error==='pairEnrollment'||request.proof==='enrolled'&&!!status?.methods.every(m=>m==='email');
+}
+function emailOnly({actionProof:{status}}:PortalApp,{request}:OpenAction){
+ return request.proof==='any'&&!!status&&!status.freshUntil&&status.methods.includes('email');
+}
+function confirmOff(app:PortalApp,asked:OpenAction){
+ return !!asked.codeMissing||lacksMethod(app,asked)||emailOnly(app,asked)&&!app.actionProof.challengeToken;
+}
+/** The control that takes the next step. */
+function nextControl(app:PortalApp,asked:OpenAction){
+ if(lacksMethod(app,asked))return cancelButton;
+ if(asked.request.proof!==false&&takesCode(app,asked))return codeField;
+ return confirmOff(app,asked)?emailButton:confirmButton;
+}
 
 /** To `place`, or to the page's title when that has gone or cannot take the keyboard. */
 async function returnKeyboard(app:PortalApp,place:HTMLElement|null){
@@ -52,64 +100,135 @@ async function returnKeyboard(app:PortalApp,place:HTMLElement|null){
 }
 
 export async function openAction(app:PortalApp,request:ActionRequest):Promise<void>{
- if(request.proof!==false)throw new Error('The action window cannot check who you are yet');
  if(app.action)return;
  const focused=document.activeElement;
- app.action={request,opener:request.opener??(focused instanceof HTMLElement&&focused!==document.body?focused:null)};
- app.draw();
+ const asked:OpenAction=app.action={request,hidden:!request.ask,opener:request.opener??(focused instanceof HTMLElement&&focused!==document.body?focused:null)};
+ if(request.proof!==false){
+  // A check made for this action must not also finish one that the page was asking for.
+  app.stopProvingFirstMethod();
+  app.actionProof.fence();
+ }
+ await (request.ask?showWindow(app,asked):submitAction(app));
+}
+
+async function showWindow(app:PortalApp,asked:OpenAction){
+ const {request}=asked,p=app.actionProof;
+ asked.hidden=asked.sending=false;app.draw();
+ const reading=request.proof!==false&&!p.status?p.load():undefined;
+ const place=()=>{const next=nextControl(app,asked);return request.danger&&next===confirmButton?cancelButton:next;};
  // The dialog moves the keyboard itself as it opens.
  await app.root.querySelector<LitElement>('.action-window')?.updateComplete;
- await focusControl(app.root,request.danger?cancelButton:confirmButton);
+ const first=place();
+ await focusControl(app.root,first);
+ await reading;
+ if(app.action!==asked||asked.sending)return;
+ const next=place(),active=document.activeElement;
+ if(next!==first&&(active===document.body||active===app.root.querySelector(first)))await focusControl(app.root,next);
 }
 
 /** Forgets the window without drawing, for a page that is about to be drawn anyway. */
 export function dropAction(app:PortalApp):void{
  const asked=app.action;
  app.action=undefined;
- if(!asked?.sending)asked?.request.closed?.();
+ if(asked&&asked.request.proof!==false)app.actionProof.fence();
+ if(!asked?.sending&&!asked?.hidden)asked?.request.closed?.();
+}
+
+/** Takes the window away, and lets a check that the page shows itself start again. */
+function removeAction(app:PortalApp){
+ const checked=app.action?.request.proof!==false;
+ dropAction(app);
+ app.draw();
+ if(checked&&app.root.querySelector('.action-proof'))void app.actionProof.load();
 }
 
 export function closeAction(app:PortalApp):void{
  const asked=app.action;
  if(!asked)return;
- dropAction(app);
- app.draw();
+ removeAction(app);
  void returnKeyboard(app,asked.opener);
 }
 
-export async function submitAction(app:PortalApp):Promise<void>{
- const asked=app.action;
- if(!asked||asked.sending)return;
- const {request}=asked;
- if(request.valid?.()===false){closeAction(app);return;}
- asked.sending=true;asked.error=undefined;app.draw();
- let result:ActionResult;
- try{result=await request.run();}catch{result={error:'requestFailed'};}
- // Whatever changes the page or the account has taken this window away.
+async function emailCode(app:PortalApp){
+ const asked=app.action,p=app.actionProof;
+ if(!asked||asked.sending||p.pending)return;
+ asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
+ await p.email(app.locale);
  if(app.action!==asked)return;
- if(result==='done'||result==='closed'){
-  app.action=undefined;app.draw();
-  await returnKeyboard(app,(result==='done'&&request.after?.())||asked.opener);
+ if(!p.challengeToken)asked.error=p.waiting?'limited':p.error;
+ app.draw();
+ await focusControl(app.root,nextControl(app,asked));
+}
+
+export async function submitAction(app:PortalApp):Promise<void>{
+ const asked=app.action,p=app.actionProof;
+ if(!asked||asked.sending||confirmOff(app,asked))return;
+ const {request}=asked,checks=request.proof!==false;
+ if(request.valid?.()===false){closeAction(app);return;}
+ if(checks&&!asked.hidden)app.readFields();
+ asked.sending=true;asked.error=asked.notice=asked.codeError=undefined;app.draw();
+ if(checks&&(p.pending||!p.status))await p.ensure();
+ // Whatever changes the page or the account has taken this window away.
+ while(app.action===asked&&!lacksMethod(app,asked)){
+  if(checks&&!p.status?.freshUntil){
+   if(asked.hidden&&p.status)break;
+   if(!await proveInWindow(app,asked))break;
+   if(app.action!==asked)return;
+  }
+  if(request.valid?.()===false){asked.sending=false;closeAction(app);return;}
+  if(!request.ask&&!asked.hidden){asked.hidden=true;app.draw();asked.opener?.focus();}
+  let result:ActionResult;
+  try{result=await request.run();}catch{result={error:'requestFailed'};}
+  if(app.action!==asked)return;
+  if(result==='done'||result==='closed'){
+   removeAction(app);
+   const after=result==='done'?request.after?.():null;
+   // Without a window the keyboard may have moved on meanwhile.
+   if(after||!asked.hidden||document.activeElement===document.body)await returnKeyboard(app,after||asked.opener);
+   return;
+  }
+  if(result!=='proof'||!checks){asked.refused=false;asked.error=result==='proof'?'requestFailed':result.error;break;}
+  // The ten minutes ran out since the check was read. A second refusal is no longer that.
+  asked.refused=!asked.refused;
+  if(!asked.refused){asked.error='actionProofUnavailable';break;}
+  await p.load();
+  if(p.status&&!p.status.freshUntil&&!p.status.methods.includes('passkey'))break;
+ }
+ if(app.action!==asked)return;
+ if(asked.hidden){
+  if(!asked.error)return showWindow(app,asked);
+  removeAction(app);
+  request.failed?.(asked.error);
+  app.draw();
   return;
  }
- asked.sending=false;asked.error=result==='proof'?'requestFailed':result.error;app.draw();
- await focusControl(app.root,confirmButton);
+ asked.sending=false;app.draw();
+ await focusControl(app.root,nextControl(app,asked));
+ // Not before: a button that goes off as sending ends would take the keyboard with it.
+ if(app.action===asked&&asked.codeError==='factorCodeRequired'){asked.codeMissing=true;app.draw();}
 }
 
 export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const asked=app.action;
- if(!asked)return nothing;
- const {request}=asked,sending=!!asked.sending;
+ if(!asked||asked.hidden)return nothing;
+ const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
  // While sending, the action itself may have taken away what it names.
  if(!sending&&request.valid?.()===false){
   queueMicrotask(()=>{if(app.action===asked)closeAction(app);});
   return nothing;
  }
+ const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
  return html`<wt-dialog class="action-window" open .heading=${request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
   ${request.body?.()}
-  <wt-form-actions slot="footer" .error=${asked.error?app.copy[asked.error]:''}>
-   <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${app.copy.billingBackupCancel}</wt-button>
-   <wt-button variant=${request.danger?'danger':'primary'} .disabled=${sending} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>
+  ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
+  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${p.challengeToken?c.emailCode:c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
+   .autocomplete=${'one-time-code'} .disabled=${sending}
+   @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
+   @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
+  ${emailOnly(app,asked)&&(!p.challengeToken||p.refused)?html`<wt-button data-email .disabled=${sending||p.pending} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`:nothing}
+  <wt-form-actions slot="footer" .error=${error}>
+   <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
+   <wt-button data-confirm variant=${request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>
   </wt-form-actions>
  </wt-dialog>`;
 }
