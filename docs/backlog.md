@@ -390,9 +390,13 @@ implementation or production evidence.
   passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
   Cloud accepts a switch signed by the practice and Live installations in the local pairing tests
   (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
+  When several businesses match, the tests check that Cloud keeps a matching
+  practice business or uses the lowest matching ID in the organisation.
   Keep it off pending the Waitron client and the paired run.
   A practice venue with a billing plan row or service authority cannot switch
-  businesses at Go live (`billing_business_change`).
+  businesses at Go live (`billing_business_change`). Before enabling connected
+  Go live, resolve the case where a live venue shares that business and the
+  billing page refuses to change its tax number.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   a real snapshot upload and restore across go-live, the menu switch and a public guest check, and

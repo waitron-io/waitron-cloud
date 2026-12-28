@@ -641,8 +641,9 @@ Ed25519 key. Encode both signatures as unpadded base64url. Cloud checks both IDs
 against that installation’s venue. A mismatch returns `400 binding_conflict`.
 Cloud matches the country and tax number only within that organisation, ignoring
 spaces, hyphens and letter case in the number. Malformed Unicode or control characters in the
-business name or tax number return `401 invalid_proof`. Multiple matches return
-`409 business_match_ambiguous`. If switching businesses would move a venue with a
+business name or tax number return `401 invalid_proof`. If several businesses match, Cloud keeps
+the practice business when it matches. Otherwise it takes the match with the lowest ID.
+If switching businesses would move a venue with a
 billing plan row or service authority, Cloud returns `400 billing_business_change`.
 These checks run at `start`, before practice stops. Email allowances and traffic
 history remain with the practice business. At completion Cloud checks again
@@ -672,9 +673,12 @@ registration while its successor remains current.
 
 If a connected `complete` returns `403 permission_denied` because there is no
 active owner, retry once the organisation has an active owner again.
-For `billing_business_change` or `business_match_ambiguous`, keep the attempt
-and report the conflict. Retrying while the billing link or duplicate match
-remains will give the same refusal.
+For `billing_business_change`, keep the attempt and report the billing conflict.
+While Cloud still lists the venue as a practice venue, an owner with access to
+the test billing page can correct the number if that business has only test venues.
+If a live venue shares the business, the billing page refuses that change.
+Once the numbers match, retry `start` or `complete` with the same attempt ID
+and a fresh signature.
 
 When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
