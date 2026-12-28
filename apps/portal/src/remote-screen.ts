@@ -1,4 +1,5 @@
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
+import {focusControl} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -42,11 +43,10 @@ function addressChoice(app:PortalApp,disabled:boolean){
     ${choice.contactEmail?html`<dt>${c.menuBlockChallenge}</dt><dd>${before}<a href=${'mailto:'+encodeURIComponent(choice.contactEmail).replace('%40','@')}>${choice.contactEmail}</a>${after}</dd>`:nothing}
    </dl>`:name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`;
  }
+ const focusName=()=>focusControl(app.root,'wt-input[name=addressLabel]');
  const cancel=async()=>{
   r.editAddress(r.addressLabel);
-  const field=app.root.querySelector<LitElement>('wt-input[name=addressLabel]');
-  await field?.updateComplete;
-  field?.focus();
+  await focusName();
  };
  const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.billingBackupCancel}</wt-button>`;
  const [before,after]=c.addressQuestion.split('{a}');
@@ -78,6 +78,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async()=>{
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
     else if(r.view?.venueName?.hostname)app.focusPublicAddress();
+    else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions>`;
 }

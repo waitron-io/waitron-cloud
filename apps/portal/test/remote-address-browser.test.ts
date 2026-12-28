@@ -8,7 +8,7 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['slow mail','passkey','co-owner','cursor','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -21,7 +21,7 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const check=['slow mail','change action','co-owner','cursor'].includes(entry)||details||save||entry==='check and cancel';
+    const check=['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=entry!=='passkey'&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
@@ -117,6 +117,13 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry==='invalid name'||entry==='taken name'){
+      await field.fill(entry==='invalid name'?'casa-':'admin');
+      await page.getByRole('button',{name:c.addressCheck}).click();
+      await page.getByText(entry==='invalid name'?c.addressInvalid:c.addressTaken).waitFor();
+      assert.ok(await field.evaluate(el=>el.matches(':focus')));
+      return;
+    }
     if(entry==='cursor'){
       assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
 
@@ -294,6 +301,7 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       await button.click();
       assert.equal(await field.getAttribute('aria-invalid'),'true');
       assert.equal(await page.locator('wt-input[name=addressLabel]').evaluate(el=>(el as HTMLElement & {error:string}).error),'');
+      assert.ok(await field.evaluate(el=>el.matches(':focus')));
       for(const value of ['','-bad','with.dot','ñ','end-']){
         await field.fill(value);
         assert.equal(await button.isDisabled(),true);
