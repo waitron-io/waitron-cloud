@@ -148,7 +148,7 @@ function schemaJob(images) {
 
 export function renderDeployment(infrastructure, release, options = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)
-      || Object.entries(options).some(([name, value]) => name !== 'paidMailCleanup' || typeof value !== 'boolean')) {
+      || Object.entries(options).some(([name, value]) => !['paidMailCleanup', 'liveBackups'].includes(name) || typeof value !== 'boolean')) {
     throw new Error('Invalid Spain deployment options');
   }
   const cells = Object.keys(infrastructure?.cells ?? {});
@@ -175,7 +175,8 @@ export function renderDeployment(infrastructure, release, options = {}) {
   const country = countryWorkloads(images, gateway, options.paidMailCleanup === true);
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
-  bindCountryRuntime(infrastructure.database, country, schema, `${gatewayHost}:51820`);
+  bindCountryRuntime(infrastructure.database, country, schema, `${gatewayHost}:51820`,
+    options.liveBackups === true ? infrastructure.workload_roles.api : undefined);
   countryIngress(country, gateway, remote.find(item => item.kind === 'Service'), images['remote-gateway']);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');

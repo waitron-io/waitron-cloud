@@ -15,7 +15,7 @@ export function verificationOutput(r:BackupVerificationRequest,status:BackupVeri
  receipt:{childId:'3'.repeat(64),imageId:r.verifierImage.slice(r.verifierImage.lastIndexOf('@')+1),requestDigest:backupVerificationRequestDigest(r),controllerScope:r.attempt.controllerScope,childToken:r.attempt.childToken,terminated:true,cleanupConfirmed:true}};
 }
 
-export async function verifyPointFixture(pool:Pool,catalogue:import('../../src/catalogue.ts').BackupCatalogue,pointId:string,verify:import('../../src/container-verifier.ts').DataRestoreVerifier=async(_s,_k,r)=>verificationOutput(r),signal?:AbortSignal){
+export async function verifyPointFixture(pool:Pool,catalogue:import('../../src/catalogue.ts').BackupCatalogue,pointId:string,verify:import('../../src/container-verifier.ts').DataRestoreVerifier=async(_s,_k,r)=>verificationOutput(r),signal?:AbortSignal,customerSnapshotsOnly=false){
  const {randomUUID}=await import('node:crypto');
  const p=(await pool.query('SELECT venue_id FROM backup_points WHERE id=$1',[pointId])).rows[0];
  if(!(await pool.query('SELECT target FROM backup_verification_policy WHERE id=1')).rows[0]?.target)await configureVerification(pool);
@@ -23,7 +23,7 @@ export async function verifyPointFixture(pool:Pool,catalogue:import('../../src/c
  const job=(await pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id,status,claim_id,lease_until,attempts,runs)
  VALUES('verify',$1,$2,'running',$3,clock_timestamp()+interval '120 seconds',1,1)
  ON CONFLICT(kind,target_id) DO UPDATE SET status='running',claim_id=$3,lease_until=clock_timestamp()+interval '120 seconds',attempts=1,runs=backup_jobs.runs+1 RETURNING id`,[p.venue_id,pointId,claimId])).rows[0];
- return catalogue.verifyClaim({id:job.id,venueId:p.venue_id,pointId,claimId,number:1,controllerScope:'verification-fixture'},verify,signal);
+ return catalogue.verifyClaim({id:job.id,venueId:p.venue_id,pointId,claimId,number:1,controllerScope:'verification-fixture',customerSnapshotsOnly},verify,signal);
 }
 
 // Explicit opt-in for synthetic recovery fixtures only; deployed policy remains release-disabled.

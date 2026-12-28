@@ -32,18 +32,19 @@ export function machineTarget(target:BackupVerificationTarget=fixtureTarget){
    return version===2?{...proof,version:2,target:this.target}:proof;
   }};
 }
-export async function recoveryFixture(db:Awaited<ReturnType<typeof database>>,qualified=true){
+export async function recoveryFixture(db:Awaited<ReturnType<typeof database>>,qualified=true,customer=false){
  const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>(),store={async read(k:string){return objects.get(k)!;},async put(k:string,b:Buffer){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k:string){objects.delete(k);}};
- const catalogue=new BackupCatalogue(db.pool,vault,()=>store),email=randomUUID()+'@example.test',password='a long enough recovery password',signup=new SignupStore(db.pool,db.outbox);
+ const catalogue=new BackupCatalogue(db.pool,vault,()=>store,'existing',undefined,customer),email=randomUUID()+'@example.test',password='a long enough recovery password',signup=new SignupStore(db.pool,db.outbox);
  await signup.request(email);const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);if(!('token' in mail))throw Error('missing signup token');
  const owner=await signup.complete(mail.token,{password,organisationName:email,legalBusinessName:'Recovery SL',countryCode:'ES'}),session=await transaction(db.pool,c=>login(c,{email,password}));
  await prepareConnectionProof(db.pool,owner.accountId,session.token);
  const reg=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:machineTarget().publicKey,venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
  await reg.start(binding);await reg.approveCloud(binding,owner.accountId);await reg.approveLocal(binding,randomUUID());const installed=await reg.complete(binding);
+ if(customer)await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[installed.venueId]);
  await catalogue.provision(installed.installationId,{endpoint:'https://store.test',bucket:'recovery-'+randomUUID(),region:'local'});
  await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,fixtureImage,qualified));
  const capture=await catalogue.reserveCapture(installed.installationId,randomUUID()),bytes=Buffer.from('encrypted archive');objects.set(capture.incomingKey,bytes);
- const point=await catalogue.publish(installed.installationId,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});await verifyPointFixture(db.pool,catalogue,point.id);
+ const point=await catalogue.publish(installed.installationId,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});await verifyPointFixture(db.pool,catalogue,point.id,undefined,undefined,customer);
  return {owner,session,installed,binding,point,capture,vault,objects,store,catalogue,recovery:new BackupRecovery(db.pool,vault,origin),requests:new RecoveryRequests(db.pool,vault,origin),input:{pointId:point.id,oldServerUnavailable:true,acceptDataLoss:true}};
 }
 export async function anotherCopy(pool:Pool,f:Awaited<ReturnType<typeof recoveryFixture>>,{checked=true,modules={core:1},capturedAt=new Date().toISOString(),bytes}:{checked?:boolean;modules?:Record<string,number>;capturedAt?:string;bytes?:Buffer}={}){

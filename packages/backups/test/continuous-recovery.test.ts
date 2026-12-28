@@ -1,6 +1,5 @@
 import {machineTarget,otherTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
 import {requestPayloadV2} from '../src/recovery-v2.ts';
-
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from "node:assert/strict";
@@ -15,6 +14,10 @@ import {BackupKeyVault} from "../src/keys.ts";
 import {ManagedStreams,type ManagedStreamAuthority} from "../src/managed-streams.ts";
 import {BackupRecovery,recoveryPayload} from "../src/recovery.ts";
 import {RecoveryRequests,requestPayload} from "../src/recovery-request.ts";
+import {BillingStore} from '@waitron-cloud/registration';
+import {event} from '../../registration/test/fixtures/venue-service.ts';
+import {ReplacementStore,replacementPayload} from '../src/replacement.ts';
+
 
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
@@ -44,8 +47,8 @@ test("continuous approval freezes fresh verified evidence and target metadata co
  assert.deepEqual(await recovery.status(session.token,t.id),frozen);await assert.rejects(recovery.target(t.id,"read",t.proof("read",info.source.sourceDigest)),/backup.unavailable/);
 });
 
-async function liveFixture(box=machineTarget()){
- const {installed,vault,session,store:objects}=await recoveryFixture(db);
+async function liveFixture(box=machineTarget(),customer=false){
+ const {installed,vault,session,store:objects,owner}=await recoveryFixture(db,true,customer);
  const {venueId,installationId}=installed;
  const signer=generateKeyPairSync('ed25519'),nodeId=randomUUID();
  const signerPublicKey=signer.publicKey.export({type:'spki',format:'der'}).toString('base64');
@@ -70,14 +73,20 @@ async function liveFixture(box=machineTarget()){
    return bytes;
   }
  };
+ if(customer){
+  const scope={organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+  const billing=new BillingStore(db.pool);
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  await billing.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:0,value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+ }
  const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
- await new ManagedStreams(db.pool,vault,authority).configure(installationId,revision,{sourceNodeId:nodeId,pointerSignerPublicKey:signerPublicKey});
+ await new ManagedStreams(db.pool,vault,authority,'existing',customer).configure(installationId,revision,{sourceNodeId:nodeId,pointerSignerPublicKey:signerPublicKey});
  await db.pool.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
- const requests=new RecoveryRequests(db.pool,vault,origin,undefined,'existing',false,authority);
+ const requests=new RecoveryRequests(db.pool,vault,origin,undefined,'existing',customer,authority);
 
  const payload=requestPayloadV2(origin,box.id,'start',box.publicKey,box.code,box.target.digest,Date.now(),true);
  await requests.machine('start',{...box.envelope('start'),payload:payload.toString('base64url'),signature:box.sign(payload)});
- const recovery=new BackupRecovery(db.pool,vault,origin,undefined,'existing',false,authority);
+ const recovery=new BackupRecovery(db.pool,vault,origin,undefined,'existing',customer,authority);
  return {authority,vault,objects,requests,box,session,recovery,installationId,venueId,body,signature,
   upload(time:string){latest=time;},
   store(value:Buffer){bytes=value;},
@@ -291,4 +300,159 @@ test('a settings change during the storage read invalidates the observation',asy
  };
  await assert.rejects(requests.approve(box.id,box.code,session.token,session.csrfToken,
   {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true}),/temporarily_unavailable/);
+});
+
+test('customer live writer requires production and current billing even on replay and observation',async()=>{
+ const {installed,vault,owner}=await recoveryFixture(db);
+ const {venueId,installationId}=installed;
+ const billing=new BillingStore(db.pool),scope={organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+ await billing.execute(scope,event(),{type:'ensure_business'});
+ let grants=0;
+ const authority:ManagedStreamAuthority={
+  async provision(){grants++;return {writerReference:'writer',readerReference:'reader',writerCredentials:{accessKeyId:'write',secretAccessKey:'secret'}};},
+  async read(){throw Error('unexpected storage read');}
+ };
+ const streams=new ManagedStreams(db.pool,vault,authority,'existing',true);
+ const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
+ const signer=generateKeyPairSync('ed25519');
+ const input={sourceNodeId:randomUUID(),pointerSignerPublicKey:signer.publicKey.export({type:'spki',format:'der'}).toString('base64')};
+ const configure=()=>streams.configure(installationId,revision,input);
+ const production=()=>db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venueId]);
+ await production();
+ await assert.rejects(configure(),/backup.permission_denied/);
+ async function level(value:'connected'|'hosted'|'registered',lapsedOn:string|null=null){
+  const old=await billing.venue(scope,venueId);
+  await billing.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:old.revision,value:{level:value,connectedFrom:null,lapsedOn,scheduledLevel:null,scheduledOn:null}});
+ }
+ const {rows:[dates]}=await db.pool.query("SELECT (current_date-1)::text AS start");
+ await billing.execute(scope,event(),{type:'start_trial',venueId,level:'connected',on:dates.start});
+ await db.pool.query("UPDATE billing_venues SET scheduled_level='registered',scheduled_on=current_date-1 WHERE venue_id=$1",[venueId]);
+ const trial=await configure();
+ assert.equal(trial.venueId,venueId);
+ await db.pool.query("UPDATE billing_trials SET started_on=current_date-31,ends_on=current_date-1 WHERE venue_id=$1",[venueId]);
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await db.pool.query("UPDATE billing_venues SET scheduled_level='connected' WHERE venue_id=$1",[venueId]);
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await level('connected');
+ await assert.rejects(new ManagedStreams(db.pool,vault,authority).configure(installationId,revision,input),/local_integration_only/);
+ await db.pool.query("UPDATE venues SET environment='test' WHERE id=$1",[venueId]);
+ await assert.rejects(configure(),/backup.permission_denied/);
+ assert.equal(grants,1);
+ await production();
+ const schedule=(days:number)=>db.pool.query(`UPDATE billing_venues SET scheduled_level='registered',
+  scheduled_on=(clock_timestamp() AT TIME ZONE 'UTC')::date+$2::int WHERE venue_id=$1`,[venueId,days]);
+ await schedule(1);
+ const configured=await configure();
+ assert.equal(configured.venueId,venueId);
+ await schedule(0);
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await level('hosted');
+ await schedule(1);
+ assert.deepEqual(await configure(),configured);
+ authority.read=async()=>{
+  await level('hosted','2026-01-01');
+  return pointer(venueId,input.sourceNodeId,signer.privateKey,`gen-2-${input.sourceNodeId}-20260925T175500Z`,'2026-09-25T18:00:00.000Z');
+ };
+ await assert.rejects(streams.observe(installationId,configured.configurationRevision),/backup.permission_denied/);
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await level('registered','2026-01-01');
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await assert.rejects(streams.observe(installationId,configured.configurationRevision),/backup.permission_denied/);
+ await level('connected','2026-01-01');
+ await billing.execute(scope,event(),{type:'start_trial',venueId,level:'hosted',on:dates.start});
+ await assert.rejects(configure(),/backup.permission_denied/);
+ await level('connected');
+ await schedule(0);
+ assert.deepEqual(await configure(),configured);
+});
+
+test('customer live code without a matching snapshot checks access through replacement',async()=>{
+ const {box,venueId,installationId,body,vault,requests,recovery,session,objects,authority}=await liveFixture(machineTarget(otherTarget()),true);
+ const level=(value:string)=>db.pool.query('UPDATE billing_venues SET level=$2 WHERE venue_id=$1',[venueId,value]);
+ const inspect=()=>requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId});
+ assert.equal((await inspect()).snapshotCheck?.status,'live');
+ await level('registered');
+ assert.equal((await inspect()).snapshotCheck?.status,'none');
+ await level('connected');
+ const approval=await requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ assert.equal(approval.operation?.liveApproved,true);
+ const {live,points}=await recovery.points(box.id,box.envelope('points'));
+ assert.deepEqual(points,[]);
+ assert(live);
+ const digest=live.sourceDigest;
+ await recovery.select(box.id,box.envelope('select',digest));
+ const read=()=>recovery.target(box.id,'read',box.envelope('read',digest));
+ await level('registered');
+ await assert.rejects(read(),/backup.unavailable/);
+ await assert.rejects(requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'continuous',venueId,oldServerUnavailable:true,acceptDataLoss:true}),/backup.permission_denied/);
+ await level('hosted');
+ assert('stream' in await read());
+ await recovery.target(box.id,'restored',box.envelope('restored',digest));
+ const key=generateKeyPairSync('ed25519');
+ const peerPublicKey=randomBytes(32).toString('base64');
+ const envelope=(action:'prepare'|'status')=>{
+ const bytes=replacementPayload(origin,action,{id:box.id,nodeId:body.nodeId,environment:'production',
+  publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),peerPublicKey},Date.now());
+ return {id:box.id,payload:bytes.toString('base64url'),signature:box.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};
+ };
+ const proof=envelope('prepare');
+ const off=new ReplacementStore(db.pool,vault,origin,'existing',true);
+ await assert.rejects(off.machine('prepare',proof),/backup.permission_denied/);
+ const replacements=new ReplacementStore(db.pool,vault,origin,'existing',true,false,true);
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,
+  config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+  leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
+  captures:{customerSnapshotsOnly:true,vault,objects:()=>objects,managedStreams:authority,async grant(){throw Error('unexpected snapshot');}}});
+ const bindings={incoming:{socket:{remoteAddress:'192.0.2.77'}}};
+ const prepared=await app.request(origin+'/api/replacement/prepare',{method:'POST',
+  headers:{'content-type':'application/json'},body:JSON.stringify(proof)},bindings);
+ assert.equal(prepared.status,200,await prepared.clone().text());
+ assert.equal((await prepared.json()).environment,'production');
+ const complete=()=>replacements.complete(box.id,session.token,session.csrfToken,{oldInstallationId:installationId,oldServerUnavailable:true,confirmReplacement:true});
+ await level('registered');
+ await assert.rejects(complete(),/backup.permission_denied/);
+ assert.equal((await replacements.machine('status',envelope('status'))).state,'awaiting_owner');
+ await level('connected');
+ const completed=await app.request(origin+'/api/account/recovery/replace',{method:'POST',
+  headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},
+  body:JSON.stringify({requestId:box.id,code:box.code,oldInstallationId:installationId,oldServerUnavailable:'true',confirmReplacement:'true'})},bindings);
+ assert.equal(completed.status,200,await completed.clone().text());
+ const result=(await completed.json()).replacement;
+ assert.equal(result.registration.venueId,venueId);
+ await level('registered');
+ assert.deepEqual(await off.machine('status',envelope('status')),result);
+ assert.deepEqual(await complete(),result);
+});
+
+test('customer live request without entitlement keeps the scheduled approval deadline',async()=>{
+ const {box,venueId,requests,session,recovery}=await liveFixture(machineTarget(),true);
+ await db.pool.query("UPDATE billing_venues SET level='registered' WHERE venue_id=$1",[venueId]);
+ const result=await requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ assert.equal(result.operation?.liveApproved,undefined);
+ const {rows:[row]}=await db.pool.query('SELECT created_at,extract(epoch from expires_at-created_at)::int AS seconds FROM backup_recoveries WHERE id=$1',[box.id]);
+ assert.equal(row.seconds,3600);
+ const {points,live}=await recovery.points(box.id,box.envelope('points'));
+ assert.equal(live,undefined);
+ assert.equal(points.length,1);
+ await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
+ const retry=await requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ assert.equal(retry.operation?.liveApproved,true);
+ assert.equal(Date.parse(retry.operation!.expiresAt)-row.created_at.getTime(),150*60*1000);
+});
+
+test('customer live selection remains visible and closable after a lapse',async()=>{
+ const {box,venueId,requests,recovery,vault,session}=await liveFixture(machineTarget(),true);
+ await requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ const {live}=await recovery.points(box.id,box.envelope('points'));
+ assert(live);
+ await recovery.select(box.id,box.envelope('select',live.sourceDigest));
+ await db.pool.query("UPDATE billing_venues SET level='registered' WHERE venue_id=$1",[venueId]);
+ const replacements=new ReplacementStore(db.pool,vault,origin,'existing',true,false,true);
+ assert.equal(await replacements.inspect(box.id,session.token,session.csrfToken),null);
+ assert.equal((await recovery.close(session.token,session.csrfToken,box.id)).status,'closed');
 });

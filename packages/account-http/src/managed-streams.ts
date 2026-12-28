@@ -21,7 +21,7 @@ function body(action:StreamAction,text:string):{revision:number;input:ManagedStr
 async function revision(pool:Pool,installationId:string){const row=(await pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0];if(!row)throw new InstallationError('unavailable');return Number(row.configuration_revision);}
 export class ManagedStreamMachines{
  readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #streams:ManagedStreams;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,vault:BackupKeyVault,authority:ManagedStreamAuthority,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#streams=new ManagedStreams(pool,vault,authority,planMode);}
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,vault:BackupKeyVault,authority:ManagedStreamAuthority,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',customer=false){this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#streams=new ManagedStreams(pool,vault,authority,planMode,customer);}
  async authenticate(action:StreamAction,envelope:unknown){return new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate(action,envelope);}
  async execute(action:StreamAction,envelope:unknown){
   await this.authenticate(action,envelope);

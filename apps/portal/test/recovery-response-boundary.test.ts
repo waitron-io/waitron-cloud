@@ -253,3 +253,19 @@ test('recovery HTTP accepts the selected continuous source and reconciles a comp
   assert.equal(c.confirmReplacement, false); assert.equal(c.error, undefined);
   assert.deepEqual(calls.map(call => call.action), ['inspect', 'approve', 'inspect', 'replace']);
 });
+
+test('a live copy approved by code lets the owner reconnect the restored production box', async t => {
+  const {c, replies, calls} = harness(t);
+  const operation = {...ready.operation!, pointId: null, source: stream, liveApproved: true};
+  const proposal = {...ready, operation, replacement: {...live, ...notices, pointId: null, source: stream}};
+  const result = {...completed, operation, replacement: {...completed.replacement!, environment: 'production',
+    pointId: null, source: stream}};
+  replies.inspect = {body: proposal};
+  await c.inspect();
+  assert.deepEqual(c.view, proposal);
+  c.confirmReplacement = true;
+  replies.replace = {body: result};
+  await c.replace();
+  assert.deepEqual(c.view, result);
+  assert.deepEqual(calls.map(call => call.action), ['inspect', 'replace']);
+});

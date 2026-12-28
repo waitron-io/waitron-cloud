@@ -37,7 +37,7 @@ function validReplacement(value:unknown,requestId:string,op:NonNullable<Recovery
  const v=value as Record<string,unknown>;
  if(!exact(v,keys)&&!(v.environment==='production'&&v.state==='awaiting_owner'&&
   exact(v,[...keys,'recentContact','hasReplacementChart'])&&typeof v.recentContact==='boolean'&&typeof v.hasReplacementChart==='boolean'))return false;
- if(v.environment!=='test'&&!(v.environment==='production'&&op.source.kind==='snapshot'))return false;
+ if(v.environment!=='test'&&!(v.environment==='production'&&(op.source.kind==='snapshot'||op.liveApproved===true)))return false;
  if(v.requestId!==requestId||v.pointId!==op.pointId||!validSource(v.source)||!sameSource(v.source,op.source)||v.venueId!==op.venueId||!uuid(v.oldInstallationId)||!uuid(v.nodeId)||!validRecoveryDate(v.expiresAt)||typeof v.organisationName!=='string'||!v.organisationName.trim()||typeof v.legalBusinessName!=='string'||!v.legalBusinessName.trim())return false;
  if(!canonicalBase64(v.publicKey,44,true)||!canonicalBase64(v.peerPublicKey,32,false))return false;
  const der=atob((v.publicKey as string).replace(/-/g,'+').replace(/_/g,'/'));

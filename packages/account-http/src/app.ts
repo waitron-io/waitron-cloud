@@ -198,7 +198,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const staffExchange=options.staffCertificates&&options.leaseIssuer
     ?new StaffCertificateExchange(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,options.planMode,staffScope)
     :undefined;
-  const streams=options.captures?.managedStreams&&options.leaseIssuer?new ManagedStreamMachines(pool,options.leaseIssuer,config.portalOrigin,options.captures.vault,options.captures.managedStreams,options.leaseTrust,options.planMode):undefined;
+  const streams=options.captures?.managedStreams&&options.leaseIssuer?new ManagedStreamMachines(pool,options.leaseIssuer,config.portalOrigin,options.captures.vault,options.captures.managedStreams,options.leaseTrust,options.planMode,options.captures.customerSnapshotsOnly):undefined;
   const paidRelay=!config.production&&options.planMode==='test-venue-levels'&&!!allowances&&options.relay?.testInbox===true;
   const relay=options.relay&&options.leaseIssuer?new RelayMessages(pool,options.leaseIssuer,config.portalOrigin,options.relay,options.leaseTrust,options.planMode,allowances,paidRelay):undefined;
   const billingDisplay=createBillingDisplayMachine({pool,issuer:options.leaseIssuer,origin:config.portalOrigin,display:options.billingDisplay,trusted:options.leaseTrust});

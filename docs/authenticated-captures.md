@@ -32,7 +32,17 @@ The server also accepts `streamRole` alongside `restoreRole`, with the full name
 `arn:aws:iam::<account>:role/waitron-es-<cell>-stream`. Leave it out until the
 box can renew its permissions and the paid restart check passes.
 
-For any other storage, set it to a JSON
+The [Spain rehearsal template](../deploy/kubernetes/country-runtime.mjs)
+sets the account service to production mode when you select `liveBackups`.
+It configures both scheduled and live storage. Supply `password-corpus` in
+`spain-rehearsal` and `backup-master-key`, `recovery-active-key-id` and
+`recovery-keys` in the `spain-account` secret. The password list shares the
+[1 MiB ConfigMap limit](https://kubernetes.io/docs/concepts/configuration/configmap/)
+with the other settings in `spain-rehearsal`. Leave the option off until
+you have a backup worker to check scheduled copies and
+[Billing applies service changes](backlog/billing.md).
+
+For any other storage, set `CLOUD_BACKUP_AUTHORITY` to a JSON
 object with `issuer`, `audience`, `keyId`, `privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`,
 `stream` and `restore` role names. The server refuses to start with the wrong form or with both.
 

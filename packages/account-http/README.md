@@ -949,8 +949,9 @@ deployment threat assessment.
 
 See the [wire contract](../../docs/superpowers/specs/2026-09-24-customer-recovery-design.md)
 and [local walkthrough](../../docs/local-backups.md#recover-a-restaurant-from-cloud).
-These endpoints refuse a production venue unless customer snapshot settings are on. Those
-settings accept snapshots only, and so does every version-2 request. Recovery reports do
+These endpoints refuse a production venue unless customer snapshot settings are on. For
+[live recovery](../../docs/waitron-integration-contract.md#requesting-a-live-copy-in-local-recovery-a2330),
+the venue also needs live access and the replacement must request it in version 2. Recovery reports do
 not enrol a replacement, change routing or establish permission to trade.
 
 ## Optional authenticator app

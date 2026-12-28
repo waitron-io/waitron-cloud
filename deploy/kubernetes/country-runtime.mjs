@@ -41,7 +41,7 @@ function mailpit(namespace) {
   ];
 }
 
-export function bindCountryRuntime(database, country, schema, gatewayEndpoint) {
+export function bindCountryRuntime(database, country, schema, gatewayEndpoint, backupApiRole) {
   const {endpoint, name, port} = database ?? {};
   // The PostgreSQL client sets the TLS server name only for a hostname.
   if (typeof endpoint !== 'string' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(endpoint)
@@ -76,6 +76,22 @@ export function bindCountryRuntime(database, country, schema, gatewayEndpoint) {
     container.command.splice(1, 0, 'deploy/local-stack/schema-consumer.mjs');
     if (['account', 'email', 'monitor'].includes(name)) container.env.push(...emailKeys);
     if (name === 'account') {
+      if (backupApiRole) {
+        pod.volumes.push({name: 'password-screening', configMap: {name: 'spain-rehearsal',
+          items: [{key: 'password-corpus', path: 'password-corpus'}]}});
+        container.volumeMounts.push(mount('password-screening', '/run/password-screening'));
+        container.env.push(setting('NODE_ENV', 'production'),
+          setting('CLOUD_COMPROMISED_PASSWORD_CORPUS', '/run/password-screening/password-corpus'),
+          setting('CLOUD_BACKUP_ENDPOINT', 'https://s3.eu-south-2.amazonaws.com'),
+          setting('CLOUD_BACKUP_REGION', 'eu-south-2'),
+          setting('CLOUD_BACKUP_AUTHORITY', JSON.stringify({
+            restoreRole: backupApiRole.replace(/-api$/, '-restore'),
+            streamRole: backupApiRole.replace(/-api$/, '-stream'),
+          })),
+          secret('CLOUD_BACKUP_MASTER_KEY', 'backup-master-key', 'spain-account'),
+          secret('CLOUD_RECOVERY_ACTIVE_KEY_ID', 'recovery-active-key-id', 'spain-account'),
+          secret('CLOUD_RECOVERY_KEYS', 'recovery-keys', 'spain-account'));
+      }
       container.env.push(portalOrigin, setting('CLOUD_COUNTRY_CODE', 'ES'),
         secret('CLOUD_HTTP_RATE_KEY', 'rate-key', 'spain-account'),
         secret('CLOUD_INSTALLATION_ISSUER_KEY', 'installation-issuer', 'spain-account'),

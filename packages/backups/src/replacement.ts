@@ -1,3 +1,4 @@
+import {customerLiveAllowed} from './managed-streams.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 import {lockVerificationPolicy} from './verification-admission.ts';
 import {snapshotBinding} from './recovery.ts';
@@ -28,12 +29,15 @@ function claims(origin:string,action:'prepare'|'status'|'reissue',envelope:Repla
 async function permission(client:PoolClient,account:string,venue:string,sessionAuthority=false){
  if(!(await client.query(`SELECT m.account_id FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id JOIN cloud_accounts a ON a.id=m.account_id WHERE m.account_id=$1 AND v.id=$2 AND m.is_owner AND a.disabled_at IS NULL AND ${sessionAuthority?organisationScopeSql('m.account_id','m.organisation_id'):'true'} FOR SHARE OF a,m`,[account,venue])).rowCount)backupFail('permission_denied');
 }
-async function recovery(client:PoolClient,id:string,customerSnapshotsOnly=false){
+async function recovery(client:PoolClient,id:string,customerSnapshotsOnly:boolean){
  const r=(await client.query(`SELECT r.*,COALESCE(p.source_node_id,r.stream_source_node_id) AS source_node_id,r.source_kind AS kind,p.verification,p.deleting,p.deleted_at,v.environment,${snapshotVenueSql('$2')} AS snapshot_allowed,v.organisation_id,v.legal_business_id,o.name AS organisation_name,b.name AS business_name
  FROM backup_recoveries r LEFT JOIN backup_points p ON p.id=r.point_id JOIN venues v ON v.id=r.venue_id JOIN organisations o ON o.id=v.organisation_id JOIN legal_businesses b ON b.id=v.legal_business_id WHERE r.id=$1`,[id,customerSnapshotsOnly])).rows[0];
  if(!r)backupFail('unavailable');
  if(!customerSnapshotsOnly&&r.environment!=='test')backupFail('local_integration_only');
- if(customerSnapshotsOnly&&(!r.snapshot_allowed||r.kind!=='snapshot'))backupFail('permission_denied');
+ if(customerSnapshotsOnly){
+  if(!r.snapshot_allowed)backupFail('permission_denied');
+  if(r.kind!=='snapshot'&&(!r.live_digest||r.environment!=='production'))backupFail('permission_denied');
+ }
  return r;
 }
 async function current(client:PoolClient,id:string,customerSnapshotsOnly:boolean){
@@ -46,13 +50,13 @@ async function current(client:PoolClient,id:string,customerSnapshotsOnly:boolean
 function bound(row:Record<string,any>,c:ReplacementClaims){if(row.public_key!==c.publicKey||row.peer_public_key!==c.peerPublicKey||row.node_id!==c.nodeId)backupFail('conflict');}
 function view(r:Record<string,any>,p:Record<string,any>){return p.result??{requestId:r.id,pointId:r.point_id,source:r.source_kind==='continuous'?{kind:'continuous',recoverableAt:r.stream_recoverable_at.toISOString(),sourceNodeId:r.stream_source_node_id}:{kind:'snapshot',pointId:r.point_id},venueId:r.venue_id,oldInstallationId:p.old_installation_id,nodeId:p.node_id,environment:r.environment,publicKey:p.public_key,peerPublicKey:p.peer_public_key,state:'awaiting_owner',expiresAt:r.expires_at.toISOString(),organisationName:r.organisation_name,legalBusinessName:r.business_name,registration:null};}
 export class ReplacementStore {
- readonly planMode:PlanMode;readonly pool:Pool;readonly vault:BackupKeyVault;readonly origin:string;readonly #customerSnapshotsOnly:boolean;readonly #customerGuestMenu:boolean;
- constructor(pool:Pool,vault:BackupKeyVault,origin:string,planMode:PlanMode='existing',customerSnapshotsOnly=false,customerGuestMenu=false){this.planMode=planMode;this.#customerGuestMenu=customerGuestMenu;this.#customerSnapshotsOnly=customerSnapshotsOnly;this.pool=pool;this.vault=vault;this.origin=origin;}
+ readonly planMode:PlanMode;readonly pool:Pool;readonly vault:BackupKeyVault;readonly origin:string;readonly #customerSnapshotsOnly:boolean;readonly #customerGuestMenu:boolean;readonly #customerLive:boolean;
+ constructor(pool:Pool,vault:BackupKeyVault,origin:string,planMode:PlanMode='existing',customerSnapshotsOnly=false,customerGuestMenu=false,customerLive=false){this.#customerLive=customerLive;this.planMode=planMode;this.#customerGuestMenu=customerGuestMenu;this.#customerSnapshotsOnly=customerSnapshotsOnly;this.pool=pool;this.vault=vault;this.origin=origin;}
  async authenticate(action:'prepare'|'status'|'reissue',envelope:ReplacementEnvelope){
   const c=claims(this.origin,action,envelope),r=(await this.pool.query('SELECT target_public_key FROM backup_recoveries WHERE id=$1',[c.id])).rows[0];
   if(!r||!verify(null,decode(envelope.payload,action==='status'?4096:60000),publicKey(r.target_public_key),decode(envelope.signature,86)))backupFail('invalid_proof');return c;
  }
- async #locked(client:PoolClient,id:string,token?:string,csrf?:string){
+ async #locked(client:PoolClient,id:string,action:'prepare'|'status'|'reissue'|'complete',token?:string,csrf?:string){
   // Recovery request locks precede owner/session and resource locks, as in recovery approval.
   await client.query('SELECT id FROM backup_recovery_requests WHERE id=$1 FOR UPDATE',[id]);
   const r=await recovery(client,id,this.#customerSnapshotsOnly);
@@ -66,6 +70,9 @@ export class ReplacementStore {
   if(!old)backupFail('unavailable');
   const l=await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly);
   const p=(await client.query('SELECT * FROM installation_replacements WHERE id=$1 FOR UPDATE',[id])).rows[0];
+  // The old box is already revoked when the replacement repeats a completed request.
+  if(this.#customerSnapshotsOnly&&r.kind==='continuous'&&!p?.result&&!(p&&action==='status')&&
+     (!this.#customerLive||!await customerLiveAllowed(client,r.venue_id)))backupFail('permission_denied');
   return {r:{...r,environment:l.environment},old,l,p};
  }
  async #activeInstallation(client:PoolClient,p:Record<string,any>){
@@ -95,7 +102,7 @@ export class ReplacementStore {
     if(c.environment!==environment)backupFail('permission_denied');
     const result=await this.#activeResult(client,prior);claims(this.origin,action,envelope);return result;
    }
-   const {r,old,l,p}=await this.#locked(client,c.id);
+   const {r,old,l,p}=await this.#locked(client,c.id,action);
    if(c.environment!==r.environment)backupFail('permission_denied');
    if(r.source_node_id!==c.nodeId)backupFail('conflict');
    if(p?.result){bound(p,c);const result=await this.#activeResult(client,p);claims(this.origin,action,envelope);return result;}
@@ -136,7 +143,7 @@ export class ReplacementStore {
  async complete(id:string,token:string,csrf:string,input:{oldInstallationId:string;oldServerUnavailable:boolean;confirmReplacement:boolean}){
   if(!uuid(id)||!uuid(input.oldInstallationId))backupFail('invalid_input');if(input.oldServerUnavailable!==true||input.confirmReplacement!==true)backupFail('confirmation_required');
   return transaction(this.pool,async client=>{
-   const {r,old,l,p}=await this.#locked(client,id,token,csrf);
+   const {r,old,l,p}=await this.#locked(client,id,'complete',token,csrf);
    if(!p)backupFail('unavailable');if(p.old_installation_id!==input.oldInstallationId)backupFail('conflict');
    if(p.result){await resolveSession(client,token,{csrfToken:csrf,touch:false});return this.#activeResult(client,p);}
    await current(client,id,this.#customerSnapshotsOnly);if(old.id!==p.old_installation_id||l.installation_id!==old.id)backupFail('conflict');

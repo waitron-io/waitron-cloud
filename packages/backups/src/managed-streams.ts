@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { type PlanMode, transaction } from "@waitron-cloud/registration";
+import { effectiveVenueLevel, levelAllows, readBillingVenue, readVenueHistory, type PlanMode, transaction } from "@waitron-cloud/registration";
 import { backupPlan, backupFail, location, uuid } from "./catalogue.ts";
 import type { BackupKeyVault } from "./keys.ts";
 import { MAX_RESTORE_KEY_MS, type StorageCredentials, type StorageLocation } from "./storage.ts";
@@ -214,10 +214,29 @@ function decodeRow(row: StreamRow): ManagedStreamRecovery {
   };
 }
 
-async function lockedInstallation(client: PoolClient, installationId: string, mode: PlanMode) {
+export async function customerLiveAllowed(client: PoolClient, venueId: string) {
+  // Billing transitions lock the venue before changing either the level or its trials.
+  const venue = (await client.query(
+    "SELECT organisation_id,legal_business_id FROM venues WHERE id=$1 AND environment='production' FOR SHARE", [venueId],
+  )).rows[0];
+  if (!venue) return false;
+  const scope = {organisationId: venue.organisation_id, legalBusinessId: venue.legal_business_id};
+  const context = {client, scope};
+  const billing = await readBillingVenue(context, venueId);
+  if (billing.lapsedOn) return false;
+  const day = (await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
+  const level = billing.scheduledLevel === 'registered' && billing.scheduledOn && billing.scheduledOn <= day
+    ? billing.scheduledLevel : billing.level;
+  if (levelAllows(level, "continuous_backup")) return true;
+  const {trials} = await readVenueHistory(context, venueId);
+  return levelAllows(effectiveVenueLevel(level, trials, day), "continuous_backup");
+}
+
+async function lockedInstallation(client: PoolClient, installationId: string, mode: PlanMode, customer: boolean) {
   if (!uuid(installationId)) backupFail("unavailable");
   const initial=(await client.query('SELECT venue_id FROM installations WHERE id=$1',[installationId])).rows[0];if(!initial)backupFail('unavailable');
   await backupPlan(client,initial.venue_id,mode);
+  if (customer && !await customerLiveAllowed(client, initial.venue_id)) backupFail("permission_denied");
   const row = (
     await client.query(
       `SELECT i.*,v.environment,l.endpoint,l.bucket,l.region,l.active_key_version,l.installation_id AS location_owner
@@ -228,9 +247,9 @@ async function lockedInstallation(client: PoolClient, installationId: string, mo
     )
   ).rows[0];
   if (!row) backupFail("unavailable");
-  if (mode === 'test-venue-levels' && row.venue_id !== initial.venue_id) backupFail('permission_denied');
+  if ((customer || mode === 'test-venue-levels') && row.venue_id !== initial.venue_id) backupFail('permission_denied');
   if (row.revoked_at || row.superseded_by) backupFail("revoked");
-  if (row.environment !== "test") backupFail("local_integration_only");
+  if (!customer && row.environment !== "test") backupFail("local_integration_only");
   if (row.id !== installationId) backupFail("conflict");
   const service = (await client.query(
     "SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='continuous_backup'",
@@ -398,10 +417,12 @@ export async function liveRecoveryPoint(client:PoolClient,venueId:string,authori
 
 export class ManagedStreams {
   readonly #planMode: PlanMode;
+  readonly #customer: boolean;
   readonly #pool: Pool;
   readonly #authority: ManagedStreamAuthority;
 
-  constructor(pool: Pool, _vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing') {
+  constructor(pool: Pool, _vault: BackupKeyVault, authority: ManagedStreamAuthority, planMode: PlanMode = 'existing', customer = false) {
+    this.#customer = customer;
     this.#planMode = planMode;
     this.#pool = pool;
     this.#authority = authority;
@@ -416,7 +437,7 @@ export class ManagedStreams {
     if (!Number.isSafeInteger(revision) || revision < 0) backupFail("invalid_stream_configuration");
     validInput(input);
     const initial = await transaction(this.#pool, async (client) => {
-      const install = await lockedInstallation(client, installationId, this.#planMode);
+      const install = await lockedInstallation(client, installationId, this.#planMode, this.#customer);
       await fence?.(client);
       const existing = await streamRow(client, install.venue_id);
       const current = install.configuration_revision === revision;
@@ -443,9 +464,9 @@ export class ManagedStreams {
     if (initial.replacing && (!provision.writerCredentials.sessionToken ||
         provision.writerReference !== initial.existing!.writer_reference)) backupFail("conflict");
     return transaction(this.#pool, async (client) => {
-      const install = await lockedInstallation(client, installationId, this.#planMode);
+      const install = await lockedInstallation(client, installationId, this.#planMode, this.#customer);
       await fence?.(client);
-      if ((initial.replacing || initial.refresh || this.#planMode === 'test-venue-levels') &&
+      if ((initial.replacing || initial.refresh || this.#customer || this.#planMode === 'test-venue-levels') &&
           (install.venue_id !== initial.install.venue_id || install.endpoint !== initial.install.endpoint ||
            install.bucket !== initial.install.bucket || install.region !== initial.install.region)) backupFail('conflict');
       let row = await streamRow(client, install.venue_id, true);
@@ -517,7 +538,7 @@ export class ManagedStreams {
   async observe(installationId: string, revision: number, fence?: ManagedStreamFence): Promise<ManagedStreamRecovery> {
     if (!Number.isSafeInteger(revision) || revision < 0) backupFail("conflict");
     const initial = await transaction(this.#pool, async (client) => {
-      const install = await lockedInstallation(client, installationId, this.#planMode);
+      const install = await lockedInstallation(client, installationId, this.#planMode, this.#customer);
       await fence?.(client);
       const row = await streamRow(client, install.venue_id);
       if (!row || row.installation_id !== installationId || row.configuration_revision !== revision)
@@ -532,7 +553,7 @@ export class ManagedStreams {
     );
     const observed = pointer(bytes, initial);
     return transaction(this.#pool, async (client) => {
-      const install = await lockedInstallation(client, installationId, this.#planMode);
+      const install = await lockedInstallation(client, installationId, this.#planMode, this.#customer);
       await fence?.(client);
       const row = await streamRow(client, install.venue_id, true);
       if (
@@ -542,7 +563,7 @@ export class ManagedStreams {
         install.configuration_revision !== revision
       )
         backupFail("conflict");
-      if (this.#planMode === 'test-venue-levels' &&
+      if ((this.#customer || this.#planMode === 'test-venue-levels') &&
           (row.venue_id !== initial.venue_id || row.endpoint !== initial.endpoint ||
            row.bucket !== initial.bucket || row.region !== initial.region)) backupFail('conflict');
       if (!row.recoverable_at || row.recoverable_at.getTime() < Date.parse(observed.writtenAt)) {

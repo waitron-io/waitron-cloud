@@ -378,3 +378,39 @@ test('the Spain render supplies one separate, release-specific migration Job', (
   const changedAccount = renderSchema({ ...release, images: { ...release.images, api: verifier, portal: verifier } });
   assert.notEqual(changedAccount.metadata.name, job.metadata.name);
 });
+
+test('only the opted-in Spain account service receives the live and scheduled backup roles and recovery keys', () => {
+  for (const options of [{}, { liveBackups: false }, { liveBackups: true }]) {
+    const { files } = renderDeployment(infrastructure, release, options);
+    const { items } = readManifest(files, 'country.yaml');
+    const recipients = [];
+    for (const item of items) {
+      for (const container of item.spec?.template?.spec?.containers ?? []) {
+        const env = Object.fromEntries((container.env ?? []).map(entry => [entry.name, entry]));
+        if (!Object.keys(env).some(name => /^CLOUD_(BACKUP|RECOVERY)_/.test(name))) continue;
+        recipients.push(container.name);
+        assert.equal(env.NODE_ENV.value, 'production');
+        const screening = container.volumeMounts.find(volume => volume.name === 'password-screening');
+        assert.ok(screening?.readOnly);
+        assert.equal(env.CLOUD_COMPROMISED_PASSWORD_CORPUS.value, screening.mountPath + '/password-corpus');
+        assert.deepEqual(item.spec.template.spec.volumes.find(volume => volume.name === screening.name).configMap,
+          { name: 'spain-rehearsal', items: [{ key: 'password-corpus', path: 'password-corpus' }] });
+        assert.equal(env.CLOUD_BACKUP_ENDPOINT.value, 'https://s3.eu-south-2.amazonaws.com');
+        assert.equal(env.CLOUD_BACKUP_REGION.value, 'eu-south-2');
+        assert.deepEqual(JSON.parse(env.CLOUD_BACKUP_AUTHORITY.value), {
+          restoreRole: 'arn:aws:iam::111122223333:role/waitron-es-es-01-restore',
+          streamRole: 'arn:aws:iam::111122223333:role/waitron-es-es-01-stream',
+        });
+        for (const [name, key] of [['BACKUP_MASTER_KEY', 'backup-master-key'],
+          ['RECOVERY_ACTIVE_KEY_ID', 'recovery-active-key-id'], ['RECOVERY_KEYS', 'recovery-keys']]) {
+          assert.deepEqual(env['CLOUD_' + name].valueFrom.secretKeyRef, { name: 'spain-account', key });
+        }
+        assert.equal(env.CLOUD_BACKUP_ACCESS_KEY, undefined);
+        assert.equal(env.CLOUD_BACKUP_SECRET_KEY, undefined);
+        assert.equal(env.CLOUD_BACKUP_SECOND_ENDPOINT, undefined);
+      }
+    }
+    assert.deepEqual(recipients, options.liveBackups ? ['account'] : []);
+  }
+  assert.throws(() => renderDeployment(infrastructure, release, { liveBackups: 'false' }), /Invalid Spain deployment options/);
+});
