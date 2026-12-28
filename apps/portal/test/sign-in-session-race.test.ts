@@ -193,3 +193,92 @@ for (const path of ['/account', '/login', 'the page for a waiting box'])
     await page.waitForTimeout(300);
     assert.deepEqual([await settled.isVisible(), await page.getByText(c.factorOn, {exact: true}).count()], [true, 0]);
   });
+const codeList = '.factor-codes code';
+/** On the account page, one press away from switching the app on or from making new recovery codes. That request reaches Cloud after `sent`, and its answer the page after `reply`. */
+async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' | 'regenerate') {
+  const {f, email, open} = await setup(t), {context, page} = await open(), c = translations.en, sent = latch(), committed = latch(), reply = latch();
+  t.after(async () => { sent.resolve(); reply.resolve(); });
+  assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+  if (action === 'regenerate') {
+    await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials WHERE email=$2', [Buffer.alloc(32, 7), email]);
+    await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
+      SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [email]);
+  }
+  await page.goto(f.origin + '/account');
+  await page.getByText(c.factorOff, {exact: true}).waitFor();
+  await prepareBrowserActionWindow(f, page);
+  if (action === 'activate') {
+    await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
+    const secret = await page.locator('.factor-secret').textContent();
+    assert.ok(secret);
+    await page.locator('input[name=factorConfirmation]').fill(totp(secret));
+  }
+  await page.route(`**/api/account/authenticator/${action}`, async route => {
+    await sent.promise;
+    const response = await route.fetch();
+    committed.resolve(); await reply.promise; await route.fulfill({response});
+  });
+  const press = () => page.getByRole('button', {name: action === 'activate' ? c.factorActivate : c.factorRegenerate, exact: true}).click();
+  const answered = () => Promise.all([page.waitForResponse(`**/api/account/authenticator/${action}`), reply.resolve()]);
+  return {f, email, context, page, c, sent, committed, answered, press};
+}
+for (const action of ['activate', 'regenerate'] as const) for (const heard of ['when the person comes back to the tab', 'from the press itself', 'after a session check without an answer'] as const)
+  test(`the recovery codes of ${action} show when the page hears first that the session ended, ${heard}`, async t => {
+    const {f, email, page, c, sent, committed, answered, press} = await factorChange(t, action), activity = '**/api/account/session/activity';
+    sent.resolve();
+    if (heard === 'from the press itself') {
+      // A press more than a minute after the last one also tells Cloud that the person is there.
+      await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 61_000; });
+      await page.route(activity, async route => { await committed.promise; await route.continue(); });
+      const [ended] = await Promise.all([page.waitForResponse(activity), press()]);
+      assert.equal(ended.status(), 401);
+      await page.waitForTimeout(300);
+    } else {
+      await press();
+      await committed.promise;
+      if (heard.startsWith('after')) {
+        await page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1});
+        await hearSession(page, undefined, 500);
+      } else await hearSession(page, undefined, 401);
+    }
+    await answered();
+    await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
+    assert.equal(await page.locator(codeList).count(), 10);
+    assert.equal((await f.db.pool.query('SELECT 1 FROM cloud_factor_recovery_codes JOIN cloud_credentials USING(account_id) WHERE email=$1 AND consumed_at IS NULL', [email])).rowCount, 10);
+  });
+test('two presses at once on new recovery codes send one request, and its codes show although the page first hears that the session ended', async t => {
+  const {page, c, sent, committed, answered} = await factorChange(t, 'regenerate');
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/authenticator/regenerate')) requests.push(request.url()); });
+  sent.resolve();
+  await page.getByRole('button', {name: c.factorRegenerate, exact: true}).evaluate((button: HTMLElement) => { button.click(); button.click(); });
+  await committed.promise;
+  await hearSession(page, undefined, 401);
+  await answered();
+  await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
+  assert.deepEqual([await page.locator(codeList).count(), requests.length], [10, 1]);
+});
+test('a session that ended before the app was switched on leaves the sign-in page and nothing of the account', async t => {
+  const {f, email, page, c, sent, answered, press} = await factorChange(t, 'activate');
+  await press();
+  await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
+  await hearSession(page, undefined, 401);
+  sent.resolve();
+  const [refused] = await answered();
+  assert.equal(refused.ok(), false);
+  await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
+  assert.deepEqual([await page.locator('.factor-secret').count(), await page.locator(codeList).count(), await page.getByText(email).count()], [0, 0, 0]);
+});
+for (const first of ['at once', 'after the end of the first session'] as const)
+  test(`the recovery codes of one account never show once another account is found ${first}`, async t => {
+    const {f, context, page, c, sent, committed, answered, press} = await factorChange(t, 'activate'), other = await otherAccount(f);
+    sent.resolve();
+    await press();
+    await committed.promise;
+    if (first !== 'at once') await hearSession(page, undefined, 401);
+    assert.equal((await contextSignIn(f, context, other.email, setupPassword)).status(), 200);
+    await hearSession(page);
+    await answered();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await page.locator(codeList).count(), await page.locator('.factor-secret').count(), await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).count()], [0, 0, 0]);
+  });

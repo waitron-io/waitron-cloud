@@ -113,6 +113,8 @@ export class PortalApp {
   #setupReturn: Promise<boolean> | undefined;
   #enrollmentRestricted = false;
   #signOutCheck: PortalSession | undefined;
+  /** A change on its way that signs the account out everywhere. Its answer alone can hold the recovery codes. */
+  #factorChange: {route: number; session: PortalSession} | undefined;
   #routeEntrySession: PortalSession | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly phoneLayout = matchMedia('(width <= 48rem)');
@@ -302,6 +304,9 @@ export class PortalApp {
   }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
+    const change = this.#factorChange;
+    // The page may hear of that sign-out before the answer, so it waits; manageFactor then takes up what was heard.
+    if (state.kind !== 'authenticated' && change?.route === this.#route && change.session === this.session) return;
     const typed = this.#typing;
     this.#sessionHeard = true;
     this.#resumeSetup(state);
@@ -1129,8 +1134,14 @@ export class PortalApp {
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
-    const result=await this.authenticator[action]();if(route!==this.#route)return;
+    // Both presses of a double click get here, and only the first one sends anything.
+    if(this.authenticator.pending)return;
+    const {session}=this,change=this.#factorChange={route,session};
+    const result=await this.authenticator[action]();
+    if(this.#factorChange===change)this.#factorChange=undefined;
+    if(route!==this.#route)return;
     if(!result){
+      if(session===this.session&&session.state.kind!=='authenticated'){this.#sessionChanged(session.state);return;}
       if(passkeyRecovery&&this.authenticator.error){
         this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;this.draw();
         const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
