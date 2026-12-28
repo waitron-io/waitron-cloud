@@ -23,6 +23,9 @@ stays separate.
   A1923's saving is unmeasured; measure the hour on this controller.
 - Qualify the hosted-routing publication window on the next matched release, including
   draining existing server-labelled work, native qualification and restoring the saved mode.
+- Prove cancellation on the second machine. On 27 December 2026 the source copy from the Mac did
+  not arrive within the 120 seconds allowed, so the proofs for shared packages 0.2.187 and 0.2.191
+  ran cancellation on the first machine only.
 - Qualify dashboard shards 5–6 (Waitron A1398-2), changed guest dependencies with the
   affected job commands before restoring their routing caps, and full browser coverage:
   the ten-slot trial exhausted guest memory. Keep the larger guest profile until smaller
