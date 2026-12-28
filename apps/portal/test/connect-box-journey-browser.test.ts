@@ -259,6 +259,8 @@ test('a passkey added after another session gave the account one leads to the fi
   const {page, f, c} = await atNewPassword(t);
   await sendPassword(page, c);
   await heading(page, c.connectTitle);
+  // The page has read what the account has, so the passkey comes after that.
+  await button(page, c.passkeyAdd).and(page.locator(':enabled')).waitFor();
   await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials WHERE email=$2', [Buffer.alloc(32, 7), ana]);
   await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
     SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [ana]);
