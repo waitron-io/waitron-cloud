@@ -102,7 +102,7 @@ async function switched(boundary: Boundary, reply: ApiResult<unknown>, returning
   if (loaded) {
     read.finish(ok({passkeys: [current]})); await reading;
     assert.deepEqual(c.passkeys, [current]);
-    c.password = 'current account password'; c.error = 'passkeyPasswordInvalid'; c.notice = 'passkeyRemoved';
+    c.password = 'current account password'; c.error = 'actionProofUnavailable'; c.notice = 'passkeyRemoved';
   }
   const before = state(c), changes = f.changes(), prompts = f.prompts(), count = f.requests.length;
   // Unexpected continuations terminate so deleting a guard fails an assertion instead of hanging.

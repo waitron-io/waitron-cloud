@@ -8,6 +8,8 @@ export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
  exporting=false;downloadProof=false;showAll=false;downloadsEnded=false;downloadError:keyof Copy|undefined;
  selecting=false;ticked:ReadonlySet<string>=new Set();deletion:BackupDeletion|undefined;
+ /** The screen's own way to end selecting, which also puts the page and the keyboard back. */
+ leave:(()=>void)|undefined;
  /** Changes when the list is loaded afresh. A quiet re-read keeps it, so a download goes on. */
  listing=0;
  #turn=0;#watch:ReturnType<typeof setTimeout>|undefined;
@@ -53,7 +55,8 @@ export class BackupController {
  get canSelect(){return this.#restaurant&&!this.pending&&!this.downloading&&!this.downloadProof&&
   this.page?.deletionAvailable===true&&this.page.nextCursor===null&&this.tickable.length>0;}
  startSelecting(){if(this.canSelect){this.selecting=true;this.#changed();}}
- stopSelecting(){this.selecting=false;this.ticked=new Set();this.deletion=undefined;}
+ stopSelecting(){this.selecting=false;this.ticked=new Set();this.deletion=this.leave=undefined;}
+ #endSelecting(){if(this.leave)this.leave();else{this.stopSelecting();this.#changed();}}
  tick(id:string){
   if(!this.selecting||!this.tickable.some(p=>p.id===id))return;
   const ticked=new Set(this.ticked);
@@ -70,7 +73,7 @@ export class BackupController {
   const {points}=this.page;
   this.deletion={points,ids:points.filter(p=>this.ticked.has(p.id)).map(p=>p.id)};this.#changed();
  }
- closeDeletion(){this.deletion=undefined;if(this.page?.nextCursor!==null)this.stopSelecting();this.#changed();}
+ closeDeletion(){if(this.page?.nextCursor===null){this.deletion=undefined;this.#changed();}else this.#endSelecting();}
  #dropTicks(){this.ticked=new Set(this.tickable.filter(p=>this.ticked.has(p.id)).map(p=>p.id));}
  /** 'proof' asks for the identity check again; undefined leaves the reason in the window. */
  async orderDeletion(asked=this.deletion):Promise<'deleted'|'proof'|undefined>{
@@ -86,7 +89,7 @@ export class BackupController {
   const inUse=result.code==='backup_in_use';
   const known=inUse?'snapshotRecoveryHold':result.status===401?'pairSession':result.status===429?'limited':result.code==='permission_denied'?'deleteNotOwner':
    result.code==='enrollment_required'?'pairEnrollment':result.code==='forbidden'?'forbidden':undefined;
-  asked.error=known??'requestFailed';
+  asked.error=known??(asked.blocked?'deleteNotOwner':'requestFailed');
   // Without a known answer the order may have gone through. A backup missing from part of a list proves nothing.
   if((inUse||!known)&&await this.reread()&&this.page){
    const {points,nextCursor}=this.page,whole=nextCursor===null;
@@ -101,7 +104,7 @@ export class BackupController {
  #deleted(asked:BackupDeletion):'deleted'{
   this.#turn++;
   if(this.page)this.page={...this.page,points:this.page.points.map(p=>asked.ids.includes(p.id)?{...p,deleting:true}:p)};
-  if(this.deletion===asked)this.stopSelecting();else this.#dropTicks();
+  if(this.deletion===asked){this.stopSelecting();this.showAll=true;}else this.#dropTicks();
   this.#changed();
   void this.reread();this.#watchDeletion(4);
   return 'deleted';
@@ -117,8 +120,9 @@ export class BackupController {
  }
  /**
   * Reads the list again without emptying the page or stopping a download, unless the session has ended or the person
-  * is no longer the owner: then the page empties. Ticks of backups that can no longer be ticked go; with only part of
-  * the list and no window open, selecting ends. Answers whether the list is new.
+  * is no longer the owner: then the page empties. Ticks of backups that can no longer be ticked go. Selecting
+  * ends when deleting is no longer available, or with only part of the list and no window open. Answers whether the
+  * list is new.
   */
  async reread():Promise<boolean>{
   const venueId=this.venueId;
@@ -129,18 +133,19 @@ export class BackupController {
   if(result.ok){
    if(result.value.venueId!==venueId)return false;
    this.page=result.value;this.downloadsEnded=!!result.value.exitRecovery?.expired;
-   if(this.page.nextCursor===null||this.deletion)this.#dropTicks();else this.stopSelecting();
-   this.#changed();return true;
+   if(this.page.deletionAvailable===true&&(this.page.nextCursor===null||this.deletion)){this.#dropTicks();this.#changed();}else this.#endSelecting();
+   return true;
   }
   this.#quietUntil=performance.now()+result.retryAfterMs;
   const ended=result.status===401;
   if(ended||result.code==='permission_denied'){
    const asked=this.deletion;
-   this.stopSelecting();
-   this.deletion=asked;
-   if(asked)asked.error=ended?'pairSession':'deleteNotOwner';
    this.page=undefined;this.selected=undefined;this.selectedSource=undefined;
-   this.#listError=ended?'pairSession':'permissionBusiness';this.#changed();
+   this.#listError=ended?'pairSession':'permissionBusiness';
+   if(asked){
+    this.selecting=false;this.ticked=new Set();
+    asked.error=ended?'pairSession':'deleteNotOwner';asked.blocked||=!ended;this.#changed();
+   }else this.#endSelecting();
   }
   return false;
  }

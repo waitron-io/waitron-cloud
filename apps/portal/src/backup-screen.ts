@@ -1,10 +1,12 @@
 import {backupAlerts} from './alert-screen.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {deleteWindow} from './backup-delete-window.ts';
+import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
 import {permissionActions} from './permission-actions.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {formatCaptureTimes,formatDateTime} from './dates.ts';
 import {html,noChange,nothing} from 'lit';
+import {live} from 'lit/directives/live.js';
 import type {PortalApp} from './app.ts';
 import type {BackupExport,BackupPointView} from './backup-types.ts';
 
@@ -38,7 +40,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
  const latest=ordinary[0];
  // The newest seven, or as far as the newest verified backup, or the one last chosen to download.
  const verified=ordinary.findIndex(p=>p.verification==='verified'&&!p.deleting);
- const shown=b.showAll?ordinary.length:Math.max(7,verified+1,ordinary.findIndex(p=>p.id===b.selected)+1);
+ const shown=b.showAll||b.selecting?ordinary.length:Math.max(7,verified+1,ordinary.findIndex(p=>p.id===b.selected)+1);
  const captures=formatCaptureTimes(points.map(p=>p.capturedAt),app.locale);
  const disabled=app.installations.pending||b.pending||b.downloading||!!b.waiting||app.actionProof.pending;
  const refusal=b.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:b.error&&(!page||!b.downloadError)?html`<wt-form-actions class="in-place" .error=${c[b.error]}></wt-form-actions>`:nothing;
@@ -57,13 +59,15 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
     .disabled=${!loading&&(disabled||(kind==='download-manifest'&&(!selected||!b.exportManifest)))}
     @click=${()=>{b.select(p.id);void app.downloadBackup(kind);}}>${label}</wt-button>`;
   };
-  return html`<div class="backup-file" data-point=${p.id}>
-   <div class="file-line"><div>
+  const why=`why-${p.id}`,held=p.protection==='recovery'&&(!p.practiceUntil||b.selecting);
+  const words=html`<div>
     <time datetime=${p.capturedAt}>${formatRecentMinute(p.capturedAt,app.locale)}${capture.slice(formatDateTime(p.capturedAt,app.locale).length)}</time>
-    ${p.deleting?html`<wt-lozenge tone="neutral">${c.fileDeleting}</wt-lozenge>`:p.practiceUntil&&p.verification!=='failed'?nothing:html`<wt-lozenge tone=${p.verification==='failed'?'danger':p.verification==='verified'?'success':'neutral'}>${p.verification==='failed'?c.fileFailed:p.verification==='verified'?c.snapshotVerified:c.filePending}</wt-lozenge>`}
-   </div>${action('download',c.saveFile)}</div>
-   ${!p.practiceUntil&&p.protection==='recovery'?html`<p>${c.snapshotRecoveryHold}</p>`:nothing}
-   ${b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
+    ${p.deleting?html`<wt-lozenge id=${why} tone="neutral">${c.fileDeleting}</wt-lozenge>`:p.practiceUntil&&p.verification!=='failed'?nothing:html`<wt-lozenge tone=${p.verification==='failed'?'danger':p.verification==='verified'?'success':'neutral'}>${p.verification==='failed'?c.fileFailed:p.verification==='verified'?c.snapshotVerified:c.filePending}</wt-lozenge>`}
+   </div>`;
+  return html`<div class="backup-file" data-point=${p.id}>
+   ${b.selecting?tickRow(app,p,capture,why,words):html`<div class="file-line">${words}${action('download',c.saveFile)}</div>`}
+   ${held?html`<p id=${p.deleting?nothing:why}>${c.snapshotRecoveryHold}</p>`:nothing}
+   ${!b.selecting&&b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
    ${failure&&!proof?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
    ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`}
@@ -71,7 +75,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };
- return html`<section class="backup-list" aria-label=${c.snapshotHistory}><h2>${c.snapshotHistory}</h2>
+ return html`<section class=${b.selecting?'backup-list selecting':'backup-list'} aria-label=${c.snapshotHistory}><div class="list-head"><h2 tabindex="-1">${c.snapshotHistory}</h2>${selectButton(app)}</div>
   ${exit?html`<dl><dt>${c.snapshotServiceEnded}</dt><dd><time datetime=${exit.effectiveEndAt}>${formatDateTime(exit.effectiveEndAt,app.locale,'UTC')} UTC</time></dd>
    <dt>${c.snapshotDownloadDeadline}</dt><dd><time datetime=${exit.deadlineAt}>${formatDateTime(exit.deadlineAt,app.locale,'UTC')} UTC</time></dd></dl>
    ${exit.expired?html`<p><strong>${c.snapshotDownloadsEnded}</strong></p>`:html`<wt-banner tone="warning" .message=${c.snapshotFiscalWarning}></wt-banner>`}`:nothing}
@@ -80,6 +84,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
   ${backupAlerts(app,i,latest?.verification==='failed'&&!latest.deleting,ordinary[verified]?.capturedAt)}
   ${latest&&verified<0?html`<p>${c.noVerifiedFile}</p>`:nothing}
+  ${selectionBar(app)}
   ${latest?ordinary.slice(0,shown).map(row):page?html`<p>${c.noFile}</p>`:nothing}
   ${ordinary.length>shown?html`<div class="more-files"><wt-button @click=${()=>{
    const added=ordinary[shown]!.id;
@@ -87,8 +92,8 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    const line=app.root.querySelector<HTMLElement>(`[data-point="${added}"]`);
    if(line){line.tabIndex=-1;line.focus();}
   }}>${c.showMore}</wt-button></div>`:nothing}
-  ${practice.length?html`<wt-disclosure class="preparation" .open=${practice.some(p=>p.id===b.selected)?true:noChange}
-   ><span slot="heading">${c.practiceFiles}<span class="deadline">${c.snapshotKeptUntil} ${formatDateTime(practice[0]!.practiceUntil!,app.locale)}</span></span>${practice.map(row)}
+  ${practice.length?html`<wt-disclosure class="preparation" .open=${b.selecting?live(true):practice.some(p=>p.id===b.selected)?true:noChange}
+   @wt-toggle=${()=>app.draw()} @keydown=${escapeStops(app)}><span slot="heading">${c.practiceFiles}<span class="deadline">${c.snapshotKeptUntil} ${formatDateTime(practice[0]!.practiceUntil!,app.locale)}</span></span>${practice.map(row)}
   </wt-disclosure>`:nothing}
   ${deleteWindow(app)}
  </section>`;

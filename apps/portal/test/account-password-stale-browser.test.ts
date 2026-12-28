@@ -97,7 +97,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const body = flow === 'passkey' ? {id, password} : flow === 'password' ? {password} : flow === 'proof' ? {password, proof: {kind: 'totp', code: '123456'}} : {pendingToken: token, code: '123456'};
           for (status of [403, flow === 'proof' || flow === 'confirmation' ? 400 : 503]) {
             await input.fill(value); await submit.click();
-            const refusal = status === 403 ? (flow === 'passkey' ? c.passkeyPasswordInvalid : c.credentials) : status === 400 ? c.factorUnavailable : (flow === 'passkey' ? c.passkeyChangeUncertain : c.factorChangeUncertain);
+            const refusal = status === 403 ? (flow === 'passkey' ? c.actionProofUnavailable : c.credentials) : status === 400 ? c.factorUnavailable : (flow === 'passkey' ? c.passkeyChangeUncertain : c.factorChangeUncertain);
             await alert.getByText(refusal, {exact: true}).waitFor();
             assert.deepEqual(writes.at(-1), {path: endpoint, body});
             await input.fill(value + '7'); await settled();

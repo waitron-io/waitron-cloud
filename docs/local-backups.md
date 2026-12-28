@@ -423,7 +423,8 @@ versions this only hides the incoming copy; the worker destroys it about a day a
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
 recording the result. After a master-key error, a copy that had passed goes back to pending. Subscription
-cancellation is not implemented. An owner's deletion of chosen backups works on the server, but no page offers it yet. Cloud's retained-snapshot
+cancellation is not implemented. An owner's deletion of chosen backups works on the server and on the restaurant's page, where the list
+[offers it](authenticated-captures.md#switch-deletion-on-in-a-running-cloud). Cloud's retained-snapshot
 publication, conditional-conflict comparison, verification and local recovery proof stream
 through bounded private stages. The end-to-end archive ceiling remains 512 MiB because
 Waitron archive assembly and restore clients have not yet been proved beyond it. Production

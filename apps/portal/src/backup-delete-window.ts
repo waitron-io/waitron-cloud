@@ -48,14 +48,14 @@ export async function deleteBackups(app:PortalApp){
   const outcome=await b.orderDeletion(asked);
   if(outcome==='deleted'){
    void app.installations.load();
-   if(!current())return;
+   // Selecting can end by itself meanwhile, and has then closed this window and moved the keyboard.
+   if(!current()||!asked.sending)return;
    p.fence();app.draw();
-   const heading=app.root.querySelector<HTMLElement>('.backup-list h2');
-   if(heading){heading.tabIndex=-1;heading.focus();}
+   app.root.querySelector<HTMLElement>('.backup-list h2')?.focus();
    return;
   }
   if(asked.error==='pairSession')void app.session.check({fresh:true});
-  if(outcome!=='proof'||b.deletion!==asked)break;
+  if(outcome!=='proof'||b.deletion!==asked||asked.blocked)break;
   // The ten minutes ran out since the window read the check. A second refusal is no longer that.
   if(refused){asked.error='actionProofUnavailable';break;}
   refused=true;

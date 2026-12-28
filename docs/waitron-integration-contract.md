@@ -1747,7 +1747,8 @@ Automatic expiry keeps the last verified snapshot while the backup subscription 
 active. Cleanup must recheck protection when deleting and tolerate concurrent new
 snapshots or verification failures. Key deletion must respect the same retained
 dependencies. An owner's deletion of chosen backups is
-[built on Cloud's server](authenticated-captures.md#delete-the-copies-an-owner-orders), with no page yet.
+[built on Cloud's server](authenticated-captures.md#delete-the-copies-an-owner-orders) and on the restaurant's page,
+which offers it only once [deletion is switched on](authenticated-captures.md#switch-deletion-on-in-a-running-cloud), or with stand-in storage.
 Cancellation policies remain open.
 
 ## First implementation slice and acceptance checks

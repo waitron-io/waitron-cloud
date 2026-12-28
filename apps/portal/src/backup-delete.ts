@@ -15,7 +15,7 @@ export interface BackupDeletion {
  /** Delete stays off until the empty code box is filled. */
  codeMissing?:boolean;
  passkeyFailed?:boolean;
- /** Cloud refused the order because a backup is in use, and the list leaves nothing that can be asked again. */
+ /** Nothing can be ordered: the backups are in use and the list leaves no other, or this account may no longer delete. */
  blocked?:boolean;
  /** The backups Cloud last refused as in use, as far as the list read again shows them. */
  held?:BackupPointView[];
