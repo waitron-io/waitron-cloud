@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
 import {translations} from '../src/locale.ts';
-import {dropReturn, otherAccount} from './connect-dropout-fixture.ts';
+import {dropReturn, failedReturn, hearSession, lookAgain, otherAccount} from './connect-dropout-fixture.ts';
 import {heading, holdPasskeys, knownAccount, press} from './connect-password-fixture.ts';
 import {contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
 import {password, redirectUri, returned, setup} from './setup-request-fixture.ts';
@@ -32,13 +32,6 @@ async function hold(t: Test, page: Page, url: string, change?: object) {
 const restore = (page: Page) => page.evaluate(() => {
   for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true}));
 });
-/** The page hears who is signed in now. */
-async function hearSession(page: Page, how: () => Promise<unknown>) {
-  const [heard] = await Promise.all([page.waitForResponse(session), how()]);
-  assert.equal(heard.status(), 200);
-  await page.waitForTimeout(300);
-}
-const lookAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 /** This device holds the account's passkey. */
 async function device(t: Test, signedIn: boolean) {
   const kit = await knownAccount(t, {passkey: true}), {f, context, page, calls, email, c} = kit;
@@ -294,3 +287,44 @@ for (const accepted of [true, false])
     assert.ok((await returned(page)).get('code'));
     assert.deepEqual(calls, ['/pairing/cancel', returns, ...accepted ? [] : [prompts, checks, returns]]);
   });
+
+const waits = {
+  'the hour is over': 'Cloud says whether the box still waits',
+  'the hour was over on opening': 'the session found goes back to the box',
+  'the return had no answer': 'an unanswered return to the box is tried again',
+} as const;
+for (const reason of Object.keys(waits) as (keyof typeof waits)[])
+  for (const change of ['another account takes over', 'the page is brought back from the browser\'s memory', 'the person leaves the page'] as const) {
+    // The other two waits end by themselves when the person leaves.
+    if (change === 'the person leaves the page' && reason !== 'the hour was over on opening') continue;
+    test(`a press that waits until ${waits[reason]} is dropped when ${change}`, async t => {
+      const {f, context, page, openProved, c, calls} = await device(t, true), other = await otherAccount(f);
+      const cancel = '**/pairing/cancel', authorize = '**/pairing/authorize';
+      if (reason === 'the hour is over') await page.clock.install();
+      if (reason === 'the return had no answer') await dropReturn(page);
+      const opening = reason === 'the hour was over on opening', answerOpening = opening ? await hold(t, page, cancel) : undefined;
+      const opened = reason === 'the return had no answer' ? failedReturn(page) : page.waitForResponse(opening ? session : authorize);
+      await openProved(page, opening ? {expiresAt: Date.now() - 1000} : {});
+      await opened;
+      await heading(page, c.connectKnownTitle);
+      const button = page.getByRole('button', {name: c.passkeySignIn, exact: true, disabled: false});
+      await button.waitFor();
+      const waited = reason === 'the hour is over' ? cancel : authorize, answer = await hold(t, page, waited);
+      calls.length = 0;
+      if (reason === 'the hour is over') await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+      const asked = page.waitForRequest(waited);
+      await button.click();
+      await answerOpening?.();
+      await asked;
+      if (change === 'another account takes over') {
+        assert.equal((await contextSignIn(f, context, other.email, password)).status(), 200);
+        await hearSession(page, () => lookAgain(page));
+      } else if (change === 'the person leaves the page') {
+        await page.getByRole('link', {name: c.forgot, exact: true}).click();
+        await heading(page, c.forgot);
+      } else await hearSession(page, () => restore(page));
+      await answer();
+      assert.deepEqual(calls, [waited.slice(2)]);
+      if (change !== 'the person leaves the page') await button.waitFor();
+    });
+  }

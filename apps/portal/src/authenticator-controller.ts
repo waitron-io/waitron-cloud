@@ -25,7 +25,7 @@ export class AuthenticatorController {
   constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
   #clearInput(){this.password='';this.proofCode='';this.confirmation='';}
   fence(){this.rememberBrowser=false;this.#generation++;this.pending=false;this.loaded=false;this.loadAttempted=false;this.error=undefined;this.requiredField=undefined;this.challenge=undefined;this.enrolment=undefined;this.status=undefined;this.#clearInput();}
-  account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.fence();}
+  account(id:string|undefined,keepSignIn=false){if(id===this.#account)return;this.#account=id;if(!keepSignIn||this.loadAttempted)this.fence();}
   #failure(result:Extract<ApiResult<unknown>,{ok:false}>,change=false,context?:'factor'|'factorSignIn'|'factorVerify'){
     this.#retryUntil=performance.now()+result.retryAfterMs;
     const cause=context&&bodyRefusal(result);

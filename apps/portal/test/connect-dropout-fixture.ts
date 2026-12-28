@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {Page} from 'playwright';
 import {hashSecret} from '@waitron-cloud/identity';
@@ -32,3 +33,11 @@ export async function logIn(page: Page, c: Copy, email: string, password = fixtu
 }
 export const redLineFocused = (page: Page) => page.waitForFunction(() => document.activeElement?.shadowRoot?.activeElement?.hasAttribute('data-error'));
 export const tooMany = (seconds: number) => ({status: 429, headers: {'retry-after': String(seconds)}, json: {error: 'rate_limited'}});
+/** The person comes back to this tab, and the page asks again who is signed in. */
+export const lookAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+/** The page hears who is signed in now. */
+export async function hearSession(page: Page, how: () => Promise<unknown> = () => lookAgain(page), status = 200) {
+  const [heard] = await Promise.all([page.waitForResponse('**/api/account/session'), how()]);
+  assert.equal(heard.status(), status);
+  await page.waitForTimeout(300);
+}

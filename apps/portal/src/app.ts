@@ -326,7 +326,8 @@ export class PortalApp {
     const verificationPage = page === 'account' || page === 'remoteAccess' || page === 'billing';
     this.actionProof.account(state.kind==='authenticated'?state.accountId:undefined);
     if(state.kind==='authenticated'&&(verificationPage || enrolling)&&!this.actionProof.loaded&&!this.actionProof.pending)void this.actionProof.load();
-    if (!typed) this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined);
+    // Without a waiting box, a password sign-in does not belong to the session this browser had before; settings already asked for do.
+    if (!typed) this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined, !this.setupPairing && !restricted);
     if (state.kind === 'authenticated' && (page === 'account' || enrolling) && !this.authenticator.loadAttempted) void this.authenticator.load();
     this.cloudActions.account(ordinary?state.accountId:undefined);
     this.operatorVenues.account(ordinary&&this.path===operatorVenuesPath?state.accountId:undefined);
@@ -1146,14 +1147,15 @@ export class PortalApp {
   }
   async signInWithPasskey(autofill = false) {
     if (!autofill && !this.#sessionHeard && !await this.#firstSessionAnswer()) return;
+    const unchanged = this.#signInUnchanged();
     if (this.#setupEnded) {
       if (!await this.#returnEndedSetup(true)) return;
       await this.#setupResume;
-      if (this.pending) return;
+      if (this.pending || !unchanged()) return;
     }
     if (!autofill) {
       this.#clearRefusal();
-      if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
+      if (this.#mayBeTied && !(await this.settleTie(this.passkeys) && unchanged())) return;
     }
     const route = this.#route;
     this.authenticator.fence();this.factorCodes=[];
@@ -1171,11 +1173,16 @@ export class PortalApp {
     await this.session.check();
     if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusUnlessTyping(); }
   }
+  /** Call before a wait. The function it returns says, after the wait, whether page, session, account and waiting box are still the same. */
+  #signInUnchanged(link = this.setupPairing) {
+    const route = this.#route, {session} = this;
+    const account = () => session.state.kind === 'authenticated' ? session.state.accountId : undefined, before = account();
+    return () => route === this.#route && session === this.session && link === this.setupPairing && before === account();
+  }
   /** The first answer drops a passkey sign-in already under way when it names an account, so the press waits for it. True when the sign-in may start: page, session, account and waiting box are still the same, and nothing else is under way. */
   async #firstSessionAnswer() {
     if (this.passkeys.pending) return false;
     const route = this.#route, session = this.session, link = this.setupPairing;
-    const account = () => session.state.kind === 'authenticated' ? session.state.accountId : undefined;
     // As at the start of any passkey sign-in: a password still being sent would replace the session waited for.
     this.authenticator.fence();
     this.passkeys.pending = true;
@@ -1183,10 +1190,10 @@ export class PortalApp {
     await session.check();
     if (route !== this.#route || session !== this.session) return false;
     this.passkeys.pending = false;
-    const answered = account();
+    const unchanged = this.#signInUnchanged(link);
     await this.#setupResume;
     this.draw();
-    return route === this.#route && session === this.session && link === this.setupPairing && answered === account() && !this.pending && !this.enrollmentPage;
+    return unchanged() && !this.pending && !this.enrollmentPage;
   }
   // The fields stay open while a passkey is checked, so someone can already be typing a password.
   #focusUnlessTyping() { if (!this.root.querySelector('wt-input:focus-within')) this.#focusRefusal(); }
