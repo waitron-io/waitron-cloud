@@ -19,7 +19,7 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
   if(!client){client=objects.objects(location);clients.set(key,client);}
   return client;
  }
- return {options:{...(streams?{managedStreams:streams}:{}),signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',ownerDeletion:secondPlace(env)!==undefined,vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
+ const grant:CaptureOptions['grant']=async(location,scope)=>{
   validateLocation(location);
   const primary=new URL(location.endpoint).href===new URL(env.CLOUD_BACKUP_ENDPOINT!).href&&location.region===env.CLOUD_BACKUP_REGION;
   if(!primary){
@@ -27,7 +27,12 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
    if(!monthly||scope.kind!=='restore'||location.bucket!==monthly.bucket||location.endpoint!==monthly.endpoint||location.region!==monthly.region)throw Error('backup.storage_configuration');
   }
   return authority.grant(location,scope,ca);
- }},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
+ };
+ return {options:{...(streams?{managedStreams:streams}:{}),signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',ownerDeletion:secondPlace(env)!==undefined,vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async stageMonth(place,key,options){
+  const {credentials}=await grant(place,{kind:'restore',bucket:place.bucket,scope:key});
+  const reader=new BackupObjects(place,credentials,ca,env.CLOUD_BACKUP_STAGE_ROOT);
+  try{return await reader.stage(key,undefined,options);}finally{reader.close();}
+ },async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},grant},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }
 function roleAuthority(config:any,credentials:StorageSignIn){
  if(!config||!['restoreRole','restoreRole,streamRole'].includes(Object.keys(config).sort().join()))throw Error('backup.storage_configuration');

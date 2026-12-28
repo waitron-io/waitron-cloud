@@ -1,4 +1,3 @@
-import {monthlyLocation} from './storage.ts';
 import {customerLiveAllowed,recoveryTransaction,type LiveObservation,liveRecoveryPoint,type ManagedStreamAuthority,streamLocation} from './managed-streams.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 export {readRecoveryMachineEnvelope,type RecoveryAction} from './recovery-v2.ts';
@@ -18,6 +17,7 @@ import {
   lockVenue,
   customerSnapshotVenue,
   location,
+  snapshotLocation,
   point,
   pointMetadata,
   pointKeys,
@@ -586,12 +586,7 @@ export class BackupRecovery {
       if(row.selection_open===true)await client.query('UPDATE backup_recoveries SET selection_open=false WHERE id=$1',[id]);
       const operationExpiresAt=row.expires_at.toISOString() as string;
       if(continuous)return {...version,source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:streamLocation(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};
-      let storage=location(l);
-      if((await client.query('SELECT paris_only FROM backup_points WHERE id=$1',[p!.id])).rows[0].paris_only){
-        const account=/^waitron-es-snapshot-([0-9]{12})-eu-south-2$/.exec(storage.bucket)?.[1];
-        if(!account||storage.region!=='eu-south-2'||new URL(storage.endpoint).href!=='https://s3.eu-south-2.amazonaws.com/')backupFail('unavailable');
-        storage=monthlyLocation(account);
-      }
+      const storage=await snapshotLocation(client,p!.id,location(l));
       return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:storage,keys:keys!,operationExpiresAt};
     });
   }

@@ -836,3 +836,22 @@ test('an owner download may take three minutes to fetch, while its database chec
   await assert.rejects(slowCheck.work,/^Error: backup.cancelled$/,'a check waits ten seconds at most');
   assert.deepEqual(await readdir(stageRoot),[]);
 });
+
+test('only an authorised download for this venue stages its approved Paris file',async()=>{
+ const mine=await capture(),otherVenue=await capture(b);
+ await admitPointFixture(db.pool,mine.point.id);
+ await db.pool.query("UPDATE backup_locations SET endpoint='https://s3.eu-south-2.amazonaws.com',region='eu-south-2',bucket='waitron-es-snapshot-333333333333-eu-south-2' WHERE venue_id=$1",[a.venueId]);
+ await db.pool.query('UPDATE backup_points SET weekly=true,paris_only=true,paris_month=current_date WHERE id=$1',[mine.point.id]);
+ const reads:string[]=[];
+ const downloads=new BackupCatalogue(db.pool,vault,storage,'test-free-paid',undefined,false,async(place,key)=>{
+  reads.push(place.bucket+'/'+key);
+  return bufferObject(mine.bytes);
+ });
+ const signal=new AbortController().signal,allow=async()=>{};
+ await assert.rejects(downloads.exitArchive(a.venueId,otherVenue.point.id,allow,signal),/unavailable/);
+ await assert.rejects(downloads.exitArchive(a.venueId,mine.point.id,async()=>{throw Error('refused');},signal),/refused/);
+ assert.deepEqual(reads,[]);
+ const file=await downloads.exitArchive(a.venueId,mine.point.id,allow,signal);
+ try{assert.deepEqual(await bytes(file),mine.bytes);}finally{await file.dispose();}
+ assert.deepEqual(reads,['waitron-es-snapshot-333333333333-eu-west-3/'+mine.point.objectKey]);
+});

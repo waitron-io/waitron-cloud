@@ -144,9 +144,14 @@ same box passes. Cloud orders these uploads by when it reserved them. Files from
 previous box, or left after a return to daily, use the usual expiry dates.
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
-The worker keeps the first checked file of each UTC reservation month in Paris.
+Use two storage locations for the weekly rehearsal. The worker keeps the first
+available checked file of each UTC reservation month in Paris.
 It compares the stored size and checksum before counting a month. After three newer
 months pass, the oldest can go. An explicit deletion order covers both places.
+A deleted month keeps its reservation for that month. Returning to daily gives
+the retained months the usual 12-month expiry. See the [worker checks](../packages/backups/test/worker.test.ts).
+For an approved download or export of a Paris-only month, the account server
+uses the restore role for that file. See the [download check](../packages/backups/test/catalogue.test.ts).
 See the [weekly replacement test](../packages/backups/test/catalogue.test.ts)
 and the [transfer and rotation tests](../packages/backups/test/worker.test.ts).
 

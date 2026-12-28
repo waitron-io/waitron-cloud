@@ -135,8 +135,7 @@ starts daily backups even if practice used weekly backups. A practice file
 awaiting automatic removal stays separate for 30 days from the switch.
 On the same box, a weekly file in Spain can go as soon as a later weekly upload passes the
 [cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
-The owner list's `expiresAt` uses the daily or monthly mark and does not predict
-weekly replacement.
+The owner list's `expiresAt` uses the monthly period for confirmed Paris months and otherwise follows the daily or monthly mark. It does not predict weekly replacement.
 If its download was still running, you may need to start again with another file.
 
 In the [worker rehearsal](../packages/backups/test/worker.test.ts), Cloud groups weekly

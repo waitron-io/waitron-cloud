@@ -47,7 +47,7 @@ export class BackupWorker {
   });
   if(job===undefined)return false;if(job===null)return true;
   if(job.kind==='verify'){
-   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
+   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT paris_only AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
    if(!available.rowCount){try{await this.#finish(job,true);}catch(error){if(!(error instanceof Error&&error.message==='backup.claim_expired'))throw error;}return true;}
    // Admission owns the entire verification transition; stale work has no worker fallback.
    await this.#catalogue.verifyClaim({id:job.id,venueId:job.venue_id,pointId:job.target_id,claimId:job.claim_id,number:job.attempts,controllerScope:this.#scope,diskBackedVerification:this.#diskBackedVerification,customerSnapshotsOnly:this.#customerSnapshotsOnly},this.#restore,signal);
@@ -83,7 +83,7 @@ export class BackupWorker {
     failed??=error;
     const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
     // Storage may refuse or fail one ordered copy alone; routine clean-up takes either to mean the whole place.
-    if(!copyId||!(reason.startsWith('copy_')||orders&&['storage_refused','operation_failed'].includes(reason)))break;
+    if(!copyId||!(reason.startsWith('copy_')||(orders||error instanceof Error&&error.message==='backup.copy_transfer_failed')&&['storage_refused','operation_failed'].includes(reason)))break;
     skip.push(copyId);
    }
   }

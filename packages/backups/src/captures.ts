@@ -1,6 +1,6 @@
 import type {Pool,PoolClient} from 'pg';
 import {createLeaseTrust,InstallationStore,InstallationError,readMachineClaims,verifyMachine,verifyLease,readVenuePermissions,type VenuePermission,type LeaseIssuer,type PlanMode} from '@waitron-cloud/registration';
-import {BackupCatalogue,backupFail,snapshotVenueSql,type ObjectFactory,type PointMetadata} from './catalogue.ts';
+import {BackupCatalogue,backupFail,snapshotVenueSql,type StageMonth,type ObjectFactory,type PointMetadata} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
 import type {StorageLocation,StorageScope,StorageCredentials} from './storage.ts';
 export {MAX_RESTORE_KEY_MS} from './storage.ts';
@@ -9,6 +9,7 @@ import {PUBLICATION_WORK_MS,SIGNED_PUBLICATION_WORK_MS,PublicationDeadline,signe
 export interface CaptureOptions {
  vault:BackupKeyVault;
  objects:ObjectFactory;
+ stageMonth?:StageMonth;
  grant(location:StorageLocation,scope:StorageScope):Promise<{credentials:StorageCredentials;expiresAt:string}>;
  signUpload?(location:StorageLocation,key:string):Promise<{uploadUrl:string;expiresAt:string}>;
  planMode?:PlanMode;
