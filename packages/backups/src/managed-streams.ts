@@ -334,7 +334,6 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
     generation[2] !== body.nodeId ||
     Number.isNaN(written.getTime()) ||
     written.toISOString() !== body.writtenAt ||
-    written.getTime() > Date.now() + 60_000 ||
     !/^[A-Za-z0-9+/]{86}==$/.test(value.signature)
   )
     backupFail("invalid_stream_pointer");
@@ -356,6 +355,10 @@ function pointer(bytes: Buffer, expected: StreamRow): PointerBody & { signature:
   return { ...(body as unknown as PointerBody), signature: value.signature };
 }
 
+function tooFarAhead(point: PointerBody) {
+  return Date.parse(point.writtenAt) > Date.now() + 60_000;
+}
+
 class ReadLiveCopy {
   readonly row:StreamRow;
   readonly authority:ManagedStreamAuthority;
@@ -370,6 +373,7 @@ async function observeLive({row,authority}:ReadLiveCopy) {
     const bytes=await authority.read(row.reader_reference,streamLocation(row),row.object_prefix+'current.json');
     const point=pointer(bytes,row);
     if(!point.recovery)return {row};
+    if(tooFarAhead(point))return {row,failed:true};
     const latest=await authority.newestUpload?.(row.reader_reference,streamLocation(row),row.object_prefix+point.generation+'/');
     if(!latest||!Number.isFinite(latest.getTime()))return {row};
     return {row,point,recoverableAt:latest.toISOString()};
@@ -552,6 +556,7 @@ export class ManagedStreams {
       `${initial.object_prefix}current.json`,
     );
     const observed = pointer(bytes, initial);
+    if (tooFarAhead(observed)) backupFail("invalid_stream_pointer");
     return transaction(this.#pool, async (client) => {
       const install = await lockedInstallation(client, installationId, this.#planMode, this.#customer);
       await fence?.(client);

@@ -57,13 +57,18 @@ the scheduled `points` array is empty. It gives you `sourceNodeId`,
 upload changes after approval, Cloud omits that choice. If a later approval adds the live
 choice to a 60-minute scheduled recovery, the deadline moves to 150 minutes
 from the first approval. Approving again never restarts that clock.
-If storage is unavailable at approval, a checked scheduled copy can still
-be authorised. The check and the approval report `liveUnavailable: true`
-when the storage read failed and only scheduled backups remain. The portal
-warns that newer sales may be missing. Cloud does not save that warning.
-With no scheduled copy, an unsuccessful check reports `unavailable`.
-Before the box selects one, approving again after storage
-recovers can add the live choice.
+
+If Cloud cannot read storage or the signed recovery pointer is more than
+60 seconds ahead of Cloud’s clock, you can still approve a checked scheduled
+copy. The check and the approval report `liveUnavailable: true`. The portal
+warns that newer sales may be missing. An invalid signature alone does not
+trigger this warning. Cloud checks again on your next inspection. Once the
+clock catches up or storage recovers, approving again before selection can
+add the live choice.
+
+Without a matching checked scheduled copy, the check reports `unavailable`
+during that temporary failure and approval fails. If the box already selected
+the live copy, `read` and `restored` return HTTP 503 during the failure.
 
 Use the live choice’s `sourceDigest` as the signed value for `select`, `read`
 and `restored`. It identifies the signed pointer and the newest upload time in

@@ -118,7 +118,9 @@ Start with the isolated restart and refresh check. Keep continuous recovery unav
 until the [full pairing journey](backlog/deployment-qualification.md#pairing-and-continuous-recovery) passes.
 The [local live recovery checks](../packages/backups/test/continuous-recovery.test.ts)
 cover selecting a live copy by code, renewing temporary access and switching to
-a checked scheduled copy. Before enabling live recovery, rehearse a full restore
+a checked scheduled copy. They also check that the warning clears when a signed
+live copy goes from two minutes ahead to one minute ahead.
+Before enabling live recovery, rehearse a full restore
 in Test Cloud with temporary access that cannot write or delete (A2330).
 Check the newest upload time against real storage in that rehearsal. Keep the
 [Spain configuration](../deploy/kubernetes/render.test.mjs) off until a backup worker checks scheduled copies and [Billing](backlog/billing.md) applies service changes.
