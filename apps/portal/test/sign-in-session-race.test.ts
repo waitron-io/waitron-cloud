@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import {hashSecret} from '@waitron-cloud/identity';
 import {completeBrowserEmail,addVirtualAuthenticator, contextSignIn, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
-import {password as setupPassword, setup} from './setup-request-fixture.ts';
+import {password as setupPassword, sendLogin, setup, toPassword} from './setup-request-fixture.ts';
 
 const password = 'A real session race account password';
 const rule = {limit: 1000, windowSeconds: 60};
@@ -157,4 +157,22 @@ test('a press on Log in before a session check that fails is still sent once', a
   session.resolve();
   await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
   assert.deepEqual(calls, ['/login']);
+});
+test("a waiting box's own sign-in does not wait for the first session check, and a page brought back keeps its cancellation under way", async t => {
+  const {email, open, start} = await setup(t), {page, calls} = await open(), c = translations.en;
+  await page.goto((await start()).authorizationUrl);
+  await toPassword(page, c);
+  const session = latch(), cancel = latch();
+  t.after(async () => { session.resolve(); cancel.resolve(); });
+  await page.route('**/api/account/session', async route => { const response = await route.fetch(); await session.promise; await route.fulfill({response}); }, {times: 1});
+  await page.route('**/pairing/cancel', async route => { await cancel.promise; await route.continue(); });
+  await page.reload();
+  await sendLogin(page, c, email);
+  await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
+  assert.deepEqual(calls, ['/login']);
+  await Promise.all([page.waitForRequest('**/pairing/cancel'), page.getByRole('button', {name: c.pairSetupBack, exact: true}).click()]);
+  await Promise.all([page.waitForResponse('**/api/account/session'),
+    page.evaluate(() => { for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true})); })]);
+  await page.waitForTimeout(300);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true, disabled: true}).waitFor();
 });
