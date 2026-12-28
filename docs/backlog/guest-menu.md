@@ -39,8 +39,9 @@ Once it passes, remove the three pilot settings together: `CLOUD_PRODUCTION_GUES
 ## Links, withdrawn names and the Call button (D764, D800, D801, D802)
 
 Local [gateway checks](../../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
-ordering and dish links (D801) and the offline **Call** button (D802). Waitron sends both the links and the collection number since
-[#7592](https://github.com/clintongormley/waitron/pull/7592); upgrade the gateway before a connected box runs it.
+ordering and dish links (D801) and the offline **Call** button (D802). Waitron sends the
+links, the collection flag and the collection number since [#7592](https://github.com/clintongormley/waitron/pull/7592).
+Upgrade the gateway to a version with both D801 and D802 before a connected box runs it.
 
 Local D764 checks cover the proxy accepting a withdrawn printed name and the gateway
 returning menu and ordering cards until the last signed route expires. A gateway restart loses that

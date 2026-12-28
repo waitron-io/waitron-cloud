@@ -141,16 +141,19 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 **Gateway limits, warnings and staff access (D761, D792, A2407).** Built and tried locally, with no production
 trial. Guests who share an address share its ordering limits across venues, and one address can tie up the free
 collection times with unpaid orders. Keep the production pilot guest-only: finish the
-[till and memory checks](superpowers/plans/2026-12-27-d792-office-limits.md) and the paired checks before switching on
-outside staff access. [Limits, warnings and open checks](backlog/gateway-limits.md).
+[till and memory checks](superpowers/plans/2026-12-27-d792-office-limits.md) and check the
+box's access switch, outside sign-in and interrupted backup downloads through the paired gateway before switching on
+outside staff access. The limit warnings must work there too; today only the guest-only gateway sends them. [Limits, warnings and open checks](backlog/gateway-limits.md).
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 
 **Data protection and venue exit (D101).** The owner lets this proceed in cleared slices, on our best
-reading of the rules, with a specialist confirming later. The owner's download, the 90-day deadline and [recovery by code](superpowers/plans/2026-12-27-d793-live-recovery.md)
-work in local tests. Open: deployment configuration and the joint restore rehearsal, support and machine-key controls
+reading of the rules, with a specialist confirming later. Local tests cover the owner's
+download, and approval and reconnection in [recovery by code](superpowers/plans/2026-12-27-d793-live-recovery.md); a
+disposable Test Cloud rehearsal covers the 90-day deadline. Before enabling recovery by code, release a compatible box and
+finish the [settings on both servers](backlog/data-protection.md#owner-download-and-recovery-by-code-d765-d769-d793). Open: deployment configuration and the joint restore rehearsal, support and machine-key controls
 before a real exit, paid-month cancellation, the external vault archive format, sealing and deletion, slice 5's
 production enforcement, and all six lawyer questions. AI sending and the final destruction step stay disabled.
 [Decisions, limits and open work](backlog/data-protection.md).
@@ -181,11 +184,12 @@ against a cached menu. [DNS tests](../packages/remote-access/test/name-records.t
 use a local stand-in. Finish the portal and check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
-Upgrade the gateway before a connected box runs a Waitron version with
-[#7592](https://github.com/clintongormley/waitron/pull/7592), which publishes language-first menu, ordering and dish
-links (D801). Before switching on Spain's production menus, verify that the deployed account can reach the guest gateway
-over trusted HTTPS and that the live dish link and photo load. Handover checks and production recovery at the original
-address also remain open. [Menu backlog](backlog/guest-menu.md)
+Upgrade the gateway to a version with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802
+([#1820](https://github.com/waitron-io/waitron-cloud/pull/1820)) before a connected box runs a Waitron version with
+[#7592](https://github.com/clintongormley/waitron/pull/7592), which publishes language-first links and sends the
+collection flag and phone number. Before switching on Spain's production menus, verify that the deployed account can reach the guest gateway
+over trusted HTTPS and that the live dish link and photo load. Handover checks, the full proxy check for a chosen
+name (D800) and production recovery at the original address also remain open. [Menu backlog](backlog/guest-menu.md)
 
 ## EU Digital Services Act duties (D731)
 
@@ -209,7 +213,9 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Every connected venue may send through Cloud (D779). **Open:** the owner's step of switching on real sending,
+Every connected venue may send through Cloud (D779). Deploy Cloud with
+[#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike, before a box runs Waitron with
+[#7557](https://github.com/clintongormley/waitron/pull/7557). **Open:** the owner's step of switching on real sending,
 [paired and live delivery checks](backlog/venue-email.md#paired-and-live-delivery-checks), and the production hourly
 limits that order notifications and receipts share. [What is left](backlog/venue-email.md) ·
 [relay contract](transactional-email-relay-contract.md)
@@ -374,7 +380,9 @@ implementation or production evidence.
   live mail. [Detail](backlog/production-deployment.md#repair-actions-and-cloud-controller-p4).
 - **Provider integration.** The local storage contract and the [Stockholm sandbox rehearsal](aws-storage-rehearsal.md)
   pass; neither says anything about Spain or a production deployment. Open: repeat the qualification in Spain and
-  separately for Google, and before live copies prove credential renewal and an ordinary restart.
+  separately for Google; production custody, credential delivery and renewal, web identity, the recovery journey,
+  retention, monitoring and activation. Before enabling live copies, prove that Waitron renews temporary credentials and
+  resumes the same copy after an ordinary restart.
   [Detail](backlog/operations.md#provider-integration)
 - **Operations.** Local status, deployment, database recovery and schema-upgrade
   rehearsals are implemented. Production deployment, provider-native recovery,
@@ -394,13 +402,15 @@ implementation or production evidence.
   operations, monitoring probes and administrative alerts. Production deployment,
   monitoring and additional service units remain open; define costs, allowances and
   outage policy before using totals for billing. See [scope and remaining work](backlog/usage-metering.md).
-- **Data lifecycle.** Local backup capture, retention, verification and recovery are implemented. Open: backup
-  settings on the deployed account server and a check of the scheduled upload against the provider, production custody,
+- **Data lifecycle.** Local backup capture, retention, verification and recovery are implemented. Before enabling
+  scheduled uploads, supply backup settings to the deployed account server and check an upload against the provider. Open:
+  production custody,
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
   unavailable and deployment enforcement off until its gates pass. [Requirements and limits](backlog/data-lifecycle.md)
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's
   [decision for the day it can happen](backlog/data-lifecycle.md#backups-from-before-a-box-was-replaced-d782) is kept.
+  Today, a box restored from an older copy loses Cloud's newer copies on their ordinary dates, with no warning.
 
 ## CI and test failures without a known cause
 
@@ -460,8 +470,9 @@ rota, comparison and supplier-service decisions.
 
 Cloud provisioning and trial onboarding, Cloud-only redundancy, the current-generation pointer, remote support, managed
 devices and archive advice came from [Waitron's backlog](https://github.com/clintongormley/waitron/blob/830cf71fe854c7aa0b0d8c95078d3fe49ca05a10/docs/backlog.md).
-All are open, and none declares Waitron's own prerequisites implemented. Remote support and a running follower each need
-separate approval. Deploy Cloud with #1823 before the first Live box runs Waitron with
+All are open, and none declares Waitron's own prerequisites implemented. Remote support is an unapproved
+proposal, and each use would need the customer's explicit approval for one server and a limited period. A running follower
+needs separate future approval. Deploy Cloud with #1823 before the first Live box runs Waitron with
 [#7595](https://github.com/clintongormley/waitron/pull/7595). [Each item and its limits](backlog/from-waitron.md)
 
 ## A way forward after every refusal (D254)

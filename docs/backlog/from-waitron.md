@@ -21,8 +21,11 @@ The [ownership map](../documentation-ownership.md) records what remains in Waitr
   replacement or prove that the replacement begins streaming a new generation. Add
   that promotion proof to the production handover and activation work.
   Cloud now [passes the signed list of boxes after a confirmed Live restore](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks)
-  to the old box. Waitron sends the list and stops the old box since
-  [#7595](https://github.com/clintongormley/waitron/pull/7595) (A2550): deploy this Cloud version before the first Live box runs that one.
+  to the old box. Since [#7595](https://github.com/clintongormley/waitron/pull/7595) (A2550), the restored box
+  sends its list, and an old Live box without a spare stops new sales and filing once it receives and verifies a newer
+  list from Cloud. Until then both boxes can sell, and an offline, disconnected or older box may never stop: keep the old
+  box switched off. Deploy Cloud with [#1823](https://github.com/waitron-io/waitron-cloud/pull/1823) before the first Live box
+  runs #7595, because an earlier Cloud refuses the restored box's request.
 - **Remote support.** On-prem SSH support is a candidate capability requiring
   explicit customer approval for a specific server and limited period, separately
   from cloud data access. Scope the connection mechanism, server permissions, audit,

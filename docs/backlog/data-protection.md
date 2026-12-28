@@ -61,9 +61,7 @@ approve another immediately. D795 checks the restore,
 sale, next backup and reconnection after expiry on a box.
 Deployment configuration and the joint restore
 rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
-deadline, it saves the older of two backups in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
-the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
-lawyer questions. AI sending and the final destruction step stay disabled.
+deadline, it saves the older of two backups in a browser (D772).
 
 ## Decisions and limits
 

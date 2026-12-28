@@ -68,6 +68,4 @@ forwarded down the WireGuard link to the box ($0.09 per GB in Spain for the firs
 month; incoming bytes are free). A bot the public challenge stops costs only the challenge
 page, but staff passthrough traffic is not inspected.
 
-Still to design with the owner: the limit for each level, what a venue sees as it nears and
-reaches it, and what stops at the limit (public pages, staff access, or both). Reaching it
-never touches selling on the box (the billing design's first anti-goal).
+What stops at the limit may be public pages, staff access, or both.
