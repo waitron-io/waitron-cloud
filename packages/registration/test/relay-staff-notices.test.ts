@@ -23,7 +23,54 @@ const role = {class: 'role_membership_changed', facts: {change: 'added', editorN
 const managerPin = {class: 'security_change', facts: {change: 'pin_changed_by_manager', editorName: 'Ana <admin>', at}};
 const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
+const signIn = {...resetCode, purpose: 'sign_in', dashboardOrigin: 'https://staff.example.test'};
+for (const [locale, subject, warningText] of [
+  ['en-GB', 'Your Waitron login code', 'somebody else used your password'],
+  ['es-ES', 'Tu código para iniciar sesión en Waitron', 'otra persona ha usado tu contraseña'],
+  ['ca-ES', 'El teu codi per iniciar sessió a Waitron', 'algú altre ha fet servir la teva contrasenya'],
+  ['ca-ES-valencia', 'El teu codi per a iniciar sessió a Waitron', 'algú altre ha usat la teua contrasenya'],
+  ['gl-ES', 'O teu código para iniciar sesión en Waitron', 'outra persoa usou o teu contrasinal'],
+] as const) {
+  test(`a free login code names only the assigned outside Dashboard in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, ...signIn, greetingName: 'Ana'}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const managementOrigin = 'https://manage.example.test';
+    const mail = relayTemplate({...body, managementOrigin, linkOrigin: signIn.dashboardOrigin});
+    assert.equal(mail.subject, subject);
+    assert.ok(mail.html && mail.html.includes('href="https://staff.example.test"'));
+    for (const part of [mail.text, mail.html]) {
+      assert.ok(part.includes('Ana') && part.includes('014529'));
+      assert.ok(part.includes(signIn.dashboardOrigin) && !part.includes(managementOrigin));
+      assert.ok(part.includes(warningText));
+      assert.match(part, /2026 20:15 GMT-5/);
+    }
+    for (const linkOrigin of [undefined, 'https://other.example.test']) {
+      assert.throws(() => relayTemplate({...body, managementOrigin, linkOrigin}), /relay_unavailable/);
+    }
+  });
+}
+
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
+const groupedPassword = 'K7MQ-4XPD-9RTW';
+
+test('a grouped temporary password survives both reset emails without six-digit instructions', () => {
+  const managementOrigin = 'https://manage.example.test';
+  for (const locale of ['en-GB', 'es-ES']) {
+    for (const dashboardOrigin of [undefined, managementOrigin]) {
+      const body = relayBody(JSON.stringify({...common, locale, ...resetCode, code: groupedPassword, dashboardOrigin}), true);
+      const mail = relayTemplate({...body, managementOrigin});
+      assert.ok(mail.text.includes(groupedPassword));
+      assert.doesNotMatch(mail.text, /six digits|seis dígitos/);
+      if (dashboardOrigin) {
+        assert.ok(mail.html?.includes(groupedPassword) && mail.html.includes(managementOrigin));
+      } else {
+        assert.doesNotMatch(mail.text, /https:/);
+        assert.match(mail.text, locale === 'es-ES' ? /«Contraseña»/ : /“Password”/);
+      }
+    }
+  }
+});
+
 
 for (const [locale, subject, label, expiry, directions] of [
   ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)',
@@ -87,11 +134,18 @@ test('account codes and the manager notice refuse additional content and misshap
     typedRetry: true,
   };
   const invalid = [
-    ...[inviteCode, resetCode, pinCode, managerPin].flatMap(payload =>
+    ...[inviteCode, resetCode, signIn, pinCode, managerPin].flatMap(payload =>
       Object.entries(extraFields).map(([field, value]) => ({...payload, [field]: value}))),
-    ...[inviteCode, resetCode, pinCode].flatMap(payload =>
+    ...[inviteCode, resetCode, signIn, pinCode].flatMap(payload =>
       [undefined, 14529, '14529', '0145290', '０１４５２９', '014529\n'].map(code => ({...payload, code}))),
     ...[['owner'], ['toString'], ['staff', 'My role'], ['manager', 'manager'], 'admin'].map(roles => ({...inviteCode, roles})),
+    {...signIn, dashboardOrigin: undefined},
+    {...signIn, token: 'A'.repeat(43)},
+    {...signIn, class: 'invitation'},
+    {...signIn, purpose: 'other'},
+    ...[inviteCode, signIn, pinCode].map(payload => ({...payload, code: groupedPassword})),
+    ...['12345678', 'K7MQ4XPD9RTW', 'K7MQ-4XPD-9RT', 'K7MQ-4XPD-9RTw',
+      ...[...'01OIL'].map(symbol => 'K7MQ-4XPD-9RT' + symbol)].map(code => ({...resetCode, code})),
     {...resetCode, roles: ['staff']},
     ...['', 'a'.repeat(81), 'Mar\nBcc: extra', '<b>Mar</b>'].map(greetingName => ({...inviteCode, greetingName})),
     {...inviteCode, purpose: 'pin_recovery'},
