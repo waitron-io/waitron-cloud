@@ -27,6 +27,29 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
    ${address?row(c.menuBlockChallenge,html`${beforeAddress}${address}${afterAddress}`):nothing}`}
   </dl>${block.ownerBlocked?html`<p>${c.menuBlockOwnerToo}</p>`:nothing}`;
 }
+function addressChoice(app:PortalApp,disabled:boolean){
+ const r=app.remote,c=app.copy,choice=r.view?.venueName,name=r.view?.names?.public;
+ if(!choice?.eligible||choice.hostname||!name||r.view?.revoked)return nothing;
+ const [before,after]=c.addressQuestion.split('{a}');
+ if(r.checkedAddress)return html`<div>
+  <h5 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h5>
+  <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
+  <p><strong>${c.addressPermanent}</strong></p>
+  <wt-form-actions class="in-place"><wt-button slot="cancel" @click=${()=>r.editAddress(r.addressLabel)}>${c.billingBackupCancel}</wt-button></wt-form-actions>
+ </div>`;
+ const preview=r.addressPreview;
+ const error=!r.addressLabel?c.addressEmpty:!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
+ return html`<wt-input name="addressLabel" .label=${c.addressLabel} .maxlength=${63} .required=${true}
+  .value=${r.addressLabel} .disabled=${disabled} .error=${error} autocapitalize="none" .spellcheck=${false}
+  @wt-change=${(e:CustomEvent<{value:string}>)=>r.editAddress(e.detail.value)}
+  @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
+  ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
+  <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:''}>
+   <wt-button id="address-check" variant="primary" .disabled=${disabled||!preview} @click=${async()=>{
+    if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
+   }}>${c.addressCheck}</wt-button>
+  </wt-form-actions>`;
+}
 export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const {installationId:id,venueId,revokedAt}=installation;
  const c=app.copy,r=app.remote,triggerId='remote-details-'+id;
@@ -42,7 +65,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
    start?.shadowRoot?.querySelector('button')?.focus();
  }}>${c.billingStart}</a></p>`:nothing;
  if(r.installationId!==id){
-  const trigger=html`<wt-button id=${triggerId} .disabled=${app.installations.pending} @click=${()=>{void r.open(id);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
+  const trigger=html`<wt-button id=${triggerId} .disabled=${app.installations.pending} @click=${()=>{void r.open(id,installation.overview?.venueName);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
   return html`${trial}${installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger}`;
  }
  const disabled=app.installations.pending||r.pending||!!r.waiting,ready=remoteReady(v);
@@ -85,6 +108,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h5 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h5>
      <dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd><dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd></dl>
+     ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <wt-button .disabled=${disabled} @click=${async()=>{if(await r.recheck(kind))app.root.querySelector<HTMLElement>('#'+heading)?.focus();}}>${c.remoteCheckAgain}</wt-button>`:nothing}
      ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?html`<wt-button .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.remoteUseAssigned}</wt-button>

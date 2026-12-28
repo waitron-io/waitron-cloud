@@ -506,7 +506,7 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if (this.#publicAddressPath === this.path) {
         this.#publicAddressPath = undefined;
-        if (target.canRevoke && !target.revokedAt) void this.remote.open(target.installationId);
+        if (target.canRevoke && !target.revokedAt) void this.remote.open(target.installationId,target.overview?.venueName);
       }
       this.#openRestaurantBackups(target);
       return;

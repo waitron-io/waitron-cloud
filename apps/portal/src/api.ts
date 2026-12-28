@@ -4,7 +4,7 @@ import {validOwnerTransfer,validOwnerTransferList} from './owner-transfer-types.
 import {translations} from './locale.ts';
 import {validPasswordLogin,validLoginCompletion,validCodeSignIn,validFactorStatus,validFactorEnrolment,validFactorChange} from './authenticator-types.ts';
 import {validRecoveryDate,validRecoveryView} from './recovery-types.ts';
-import {validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
+import {remoteHostname,validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
 import {validBackupPage,validBackupRangeStage} from './backup-types.ts';
 import {validOperatorReports, validSentReportDetail, validSentReportsPage} from './sent-reports-types.ts';
 import {validEmail} from './email.ts';
@@ -117,6 +117,10 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/passkeys/authentication/verify')return typeof data.accountId==='string'&&data.accountId.length>0;
   if(path.startsWith('/recovery/'))return validRecoveryView(value);
   if(path==='/remote-access/status'||path==='/remote-access/apply'||path==='/remote-access/recheck')return validRemoteView(value);
+  if(path==='/remote-access/check-name'){
+    const check=value as {hostname?:unknown;available?:unknown}|null;
+    return status===200&&remoteHostname(check?.hostname)&&typeof check?.available==='boolean';
+  }
   if(path==='/remote-access/dns')return validRemoteDns(value);
   if(path.startsWith('/venue-email/'))return status===200&&validVenueEmail(value);
   if(path==='/guest-menu/takedown'||path==='/guest-menu/enable')return status===200&&validGuestMenuView(value);

@@ -59,8 +59,42 @@ export class RemoteController {
  #retryUntil=0;
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
- close(){this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
- async open(id:string){if(!this.#account)return;this.close();this.installationId=id;this.kind='staff';await this.load();this.#changed();}
+ addressLabel='';
+ addressError:'addressTaken'|'requestFailed'|undefined;
+ checkedAddress:string|undefined;
+ get addressPreview(){
+  const assigned=this.view?.names?.public.assigned;
+  return assigned&&/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(this.addressLabel)
+   ?this.addressLabel+assigned.slice(assigned.indexOf('.')):undefined;
+ }
+ editAddress(value:string){
+  this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
+ }
+ async checkAddress(){
+  const installationId=this.installationId,preview=this.addressPreview,choice=this.view?.venueName;
+  if(!installationId||!choice?.eligible||choice.hostname||!preview||this.pending||this.waiting)return;
+  const generation=this.#generation;
+  this.pending=true;this.addressError=undefined;this.#changed();
+  const result=await this.#request<{hostname:string;available:boolean}>('/remote-access/check-name',{installationId,label:this.addressLabel});
+  if(generation!==this.#generation)return;
+  this.pending=false;
+  if(result.ok&&result.value.hostname===preview){
+   if(result.value.available)this.checkedAddress=preview;
+   else this.addressError='addressTaken';
+  }else if(!result.ok&&[401,403,429].includes(result.status))this.#failure(result);
+  else this.addressError='requestFailed';
+  this.#changed();
+  return this.checkedAddress;
+ }
+ close(){
+  this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
+  this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
+ async open(id:string,venueName=''){
+  if(!this.#account)return;
+  this.close();
+  this.addressLabel=venueName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,63).replace(/-$/,'');
+  this.installationId=id;this.kind='staff';await this.load();this.#changed();
+ }
  choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.view?.names?.[kind].current??'');}
  edit(value:string){this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>){
@@ -75,7 +109,9 @@ export class RemoteController {
  }
  expireForward(now=Date.now()){if(this.view?.publicForward&&Date.parse(this.view.publicForward.expiresAt)<=now)this.view={...this.view,publicForward:null};}
  #clearForward(){if(this.view?.publicForward)this.view={...this.view,publicForward:null};}
- #accept(value:RemoteView){if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
+ #accept(value:RemoteView){
+  this.checkedAddress=undefined;this.addressError=undefined;
+  if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
  async load(){return this.#load(false);}
  async #load(reconcile:boolean){
   if(!this.#account||!this.installationId||this.pending||(!reconcile&&this.waiting))return;
