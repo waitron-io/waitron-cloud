@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
+import {generateKeyPairSync} from 'node:crypto';
+import {once} from 'node:events';
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {database} from '../../packages/account-http/test/fixtures.ts';
 import {accountHttpConfig, factorConfigFromEnv} from '../../packages/account-http/src/config.ts';
 import {CloudActions} from '../../packages/registration/src/cloud-actions.ts';
 import {guestMenuAuthority} from '../../packages/remote-access/src/config.ts';
@@ -80,6 +83,43 @@ test('one-host confines credentials and never passes the pilot menu setting', ()
     assert.equal(mount?.read_only, true);
     assert.equal(mount.bind.create_host_path ?? false, false);
   }
+});
+
+test('one-host keeps the backup copies being moved on a disk volume, and names the folder only when backups are on', () => {
+  const {services: {account}, volumes} = deployment({CLOUD_BACKUP_MASTER_KEY: 'a'.repeat(64)});
+  const stage = account.environment.CLOUD_BACKUP_STAGE_ROOT;
+  const mount = account.volumes.find(({target}) => stage.startsWith(`${target}/`));
+  assert.equal(mount?.type, 'volume');
+  // A driver option could still put the volume in memory.
+  assert.equal(volumes[mount.source].driver_opts, undefined);
+  for (const path of account.tmpfs) assert.ok(!`${stage}/`.startsWith(`${path.split(':')[0]}/`), path);
+  assert.equal(deployment().services.account.environment.CLOUD_BACKUP_STAGE_ROOT, '');
+});
+
+test('the one-host account server starts without backup settings', {skip: !process.env.TEST_DATABASE_URL}, async t => {
+  const db = await database();
+  t.after(() => db.close());
+  const directory = mkdtempSync(join(tmpdir(), 'one-host-start-'));
+  t.after(() => rmSync(directory, {recursive: true}));
+  const corpus = join(directory, 'corpus');
+  writeFileSync(corpus, `${'0'.repeat(64)}\n`);
+  const keys = JSON.stringify({sample: 'a'.repeat(64)});
+  const {environment} = deployment({CLOUD_EMAIL_KEYS: keys, CLOUD_FACTOR_KEYS: keys, CLOUD_PAIRING_KEYS: keys,
+    CLOUD_INSTALLATION_ISSUER_KEY: generateKeyPairSync('ed25519').privateKey.export({type: 'pkcs8', format: 'der'}).toString('base64url'),
+  }).services.account;
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  url.searchParams.set('options', `-c search_path=${db.schema}`);
+  // Only what the container supplies differs: the database, the mounted file, the built portal and the port.
+  const env = {...environment, PATH: process.env.PATH, DATABASE_URL: url.href, CLOUD_COMPROMISED_PASSWORD_CORPUS: corpus,
+    CLOUD_PORTAL_ASSETS_DIR: '', CLOUD_HTTP_HOST: '127.0.0.1', CLOUD_HTTP_PORT: '0'};
+  for (const key of Object.keys(env)) if (env[key] === null) delete env[key];
+  const child = spawn(process.execPath, ['packages/account-http/src/server-cli.ts'], {env, stdio: ['ignore', 'pipe', 'pipe']});
+  const exited = once(child, 'exit');
+  t.after(async () => {child.kill('SIGKILL'); await exited;});
+  let log = '';
+  child.stderr.on('data', chunk => {log += chunk;});
+  const started = await Promise.race([once(child.stdout, 'data').then(([chunk]) => String(chunk)), exited.then(() => log)]);
+  assert.match(started, /"status":"listening"/);
 });
 
 test('one-host opens demo signup at the account and proxy only for an explicit rehearsal', () => {

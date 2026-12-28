@@ -82,6 +82,8 @@ services:
       CLOUD_PAIRING_ACTIVE_KEY_ID: ${CLOUD_PAIRING_ACTIVE_KEY_ID:?set CLOUD_PAIRING_ACTIVE_KEY_ID}
       CLOUD_PAIRING_KEYS: ${CLOUD_PAIRING_KEYS:?set CLOUD_PAIRING_KEYS}
       CLOUD_INSTALLATION_ISSUER_KEY: ${CLOUD_INSTALLATION_ISSUER_KEY:?set CLOUD_INSTALLATION_ISSUER_KEY}
+      # On its own this counts as backups switched on, and the account server stops without the key.
+      CLOUD_BACKUP_STAGE_ROOT: ${CLOUD_BACKUP_MASTER_KEY:+/run/backup-stage/work}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -97,6 +99,7 @@ services:
         target: /run/one-host/password-corpus
         read_only: true
         bind: {create_host_path: false}
+      - backup-stage:/run/backup-stage
     restart: unless-stopped
     stop_grace_period: 12s
     logging: *logging
@@ -297,6 +300,7 @@ networks:
 
 volumes:
   postgres-data:
+  backup-stage:
   gateway-state:
     # A gateway refuses state that another cell saved.
     name: ${COMPOSE_PROJECT_NAME}_gateway-state-${CLOUD_GATEWAY_CELL:-unset}

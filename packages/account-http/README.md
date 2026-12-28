@@ -761,7 +761,7 @@ The catalogue omits archive locations and keys.
 The list holds up to 400 backups in one answer, preparation backups included. It leaves out deleted ones
 and any that an unfinished clean-up is hiding. An unprovisioned venue has an empty list.
 
-With storage and a private staging directory configured, the list includes
+With storage and a private staging directory (`CLOUD_BACKUP_STAGE_ROOT`) configured, the list includes
 `exportAvailable:true` while downloads are open. As the venue owner, confirm your
 sign-in and POST `venueId` and `pointId` to `/api/account/backups/export` with
 the same browser credentials as the list. A browser without disk storage sends

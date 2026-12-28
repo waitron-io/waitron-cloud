@@ -560,6 +560,25 @@ compose rm --stop --force gateway menu-worker
 docker volume rm one-host_gateway-state-production one-host_gateway-state-preparation
 ```
 
+## Leave disk space for backup copies
+
+Cloud backups are off here: this Compose file gives the account server no backup settings. It does prepare the folder they need. A box sends its copy straight to storage. The account server then fetches the whole file, checks it and saves it under its final name. Meanwhile that file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
+
+Do not add `CLOUD_BACKUP_MASTER_KEY` to the settings file on its own: Compose would name the folder but not pass the key on, and the account server would not start. To switch backups on, change two things together: the key goes in the settings file that Compose reads, and the Compose file passes the key and the other backup settings to the account server. If the Compose file passes backup settings but the key is not in the settings file, Compose does not name the folder, and the account server does not start either. Naming the folder also switches on the owner's **Download** button, for one download at a time on the whole server.
+
+The database is on the same disk, and the volume has no size limit. Each copy can be up to 512 MiB:
+
+| At the same time | Disk needed |
+| --- | --- |
+| One copy being sent | 512 MiB |
+| Two copies being sent | 1 GiB |
+| Ten copies being sent, the most the server's ten database connections allow | 5 GiB |
+| One download, on top of these | just over 1 GiB |
+
+A copy sent again after storage already saved it can take twice its size, so ten of those at once would need 10 GiB. Before you switch backups on, have at least 7 GiB free on top of what the [nightly database backup](../../docs/database-recovery.md) asks for, which is twice the database's size plus 1 GiB. That covers ten first sends and one download; to cover ten repeats as well, have 12 GiB. If the disk fills, copies fail, and the database refuses changes or can stop until there is space again.
+
+If the server is killed, or is still working on a copy 11 seconds after you stop or recreate it, part or all of that file can stay on the disk. The server deletes it at its next start with backups on. It stays there if you switch backups off before that start.
+
 ## Renew the certificate
 
 [certbot](https://certbot.eff.org/) can renew the portal's certificate on an Amazon Linux 2023 machine. It proves that you own the name with a temporary DNS record in Route 53, so port 80 stays closed. After each successful run of certbot's own service, whether or not it renewed, [`install.sh`](certificate/install.sh) checks the newest certificate and hands it to the proxy without dropping requests. If a check fails, the portal keeps serving the old one, the run is marked failed, and the next run tries again.
