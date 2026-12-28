@@ -211,7 +211,7 @@ These rules are proved locally with imitation storage (`packages/backups/test/de
 
 A venue's owner can order copies deleted, the last good one too. Cloud's server takes the
 [order](../packages/account-http/README.md#browse-backups). The restaurant's page sends one from **Select** and **Delete**, which it shows
-only once [deletion is switched on](#switch-deletion-on-in-a-running-cloud). Each ordered copy gets a date in
+only once [deletion is switched on](#switch-deletion-on-in-a-running-cloud), or with stand-in storage. Each ordered copy gets a date in
 `backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
 
 Backup checks and deletions, including orders from an owner, wait if the production worker

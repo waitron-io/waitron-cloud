@@ -738,7 +738,8 @@ After go-live, look under **Preparation backups** for files from practice sales.
 Choose **Download** on the row with the time you need. The continuous copy
 shows how far you could recover and has no download button.
 Where the list says `deletionAvailable:true`, **Select** opens the whole list and the preparation backups, and gives
-each one a tick box. **Delete** asks before it deletes. A backup being deleted, or in use by a recovery, cannot be ticked.
+each one a tick box. **Select** is not there while a download runs, when no backup can be ticked, or when the venue has
+more than 400. **Delete** asks before it deletes. A backup being deleted, or in use by a recovery, cannot be ticked.
 Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
