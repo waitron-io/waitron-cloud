@@ -17,6 +17,8 @@ export interface ObjectReceipt {
 interface ObjectRange {
   offset: number;
   length: number;
+  /** How much to read from disk at a time. */
+  pieceBytes?: number;
 }
 
 export interface ReplayableObject {
@@ -110,7 +112,7 @@ export async function stageReadable(
   return {
     path,
     receipt: { digest: hash.digest("hex"), size },
-    open: range => createReadStream(path, range && {start: range.offset, end: endOfRange(range, size) - 1}),
+    open: range => createReadStream(path, range && {start: range.offset, end: endOfRange(range, size) - 1, highWaterMark: range.pieceBytes}),
     async dispose() {
       if (disposed) return;
       disposed = true;

@@ -110,7 +110,8 @@ unmounting the two filesystems. Remove only the stage directory you created.
 
 For an owner download, allow just over 1 GiB for a 512 MiB copy. Cloud stages
 the source and the finished encrypted file together. One download at a time
-uses this space, including the test database download. The account server
+uses this space, including the test database download. Cloud gives storage up to
+180 seconds to supply the owner's copy, then stops and frees the space. The account server
 uses `CLOUD_BACKUP_STAGE_ROOT` with backup storage configured
 ([server setup](../packages/account-http/src/server-cli.ts)).
 The LAN test worker uses `CLOUD_EXIT_STAGE_ROOT` instead. Keep

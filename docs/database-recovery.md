@@ -239,8 +239,8 @@ Until its newest copy passes, a venue with a copy over 24 hours old is in the da
 one email that names nearly every venue. A venue with an older refused copy is also named as refused until a newer copy
 passes. A venue still named the next day needs a look.
 
-Cloud offers no copy until it has passed its new check, so a restaurant that needs one meanwhile finds none. Its owner
-can also get the email that says there is no checked copy from the last 48 hours.
+Cloud offers no copy for a restore until it has passed its new check. Meanwhile the owner can still download a copy from
+the venue's page, whatever its check result. The owner can also get the email that says there is no checked copy from the last 48 hours.
 
 **Then do three things for each venue with a backup location.** Run the `target_cloud` commands on
 the new machine, and the `aws` commands on a computer signed in to the Amazon account that holds the backups. List the venues and their buckets in Spain:

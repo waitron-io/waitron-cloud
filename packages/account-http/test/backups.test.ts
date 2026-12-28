@@ -9,13 +9,17 @@ import {bufferObject,receipt,stageReadable,type StageOptions} from '../../backup
 import {recoveryFixture} from '../../backups/test/fixtures/recovery-v2.ts';
 import {verifyPointFixture} from '../../backups/test/fixtures/verification.ts';
 import {BackupKeyVault} from '../../backups/src/keys.ts';
-import type {HttpBindings} from '@hono/node-server';
+import {serve,type HttpBindings} from '@hono/node-server';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
 import {mkdtemp,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {once} from 'node:events';
+import {request as httpRequest,type IncomingMessage} from 'node:http';
+import {buffer} from 'node:stream/consumers';
+import type {AddressInfo} from 'node:net';
 import {join} from 'node:path';
-import {Readable} from 'node:stream';
+import {PassThrough,Readable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
 import {after,before,beforeEach,test,type TestContext} from 'node:test';
 import {createLeaseIssuer,LifecycleStore,SignupStore,RegistrationStore,type PlanMode} from '@waitron-cloud/registration';
@@ -168,7 +172,7 @@ function exitDownload(f:ExitFixture,planMode:PlanMode,stage:(key:string,options:
  const headers={origin,'content-type':'application/json',cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken};
  const send=(path:string,pointId=f.point.id,fields:Record<string,string>={})=>server.request(origin+'/api/account/backups/'+path,{method:'POST',headers,
   body:JSON.stringify({venueId:f.installed.venueId,...(path==='list'?{}:{pointId}),...fields})},bindings);
- return Object.assign(send,{
+ return Object.assign(send,{fetch:server.fetch,headers,
   endSession:()=>server.request(origin+'/api/account/logout',{method:'POST',headers,body:'{}'},bindings),
   boxRequest:()=>server.request(origin+'/api/installations/billing-display',{method:'POST',headers:{'content-type':'application/json'},body:'{}'},bindings)
  });
@@ -620,4 +624,72 @@ test('only an unexpired practice archive can be exported after retirement',async
  await deadline(1);
  assert.equal((await send.endSession()).status,204);
  for(const action of ['list','export'])assert.equal((await send(action,point.id)).status,401);
+});
+
+test('a download being prepared sends an interim answer every ten seconds, then the file or the usual refusal',async t=>{
+ const f=await recoveryFixture(db),{venueId,installationId}=f.installed;
+ const stageRoot=await mkdtemp(join(tmpdir(),'cloud-interim-'));
+ t.after(()=>rm(stageRoot,{recursive:true,force:true}));
+ const capture=await f.catalogue.reserveCapture(installationId,randomUUID());
+ const {source}=copy(undefined,true,capture.keys.recoveryKey);
+ f.objects.set(capture.incomingKey,source);
+ const point=await f.catalogue.publish(installationId,capture.id,{...receipt(source),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ await verifyPointFixture(db.pool,f.catalogue,point.id);
+ let fetching:PassThrough|undefined;
+ const send=exitDownload(f,'test-free-paid',(_key,options)=>{
+  fetching=new PassThrough();
+  return stageReadable(fetching,source.length,options);
+ },db.pool,{stageRoot,enabled:true});
+ const {fetch,headers}=send;
+ const web=serve({fetch,port:0,hostname:'127.0.0.1'});
+ t.after(()=>{web.close();if('closeAllConnections' in web)web.closeAllConnections();});
+ if(!web.listening)await once(web,'listening');
+ // The installed Node types do not list AbortSignal.timeout yet.
+ t.mock.timers.enable({apis:['setInterval','AbortSignal.timeout'] as 'setInterval'[]});
+ const start=async(action:string)=>{
+  fetching=undefined;
+  const interim:number[]=[];
+  const call=httpRequest({port:(web.address() as AddressInfo).port,host:'127.0.0.1',method:'POST',path:'/api/account/backups/'+action,headers:{...headers,host:new URL(origin).host}});
+  call.on('information',info=>interim.push(info.statusCode));
+  const answer=once(call,'response') as Promise<[IncomingMessage]>;
+  answer.catch(()=>{});
+  call.end(JSON.stringify({venueId,pointId:point.id}));
+  await t.waitFor(()=>assert.ok(fetching),{timeout:5000});
+  return {interim,answer,async wait(){
+   const before=interim.length;
+   t.mock.timers.tick(10_000);
+   await t.waitFor(()=>assert.equal(interim.length,before+1),{timeout:2000});
+  }};
+ };
+ const saved=await start('export');
+ for(let n=0;n<4;n++)await saved.wait();
+ fetching!.end(source);
+ const [file]=await saved.answer;
+ assert.equal(file.statusCode,200);
+ t.mock.timers.tick(30_000);
+ const bytes=await buffer(file);
+ assert.equal(bytes.length,Number(file.headers['content-length']));
+ assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
+ assert.deepEqual(saved.interim,[102,102,102,102],'nothing follows the headers');
+ await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
+ const refused=await start('export');
+ await refused.wait();
+ fetching!.destroy(Error('backup.object_invalid'));
+ const [refusal]=await refused.answer;
+ assert.equal(refusal.statusCode,503);assert.equal(refusal.headers['retry-after'],'1');
+ assert.deepEqual(JSON.parse((await buffer(refusal)).toString()),{error:'temporarily_unavailable'});
+ fetching=undefined;
+ const inProcess=send('export',point.id);
+ await t.waitFor(()=>assert.ok(fetching),{timeout:5000});
+ t.mock.timers.tick(10_000);
+ fetching!.end(source);
+ const direct=await inProcess;
+ assert.equal(direct.status,200,'a caller with no Node response gets the file without interim answers');
+ await direct.arrayBuffer();
+ await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
+ const other=await start('download');
+ t.mock.timers.tick(10_000);
+ const [ended]=await other.answer;
+ ended.resume();
+ assert.deepEqual([ended.statusCode,other.interim],[503,[]],'the test download keeps its ten seconds and its single answer');
 });

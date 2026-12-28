@@ -250,7 +250,7 @@ test('a signed publish cannot start a copy after its proof has only five seconds
   await f.captures.execute('backup-reserve',f.proof('backup-reserve',id));
   const bytes=Buffer.from('staged encrypted backup'),metadata={...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}};
   f.objects.set('incoming/'+id,bytes);
-  await assert.rejects(f.captures.execute('backup-publish',f.proof('backup-publish',id,metadata,{issuedAt:Date.now()-56000})),{message:'backup.cancelled'});
+  await assert.rejects(f.captures.execute('backup-publish',f.proof('backup-publish',id,metadata,{issuedAt:Date.now()-56000})),{message:'backup.unavailable'});
   assert.deepEqual([...f.objects.keys()],['incoming/'+id]);
   assert.deepEqual((await state(f)).backup_points,[]);
   const point=await f.captures.execute('backup-publish',f.proof('backup-publish',id,metadata));

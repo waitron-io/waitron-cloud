@@ -92,7 +92,8 @@ longer has the earlier build in its cache, a new build can have a different imag
 command then asks again.
 
 **Choose the moment.** After a switch every copy is checked again, one at a time, and none is
-offered until it has passed. A restaurant that needs a copy from Cloud meanwhile finds none. A
+offered for a restore from Cloud until it has passed. Meanwhile the owner can still download a copy
+from the venue's page, whatever its check result, and restore that file. A
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
 
@@ -250,7 +251,8 @@ Start the new image with a fresh controller state directory and the matching pol
 Keep the old checkout, image and state for rollback. Rolling back also requires its old policy, and
 copies checked only under the new policy then need rechecking.
 
-A retained copy is unavailable for download until it passes the new check. To find disposable
+Cloud does not offer a retained copy for a restore, or for **Download database**, until it passes
+the new check. Its owner can still use **Download**. To find disposable
 venues that need a reset and fresh backup, run this against the test database after rechecking.
 
 ```sql
