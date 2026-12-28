@@ -539,10 +539,10 @@ a request with no region.
 1. Set the simulation names:
 
    ```sh
-   export CALLER_ROLE="arn:aws:iam::$ACCOUNT_ID:role/d618-launcher"
-   export STACK_ROLE="arn:aws:iam::$ACCOUNT_ID:role/d618-stack"
-   export SCHEDULER_ROLE="arn:aws:iam::$ACCOUNT_ID:role/d618-scheduler"
-   export SIM_STACK="arn:aws:cloudformation:$REGION:$ACCOUNT_ID:stack/d618-simulation/example"
+   export CALLER_ROLE="arn:aws:iam::${ACCOUNT_ID}:role/d618-launcher"
+   export STACK_ROLE="arn:aws:iam::${ACCOUNT_ID}:role/d618-stack"
+   export SCHEDULER_ROLE="arn:aws:iam::${ACCOUNT_ID}:role/d618-scheduler"
+   export SIM_STACK="arn:aws:cloudformation:$REGION:${ACCOUNT_ID}:stack/d618-simulation/example"
    ```
 
    Update the launcher policy before running the single-machine or all-machine
@@ -690,8 +690,8 @@ cat > "$D618_SETUP_DIR/run-config.json" <<JSON
   "key": "$KEY_NAME",
   "sshKey": "YOUR_ABSOLUTE_PATH_TO_D618_PRIVATE_KEY",
   "operatorCidr": "$(curl -s https://checkip.amazonaws.com)/32",
-  "stackRole": "arn:aws:iam::$ACCOUNT_ID:role/d618-stack",
-  "schedulerRole": "arn:aws:iam::$ACCOUNT_ID:role/d618-scheduler",
+  "stackRole": "arn:aws:iam::${ACCOUNT_ID}:role/d618-stack",
+  "schedulerRole": "arn:aws:iam::${ACCOUNT_ID}:role/d618-scheduler",
   "waitronCheckout": "YOUR_ABSOLUTE_PATH_TO_WAITRON_CHECKOUT"
 }
 JSON

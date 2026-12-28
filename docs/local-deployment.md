@@ -688,8 +688,8 @@ Run this from the Cloud checkout. The Waitron source and the verifier descriptor
 must match the hosted demo.
 
 ```sh
-capture_image="$cluster:capture"
-verifier_image="$cluster:verifier"
+capture_image="${cluster}:capture"
+verifier_image="${cluster}:verifier"
 context=$(mktemp -d)
 (
 umask 022
