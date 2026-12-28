@@ -10,6 +10,7 @@ export class OwnerTransferController {
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.changed=changed;this.request=request;}
  get pending(){return this.#operation!==undefined;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
+ get sentPending(){return this.data.offers.some(({incoming,state,expiresAt})=>!incoming&&state==='pending'&&Date.parse(expiresAt)>Date.now());}
  account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
  async #read(generation:number,reportError=true){
   const result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation)return false;

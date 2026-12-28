@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -67,6 +68,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const action = section.getByRole('button', {name: flow === 'remove' ? `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}` : c.passkeyAdd, exact: true}).first();
         await section.locator('.passkey-list li').waitFor();
          await action.click();
+        if (flow === 'remove') {
+          await windowButton(page, c.passkeyRemove).click(); await page.locator('.action-window').getByRole('alert').getByText(expected, {exact: true}).waitFor();
+          await windowButton(page, c.billingBackupCancel).click();
+        }
         await section.getByRole('alert').getByText(expected, {exact: true}).waitFor();
         assert.equal(await section.getByText(c.passkeyUnavailable, {exact: true}).count(), 0);
         assert.equal(await section.getByRole('alert').count(), 1);
@@ -112,7 +117,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.waitForFunction(() => document.querySelector('h1') === document.activeElement);
         assert.equal(await section.getByRole('alert').count(), 0); assert.equal(await refresh.count(), 0);
         assert.equal(await action.isEnabled(),true,'the existing proof window permits an explicit retry');
-         await action.click();
+         await action.click(); if (flow === 'remove') await windowButton(page, c.passkeyRemove).click();
         await section.getByRole('status').getByText(flow === 'remove' ? c.passkeyRemoved : c.passkeyAdded, {exact: true}).waitFor();
         const change = writes.slice(before);
         if (flow === 'remove') assert.deepEqual(change, [{path: '/passkeys/remove', body: {id}}]);

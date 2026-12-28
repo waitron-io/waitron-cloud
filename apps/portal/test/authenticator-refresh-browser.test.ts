@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
@@ -40,6 +41,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }
     await factor.getByRole('button',{name:flow.action==='activate'?c.factorActivate:c.factorRemove,exact:true}).click();
     const guidance=locale==='en'?'Check your authenticator settings, then verify security and start again.':'Comprueba la configuración del autenticador, verifica tu seguridad y vuelve a empezar.';
+    if(flow.action==='remove'){await windowButton(page,c.factorRemove).click();await page.locator('.action-window').getByRole('alert').getByText(guidance,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     await factor.getByRole('alert').getByText(guidance,{exact:true}).waitFor();
     assert.equal(await factor.getByText(c.factorUnavailable,{exact:true}).count(),0);
     assert.equal(await password.count(),0);assert.equal(reads,1);

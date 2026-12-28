@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -88,7 +89,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).waitFor();
         assert.equal(reads, 1); assert.equal(await rows.count(), 1);
 
-        await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click(); await windowButton(page, c.passkeyRemove).click();
+        await page.locator('.action-window').getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor(); await windowButton(page, c.billingBackupCancel).click();
         await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
         assert.equal(reads, 2);
         assert.equal(await rows.count(), 1, 'a failed follow-up read must retain the last-read key');

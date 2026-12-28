@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac, randomUUID} from 'node:crypto';
@@ -60,7 +61,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       });
       if (lost) f.loseAccountReply('/authenticator/regenerate');
 
-      await page.getByRole('button', {name: lost ? c.factorRegenerate : c.factorRemove, exact: true}).click();
+      await page.getByRole('button', {name: lost ? c.factorRegenerate : c.factorRemove, exact: true}).click(); await windowButton(page, lost ? c.factorRegenerate : c.factorRemove).click();
       await page.getByText(lost ? c.factorChangeUncertain : c.factorRemoved, {exact: true}).waitFor(); await sessionEntered.promise;
       assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL', [owner.id])).rows[0].count, '0');
       const path = lost ? '/api/account/passkeys/authentication/options' : '/api/account/login';

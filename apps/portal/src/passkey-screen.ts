@@ -19,6 +19,22 @@ export function passkeySignInScreen(app: PortalApp, refusal: string) {
   </div>`;
 }
 
+/** How the person will sign in without that passkey or app. Nothing until both have been read, as it could be untrue. */
+function signInAfter({copy: c, passkeys, authenticator}: PortalApp, removed: {passkey: string} | 'app') {
+  if (!passkeys.listLoaded || !authenticator.loaded) return undefined;
+  if (removed === 'app') return passkeys.passkeys.length ? c.signInPasskeyLeft : c.signInPasswordLeft;
+  return passkeys.passkeys.some(({id}) => id !== removed.passkey) ? c.signInOtherPasskeys
+    : authenticator.status?.active ? c.signInAppLeft : c.signInPasswordLeft;
+}
+
+/** What is true after removing one passkey, removing the app or replacing the recovery codes. */
+export function afterSecurityChange(app: PortalApp, change: {passkey: string} | 'remove' | 'regenerate') {
+  const c = app.copy;
+  return [change === 'regenerate' ? c.factorOldCodes : signInAfter(app, change === 'remove' ? 'app' : change),
+    typeof change === 'string' ? c.factorSessions : undefined, app.transfers.sentPending ? c.transferWillCancel : undefined]
+    .map(sentence => sentence ? html`<p>${sentence}</p>` : nothing);
+}
+
 export function passkeyAccountScreen(app: PortalApp) {
   const c = app.copy;
   const message = app.passkeys.error ?? app.passkeys.notice;
@@ -39,14 +55,14 @@ export function passkeyAccountScreen(app: PortalApp) {
         <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
           <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
         <wt-button aria-label=${`${c.passkeyRemove} · ${name}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-          @click=${() => {void app.removePasskey(passkey.id);}}>${c.passkeyRemove}</wt-button>
+          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, name, event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
       </li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
     ${app.passkeys.passkeys.length&&app.authenticator.loaded&&!app.authenticator.status?.active?html`<p>${c.accountRecoveryHelp}</p>
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
-        @click=${()=>{void app.manageFactor('regenerate',true);}}>${c.factorRegenerate}</wt-button>`:nothing}
+        @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
     ${app.passkeys.supported === false ? nothing : html`<wt-form-actions>
       <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
         @click=${() => {void app.addPasskey();}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>

@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import assert from 'node:assert/strict';
 import {randomUUID,createHmac} from 'node:crypto';
 import {test} from 'node:test';
@@ -33,7 +34,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   assert.equal(await page.locator('.passkeys [role=alert]').count(),0,'proof refusal belongs to its shared prompt');
   await page.unroute('**/api/account/action-proof/passkey/verify');
   await page.getByRole('button',{name:c.actionProofPasskey,exact:true}).click();await page.getByText(c.actionProofReady,{exact:true}).waitFor();
-  await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await page.locator('.factor-codes').waitFor();assert.equal(await page.locator('.factor-codes code').count(),10);await page.locator('.factor-codes').screenshot({path:`/tmp/d608-codes-${locale}-${colorScheme}-${width}.png`});
+  await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorRegenerate).click();await page.locator('.factor-codes').waitFor();assert.equal(await page.locator('.factor-codes code').count(),10);await page.locator('.factor-codes').screenshot({path:`/tmp/d608-codes-${locale}-${colorScheme}-${width}.png`});
   const saved=await page.locator('.factor-codes code').allTextContents(),secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',generation=randomUUID();
   await f.db.pool.query(`INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)
    ON CONFLICT(account_id) DO UPDATE SET version=1,secret_generation=excluded.secret_generation,secret_envelope=excluded.secret_envelope`,[id,generation,encryptFactorSecret(secret,keys,{accountId:id,version:1,purpose:'active'})]);

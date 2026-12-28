@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -53,7 +54,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await rows.nth(0).getByText(dates[locale][0]!, {exact: false}).count(), 1);
       assert.equal(await rows.nth(1).getByText(dates[locale][1]!, {exact: false}).count(), 1);
 
-      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 2' : 'Passkey 2'}`, exact: true}).click();
+      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 2' : 'Passkey 2'}`, exact: true}).click(); await windowButton(page, c.passkeyRemove).click();
       await t.waitFor(() => {assert.equal(reads, 2);}, {timeout: 4000});
       assert.deepEqual(writes, [{path: '/passkeys/remove', body: {id: removed.id}}], 'the second row must remove its own key');
       assert.equal(await rows.count(), 2, 'a lost reply cannot establish which key remains');
