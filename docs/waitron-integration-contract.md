@@ -3802,7 +3802,7 @@ for ordering only.
 Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
 but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
 box answers these addresses with a 404 that is not JSON. Only partly built in the box: paying before
-sending (`payFirst`), where [a phone cannot order yet](#sending-an-order).
+sending (`payFirst`), where [a phone cannot order yet](#sending-an-order), and `paidSinceStart` in [a split](#paying).
 
 ### Rules for every ordering request
 
@@ -4001,7 +4001,7 @@ interface DishView {
                                     // no extras and `canChange` true
   discounted?: true;                // a discount of its own, of its extras, of its set menu or of the whole
                                     // bill applies to it; left out: none
-  state: "unpaid" | "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
+  state: "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
   mine: boolean;                    // sent from this phone
   canChange: boolean;
   moveTo: { courseId: string; name: string }[];   // the courses still waiting, a held dish's own included;
@@ -4013,8 +4013,7 @@ interface DishView {
 }
 ```
 
-`unpaid` is a dish the kitchen gets only once it is paid for (`payFirst`). `sent` is a dish at a station with no
-working screen. A course not sent yet carries `after`, the name of the course it follows. A bill made only for chosen dishes is left out of `bills` while it is being paid
+`sent` is a dish at a station with no working screen. A course not sent yet carries `after`, the name of the course it follows. A bill made only for chosen dishes is left out of `bills` while it is being paid
 or once paid, as the spec says.
 
 **What is charged.** Every `price` is the till's own amount after any discount on that dish, its extras or its set menu: a free dish is
@@ -4022,9 +4021,9 @@ or once paid, as the spec says.
 `"0.00"`. A discount on the whole bill is in no `price`: it is `discount`, a positive amount, and the page shows it as one line,
 **Discount**, or none at `"0.00"`. The box always sends `discount` and `cancelledQuantity`.
 
-- **The lines add up**: `total` is the `price` of every dish and set menu, less `discount`. A dish that is `unpaid` is not counted, nor is one being
-  paid on a bill of its own, nor the set menu of either. **Proposed**: the one being paid, with its set menu, stays listed here as `being_paid` at the
-  same `price`, and goes once it is paid, unless it was `unpaid`.
+- **The lines add up**: `total` is the `price` of every dish and set menu, less `discount`. A dish being paid on a bill of its own is not counted,
+  nor is its set menu. **Proposed**: it stays listed here with its set menu, as `being_paid` at the
+  same `price`, and goes once it is paid.
   A set menu at 14.00 with one surcharge of 2.00, a free beer, a 10.00 dish at half price and 3.00 off the bill:
   14.00 + 2.00 + 0.00 + 5.00 − 3.00 = `"18.00"`.
 - **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit.
@@ -4098,7 +4097,7 @@ Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSel
 has none.
 
 `check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or at a table with `OrderWaiting` when
-[staff must approve the order first](#an-order-that-waits-for-staff), or `409 order.changed` with a `Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
+[staff must approve the order first](#an-order-that-waits-for-staff), or with `OrderToPay` in [an area that pays before sending](#sending-an-order), once such areas take orders, or `409 order.changed` with a `Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
 
 ```ts
 interface Quote {
@@ -4116,6 +4115,7 @@ type OrderSent =
   | { orderKey: string; order: OrderView }   // collection
   | { table: TableView; lineIds: string[] }; // table, with the bill; the new dishes
 interface OrderWaiting { state: "waiting"; submissionId: string }   // table only: nothing sent yet
+interface OrderToPay { state: "pay"; submissionId: string }         // table only: sent once it is paid
 ```
 
 **A well-formed id that is not on the menu** is a difference, not a `400`: `not_on_menu` for a dish or set menu, with its `key`, and for
@@ -4191,13 +4191,13 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
   - **The payment names the order, not a bill**: `table.orderId` is that `submissionId`, in place of `table.billId`, and `what` is always `{ "kind": "everything" }`.
     `toBill` is the order's total. Only the phone that sent the order can pay for it.
   - **When the payment starts**, the box checks the order again and puts its dishes on a bill of their own, as `being_paid`. Until then they are on no bill. If a price, choice, dish or
-    time no longer holds, the answer is `409 order.changed`, no payment starts, and the order reads `withdrawn`.
+    time no longer holds, or a dish has an allergy warning the phone did not send, the answer is `409 order.changed`, no payment starts, and the order reads `withdrawn`.
   - **The kitchen gets the dishes only once they are paid.** A dish that can no longer be ordered by then is taken off the bill and not sent.
   - **`stopsAt` is `null`.** The box asks SumUp to cancel the payment once the guests' visit ends or the business day changes.
   - **If the payment stops**, the kitchen gets nothing and that bill is closed. The order still reads `pay`, so the phone can start another payment for it, with a new
     `submissionId` for the payment. When staff stopped the payment, the bill stays open for them unless
     none of its dishes can still be ordered, and the order reads `bill`, with its `billId`.
-  - An order that nobody pays for stays until its guests' visit ends. No empty bill is left behind, and allergies the order added to the party stay.
+  - An order that nobody pays for stays until its guests' visit ends or staff take the payment on a till. No empty bill is left behind, and allergies the order added to the party stay.
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -4245,21 +4245,42 @@ The box checks the order itself first, so another refusal, such as `order.change
 `check` shows that an order waits. After a decline, `ordering.state` in `TableView` is `declined` where it would be `open`, at that table and any joined to it,
 until staff seat a party there or press **Allow online orders**, or the party there leaves. `check` does not say so.
 
-**`GET /_order/api/orders/<submissionId>`** says what became of the order. **`POST /_order/api/orders/<submissionId>/withdraw`**, body `{}`, is
-**Take back**. Both need the table visit that sent the order, and both reply:
+**`GET /_order/api/orders/<submissionId>`** says what became of the order. **`POST /_order/api/orders/<submissionId>/withdraw`**, body `{}`, or
+`{ "approved": true }` for an order staff have approved (not released yet, see below), is **Take back**. Both need the table visit that sent the order, and both reply:
 
 ```ts
 type OrderDecision =
-  | { state: "waiting" | "withdrawn" | "declined"; submissionId: string }
-  | { state: "sent"; submissionId: string; billId?: string }   // the bill staff accepted the order into
+  | { state: "waiting" | "pay"; submissionId: string; revision?: OrderRevision }
+  | { state: "bill"; submissionId: string; billId: string }
+  | { state: "sent" | "paid"; submissionId: string; billId?: string; changes?: OrderChanges }
+  | { state: "withdrawn" | "declined"; submissionId: string }
   | { state: "refused"; submissionId: string; reason: string };
+interface OrderRevision {            // when staff took the payment on a till, a dish or price no longer held:
+                                     // the dishes left and their prices now
+  total: string;
+  lines: { key: string; price: string }[];
+}
+interface OrderChanges {             // dishes that could no longer be ordered once the order was paid
+  held: string;                      // the money taken for the unavailable dishes
+  kept: DishCount[];
+  unavailable: DishCount[];
+}
+interface DishCount {
+  names: Record<string, string>;     // by language
+  quantity: number;                  // can be a fraction
+  hardwareUnit?: string;             // the unit's code
+  unitName?: Record<string, string>; // by language
+}
 ```
 
 | `state` | What happened |
 | --- | --- |
 | `waiting` | Staff have not answered. The order has no time limit of its own, but closes itself once its guests' visit has ended. Nothing is accepted by itself |
 | `sent` | Staff accepted, and the order was placed. The page then reads the table with `billId`, unless the guest has opened another bill since sending |
-| `withdrawn` | The guest took it back |
+| `pay` | In [an area that pays before sending](#sending-an-order): the guest can pay, or go back to a payment already started |
+| `bill` | In such an area: staff took over the payment, on the bill `billId` |
+| `paid` | In such an area: the payment was taken, but the order was not sent to the kitchen |
+| `withdrawn` | The guest took it back, or, in an area that pays before sending, the order no longer held when its payment started |
 | `declined` | **Staff pressed Decline.** Phone ordering stops at that table |
 | `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
@@ -4268,7 +4289,7 @@ type OrderDecision =
   `{ "approved": true }` as the body of `withdraw`. The order then reads `withdrawn`, and an empty bill made to seat its party is closed. With `{}` nothing changes
   and the reply is still `pay`. Once a payment for the order has started, both bodies change nothing, until that payment has stopped. An order still waiting is taken
   back with either body. This body is not released yet (A2375): Waitron's main still reads `approved` from a query, which the body replaces.
-- **`billId` comes only with `sent`, for an order that waited**, in the reply to both requests (watcher, 26 December 2026, 06:59; Waitron
+- **`billId` always comes with `bill`. It comes with `sent` and `paid` when staff accepted the order or the guest paid for it first**, in the reply to both requests (watcher, 26 December 2026, 06:59; Waitron
   [#7351](https://github.com/clintongormley/waitron/pull/7351), not released). Only the visit that sent the order gets it. It stays the bill the order
   first went to, also after staff merge that one into another. Cloud passes it on
   ([test](../packages/remote-access/test/public-gate.test.ts)).
@@ -4393,7 +4414,7 @@ that money are in none of these. The page shows `waiting` when it is not zero. A
 
 **Paying again.** A collection order gets a new payment only once the last one is `stopped`, and only before `payBy`.
 Its `stopsAt` is never later than `payBy`. At a table, a phone starts another payment only once its last one has a
-final answer, and `stopsAt` is ten minutes after the start. **Every payment has a `checkout_reference` of its own at
+final answer, and `stopsAt` is ten minutes after the start, or `null` for [an order paid before it is sent](#sending-an-order). **Every payment has a `checkout_reference` of its own at
 SumUp**, such as its `paymentId`, never the order's: SumUp refuses a second checkout with the same one (409
 `DUPLICATED_CHECKOUT`).
 
@@ -4414,7 +4435,7 @@ refuses a different one with `409 payment.amount_changed {toBill, owed}`:
 
 | `what` | `toBill` must be |
 | --- | --- |
-| `everything` | `owed` at that moment |
+| `everything` | `owed` at that moment; with `orderId`, the order's total |
 | `dishes` | The `price` of those dishes, less their share of `discount` (below); they move to a bill of their own. A set menu's dishes are paid together, with the set menu's `price` |
 | `share` | The share for `people`, or less, and then `tip` must be `"0.00"` |
 | `amount` | At most `owed` |
@@ -4458,7 +4479,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `invoice_delivery.email_unavailable` | The box cannot email the receipt now |
 | `bill.payments_received` | Collection: the order already holds other money |
 | `working_order.not_open` | Collection: the order is no longer open, and no other code here says why |
-| `payment.dishes_taken` `{lineIds}` | Those dishes are paid, being paid, or `unpaid` from another phone |
+| `payment.dishes_taken` `{lineIds}` | Those dishes are paid or being paid |
 | `set_menu.moves_with_set_menu` `{dishName}` | Only some of a set menu's dishes were chosen; the till's own refusal |
 | `bill.no_discount` | [A question](#paying) about dishes on a bill with no discount. Never from a payment |
 | `split.none` | `share`, but the bill has no split |
@@ -4645,7 +4666,7 @@ other bills is not followed once it leaves: the guest scans again. No clock is c
 
 - **Merged**: `GET /_order/api/table/<billId>` with the old id answers with the bill it joined, and the page uses that `bill.billId` from
   then on. Anything sent with the old id is still `409 bill.closed {billId}`; the page then reads, and the guest presses again.
-- **Cancelled, or gone because its only dishes were never paid for**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
+- **Cancelled**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
 - **At the counter**: every request that names the bill is `410 visit.ended`, until staff move it back to a table.
 - **Moved alone to another table** (`movedAlone`): the page never offers "Start my own bill", nor a new order once that bill is paid. A guest
   who wants either scans that table's code (watcher, 24 December 2026).
@@ -4673,8 +4694,9 @@ first order or payment.
   and 43 characters, of the same set as a pass. An order's key has 22 before the dot, so the two cannot be confused.
   - The box sends it as `link` in a bill: the key alone, without `/_order/o/`. It comes in the replies to
     `GET /_order/api/table/<billId>`, to `POST /_order/api/call` with a bill, to `POST /_order/api/split`, and to opening a bill link. It does not come in the reply to an
-    order or a dish change, on a paid bill, or once the table codes are replaced. Cloud passes it on and never logs or keeps it.
-  - It does not work while the bill is closed, once the table codes are replaced, or from 12 hours after the first guest's scan.
+    order or a dish change, on a paid bill, while the area's table ordering is off, or once the table codes are replaced. Cloud passes it on and never logs or keeps it.
+  - It does not work while the bill is closed or the area's table ordering is off, once the table codes are replaced, or from 12 hours after the first
+    guest's scan, or after staff showed the link on a till.
     The box then answers `visits` with `401 pass.invalid`.
 - Codes, keys, bill links and passes are never written to a log at either end. Pages send `Referrer-Policy: no-referrer`.
 
@@ -4843,7 +4865,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined, emailQueued?}` | Passes on |
 | `POST /_order/api/visits` | Anyone with a code, or a [bill link](#bill-link) | `{tableCode}` for a code, `{billLink}` for a bill link | `{pass, endsAt, table}` | Passes on |
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
-| `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
+| `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` or `OrderToPay` at a table | Passes on |
 | `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
 | `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}`, or `{ "approved": true }` (not released yet) | `OrderDecision` | Passes on |
 | `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |

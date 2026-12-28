@@ -49,7 +49,7 @@ export async function switchChecker(pool:Pool,build:()=>BuiltChecker|Promise<Bui
   }
   const differences=checkerDifferences(current?.target??null,target);
   for(const line of differences.length?differences:['No module differs.'])print(line);
-  if((await ask('After a switch every copy is checked again, and none is offered until it has been.\nType yes to switch: ')).trim()!=='yes'){
+  if((await ask('After a switch every copy is checked again, and none is offered for a restore from Cloud until it has passed.\nType yes to switch: ')).trim()!=='yes'){
    print('Nothing changed.');return true;
   }
   await transaction(pool,async client=>{

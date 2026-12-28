@@ -251,7 +251,8 @@ Start the new image with a fresh controller state directory and the matching pol
 Keep the old checkout, image and state for rollback. Rolling back also requires its old policy, and
 copies checked only under the new policy then need rechecking.
 
-A retained copy is unavailable for download until it passes the new check. To find disposable
+Cloud does not offer a retained copy for a restore, or for **Download database**, until it passes
+the new check. Its owner can still use **Download**. To find disposable
 venues that need a reset and fresh backup, run this against the test database after rechecking.
 
 ```sql

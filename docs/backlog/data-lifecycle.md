@@ -81,7 +81,9 @@ activation.
   The earlier LAN checker, from Waitron `71daa2410a`, verified an encrypted archive of exactly
   512 MiB with a 1 GiB memory limit and private disk scratch following the
   [local qualification](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker).
-  The year-sized capture, preview and staging still need testing.
+  The year-sized capture, preview and staging still need testing. Copies over 512 MiB also wait for the
+  machine's size (watcher, 28 December 2026): a check of 1 GB ran past Cloud's 270 seconds on a busy Mac, and by
+  the documents the checker does not fit beside the Madrid server's other programs.
 - **Fiscal verification** passed on a small synthetic Spanish archive with that earlier LAN
   checker during the same local qualification. Qualification in the deployed service stays open.
 - **Deployment measurements:** uplink bandwidth, spool volume, shutdown latency during copy and
