@@ -258,9 +258,9 @@ export class RemoteConfigurationReconciler {
   });
  }
  async #certificate(job:RemoteConfigurationJob,signal:AbortSignal){return job.kind==='certificate_public'?this.#publicCertificate(job,signal):this.#staffCertificate(job,signal);}
- async #order(job:RemoteConfigurationJob,target:Omit<CertificateIssueTarget,'signal'|'validation'>,signal:AbortSignal,cells?:string[]){
+ async #order(job:RemoteConfigurationJob,target:Omit<CertificateIssueTarget,'signal'|'validation'>,signal:AbortSignal,cells?:string[],remaining=1){
   if(!this.#issueCertificate)throw new Error('reconciler_not_configured');
-  const deadline=job.leaseUntil-15_000,budget=Math.floor(deadline-Date.now()),started=this.#now();
+  const now=Date.now(),budget=Math.floor((job.leaseUntil-15_000-now)/remaining),deadline=now+budget,started=this.#now();
   if(budget<=0)throw new Error('order_deadline');
   const orderSignal=AbortSignal.any([signal,AbortSignal.timeout(budget)]);
   const checkDeadline=()=>{
@@ -341,11 +341,20 @@ export class RemoteConfigurationReconciler {
   if(!target)throw new Error('placement_changed');
   const cells=await transaction(this.#pool,client=>routeCells(client,job.targetId));
   const names:string[]=[...new Set<string>([target.assigned_hostname,target.hostname])];
+  const copies=new Map<string,PublicCertificateCopy>();
+  for(const name of names){
+   const copy=await this.#usableCopy(job,name,name!==target.hostname,names.length===1);
+   if(copy)copies.set(name,copy);
+  }
+  // A move can finish while the issuer is still answering.
+  if(copies.size!==names.length)await this.#complete(job,async client=>{
+   await client.query('UPDATE remote_configuration_jobs SET applied_digest=NULL WHERE kind=$1 AND target_id=$2',[job.kind,job.targetId]);
+  },true);
   const delivered=new Map<string,string[]>();
   let failure:unknown;
-  for(const hostname of names){
+  for(const [index,hostname] of names.entries()){
    signal.throwIfAborted();
-   try{await this.#publicName(job,signal,target,cells,hostname,copied=>delivered.set(hostname,copied));}
+   try{await this.#publicName(job,signal,target,cells,hostname,copies.get(hostname),names.length-index,copied=>delivered.set(hostname,copied));}
    catch(error){failure=error;}
   }
   // A move can use a still-valid copy during a failed renewal, but needs every name.
@@ -359,19 +368,21 @@ export class RemoteConfigurationReconciler {
   }
   await this.#complete(job,async()=>{});
  }
- async #publicName(job:RemoteConfigurationJob,signal:AbortSignal,target:{hostname:string;venue_id:string;assigned_hostname:string},cells:string[],hostname:string,delivered:(cells:string[])=>void){
-  const printed=hostname!==target.hostname,single=target.hostname===target.assigned_hostname;
-  let copy:PublicCertificateCopy|undefined;
+ async #usableCopy(job:RemoteConfigurationJob,hostname:string,printed:boolean,single:boolean){
   for(const slot of printed||single?[printed,!printed]:[printed]){
    const candidate=await this.#artifacts!.readPublicCertificate(job.targetId,slot);
    if(!candidate)continue;
    try{
     validateCsr(candidate.csr,hostname);
     if(!certificateNeedsRenewal(candidate.pem,candidate.csr,hostname,this.#now(),false)&&new X509Certificate(candidate.pem).checkPrivateKey(createPrivateKey(candidate.pem))){
-     copy=candidate;break;
+     return candidate;
     }
    }catch{}
   }
+  return undefined;
+ }
+ async #publicName(job:RemoteConfigurationJob,signal:AbortSignal,target:{hostname:string;venue_id:string;assigned_hostname:string},cells:string[],hostname:string,copy:PublicCertificateCopy|undefined,remaining:number,delivered:(cells:string[])=>void){
+  const printed=hostname!==target.hostname,single=target.hostname===target.assigned_hostname;
   const publish=async(value:PublicCertificateCopy,authority:CertificateAuthorization,renewal=false,checkDeadline?:()=>void)=>{
    let complete=false;
    await this.#complete(job,async client=>{
@@ -395,7 +406,7 @@ export class RemoteConfigurationReconciler {
   // The Common Name field holds at most 64 characters. The DNS name field carries the full hostname.
   const [key,csrBytes]=await acmeCrypto.createCsr({commonName:hostname.length<=64?hostname:undefined,altNames:[hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr,printed);
   if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},cells)!==job.desiredDigest)throw new Error('stale_configuration');
-  const {certificate,checkDeadline}=await this.#order(job,{...authority,installationId:job.targetId,kind:'public',csr},signal,cells);
+  const {certificate,checkDeadline}=await this.#order(job,{...authority,installationId:job.targetId,kind:'public',csr},signal,cells,remaining);
   if(certificateNeedsRenewal(certificate,csr,authority.hostname,this.#now()))throw new Error('invalid_certificate');
   await publish({pem:key.toString()+certificate,csr},authority,false,checkDeadline);
  }

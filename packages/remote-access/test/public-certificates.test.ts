@@ -112,6 +112,16 @@ for(const outcome of ['cancel','complete'] as const)test(`a ${outcome} move remo
  await s.run();await assert.rejects(s.read(outcome==='cancel'?s.target:s.venue.placement.cellId),{code:'ENOENT'});
 });
 
+test('a move cannot finish on an expired copy while renewal is in flight',async()=>{
+ const s=await fixture();await s.run();const move=await s.stage();await s.run();
+ let outcome:string|undefined;
+ await s.run(new RemoteConfigurationReconciler(f.db.pool,{artifacts:s.files,now:()=>Date.now()+122*86400000,issueCertificate:async()=>{
+  outcome=await f.store.completeMove(move.operationId,1).then(result=>result.state,error=>error.message);
+  throw Error('synthetic issuer unavailable');
+ }}));
+ assert.equal(outcome,'move_destination_incomplete');
+});
+
 test('a copied certificate that expires while a move waits no longer qualifies after failed renewal',async()=>{
  const s=await fixture();await s.run();const move=await s.stage();await s.run();s.advance();s.advance();s.fail();await s.run();
  await assert.rejects(f.store.completeMove(move.operationId,1),/move_destination_incomplete/);
@@ -137,6 +147,29 @@ test('an expired eighth public claim is reclaimed and completed instead of parke
 
 test('status exposes a public retry during its backoff',async()=>{
  const s=await fixture();s.fail();await s.run();const status=await remoteConfigurationStatus(f.db.pool);assert.equal(status.failed,0);assert.equal(status.retrying,1);
+});
+
+test('a stalled printed renewal leaves time to renew the custom domain',async t=>{
+ const s=await fixture(),{installationId,placement}=s.venue,custom='menu.cafe.example.test';
+ await f.store.setHostname(installationId,'public',custom,1,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
+ await s.run();
+ const old=await s.read(placement.cellId),now=Date.now()+61*86400000;
+ // Start near the end of the database lease so the real order timeout fires in seconds.
+ const clock=Date.now;
+ t.mock.method(Date,'now',()=>clock()+273000);
+ let stalled=false;
+ await s.run(new RemoteConfigurationReconciler(f.db.pool,{artifacts:s.files,now:()=>now,issueCertificate:async value=>{
+  if(value.hostname===placement.publicHostname){
+   await new Promise<void>(resolve=>value.signal.addEventListener('abort',()=>resolve(),{once:true}));
+   stalled=true;
+   throw Error('printed renewal timed out');
+  }
+  return chain(value.csr,value.hostname,now);
+ }}));
+ assert.equal(stalled,true);
+ const renewed=await s.read(placement.cellId);
+ assert.notEqual(new X509Certificate(renewed).fingerprint256,new X509Certificate(old).fingerprint256);
+ assert.equal(new X509Certificate(renewed).checkHost(custom),custom);
 });
 
 test('a move needs both the printed and custom certificates at the destination',async()=>{
