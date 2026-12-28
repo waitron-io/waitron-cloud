@@ -44,3 +44,18 @@ test('v3 signs a distinct hosted staff destination and refuses duplicate names o
  for(const route of [{...value.routes[0]!,venueId},{...value.routes[0]!,staffHostname:hostedStaff.hostname},{...value.routes[0]!,publicHostname:hostedStaff.hostname}])
   assert.throws(()=>signManifest({...v3,routes:[route]},keys.privateKey,now),/invalid_manifest/);
 });
+
+test('one signed route can keep its printed name without sharing it with another venue',()=>{
+ const first=value.routes[0]!,printedHostname='v-'+first.venueId+'.example.test';
+ const second={...first,installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.two.example.test',
+  publicHostname:'two.example.test',address:'10.77.0.3',peerPublicKey:randomBytes(32).toString('base64')};
+ const both={...first,printedHostname};
+ const manifest={...value,routes:[both,second]};
+ assert.deepEqual(verifyManifest(signManifest(manifest,keys.privateKey,now),keys.publicKey,cellId,now),manifest);
+ for(const collision of [{...second,publicHostname:printedHostname},{...second,staffHostname:printedHostname}]){
+  for(const routes of [[both,collision],[collision,both]])
+   assert.throws(()=>signManifest({...value,routes},keys.privateKey,now),/invalid_manifest/);
+ }
+ for(const name of [first.publicHostname,first.staffHostname,'invalid name',''])
+  assert.throws(()=>signManifest({...value,routes:[{...both,printedHostname:name}]},keys.privateKey,now),/invalid_manifest/);
+});

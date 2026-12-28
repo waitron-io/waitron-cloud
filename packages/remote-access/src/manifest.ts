@@ -1,8 +1,10 @@
 import {sign,verify,type KeyObject} from 'node:crypto';
 export interface GatewayRoute {
- installationId:string;venueId:string;staffHostname:string;publicHostname:string;
+ installationId:string;venueId:string;staffHostname:string;publicHostname:string;printedHostname?:string;
  address:string;port:number;peerPublicKey:string;
 }
+export const publicNames=(route:Pick<GatewayRoute,'publicHostname'|'printedHostname'>)=>
+ route.printedHostname===undefined?[route.publicHostname]:[route.publicHostname,route.printedHostname];
 export interface GatewayManifest {
  version:1;audience:'waitron-cloud-gateway';cellId:string;sequence:number;
  issuedAt:number;expiresAt:number;routes:GatewayRoute[];
@@ -40,9 +42,13 @@ function validate(v:unknown,now:number):asserts v is AcceptedGatewayManifest {
  if(reporting&&(!object(v.reporter,['gatewayId','generation'])||!isUuid(v.reporter.gatewayId)||!Number.isSafeInteger(v.reporter.generation)||Number(v.reporter.generation)<1))invalid();
  const ids=new Set(),venues=new Set(),names=new Set(),addresses=new Set(),keys=new Set();
  for(const r of v.routes){
-  if(!object(r,['installationId','venueId','staffHostname','publicHostname','address','port','peerPublicKey',...(reporting?['revision']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
+  if(!object(r,['installationId','venueId','staffHostname','publicHostname','address','port','peerPublicKey',...(r?.printedHostname!==undefined?['printedHostname']:[]),...(reporting?['revision']:[])])||!isUuid(r.installationId)||!isUuid(r.venueId)
    ||!isHostname(r.staffHostname)||!isHostname(r.publicHostname)||r.staffHostname===r.publicHostname||!isAddress(r.address)||!isPeerKey(r.peerPublicKey)
    ||!Number.isInteger(r.port)||Number(r.port)<1||Number(r.port)>65535||ids.has(r.installationId)||venues.has(r.venueId)||names.has(r.staffHostname)||names.has(r.publicHostname)||addresses.has(r.address)||keys.has(r.peerPublicKey))invalid();
+  if(r.printedHostname!==undefined){
+   if(!isHostname(r.printedHostname)||r.printedHostname===r.staffHostname||r.printedHostname===r.publicHostname||names.has(r.printedHostname))invalid();
+   names.add(r.printedHostname);
+  }
   if(reporting&&(!Number.isSafeInteger(r.revision)||Number(r.revision)<0))invalid();
   ids.add(r.installationId);venues.add(r.venueId);names.add(r.staffHostname);names.add(r.publicHostname);addresses.add(r.address);keys.add(r.peerPublicKey);
  }

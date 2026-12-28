@@ -1,4 +1,4 @@
-import {isHostedStaffRoute,type HostedStaffRoute,isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifest.ts';
+import {publicNames,isHostedStaffRoute,type HostedStaffRoute,isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifest.ts';
 import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
@@ -37,7 +37,11 @@ function validate(routes:GatewayRoute[]){
  if(routes.length>64)throw new Error('invalid_routes');const hosts=new Set(),addresses=new Set();
  for(const r of routes){if(!isUuid(r.installationId)||!isUuid(r.venueId)||!isHostname(r.staffHostname)||!isHostname(r.publicHostname)||r.staffHostname===r.publicHostname
   ||hosts.has(r.staffHostname)||hosts.has(r.publicHostname)||!isAddress(r.address)||addresses.has(r.address)||!isPeerKey(r.peerPublicKey)||!Number.isInteger(r.port)||r.port<1||r.port>65535)throw new Error('invalid_route');
-  hosts.add(r.staffHostname);hosts.add(r.publicHostname);addresses.add(r.address);}
+  hosts.add(r.staffHostname);hosts.add(r.publicHostname);addresses.add(r.address);
+  if(r.printedHostname!==undefined){
+   if(!isHostname(r.printedHostname)||hosts.has(r.printedHostname))throw new Error('invalid_route');
+   hosts.add(r.printedHostname);
+  }}
 }
 export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const alpnPort=o.alpnPort??gatewayAlpnPort,ports=[o.port,o.publicTlsPort,o.gatePort,alpnPort];
@@ -55,12 +59,12 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const name=(r:GatewayRoute,kind:'user'|'ops',channel:'staff'|'public')=>`traffic_${kind}_${channel}_${r.installationId.replaceAll('-','')}`;
  const selectors=o.traffic?routes.map(r=>[
   `  use_backend ${name(r,'ops','staff')} if traffic_operational { req.ssl_sni -m str ${r.staffHostname} }`,
-  `  use_backend ${name(r,'ops','public')} if traffic_operational { req.ssl_sni -m str ${r.publicHostname} }`,
+  `  use_backend ${name(r,'ops','public')} if traffic_operational { req.ssl_sni -m str ${publicNames(r).join(' ')} }`,
   `  use_backend ${name(r,'user','staff')} if { req.ssl_sni -m str ${r.staffHostname} }`,
-  `  use_backend ${name(r,'user','public')} if { req.ssl_sni -m str ${r.publicHostname} }`,
+  `  use_backend ${name(r,'user','public')} if { req.ssl_sni -m str ${publicNames(r).join(' ')} }`,
  ].join('\n')).join('\n'):routes.flatMap(r=>[
   ...(o.guestOnly?[]:[`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }`]),
-  `  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`,
+  `  use_backend public_tls if { req.ssl_sni -m str ${publicNames(r).join(' ')} }`,
  ]).join('\n');
  const retries=(o.retryNames??[]).map(name=>{
   if(!isHostname(name))throw new Error('invalid_gateway_options');
@@ -83,8 +87,8 @@ backend ${name(r,kind,'public')}
  // Split counters share the original destination ceilings across user and operational backends.
  const limits=o.traffic?routes.map(r=>`  tcp-request content track-sc1 str(staff_${r.installationId.replaceAll('-','')}) table traffic_connection_limits if { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content reject if { sc1_conn_cur gt ${staffConnectionsPerVenue} } { req.ssl_sni -m str ${r.staffHostname} }
-  tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${r.publicHostname} }
-  tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${r.publicHostname} }`).join('\n')+'\n':'';
+  tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${publicNames(r).join(' ')} }
+  tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${publicNames(r).join(' ')} }`).join('\n')+'\n':'';
  // Every guest connection counts twice, at ingress and at public_https. Staff share the same total.
  return `global
   maxconn ${2*guestConnections+300}
@@ -121,7 +125,7 @@ ${busy?`frontend busy_guest
   timeout http-request 3s
   tcp-request connection reject unless { src ${o.proxySource} }
   tcp-request connection expect-proxy layer4
-${routes.map(r=>'  acl busy_name ssl_fc_sni -m str '+r.publicHostname).join('\n')}
+${routes.map(r=>'  acl busy_name ssl_fc_sni -m str '+publicNames(r).join(' ')).join('\n')}
   tcp-request content reject unless busy_name
   http-request set-header X-Waitron-SNI %[ssl_fc_sni]
   option httpclose

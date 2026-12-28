@@ -2547,3 +2547,54 @@ test('collection keeps its own name with the matching number and offers retry wh
  await f.send('/es');
  assert.match(await without('/pedir'),/Try again/);
 });
+
+test('printed and custom addresses share menu permission and order capacity but keep their own origins',async t=>{
+ const printedHostname='v-luna.example.test',publicHostname='luna.example.test';
+ const route={venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',printedHostname,publicHostname,
+  staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1};
+ const headers=(name:string)=>({host:name,'x-waitron-sni':name,origin:'https://'+name});
+ const printed=headers(printedHostname),custom=headers(publicHostname);
+ let shared=false;
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{additionalRoutes:[route],authorize:async r=>shared&&r.publicHostname===publicHostname,
+  respond:async(req,res)=>{await readBody(req);if(held.length<2)held.push(res);else answer(res);}});
+ const pending:Promise<Response>[]=[];
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ assert.equal((await post(f,printed)).status,404);
+ shared=true;
+ for(const [to,from] of [[printed,custom],[custom,printed]] as const)
+  assert.equal((await post(f,{...to,origin:from.origin})).status,403);
+ assert.equal(f.count(),0);
+ pending.push(post(f,printed),post(f,custom));
+ await until(()=>held.length===2);
+ assert.deepEqual(held.map(res=>res.req.headers.origin).sort(),[custom.origin,printed.origin]);
+ for(const res of held)res.writeHead(200,json);
+ const drip=setInterval(()=>{for(const res of held)res.write(' ');},500);
+ try{await assertOrderRefusal(await post(f,printed),429,'limit.reached');}
+ finally{clearInterval(drip);}
+ assert.equal(f.count(),2);
+ for(const res of held)res.end('{}');
+ for(const response of await Promise.all(pending))assert.equal(response.status,200);
+ assert.equal((await post(f,printed)).status,200);
+ assert.equal(f.headers().origin,printed.origin);
+});
+
+test('the busy listener recognises a printed name and reports the same venue',async t=>{
+ const {busyServer}=await import('../src/public-unavailable.ts');
+ const printedHostname='v-'+venueId+'.example.test';
+ const route={venueId,installationId:'first-box',printedHostname,publicHostname:host,
+  staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1,peerPublicKey:''};
+ const reported:string[]=[];
+ const listener=busyServer(()=>[route],r=>reported.push(r.venueId));
+ listener.listen(0,'127.0.0.1');
+ t.after(()=>{listener.close();});
+ await once(listener,'listening');
+ const address=listener.address();assert.ok(address&&typeof address!=='string');
+ const req=request({host:'127.0.0.1',port:address.port,path:'/_order/api/orders',
+  headers:{host:printedHostname,'x-waitron-sni':printedHostname}});
+ req.end();
+ const [reply]=await once(req,'response');
+ reply.resume();
+ assert.equal(reply.statusCode,429);
+ assert.deepEqual(reported,[venueId]);
+});

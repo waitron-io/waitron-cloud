@@ -76,3 +76,13 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
  assert.deepEqual(authority.retryNames,[publicHostname]);
  time++;assert.deepEqual(authority.retryNames,[]);
 });
+
+test('only the printed name gets a retry page when a custom domain route is withdrawn',async()=>{
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>now);
+ const printedHostname='v-'+route.venueId+'.example.test',both={...route,printedHostname};
+ await authority.accept(signed({...v1,routes:[both]}));
+ await authority.accept(signed({...v1,sequence:2,routes:[]}));
+ assert.deepEqual(authority.retryNames,[printedHostname]);
+ await authority.accept(signed({...v1,sequence:3,routes:[both]}));
+ assert.deepEqual(authority.retryNames,[]);
+});

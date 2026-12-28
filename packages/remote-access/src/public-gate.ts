@@ -3,7 +3,7 @@ import {isIP} from 'node:net';
 import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
-import {isHostname,isUuid} from './manifest.ts';
+import {publicNames,isHostname,isUuid} from './manifest.ts';
 import {jsonType,matchOrderPath,orderBodyBytes,orderCollectionPath,orderLivePath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
 import {buffer} from 'node:stream/consumers';
@@ -12,7 +12,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {ForwardCause} from './forward-report.ts';
-export interface PublicGateRoute {venueId?:string;publicHostname:string;staffHostname:string;address:string;port:number}
+export interface PublicGateRoute {venueId?:string;publicHostname:string;printedHostname?:string;staffHostname:string;address:string;port:number}
 type MenuKind='page'|'asset';
 interface MenuForward<R> {
  port:number;
@@ -469,7 +469,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   try{
    const ip=req.headers['x-waitron-client-ip'],sni=req.headers['x-waitron-sni'],host=req.headers.host?.split(':')[0];
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
-   const route=options.routes().find(r=>r.publicHostname===host);
+   const route=options.routes().find(r=>publicNames(r).includes(host));
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const order=menu&&matchOrderPath(path);
    if(!route){
@@ -516,7 +516,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      refuse(429,Math.ceil(busyFor/1000));return;
     }
     if(badMethod){refuse(405);return;}
-    if(order?.send&&req.headers.origin!==`https://${route.publicHostname}`){refuse(403);return;}
+    if(order?.send&&req.headers.origin!==`https://${host}`){refuse(403);return;}
     if(order?.send&&!jsonType.test(req.headers['content-type']??'')){refuse(400);return;}
     if(badBody){refuse(413);return;}
     // Read before waiting for a place, so a slow phone holds none.

@@ -51,3 +51,14 @@ test('400 guests, 200 of them from one address, leave staff their share of the g
  assert.match(config,/^backend public_tls\n  server edge 127\.0\.0\.1:8444 send-proxy-v2 maxconn 400$/m);
  assert.match(config,/^  server gate 127\.0\.0\.1:8080 maxconn 400$/m);
 });
+
+test('the printed and preferred names reach the same guest proxy and busy page',()=>{
+ const both={...route,printedHostname:'v-'+route.venueId+'.example.test'};
+ const options={port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs',guestOnly:true,proxySource:'127.0.0.1'};
+ const lines=renderHaproxy([both],options).split('\n');
+ for(const host of [both.publicHostname,both.printedHostname]){
+  for(const rule of ['use_backend public_tls','acl busy_name'])
+   assert.ok(lines.some(line=>line.includes(rule)&&line.split(' ').includes(host)),rule+' '+host);
+ }
+ assert.throws(()=>renderHaproxy([{...both,printedHostname:'bad name'}],options),/invalid_route/);
+});

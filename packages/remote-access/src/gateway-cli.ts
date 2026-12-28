@@ -15,7 +15,7 @@ import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
 import {AlpnResponder} from './alpn-responder.ts';
 import {createPublicGate,gatewayPublicGateOptions} from './public-gate.ts';
 import {VenueContacts} from './venue-contacts.ts';
-import {isUuid,isPeerKey,verifyManifest,type GatewayRoute,type HostedStaffRoute} from './manifest.ts';
+import {publicNames,isUuid,isPeerKey,verifyManifest,type GatewayRoute,type HostedStaffRoute} from './manifest.ts';
 const root=process.env.GATEWAY_STATE_DIR??'/state',input=process.env.GATEWAY_MANIFEST??'/input/manifest.json',cell=process.env.GATEWAY_CELL_ID??'';
 const statusDirectory=process.env.GATEWAY_STATUS_DIR,checkFolder=process.env.GATEWAY_CHALLENGES;
 function containsPath(directory:string,path:string):boolean{
@@ -73,7 +73,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  let names:string[]=[];if(certificateRefresh==='1')try{names=await readdir(publicCertificates);}catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))throw error;}
  const certificates=await Promise.all(names.filter(name=>name.endsWith('.pem')).sort().map(async name=>[name,createHash('sha256').update(await readFile(join(publicCertificates,name))).digest('hex')]));
  const envelope=trafficOptions?JSON.parse(await readFile(join(root,'accepted.json'),'utf8')):undefined;
- const retryNames=gateOptions.production&&gateOptions.menu?authority.retryNames.filter(name=>!routes.some(route=>route.publicHostname===name||route.staffHostname===name)):[];
+ const retryNames=gateOptions.production&&gateOptions.menu?authority.retryNames.filter(name=>!routes.some(route=>publicNames(route).includes(name)||route.staffHostname===name)):[];
  const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope,hostedStaff)+JSON.stringify(retryNames);if(fingerprint===lastRoutes&&alive())return;
  if(trafficRuntime&&routes.length===0){await stop();return;}
  const processId=trafficOptions?randomUUID():undefined;
@@ -113,7 +113,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
 }
 const authority=new GatewayAuthority(trust,cell,{persist:async envelope=>{await atomic('accepted.json',JSON.stringify(envelope));await atomic('initialized','1\n');},apply,close:stop,allowHostedStaff});
 const challenges=checkFolder?new AlpnResponder({folder:checkFolder,
- routeNames:()=>new Set(!stopping&&alive()?authority.routes.flatMap(route=>[route.staffHostname,route.publicHostname]):[]),
+ routeNames:()=>new Set(!stopping&&alive()?authority.routes.flatMap(route=>[route.staffHostname,...publicNames(route)]):[]),
 }):undefined;
 const forwardReports=new GatewayForwardReports(authority,{directory:process.env.GATEWAY_FORWARD_REPORT_DIR,keyFile:process.env.GATEWAY_FORWARD_REPORT_KEY,issuerKey:trust,otherKeyFiles:[wireGuardKeyFile,botKeyFile]});
 const contacts=new VenueContacts();let savedContacts:string|undefined;
