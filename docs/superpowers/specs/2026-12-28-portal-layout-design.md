@@ -1,7 +1,7 @@
 # Cloud portal: one short page per job
 
 > 28 December 2026. Drawn and corrected with the owner over seven rounds of drawings.
-> **Waiting for the owner's approval of this document. Nothing is built.**
+> **The owner approved this document on 28 December 2026, in chat.** Nothing is built yet.
 
 ## Why
 
