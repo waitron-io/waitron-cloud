@@ -100,7 +100,7 @@ accepting an ownership transfer restores the standard sender. The box supplies t
 settings separately. An invitation shows the six digits as a temporary
 password. You can enter it on your till or in **Password** at the linked Dashboard
 address. You can ignore an unexpected invitation. The password reset
-email also labels the six digits as a temporary password and names the Dashboard’s
+email shows the temporary password and names the Dashboard’s
 **Password** field. Code expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till and never links to the Dashboard.
 
@@ -110,7 +110,7 @@ For a password reset, send the box’s own Dashboard address in `dashboardOrigin
 Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
 empty value, a path or a different address, including the remote Dashboard name.
 When an older box omits the field, Cloud still sends the temporary password with
-the original instructions and no link.
+instructions for the **Password** field and no link.
 
 Email change carries a code and opens Account settings at `/profile`
 at the same address. Cloud refuses caller-provided
@@ -222,7 +222,13 @@ This illustrative decoded body uses synthetic values, not a runnable request:
 ```
 
 Each class accepts only the following fields in addition to the signed envelope.
-Every code is a string of six ASCII digits, including any leading zero.
+Send codes as strings of six ASCII digits, keeping any leading zero. For a
+`password_reset` without a `purpose`, send the temporary password in `code` as
+three groups of four uppercase letters or digits separated by hyphens, for
+example `K7MQ-4XPD-9RTW`. Leave out `0`, `O`, `1`, `I` and `L`. Cloud also accepts
+six digits from older boxes. Upgrade the mail workers and API before boxes
+start sending grouped passwords. Drain queued grouped passwords before rolling
+back the workers.
 
 | Class | Exact additional fields |
 | --- | --- |

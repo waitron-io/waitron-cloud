@@ -491,7 +491,9 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
         fields.push('roles');
       }
     }
-    if (!exact(value, fields) || !sixDigitCode(value.code)) {
+    const temporaryPassword = value.class === 'password_reset' && !Object.hasOwn(value, 'purpose')
+      && typeof value.code === 'string' && /^(?:[2-9A-HJKMNP-Z]{4}-){2}[2-9A-HJKMNP-Z]{4}$/.test(value.code);
+    if (!exact(value, fields) || !(sixDigitCode(value.code) || temporaryPassword)) {
       messageError('invalid_message');
     }
   } else if (!exact(value, [...submitFields, 'token']) || typeof value.token !== 'string'

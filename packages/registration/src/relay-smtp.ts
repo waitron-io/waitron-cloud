@@ -81,8 +81,10 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const heading=`${body.displayName}\n\n${subject}\n`;
  const label=spanish?'Contraseña temporal':'Temporary password';
  const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
- const directions=spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
-    :'On the Dashboard, enter these six digits in the “Password” field.';
+ const grouped=body.code.includes('-');
+ const directions=spanish
+    ?`En el Panel, introduce ${grouped?'esta contraseña temporal':'estos seis dígitos'} en el campo «Contraseña».`
+    :`On the Dashboard, enter ${grouped?'this temporary password':'these six digits'} in the “Password” field.`;
  return {subject,text:`${text}\n${directions}\n`};
 }
 

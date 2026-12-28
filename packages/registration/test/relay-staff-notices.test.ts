@@ -24,6 +24,26 @@ const managerPin = {class: 'security_change', facts: {change: 'pin_changed_by_ma
 const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
+const groupedPassword = 'K7MQ-4XPD-9RTW';
+
+test('a grouped temporary password survives both reset emails without six-digit instructions', () => {
+  const managementOrigin = 'https://manage.example.test';
+  for (const locale of ['en-GB', 'es-ES']) {
+    for (const dashboardOrigin of [undefined, managementOrigin]) {
+      const body = relayBody(JSON.stringify({...common, locale, ...resetCode, code: groupedPassword, dashboardOrigin}), true);
+      const mail = relayTemplate({...body, managementOrigin});
+      assert.ok(mail.text.includes(groupedPassword));
+      assert.doesNotMatch(mail.text, /six digits|seis dígitos/);
+      if (dashboardOrigin) {
+        assert.ok(mail.html?.includes(groupedPassword) && mail.html.includes(managementOrigin));
+      } else {
+        assert.doesNotMatch(mail.text, /https:/);
+        assert.match(mail.text, locale === 'es-ES' ? /«Contraseña»/ : /“Password”/);
+      }
+    }
+  }
+});
+
 
 for (const [locale, subject, label, expiry, directions] of [
   ['en-GB', 'Reset your Waitron password', 'Temporary password', 'Expires: 1 Jan 2026 20:15 (GMT-5)',
@@ -92,6 +112,9 @@ test('account codes and the manager notice refuse additional content and misshap
     ...[inviteCode, resetCode, pinCode].flatMap(payload =>
       [undefined, 14529, '14529', '0145290', '０１４５２９', '014529\n'].map(code => ({...payload, code}))),
     ...[['owner'], ['toString'], ['staff', 'My role'], ['manager', 'manager'], 'admin'].map(roles => ({...inviteCode, roles})),
+    ...[inviteCode, pinCode].map(payload => ({...payload, code: groupedPassword})),
+    ...['12345678', 'K7MQ4XPD9RTW', 'K7MQ-4XPD-9RT', 'K7MQ-4XPD-9RTw',
+      ...[...'01OIL'].map(symbol => 'K7MQ-4XPD-9RT' + symbol)].map(code => ({...resetCode, code})),
     {...resetCode, roles: ['staff']},
     ...['', 'a'.repeat(81), 'Mar\nBcc: extra', '<b>Mar</b>'].map(greetingName => ({...inviteCode, greetingName})),
     {...inviteCode, purpose: 'pin_recovery'},
