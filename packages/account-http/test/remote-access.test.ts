@@ -352,7 +352,7 @@ for(const customerGuestMenu of [true,false])test(`an owner's own staff address $
  const hostname='staff.cafe.example',{cell_id:preparation}=(await db.pool.query('SELECT cell_id FROM remote_placements')).rows[0];
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
- if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
+ if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{cellId:preparation}}});
  const signingKey=generateKeyPairSync('ed25519').privateKey;let published='';
  const artifacts:ReconcilerArtifacts={readPublicCertificate:async()=>undefined,publishPublicCertificate:async()=>{throw Error('unused');},publishManifest:async(_cell,envelope)=>{published=envelope;}};
  const worker=new RemoteConfigurationReconciler(db.pool,{customerGuestMenu,artifacts,signingKeyForCell:async()=>signingKey});
@@ -377,7 +377,7 @@ for(const customerGuestMenu of [true,false])test(`an owner's own staff address $
 
 for(const customerGuestMenu of [true,false])test(`an owner ${customerGuestMenu?'can only change the public address with':'can change both addresses without'} customer menu cells`,async()=>{
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
- if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:randomUUID()}}});
+ if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{cellId:randomUUID()}}});
  const status=async()=>(await request('status')).json(),first=await status();
  assert.deepEqual(first.changeable,customerGuestMenu?['public']:undefined);
  const own={kind:'staff',hostname:'staff.cafe.example'};let lookups=0;
@@ -403,7 +403,7 @@ for(const customerGuestMenu of [true,false])test(`an owner ${customerGuestMenu?'
 
 for(const [condition,status,error] of [['revoked',403,'revoked'],['unplaced',409,'remote_not_placed']] as const)test(`with customer menu cells, an own staff name on a box that is ${condition} is refused as ${error}`,async()=>{
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
- app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:randomUUID()}}});
+ app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{cellId:randomUUID()}}});
  if(condition==='revoked')await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp()');
  else{await db.pool.query('DELETE FROM remote_hostnames');await db.pool.query('DELETE FROM remote_placements');}
  let lookups=0;resolve=async()=>{lookups++;return [assigned];};
@@ -416,7 +416,7 @@ for(const [condition,status,error] of [['revoked',403,'revoked'],['unplaced',409
 async function customerNames(){
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  const {cell_id:preparation}=(await db.pool.query('SELECT cell_id FROM remote_placements')).rows[0];
- app=createAccountApp({...options(),config:{...options().config,contactEmail:'appeals@example.test'},leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
+ app=createAccountApp({...options(),config:{...options().config,contactEmail:'appeals@example.test'},leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{cellId:preparation}}});
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
 }
 

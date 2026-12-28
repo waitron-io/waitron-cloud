@@ -145,7 +145,11 @@ collection times with unpaid orders. Keep the production pilot guest-only: finis
 box's access switch, outside sign-in and interrupted backup downloads through the paired gateway before switching on
 outside staff access. The limit warnings must work there too; today only the guest-only gateway sends them. [Limits, warnings and open checks](backlog/gateway-limits.md).
 
-**Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
+**Box tunnel (A951, A2581).** The two-venue path works in test. In local tests a full gateway
+can admit another restaurant after cleanup removes an expired demo. Pairing and backup restore tests keep the printed name
+when another venue takes the removed box’s address. Local guest menu checks cover demo,
+practice and live venues on one gateway. Before enabling connected Go live, pair a real box
+and verify the printed link and a snapshot upload and restore across the switch. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 

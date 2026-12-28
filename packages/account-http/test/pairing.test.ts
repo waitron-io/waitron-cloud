@@ -1,3 +1,4 @@
+import {fillCell} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
@@ -808,61 +809,50 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal((await box.call('complete')).status, 400);
 });
 
-test('go-live rolls back when the production cell is full and moves the printed menu on retry', async t => {
+test('go-live keeps the route and block on a full customer gateway', async t => {
   const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
-  const cells = {preparation: randomUUID(), production: randomUUID()};
-  for (const [id, environment, suffix, subnet] of [
-    [cells.preparation, 'test', 'prep.example.test', 31],
-    [cells.production, 'production', 'real.example.test', 32],
-  ] as const) {
-    await remote.createCell({id, environment, suffix, subnet, country: 'ES', provider: 'aws',
-      publicKey: randomBytes(32).toString('base64'), endpoint: `gateway.${suffix}:51820`});
-  }
-  const printed = await remote.provision(source.sourceInstallationId, cells.preparation, randomBytes(32).toString('base64'));
+  const cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const box = goLive(source, db.pool, undefined, cells);
+  const printed = await remote.provision(source.sourceInstallationId, cells.cellId, box.tunnelPublicKey);
+  await fillCell(db,cells.cellId,63);
   const customStaff='staff.cafe.example.test',instructions=await remote.hostnameInstructions(source.sourceInstallationId,'staff',customStaff);
   await remote.setHostname(source.sourceInstallationId,'staff',customStaff,1,async name=>[instructions.find(record=>record.name===name)!.value]);
   const authority = await startGuestMenuAuthority(db.pool.options, '127.0.0.1', 0, cells);
   t.after(() => authority.close());
   const allowed = async (id: string, cell: string) => (await fetch(
     `http://127.0.0.1:${authority.port}/guest-menu/${source.venueId}/${id}/${cell}/${printed.publicHostname}`)).status;
-  assert.equal(await allowed(source.sourceInstallationId, cells.preparation), 204);
-  const box = goLive(source, db.pool, undefined, cells);
+  assert.equal(await allowed(source.sourceInstallationId, cells.cellId), 204);
   assert.equal((await box.call('start')).status, 200);
   assert.equal((await box.account('approve')).status, 200);
-  for (const configured of [undefined, {...cells, preparation: randomUUID()}]) {
+  for (const configured of [undefined, {cellId: randomUUID()}]) {
     const runtime = goLive(source, db.pool, undefined, configured).target;
     const mismatched = await box.call('complete', {}, runtime);
     assert.equal(mismatched.status, 409, await mismatched.clone().text());
     assert.equal(mismatched.headers.get('retry-after'), null);
   }
 
-  await db.pool.query('UPDATE remote_cells SET next_address=66 WHERE id=$1', [cells.production]);
-  const full = await box.call('complete');
-  assert.equal(full.status, 503, await full.clone().text());
-  assert.equal(full.headers.get('retry-after'), '1');
   assert.deepEqual((await db.pool.query(`SELECT v.environment,i.revoked_at FROM venues v
     JOIN installations i ON i.venue_id=v.id WHERE v.id=$1`, [source.venueId])).rows,
   [{environment: 'test', revoked_at: null}]);
-  assert.equal((await remote.manifest(cells.preparation)).routes[0]?.publicHostnames[0], printed.publicHostname);
+  assert.equal((await remote.manifest(cells.cellId)).routes.find(r=>r.venueId===source.venueId)?.publicHostnames[0], printed.publicHostname);
 
   await transaction(db.pool, client => setGuestMenuBlocked(client, source.venueId, true));
-  await db.pool.query('UPDATE remote_cells SET next_address=2 WHERE id=$1', [cells.production]);
   const complete = await box.call('complete');
   assert.equal(complete.status, 200, await complete.clone().text());
   const result = await complete.json();
   assert.equal(result.registration.venueId, source.venueId);
   assert.deepEqual(await (await box.call('complete')).json(), result);
-  assert.deepEqual((await remote.manifest(cells.preparation)).routes, []);
-  assert.deepEqual((await remote.manifest(cells.production)).routes, [{
+  assert.deepEqual((await remote.manifest(cells.cellId)).routes.filter(r=>r.venueId===source.venueId), [{
     installationId: result.registration.installationId, venueId: source.venueId,
-    publicHostnames: [printed.publicHostname], staffHostname: `staff-v-${source.venueId}.real.example.test`,
-    address: '10.77.32.2', port: 443, peerPublicKey: box.tunnelPublicKey,
+    publicHostnames: [printed.publicHostname], staffHostname: customStaff,
+    address: printed.address, port: 443, peerPublicKey: box.tunnelPublicKey,
   }]);
-  assert.equal((await db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1', [cells.production])).rows[0].next_address, 3);
-  assert.equal(await allowed(source.sourceInstallationId, cells.preparation), 404);
-  assert.equal(await allowed(result.registration.installationId, cells.production), 404);
+  assert.equal(await allowed(source.sourceInstallationId, cells.cellId), 404);
+  assert.equal(await allowed(result.registration.installationId, cells.cellId), 404);
   await transaction(db.pool, client => setGuestMenuBlocked(client, source.venueId, false));
-  assert.equal(await allowed(result.registration.installationId, cells.production), 204);
+  assert.equal(await allowed(result.registration.installationId, cells.cellId), 204);
 });
 
 test('only one approved go-live attempt can switch the same preparation source', async () => {
@@ -1184,7 +1174,17 @@ test('after the lost box is removed, the owner sees the printed address move and
   const store=new RemoteAccessStore(db.pool),cellId=randomUUID(),peer=()=>randomBytes(32).toString('base64');
   await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',subnet:21,publicKey:peer(),endpoint:'gateway.example.test:51820'});
   const prior=await store.provision(installationId,cellId,peer());
+  const targetCellId=randomUUID(),operationId=randomUUID();
+  await store.createCell({id:targetCellId,country:'ES',provider:'aws',environment:'production',suffix:'move.example.test',subnet:22,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+  await store.stageMove({operationId,installationId,targetCellId,targetPeerPublicKey:prior.peerPublicKey,expectedRevision:1});
   const removed=await request('/api/account/installations/remove',{installationId},{origin,cookie,'x-csrf-token':csrf});assert.equal(removed.status,200,await removed.clone().text());
+  assert.equal((await db.pool.query('SELECT state FROM remote_cell_moves WHERE id=$1',[operationId])).rows[0].state,'cancelled');
+  const other=machine();other.c.environment='production';
+  assert.equal((await other.call('start',{venueName:'Other'})).status,200);
+  assert.equal((await browser('approve',choice(other))).status,200);
+  const {registration:replacement}=await (await other.call('complete')).json();
+  const used=await store.provision(replacement.installationId,cellId,peer());
+  assert.equal(used.address,prior.address);
   const box=machine();box.c.environment='production';box.c.venueId=venueId;
   assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
   for(const reply of [await browser('inspect',{requestId:box.c.requestId,code:box.c.code}),await browser('approve',choice(box))]){
@@ -1194,9 +1194,9 @@ test('after the lost box is removed, the owner sees the printed address move and
   const status=await box.call('status');assert.equal(status.status,200);assert.equal(Object.hasOwn(await status.json(),'keptAddress'),false);
   const completed=await box.call('complete');assert.equal(completed.status,200);const done=await completed.json();
   assert.equal(Object.hasOwn(done,'keptAddress'),false);
-  const {installations}=await (await request('/api/account/installations',undefined,{cookie})).json();assert.equal(installations[0].overview.venueName,'Café Sol');
+  const {installations}=await (await request('/api/account/installations',undefined,{cookie})).json();assert.equal(installations.find((i:{installationId:string})=>i.installationId===done.registration.installationId).overview.venueName,'Café Sol');
   const next=done.registration.installationId,peerPublicKey=peer();
-  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,installationId:next,peerPublicKey});
+  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,address:'10.77.21.3',installationId:next,peerPublicKey});
 });
 
 test('the signed status reply says the venue belongs to another business until its owner picks the right one',async()=>{

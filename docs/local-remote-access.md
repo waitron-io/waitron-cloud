@@ -264,12 +264,8 @@ For a Route 53 zone, set `acme.dnsModule` to the absolute path of
 `packages/remote-access/src/route53-dns-env.ts`. Supply `CLOUD_DNS_ZONE_ID` and
 `CLOUD_DNS_SUFFIX` to the worker, along with the AWS SDK's normal credentials.
 The suffix must equal the configured country zone, not a parent of it.
-For ordinary customer menus, give the worker the production zone in these
-settings. Supply `CLOUD_DNS_PREPARATION_ZONE_ID` and
-`CLOUD_DNS_PREPARATION_SUFFIX` for the preparation cell's other names. The
-worker uses the most specific configured suffix, so a preparation box's menu
-DNS record and certificate challenge go to the production zone. Give the worker
-the same narrow record grants in each zone it uses.
+For ordinary customer menus use the shared gateway zone for every venue and
+leave `CLOUD_DNS_PREPARATION_ZONE_ID` and `CLOUD_DNS_PREPARATION_SUFFIX` unset.
 For the test installation, these are zone `Z01032422MAQ3V1X559WP` and suffix
 `test.waitron.io`. Keep credentials in a private environment file on the server.
 Grant only `route53:ChangeResourceRecordSets` for TXT records matching
@@ -480,8 +476,9 @@ the account/control API.
 
 Exact retries return the durable stage, readiness, cancellation or completed result.
 A competing move, changed installation revision, revocation or mismatched operation input
-fails without changing the active placement. Cancellation never reuses an uncertain tunnel
-address. If the commit reply is lost, retry `move-commit`; do not create a new operation.
+fails without changing the active placement. Cancelling a move releases its destination
+address. New placements and moves take the lowest free address. If you lose the commit
+reply, retry `move-commit` with the same operation.
 The reconciler preserves route and certificate state across a move, but live public DNS
 changes and production appliance automation remain separate deployment work.
 

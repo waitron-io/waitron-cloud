@@ -334,7 +334,7 @@ The gateway samples its current proxy about once a second. A brief peak, a proxy
 
 The gateway refuses more than 1,200 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so the limit leaves room for about fifty guests a minute.
 
-**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. This stack cannot move a venue's Cloud backups at go-live. Leave `CLOUD_DEMO_PAIRING` off.
+**Keep connected Go live off until the paired check passes.** Check the printed menu address and a real snapshot upload and restore together with Waitron. Leave `CLOUD_DEMO_PAIRING` off outside the rehearsal.
 
 The gateway allows 60 collection attempts per internet address in ten minutes. To change that number, set
 `CLOUD_GATEWAY_COLLECTION_LIMIT` to a positive integer in your settings file. An invalid value prevents the gateway from starting.
@@ -342,7 +342,7 @@ Guests who share an address on Wi-Fi or a mobile network share the allowance acr
 The gateway remembers the first 60 valid order IDs per address with their venues for those ten minutes. Retries of those orders count only towards the separate 240 sends per minute. If you raise the limit above 60, retries beyond the first 60 also count towards the collection limit.
 Separately, one address gets 60 price checks a minute for collection orders, also shared across all venues on that gateway. This number has no setting. See the [ordering limits](../../docs/waitron-integration-contract.md#limits).
 
-A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
+A *cell* is one gateway with its own range of box addresses. Demo, preparation and live venues share 64 addresses. Going live keeps the address the box already has, even when the gateway is full.
 
 The commands below use this shorthand. Define it in each new shell, from the repository root:
 
@@ -358,34 +358,46 @@ Run these commands once, from the repository root, as the account that runs Comp
 umask 077
 remote="$HOME/.config/waitron-one-host/remote"
 image=waitron-cloud-local-stack:one-host
-mkdir -p "$remote"/gateway/{production,preparation} "$remote"/worker/public-keys \
-  "$remote"/out/{production,preparation}/public-certs
+mkdir -p "$remote"/gateway/production "$remote"/worker/public-keys \
+  "$remote"/out/production/public-certs
 openssl genpkey -algorithm ed25519 -out "$remote/worker/signing.key"
 openssl pkey -in "$remote/worker/signing.key" -pubout -out "$remote/gateway/issuer.pem"
 openssl rand -out "$remote/gateway/bot.key" 32
 openssl genrsa -out "$remote/worker/acme-account.key" 2048
-for cell in production preparation; do
-  docker run --rm "$image" wg genkey > "$remote/gateway/$cell/wireguard.key"
-  echo "$cell public key: $(docker run --rm -i "$image" wg pubkey < "$remote/gateway/$cell/wireguard.key")"
-done
+docker run --rm "$image" wg genkey > "$remote/gateway/production/wireguard.key"
+docker run --rm -i "$image" wg pubkey < "$remote/gateway/production/wireguard.key"
 cp deploy/one-host/worker.example.json "$remote/worker/worker.json"
 touch "$remote/worker.env"
 ```
 
-Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address. Use Let's Encrypt's staging directory (`acme.directoryUrl`), which issues practice certificates, only with a throwaway venue: phones and Cloud's own check refuse its certificates, so the box shows no link, and the worker keeps a practice certificate until it is due for renewal. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
+Run `uuidgen | tr A-Z a-z` once for the cell id. In `worker/worker.json`, replace the sample `cellId` and the sample email address. The certificate authority sends its notices to that address. Use Let's Encrypt's staging directory (`acme.directoryUrl`), which issues practice certificates, only with a throwaway venue: phones and Cloud's own check refuse its certificates, so the box shows no link, and the worker keeps a practice certificate until it is due for renewal. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
 
-Fill in `worker.env`. Only the menu worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
+Fill in `worker.env`. Only the menu worker receives it. `docker compose config` prints it, so do not share that output.
 
 ```dotenv
 AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
 CLOUD_DNS_ZONE_ID=
 CLOUD_DNS_SUFFIX=es.waitron.io
-CLOUD_DNS_PREPARATION_ZONE_ID=
-CLOUD_DNS_PREPARATION_SUFFIX=prep.es.waitron.io
 ```
 
-**Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cells.
+**Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cell.
+
+**Upgrading from two gateway IDs?** The account service now expects one ID.
+Keep the gateway that already serves your boxes, its key, range, endpoint,
+output folder and worker route. Keep a worker route for each remaining gateway
+row, even an empty one, so the worker can still publish its list. Use the serving ID in both `CLOUD_CUSTOMER_MENU_CELLS`
+and `CLOUD_GATEWAY_CELL_ID`. New names use that gateway’s zone. Keep DNS
+permissions for existing names too. If both gateways have placements,
+stop here. Rehearse [moving the boxes](../../docs/local-remote-access.md#move-a-venue-between-existing-cells)
+onto one gateway with the updated operator command and customer menu settings
+before changing the account settings. Check the printed
+names again. Changing an ID alone leaves the old routes behind.
+
+[Save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup)
+before upgrading. The previous release refuses a database with migration 144.
+To go back, restore that backup with the previous release. Changes made after
+the backup will be lost.
 
 **Allow for guest menu downtime during this upgrade.** Stop the menu worker and gateways.
 Upgrade Cloud, then the gateways, then the boxes. Keep the cell identities and WireGuard keys.
@@ -402,9 +414,7 @@ list (`packages/remote-access/src/manifest.ts`, `validate`).
 
 ### Set the names, port and AWS permission
 
-Menu names sit directly under `es.waitron.io`, for real and preparation venues alike. A preparation venue's staff name sits under `prep.es.waitron.io`.
-
-Add an address record for each cell's endpoint name, pointing to this machine, and open UDP 51820 and TCP 443. Boxes accept only port 51820.
+Menu and staff names share the zone `es.waitron.io`. Add an address record for the gateway endpoint pointing to this machine and open UDP 51820 and TCP 443.
 
 Give the worker its own AWS key with only this permission. Keep the three `Null` conditions: without them, a request that leaves a field out is allowed. The [Cloud DNS policy](../aws/modules/dns/main.tf) uses the same shape. This example has not been tried on AWS.
 
@@ -467,24 +477,22 @@ in [the name job](../../packages/remote-access/src/reconciler.ts).
 }
 ```
 
-In these patterns `*` also matches dots, so they cover the `prep.es.waitron.io` names. If those names have their own hosted zone, add its ARN to `Resource`.
-
-### Create the cells and start
+### Create the cell and start
 
 Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box connects while you set it up through Prepare, or later from Cloud services on its dashboard, with `WAITRON_CLOUD_ORIGIN=https://<portal name>` in its own settings. Without that setting, setup says "Cloud sign-in is unavailable on this box." The box's return address must use a `.local` name or a private IPv4 address, or Cloud refuses the sign-in.
 
 ```dotenv
 COMPOSE_PROFILES=menu
-CLOUD_CUSTOMER_MENU_CELLS=<production cell id>,<preparation cell id>
+CLOUD_CUSTOMER_MENU_CELLS=<production cell id>
 CLOUD_STAFF_CERTIFICATES=1
 CLOUD_REMOTE_DIR=<absolute path of the private folder>
-CLOUD_GATEWAY_CELL=preparation
-CLOUD_GATEWAY_CELL_ID=<preparation cell id>
-CLOUD_GATEWAY_SUBNET=2
+CLOUD_GATEWAY_CELL=production
+CLOUD_GATEWAY_CELL_ID=<production cell id>
+CLOUD_GATEWAY_SUBNET=1
 CLOUD_GATEWAY_UDP_BIND=<listening IP>:51820
 ```
 
-Save one file for each cell in the private folder's `worker` directory. This is `production.json`:
+Save `worker/production.json` in the private folder.
 
 ```json
 {
@@ -500,14 +508,12 @@ Save one file for each cell in the private folder's `worker` directory. This is 
 }
 ```
 
-For `preparation.json`, use the preparation id, public key and endpoint name, `"environment": "test"`, `"subnet": 2` and `prep.es.waitron.io` for both `suffix` and `zone`. If you also run the email worker, set `COMPOSE_PROFILES=menu,email` and [drop `--profile email`](#invite-one-owner) from its commands.
+If you also run the email worker, set `COMPOSE_PROFILES=menu,email` and [drop `--profile email`](#invite-one-owner) from its commands.
 
-Then create the cells and start. The gateway cannot become healthy until its cell exists.
+Then create the cell and start. The gateway cannot become healthy until its cell exists.
 
 ```sh
-for cell in production preparation; do
-  compose run --rm menu-worker node packages/remote-access/src/operator-cli.ts cell "/worker/$cell.json"
-done
+compose run --rm menu-worker node packages/remote-access/src/operator-cli.ts cell /worker/production.json
 compose up -d --wait --wait-timeout 90
 ```
 
@@ -527,17 +533,21 @@ Cloud opens each venue's menu in turn through its public name, then waits a minu
 
 ### Take a preparation venue live
 
-`CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed and both the Cloud and the Waitron version that tell the old box its venue went live are installed: an old box that Cloud refuses before then never learns it. To turn it on, add it to the `.env` file and run `compose up -d account`.
+`CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed and both the Cloud and the Waitron version that tell the old box its venue went live are installed: an old box that Cloud refuses before then never learns it. To turn it on, add it to the `.env` file and run `compose up -d account`.
 
-This stack gives the account no backup settings. A venue whose backup location is already saved in Cloud cannot finish going live here: Cloud refuses the last step and the preparation box stays current.
+If Cloud already holds the venue’s backup location, [configure backup storage](#leave-disk-space-for-backup-copies) before the switch. Without it, Cloud refuses the last step and the preparation box stays current.
 
 Do not edit an imported menu on the real box until it is connected: Waitron refuses with "<menu> has changed since import." until the menu is put back exactly as it was.
 
-The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. In the rehearsal it was down for 64 seconds, without real DNS or certificate waits. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
+Check [the worker’s jobs](#check-that-it-works) before starting. The menu can
+close between the switch and the gateway loading the new installation. If the
+worker is stopped, that wait can last until it runs again.
+
+The venue owner approves the request in the portal. The same gateway keeps the tunnel key, address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 
-To serve the other cell, change `CLOUD_GATEWAY_CELL`, `CLOUD_GATEWAY_CELL_ID` and `CLOUD_GATEWAY_SUBNET`, then run `compose up -d gateway`. The first cell's menus close at once. Do this in the same step as [taking a preparation venue live](#take-a-preparation-venue-live).
+Changing the configured gateway closes the previous gateway’s menus. Keep the same ID when a venue goes live.
 
 To turn the menu off, remove both containers. Deleting `COMPOSE_PROFILES` alone leaves them running.
 
@@ -556,7 +566,7 @@ Keep all enabled profiles in the settings file. When changing the operator accou
 with feedback enabled, recreate all three services with
 `compose up -d account email-worker feedback`.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`) or 138 (`138_venue_mail_choice_gone.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The release before either cannot run after it, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`) or 144 (`144_release_removed_address.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 
@@ -586,14 +596,18 @@ After a database restore, [Open traffic](../../docs/database-recovery.md#open-tr
 
 ```sh
 compose rm --stop --force gateway menu-worker
-docker volume rm one-host_gateway-state-production one-host_gateway-state-preparation
+docker volume rm one-host_gateway-state-production
 ```
 
 ## Leave disk space for backup copies
 
-Cloud backups are off here: this Compose file gives the account server no backup settings. It does prepare the folder they need. A box sends its copy straight to storage. The account server then fetches the whole file, checks it and saves it under its final name. Meanwhile that file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
+Backups are off by default. Put the backup settings in your private `.env` file. Only the account service receives them. Set `CLOUD_BACKUP_MASTER_KEY` (64 lowercase hexadecimal digits), `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION` and `CLOUD_BACKUP_AUTHORITY` together. Use the storage role on Amazon or supply the access and secret keys for a test store. Leave unused settings unset. See [storage configuration](../../packages/backups/src/capture-config.ts).
 
-Do not add `CLOUD_BACKUP_MASTER_KEY` to the settings file on its own: Compose would name the folder but not pass the key on, and the account server would not start. To switch backups on, change two things together: the key goes in the settings file that Compose reads, and the Compose file passes the key and the other backup settings to the account server. If the Compose file passes backup settings but the key is not in the settings file, Compose does not name the folder, and the account server does not start either. Naming the folder also switches on the owner's **Download** button, for one download at a time on the whole server.
+A box sends its copy straight to storage. The account server then fetches the whole file, checks it and saves it under its final name. Meanwhile that file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
+
+Setting the master key also gives the account server its working directory on the disk volume. A key alone fails startup.
+Enabling backup downloads also gives the owner the **Download** button. The
+account server handles one download at a time.
 
 The database is on the same disk, and the volume has no size limit. Each copy can be up to 512 MiB:
 

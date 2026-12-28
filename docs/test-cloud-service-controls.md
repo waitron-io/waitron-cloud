@@ -258,7 +258,7 @@ session with no sign-in. For Spain’s production pilot, use the production box
 configured for the venue and Spanish cell. [Production settings](waitron-integration-contract.md#live-guest-menu-controls)
 
 For the first check on Spain's one-host Cloud, pair one test box through Prepare.
-Use the ordinary menu settings with the gateway on the preparation cell
+Use the ordinary menu settings with the shared gateway
 ([guide](../deploy/one-host/README.md#add-the-guest-menu)). From the account host,
 check trusted HTTPS to the gateway, the public menu and photo, and HTTP 404 on a
 staff path. Check that the public staff hostname refuses TLS and that the portal

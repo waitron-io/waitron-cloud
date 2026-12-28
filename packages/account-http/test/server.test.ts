@@ -643,7 +643,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
  }finally{if(off.child.exitCode===null)await off.stop();}
  const pilot={CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},cell={CLOUD_PRODUCTION_TUNNEL_CELL_ID:randomUUID()};
  const namedBox={CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:randomUUID()};
- const sameCell=randomUUID(),customer={CLOUD_CUSTOMER_MENU_CELLS:`${randomUUID()},${randomUUID()}`};
+ const sameCell=randomUUID(),customer={CLOUD_CUSTOMER_MENU_CELLS:randomUUID()};
  for(const [overrides,diagnostic] of [
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'invalid'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*UUID/],
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*lowercase UUID/],
@@ -657,12 +657,12 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...namedBox,...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
   [{...production,...namedBox,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
   [{...production,...namedBox,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
-  [{...production,CLOUD_CUSTOMER_MENU_CELLS:'invalid'},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
-  [{...production,...customer,...pilot},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
-  [{...production,...customer,...cell},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,CLOUD_CUSTOMER_MENU_CELLS:'invalid'},/CLOUD_CUSTOMER_MENU_CELLS.*one.*UUID/],
+  [{...production,...customer,...pilot},/CLOUD_CUSTOMER_MENU_CELLS.*one.*UUID/],
+  [{...production,...customer,...cell},/CLOUD_CUSTOMER_MENU_CELLS.*one.*UUID/],
   [{...production,...customer,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID/],
-  [{...production,...customer,...pilot,...cell,...namedBox},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
-  [{...production,CLOUD_CUSTOMER_MENU_CELLS:`${sameCell},${sameCell}`},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,...customer,...pilot,...cell,...namedBox},/CLOUD_CUSTOMER_MENU_CELLS.*one.*UUID/],
+  [{...production,CLOUD_CUSTOMER_MENU_CELLS:`${sameCell},${randomUUID()}`},/CLOUD_CUSTOMER_MENU_CELLS.*one.*UUID/],
   [{...production,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...pilot,...cell,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...customer,CLOUD_PREPARATION_GO_LIVE:'yes'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
@@ -796,7 +796,7 @@ test('the account CLI accepts a signed go-live start only when the setting is tr
  const box=await guestMenuFixture(db);
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[box.venueId]);
  const {production}=await productionCli(t);
- const settings={...production,CLOUD_CUSTOMER_MENU_CELLS:`${randomUUID()},${randomUUID()}`,
+ const settings={...production,CLOUD_CUSTOMER_MENU_CELLS:randomUUID(),
   CLOUD_INSTALLATION_ISSUER_KEY:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
  for(const [setting,status] of [[undefined,401],['false',401],['true',200]] as const){
   const running=cli({...settings,CLOUD_PREPARATION_GO_LIVE:setting});
@@ -827,7 +827,7 @@ test('ordinary production account starts its private customer menu reader',async
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  const configOptions={...config(),portalOrigin:'https://example.invalid',production:true};
  const options={pool:db.pool,outbox:db.outbox,config:configOptions,leaseIssuer:createLeaseIssuer(issuerKey),
-  tunnelProvision:{mode:'customer' as const,cells:{production,preparation:randomUUID()}},guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0};
+  tunnelProvision:{mode:'customer' as const,cells:{cellId:production}},guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0};
  const running=await startAccountServer(options);
  t.after(()=>running.close());
  assert.ok(running.guestMenuAuthorityPort);
@@ -837,14 +837,14 @@ test('ordinary production account starts its private customer menu reader',async
 
 async function customerMenus(productionSubnet:number){
  const key=()=>randomBytes(32).toString('base64');
- const remote=new RemoteAccessStore(db.pool),cells={production:randomUUID(),preparation:randomUUID()};
- for(const [id,environment,subnet] of [[cells.production,'production',productionSubnet],[cells.preparation,'test',productionSubnet+1]] as const)
+ const remote=new RemoteAccessStore(db.pool,'existing',undefined,true),cells={cellId:randomUUID()};
+ const id=cells.cellId,environment='production',subnet=productionSubnet;
   await remote.createCell({id,country:'ES',provider:'aws',environment,suffix:`ready-${subnet}.example.test`,
    subnet,publicKey:key(),endpoint:'gateway.example.test:51820'});
  const place=async(environment:'production'|'test',kind:'preparation'|null=null)=>{
   const box=await guestMenuFixture(db,environment);
   await db.pool.query('UPDATE venues SET venue_kind=$2 WHERE id=$1',[box.venueId,kind]);
-  await remote.provision(box.installationId,environment==='production'?cells.production:cells.preparation,key());
+  await remote.provision(box.installationId,cells.cellId,key());
   return box;
  };
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
@@ -853,7 +853,7 @@ async function customerMenus(productionSubnet:number){
   guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0}};
 }
 
-test('ordinary menu settings check venues in both cells, and one failure does not stop the next',{timeout:20000},async t=>{
+test('ordinary menu settings check venues on one gateway, and one failure does not stop the next',{timeout:20000},async t=>{
  const {cells,place,options}=await customerMenus(60);
  const live=await place('production'),preparation=await place('test','preparation');
  await place('test');
@@ -880,7 +880,7 @@ test('ordinary menu settings check venues in both cells, and one failure does no
   }),
  });
  t.after(()=>running.close());
- const expected=[`${live.venueId} ${cells.production} production`,`${preparation.venueId} ${cells.preparation} test`];
+ const expected=[`${live.venueId} ${cells.cellId} production`,`${preparation.venueId} ${cells.cellId} test`];
  await until(async()=>waits.length===1);
  assert.deepEqual(passes[0]!.toSorted(),expected.toSorted());
  assert.deepEqual(logged.mock.calls.map(call=>call.arguments),[['Guest menu readiness check failed']]);
@@ -888,7 +888,7 @@ test('ordinary menu settings check venues in both cells, and one failure does no
  const later=await place('test','preparation');
  nextPass();
  await until(async()=>waits.length===2);
- assert.deepEqual(passes[1]!.toSorted(),[...expected,`${later.venueId} ${cells.preparation} test`].toSorted());
+ assert.deepEqual(passes[1]!.toSorted(),[...expected,`${later.venueId} ${cells.cellId} test`].toSorted());
  assert.deepEqual(waits,[60000,60000]);
  assert.equal(logged.mock.callCount(),1);
 });

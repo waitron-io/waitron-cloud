@@ -92,7 +92,7 @@ export async function readRemotePlacement(client:PoolClient,id:string,customerGu
    u.assigned_hostname) AS "publicHostname",${publicNamesSql('u')} AS hosts
   FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
-  JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);
+  JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1 AND p.address IS NOT NULL`,[id]);
  if(!rows[0])return;
  const {hosts,...result}=rows[0];
  if(hosts.length>1)result.publicHostnames=hosts.reverse();
@@ -333,6 +333,8 @@ export class InstallationStore {
       const result=await view(client,id);for(const s of result.services)s.configuration={};
       if(removeFromPortal){
         const removal=await client.query<{portal_removed_at:Date}>('UPDATE installations SET portal_removed_at=COALESCE(portal_removed_at,clock_timestamp()) WHERE id=$1 RETURNING portal_removed_at',[id]);
+        await client.query('UPDATE remote_placements SET address=NULL WHERE installation_id=$1',[id]);
+        await client.query("UPDATE remote_cell_moves SET state='cancelled',cancelled_at=clock_timestamp() WHERE installation_id=$1 AND state IN ('staged','ready')",[id]);
         result.portalRemovedAt=removal.rows[0]!.portal_removed_at.toISOString();
       }
       await resolveSession(client,token,{csrfToken,touch:false});

@@ -1,3 +1,4 @@
+import {fillCell} from './fixtures/guest-menu.ts';
 import {recordPublicCopy} from './fixtures/public-copy.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
@@ -55,8 +56,10 @@ test('a tested destination route cuts over once and preserves customer-facing na
 for(const customerGuestMenu of [true,false])test(`a move ${customerGuestMenu?'with customer menu cells keeps the assigned staff name':"without customer menu cells carries the owner's staff name"} in its replies, the target list and the box settings`,async()=>{
  const stem=`menu-move-${customerGuestMenu}`,custom=`staff.${stem}.example`,subnet=customerGuestMenu?36:38,remote=new RemoteAccessStore(db.pool,'existing',undefined,customerGuestMenu);
  const [source,target]=[subnet,subnet+1].map(subnet=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:`${stem}-${subnet}.example.test`,subnet,publicKey:peerKey(),endpoint:'gateway.example.test:51820'})) as [Parameters<typeof store.createCell>[0],Parameters<typeof store.createCell>[0]];
+ if(customerGuestMenu)target.environment='production';
  await remote.createCell(source);await remote.createCell(target);
  const installed=await installation(`${stem}@example.test`),active=await remote.provision(installed.installationId,source.id,peerKey()),expected=customerGuestMenu?active.staffHostname:custom;
+ if(customerGuestMenu)await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[installed.venueId]);
  await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[installed.venueId,custom]);
  const operationId=randomUUID(),staged=await remote.stageMove({operationId,installationId:installed.installationId,targetCellId:target.id,targetPeerPublicKey:active.peerPublicKey,expectedRevision:1});
  assert.deepEqual([staged.source.staffHostname,staged.target.staffHostname],[expected,expected]);
@@ -124,10 +127,13 @@ test('competing, cancelled and stale moves cannot disturb either active venue',a
  const firstId=randomUUID(),first=await store.stageMove({operationId:firstId,installationId:selected.installationId,targetCellId:target.id,targetPeerPublicKey:selectedPlacement.peerPublicKey,expectedRevision:1});
  const firstManifest=await store.manifest(target.id);assert.equal(firstManifest.routes.length,1);
  await assert.rejects(store.stageMove({operationId:randomUUID(),installationId:selected.installationId,targetCellId:alternate.id,targetPeerPublicKey:peerKey(),expectedRevision:1}),/move_conflict/);
+ const pending=await store.stageMove({operationId:randomUUID(),installationId:other.installationId,targetCellId:target.id,targetPeerPublicKey:otherPlacement.peerPublicKey,expectedRevision:1});
+ assert.notEqual(pending.target.address,first.target.address);
+ await store.cancelMove(pending.operationId,1);
  const cancelled=await store.cancelMove(firstId,1);assert.equal(cancelled.state,'cancelled');assert.deepEqual(await store.cancelMove(firstId,1),cancelled);
  assert.deepEqual((await store.manifest(target.id)).routes,[]);
  const secondId=randomUUID(),second=await store.stageMove({operationId:secondId,installationId:selected.installationId,targetCellId:target.id,targetPeerPublicKey:selectedPlacement.peerPublicKey,expectedRevision:1});
- assert.notEqual(second.target.address,first.target.address,'a cancelled allocation is not reused');
+ assert.equal(second.target.address,first.target.address,'a cancelled move releases its address');
  const exported=await store.manifest(target.id);await store.markMoveReady(secondId,1,exported.sequence);
  await store.setHostname(selected.installationId,'staff',selectedPlacement.staffHostname,1);
  await assert.rejects(store.completeMove(secondId,1),/revision_conflict/);
@@ -144,7 +150,7 @@ test('revocation, environment and capacity bounds fail before active placement c
  const target={id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:'bounds-target.example.test',subnet:27,publicKey:peerKey(),endpoint:'bounds-target-gateway.example.test:51820'};
  const full={id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:'bounds-full.example.test',subnet:28,publicKey:peerKey(),endpoint:'bounds-full-gateway.example.test:51820'};
  const production={id:randomUUID(),country:'ES',provider:'aws',environment:'production',suffix:'bounds-production.example.test',subnet:29,publicKey:peerKey(),endpoint:'bounds-production-gateway.example.test:51820'};
- await store.createCell(source);await store.createCell(target);await store.createCell(full);await store.createCell(production);await db.pool.query('UPDATE remote_cells SET next_address=66 WHERE id=$1',[full.id]);
+ await store.createCell(source);await store.createCell(target);await store.createCell(full);await store.createCell(production);await fillCell(db,full.id);
  const installed=await installation('bounds@example.test'),active=await store.provision(installed.installationId,source.id,peerKey());
  await assert.rejects(store.stageMove({operationId:randomUUID(),installationId:installed.installationId,targetCellId:production.id,targetPeerPublicKey:active.peerPublicKey,expectedRevision:1}),/cell_unavailable/);
  await assert.rejects(store.stageMove({operationId:randomUUID(),installationId:installed.installationId,targetCellId:full.id,targetPeerPublicKey:active.peerPublicKey,expectedRevision:1}),/cell_full/);

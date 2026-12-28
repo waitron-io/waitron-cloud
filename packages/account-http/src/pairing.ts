@@ -43,10 +43,10 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
       return goLive.backups.provision(id,location,client);
     },
     async movePlacement(client,binding) {
-      try { await new RemoteAccessStore(pool).movePreparationPlacement(client,binding,goLive.cells); }
+      try { await new RemoteAccessStore(pool,'existing',undefined,true).movePreparationPlacement(client,binding,goLive.cells); }
       catch(error) {
         if(error instanceof Error){
-          if(['cell_full','cell_unavailable','move_in_progress'].includes(error.message))
+          if(error.message==='move_in_progress')
             throw new AccountHttpError(503,'temporarily_unavailable',1);
           if(error.message==='placement_conflict')throw new AccountHttpError(409,'placement_conflict');
         }

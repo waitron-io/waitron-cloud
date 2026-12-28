@@ -162,9 +162,11 @@ export class ReplacementStore {
     await client.query('SELECT id FROM remote_cells WHERE id=$1 FOR UPDATE',[remote.cell_id]);
     if(remote.installation_id!==old.id||remote.peer_public_key!==p.old_peer_public_key)backupFail('conflict');
     await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[r.venue_id,installationId,p.peer_public_key]);
-    const config=await readRemotePlacement(client,installationId,this.#customerGuestMenu);
-    if(!config)backupFail('unavailable');
-    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...config}]);
+    if(remote.address!==null){
+     const config=await readRemotePlacement(client,installationId,this.#customerGuestMenu);
+     if(!config)backupFail('unavailable');
+     await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...config}]);
+    }
    }
    await resetInstallationMonitor(client,r.venue_id);
    const result={...view(r,p),state:'complete',registration:{venueId:r.venue_id,installationId,organisationId:r.organisation_id,legalBusinessId:r.legal_business_id}};

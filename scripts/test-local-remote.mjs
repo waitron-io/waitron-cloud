@@ -22,7 +22,7 @@ import {FileReconcilerArtifacts} from '../packages/remote-access/src/reconciler-
 import {RemoteProbeStore} from '../packages/remote-access/src/probe-targets.ts';
 import {RemoteProbeObservationStore} from '../packages/remote-access/src/probe-observations.ts';
 import {probeTarget} from '../packages/remote-access/src/probe.ts';
-import {signManifest} from '../packages/remote-access/src/manifest.ts';
+import {signManifest,verifyManifest} from '../packages/remote-access/src/manifest.ts';
 import {BackupKeyVault} from '../packages/backups/src/keys.ts';
 import {BackupObjects,receipt as backupReceipt} from '../packages/backups/src/storage.ts';
 import {BackupCatalogue} from '../packages/backups/src/catalogue.ts';
@@ -140,17 +140,13 @@ async function rehearseGoLive(){
    const csrFile=join(root,randomUUID()+'.csr'),output=join(root,randomUUID()+'.crt');await secret(csrFile,csr);
    return acme.issue({hostname,csrFile,accountKeyFile,output,dnsName});
   }
-  const cells={preparation:cellId,production:targetCellId},store=new RemoteAccessStore(db.pool),
-   prep={hostname:'preparation-gateway.example.test',zone:'preparation.example.test',dir:input,key:gatewayKey,send:remote},
-   real={hostname:'production-gateway.example.test',zone:'production.example.test',dir:targetInput,key:targetGatewayKey,send:remoteTarget};
-  const botKey=randomBytes(32);
-  for(const [cell,gateway,environment,subnet] of [[cellId,prep,'test',17],[targetCellId,real,'production',18]]){
-   await store.createCell({id:cell,country:'ES',provider:'aws',environment,suffix:gateway.zone,subnet,
-    publicKey:gateway.key.publicKey,endpoint:gateway.hostname+':51820'});
-   await secret(join(gateway.dir,'issuer.pem'),issuer.publicKey.export({type:'spki',format:'pem'}));
-   await secret(join(gateway.dir,'wireguard.key'),gateway.key.privateKey);
-   await secret(join(gateway.dir,'bot.key'),botKey);await secret(join(gateway.dir,'venue-ca.pem'),acme.certificateRoot);
-  }
+  const cells={cellId},store=new RemoteAccessStore(db.pool,'existing',undefined,true);
+  const hostname='gateway.example.test';
+  await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'production.example.test',subnet:17,
+   publicKey:gatewayKey.publicKey,endpoint:hostname+':51820'});
+  await secret(join(input,'issuer.pem'),issuer.publicKey.export({type:'spki',format:'pem'}));
+  await secret(join(input,'wireguard.key'),gatewayKey.privateKey);
+  await secret(join(input,'bot.key'),randomBytes(32));await secret(join(input,'venue-ca.pem'),acme.certificateRoot);
   const signup=new SignupStore(db.pool,db.outbox),email='go-live-proof@example.test',password='Disposable go-live fixture password';
   await signup.request(email);const mail=await signupVerification(db,email);
   const owner=await signup.complete(mail.token,{password,organisationName:'Go-live proof',legalBusinessName:'Go-live proof SL',countryCode:'ES'});
@@ -159,42 +155,31 @@ async function rehearseGoLive(){
   const registrations=new RegistrationStore(db.pool);await registrations.start(binding);await registrations.approveCloud(binding,owner.accountId);
   await registrations.approveLocal(binding,randomUUID());const source=await registrations.complete(binding);
   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[source.venueId]);
-  const sourceKey=wgKey(),targetKey=wgKey();
-  const placed=await transaction(db.pool,client=>store.provisionInTransaction(client,source.installationId,cellId,sourceKey.publicKey,443,'restore-any','production'));
+  const sourceKey=wgKey();
+  const placed=await store.provision(source.installationId,cellId,sourceKey.publicKey);
   const printAddress=placed.publicHostname;
-  const artifacts=new FileReconcilerArtifacts({keyDirectory:join(root,'public-keys'),routes:[[cellId,input],[targetCellId,targetInput]].map(([cellId,dir])=>({
-   cellId,output:join(dir,'manifest.json'),publicCertificates:join(dir,'public-certs'),
-  }))});
+  const artifacts=new FileReconcilerArtifacts({keyDirectory:join(root,'public-keys'),routes:[{cellId,output:join(input,'manifest.json'),publicCertificates:join(input,'public-certs')}]});
   const worker=new RemoteConfigurationReconciler(db.pool,{artifacts,signingKeyForCell:async()=>issuer.privateKey,
    pointName:(host,target)=>acme.point(host,target),issueCertificate:target=>issue(target.hostname,target.csr,target.dnsName)});
   workerRun=runWorkerLoop({signal:stopWorker.signal,concurrency:1,scheduleIntervalMs:250,pollIntervalMs:100,
    schedule:()=>worker.schedule(),runOnce:signal=>worker.runOnce(signal),onError:error=>console.error('Go-live worker:',error)});
   docker('network','create','--subnet',`10.179.${randomBytes(1)[0]}.0/24`,name);network=true;
-  await waitFor(async()=>{await access(join(input,'manifest.json'));await access(join(targetInput,'manifest.json'));return true;});
-  startGateway();startTargetGateway();
+  await waitFor(async()=>{await access(join(input,'manifest.json'));return true;});
+  startGateway();
   const upstreamHost=process.platform==='linux'?docker('network','inspect','--format','{{(index .IPAM.Config 0).Gateway}}','bridge'):'127.0.0.1';
 
-  async function upstream(hostname,label){
-   const [key,csr]=await acmeCrypto.createCsr({altNames:[hostname]}),cert=await issue(hostname,csr);
-   const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:label}));});
-   upstreams.push(server);
-   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
-   return server.address().port;
-  }
-  async function peer(placement,key,gateway,upstreamPort,index){
-   const peerInput=join(root,`go-live-peer-${index}`);await mkdir(peerInput);
-   await secret(join(peerInput,'peer.json'),JSON.stringify({address:placement.address,privateKey:key.privateKey,
-    gatewayPublicKey:gateway.key.publicKey,gatewayEndpoint:(index?targetGatewayIp:gatewayIp)+':51820',upstreamHost:'host.docker.internal',upstreamPort}));
-   startPeer({peerInput},index);
-  }
-  const targetStaff=`staff-v-${source.venueId}.${real.zone}`;
-  const [sourcePort,targetPort]=await Promise.all([upstream(placed.staffHostname,'preparation'),upstream(targetStaff,'production')]);
-  await peer(placed,sourceKey,prep,sourcePort,0);
+  let serving='preparation';
+  const [key,csr]=await acmeCrypto.createCsr({altNames:[placed.staffHostname]}),cert=await issue(placed.staffHostname,csr);
+  const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:serving}));});
+  upstreams.push(server);
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
+  const peerInput=join(root,'go-live-peer');await mkdir(peerInput);
+  await secret(join(peerInput,'peer.json'),JSON.stringify({address:placed.address,privateKey:sourceKey.privateKey,
+   gatewayPublicKey:gatewayKey.publicKey,gatewayEndpoint:gatewayIp+':51820',upstreamHost:'host.docker.internal',upstreamPort:server.address().port}));
+  startPeer({peerInput},0);
   async function throughDns(host,path,options){
-   const [target]=await acme.resolveCname(host);
-   const gateway=[prep,real].find(gateway=>gateway.hostname===target);
-   assert.ok(gateway,`Unexpected DNS answer ${target}`);
-   return gateway.send(host,path,options);
+   assert.deepEqual(await acme.resolveCname(host),[hostname]);
+   return remote(host,path,options);
   }
   const guestCookie=await waitFor(()=>accessCookie(throughDns,printAddress));
   const poll=async()=>{
@@ -213,7 +198,7 @@ async function rehearseGoLive(){
   const machine=(action,args)=>{
    const bytes=Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1',origin,action,requestId,
     box.publicKey.export({type:'spki',format:'der'}).toString('base64url'),'production',Date.now(),source.venueId,
-    source.installationId,nodeId,targetKey.publicKey,args]));
+    source.installationId,nodeId,sourceKey.publicKey,args]));
    return post('/api/pairing/'+action,{payload:bytes.toString('base64url'),signature:sign(null,bytes,box.privateKey).toString('base64url')});
   };
   await machine('start',[code,'Go-live proof']);
@@ -225,8 +210,13 @@ async function rehearseGoLive(){
    const {registration}=await machine('complete',[owner.organisationId,owner.legalBusinessId]);
    assert.equal(registration.venueId,source.venueId);
    const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
-   assert.equal(target.publicHostname,printAddress);assert.equal(target.staffHostname,targetStaff);
-   await peer(target,targetKey,real,targetPort,1);
+   assert.deepEqual(target,{...placed,installationId:registration.installationId});
+   await waitFor(async()=>{
+    const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
+    const applied=JSON.parse(await gatewayFile(state,'status.json'));
+    return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===1;
+   });
+   serving='production';
   })().catch(error=>{activationFailure=error;});
   while(performance.now()-started<90000&&firstProductionMs===undefined){
    if(activationFailure)throw activationFailure;

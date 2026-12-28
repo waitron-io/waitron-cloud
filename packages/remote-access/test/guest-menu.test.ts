@@ -157,7 +157,7 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
  const engineer=await registerGuestMenuInstallation(db.pool,f.owner,'test');
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.venueId]);
  await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[demo.venueId,f.owner.accountId]);
- const remote=new RemoteAccessStore(db.pool);
+ const remote=new RemoteAccessStore(db.pool,'existing',undefined,true);
  const key=()=>randomBytes(32).toString('base64');
  const common={country:'ES',provider:'aws',endpoint:'gateway.example.test:51820'};
  const production={...common,id:randomUUID(),environment:'production',suffix:'lasting-menu.example.test',subnet:24,publicKey:key()};
@@ -165,35 +165,35 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
  await remote.createCell(production);
  await remote.createCell(preparation);
  const authority=await guest.startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,
-  {production:production.id,preparation:preparation.id});
+  {cellId:production.id});
  t.after(()=>authority.close());
  const check=async(venue:string,installation:string,cell:string,hostname:string)=>
   (await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${venue}/${installation}/${cell}/${hostname}`)).status;
- for(const [venue,cell,expected] of [[f,preparation,204],[demo,preparation,204],[real,production,204],[engineer,preparation,404]] as const){
-  const placement=await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell.id,key(),443,'restore-any','production'));
+ for(const [venue,cell,expected] of [[f,production,204],[demo,production,204],[real,production,204],[engineer,production,404]] as const){
+  const placement=await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell.id,key()));
   assert.equal(await check(venue.venueId,venue.installationId,cell.id,placement.publicHostname),expected);
  }
  await db.pool.query("UPDATE remote_hostnames SET hostname='custom.example.test' WHERE venue_id=$1 AND kind='public'",[f.venueId]);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,'custom.example.test'),204);
+ assert.equal(await check(f.venueId,f.installationId,production.id,'custom.example.test'),204);
  const chosen='sol.lasting-menu.example.test';
  await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[f.venueId,chosen]);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,chosen),204);
- assert.equal(await check(demo.venueId,demo.installationId,preparation.id,chosen),404);
+ assert.equal(await check(f.venueId,f.installationId,production.id,chosen),204);
+ assert.equal(await check(demo.venueId,demo.installationId,production.id,chosen),404);
  await db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1",[f.venueId]);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,chosen),404);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,'custom.example.test'),204);
+ assert.equal(await check(f.venueId,f.installationId,production.id,chosen),404);
+ assert.equal(await check(f.venueId,f.installationId,production.id,'custom.example.test'),204);
  const menuName=`v-${f.venueId}.lasting-menu.example.test`;
- assert.equal(await check(f.venueId,f.installationId,production.id,menuName),404);
- assert.equal(await check(f.venueId,demo.installationId,preparation.id,menuName),404);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,`staff-${menuName}`),404);
- await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[f.installationId]);
  assert.equal(await check(f.venueId,f.installationId,preparation.id,menuName),404);
+ assert.equal(await check(f.venueId,demo.installationId,production.id,menuName),404);
+ assert.equal(await check(f.venueId,f.installationId,production.id,`staff-${menuName}`),404);
+ await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[f.installationId]);
+ assert.equal(await check(f.venueId,f.installationId,production.id,menuName),404);
  const replacement=await registerGuestMenuInstallation(db.pool,f.owner,'test',f.venueId);
  await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[replacement.installationId,f.venueId]);
- assert.equal(await check(f.venueId,f.installationId,preparation.id,menuName),404);
- assert.equal(await check(f.venueId,replacement.installationId,preparation.id,menuName),204);
+ assert.equal(await check(f.venueId,f.installationId,production.id,menuName),404);
+ assert.equal(await check(f.venueId,replacement.installationId,production.id,menuName),204);
  await db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 second' WHERE id=$1",[demo.venueId]);
- assert.equal(await check(demo.venueId,demo.installationId,preparation.id,`v-${demo.venueId}.lasting-menu.example.test`),404);
+ assert.equal(await check(demo.venueId,demo.installationId,production.id,`v-${demo.venueId}.lasting-menu.example.test`),404);
 });
 
 test('a cold database connection can finish before the guest permission read expires',async t=>{

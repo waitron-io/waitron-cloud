@@ -362,11 +362,12 @@ machine listens on. Allow TCP 443 to the new machine and, for the guest menu, UD
 If the source did not run the guest menu, skip to setting `COMPOSE_PROFILES` below. If it did, put the
 copy of its private folder where `CLOUD_REMOTE_DIR` points. Copy as root, and check that the account that runs Compose can still read
 `worker.env` in it. Set `REMOTE_DIR` to that path and delete the lists of boxes made before the restore,
-because a gateway that loads one refuses the new lists:
+because a gateway that loads one refuses the new lists. Use the folder for
+your configured gateway and repeat for any other worker routes you kept.
 
 ```bash
 sudo test -d "${REMOTE_DIR:?}/out" &&
-  sudo rm -f "${REMOTE_DIR:?}"/out/{production,preparation}/manifest.json
+  sudo rm -f "${REMOTE_DIR:?}"/out/production/manifest.json
 ```
 
 Stop if this fails.

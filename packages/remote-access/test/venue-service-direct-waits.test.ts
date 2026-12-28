@@ -60,7 +60,7 @@ test('venue direct move rereads setup after installation wait',async()=>{
   await holder.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE installation_id=$1 AND service='remote_access'",[f.id]);await holder.query('COMMIT');
   await assert.rejects(pending,/permission_denied/);
   assert.equal((await f.pool.query('SELECT count(*) AS n FROM remote_cell_moves')).rows[0].n,'0');
-  assert.equal((await f.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[f.target])).rows[0].next_address,2);
+  assert.equal((await f.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[f.target])).rows[0].used,0);
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});holder.release();await f.close();}
 });
 

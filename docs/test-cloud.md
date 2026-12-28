@@ -305,11 +305,15 @@ An allowed Registered owner can choose **Start free trial** in the account
 portal. When a Connected test box submits its signed tunnel key, Cloud assigns
 its addresses in the configured cell. After pairing, check **Remote access**
 for the assigned Staff address. Use the switch on the box to stop access.
-If the cell is still starting, the box can retry with the same key. Once the
-test cell has allocated 64 addresses, a new request returns HTTP 503 and the
-portal shows no assigned address. The box gets the same reply while the cell
-starts. To check capacity, read the configured cell's `remote_cells.next_address`
-value. A value of 66 means it is full.
+If the cell is still starting, the box can retry with the same key. If all 64 addresses
+are in use, a new request returns HTTP 503 and the portal shows no assigned
+address. To check capacity, count non-null addresses in the cell’s `remote_placements` rows
+and add the moves in `remote_cell_moves` that target the cell and have state
+`staged` or `ready`. An expired demo holds its address until cleanup removes
+the placement. Removing a box releases its tunnel address. When you pair the venue again
+or restore a backup, the printed name stays the same even if another venue has taken
+the old tunnel address. A backup restore can finish while the gateway is full. The new box
+gets its tunnel address on the first request with a free slot.
 
 In **Billing**, choose the venue by the name shown under **Restaurants**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from
@@ -529,7 +533,9 @@ available memory and 8 GiB of free disk before the outage.
    Compose with the active overlays and private settings. Compare the effective
    settings against the installed deployment and account for each expected change.
 2. Stop the project's application services and wait for them to exit. Keep PostgreSQL
-   running. Stop the account server and the email worker before migration 135
+   running. Migration 144 releases addresses held by removed boxes. To go back to
+   the previous release, restore the database backup taken before the upgrade.
+   Stop the account server and the email worker before migration 135
    (`135_connection_sends_email.sql`) and before 138 (`138_venue_mail_choice_gone.sql`), which
    drops a column the older account server reads: the release before either cannot run after it, going back
    needs the backup, and an upgrade straight from before migration 122 during an account write

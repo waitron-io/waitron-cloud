@@ -125,10 +125,10 @@ test('ordinary Cloud owners can stop and re-enable their menu at the gateway',as
  await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id) VALUES($1,$2)',[member.owner.accountId,f.owner.organisationId]);
  const session=(id:string)=>transaction(f.db.pool,c=>createSession(c,id));
  const [owner,staff,stranger]=await Promise.all([session(f.owner.accountId),session(member.owner.accountId),session(otherOwner.owner.accountId)]);
- const cells={production:randomUUID(),preparation:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
- await store.createCell({id:cells.production,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
+ const cells={cellId:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
+ await store.createCell({id:cells.cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
   subnet:28,publicKey:key(),endpoint:'gateway.example.test:51820'});
- const route=await store.provision(f.installationId,cells.production,key());
+ const route=await store.provision(f.installationId,cells.cellId,key());
  const authority=await startGuestMenuAuthority(f.db.pool.options,'127.0.0.1',0,cells);t.after(()=>authority.close());
  const issuer=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:createLeaseIssuer(issuer),
@@ -137,7 +137,7 @@ test('ordinary Cloud owners can stop and re-enable their menu at the gateway',as
   method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},
   body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
- const check=()=>fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.production}/${route.publicHostname}`);
+ const check=()=>fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.cellId}/${route.publicHostname}`);
  const venue={venueId:f.venueId},stop='guest-menu/takedown';
  assert.equal((await check()).status,204);
  assert.equal((await post(stop,venue)).status,200);
@@ -164,10 +164,10 @@ test("an owner's Allow leaves Waitron's block in place and shows its reasons",as
  const f=await guestMenuFixture(undefined,'production'),origin='https://cloud.example.test';
  t.after(()=>f.db.close());
  const session=await transaction(f.db.pool,c=>createSession(c,f.owner.accountId));
- const cells={production:randomUUID(),preparation:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
- await store.createCell({id:cells.production,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
+ const cells={cellId:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
+ await store.createCell({id:cells.cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
   subnet:29,publicKey:key(),endpoint:'gateway.example.test:51820'});
- const route=await store.provision(f.installationId,cells.production,key());
+ const route=await store.provision(f.installationId,cells.cellId,key());
  const authority=await startGuestMenuAuthority(f.db.pool.options,'127.0.0.1',0,cells);t.after(()=>authority.close());
  const issuer=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:createLeaseIssuer(issuer),
@@ -178,7 +178,7 @@ test("an owner's Allow leaves Waitron's block in place and shows its reasons",as
    {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
   assert.equal(response.status,200);return response.json();
  };
- const served=async()=>(await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.production}/${route.publicHostname}`)).status;
+ const served=async()=>(await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.cellId}/${route.publicHostname}`)).status;
  const venue={venueId:f.venueId},reasons={ground:'terms',rule:'Synthetic terms, section 4',facts:'A synthetic fact.',explanation:'Section 4 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null} as const;
  const {createdAt}=await transaction(f.db.pool,c=>blockMenu(c,{...venue,...reasons}));
  const blocked={version:1,...venue,live:true,revision:0,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:false}};

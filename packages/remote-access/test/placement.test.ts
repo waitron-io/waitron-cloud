@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes,generateKeyPairSync} from 'node:crypto';
 import {before,after,test} from 'node:test';
-import {SignupStore,RegistrationStore,advancePlanConfiguration,insertVenueInstallation,transaction} from '@waitron-cloud/registration';
+import {LifecycleStore,SignupStore,RegistrationStore,advancePlanConfiguration,insertVenueInstallation,transaction} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {crypto} from 'acme-client';
 import {RemoteAccessStore} from '../src/placement.ts';
-import {guestMenuFixture} from './fixtures/guest-menu.ts';
+import {fillCell,guestMenuFixture} from './fixtures/guest-menu.ts';
 import {rows,set,venueServiceFixture} from '../../registration/test/fixtures/venue-service.ts';
 const publicKey=()=>randomBytes(32).toString('base64');
 let db:Awaited<ReturnType<typeof database>>,store:RemoteAccessStore;
@@ -93,7 +93,7 @@ test('replacement reclaims its venue route with a new peer, retaining address an
  assert.deepEqual(await new RemoteAccessStore(db.secondPool).provision(current.installationId,cell,peer),result);
  assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId])).rows[0].configuration_revision,revision);
  assert.deepEqual((await store.manifest(cell)).routes.map(r=>r.installationId),[current.installationId]);
- assert.equal((await db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[cell])).rows[0].next_address,3);
+ assert.equal((await db.pool.query('SELECT count(*)::int AS used FROM remote_placements WHERE cell_id=$1',[cell])).rows[0].used,1);
  await assert.rejects(store.provision(old.installationId,cell,oldPeer),/revoked/);
  await transaction(db.pool,client=>advancePlanConfiguration(client,owner.organisationId,true));
  await store.provision(current.installationId,cell,peer);
@@ -133,12 +133,15 @@ test('with customer menu cells a replacement reclaims its placement under the as
 
 const zoneCell=(suffix:string,subnet=200)=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix,subnet,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
 test('preparation placement refuses a pending cell move and a historical peer',async()=>{
- const source=await guestMenuFixture(db),cells={preparation:randomUUID(),production:randomUUID()},stagedCell=randomUUID();
- for(const [id,environment,subnet] of [[cells.preparation,'test',64],[cells.production,'production',65],[stagedCell,'test',66]] as const){
+ const source=await guestMenuFixture(db),cells={cellId:randomUUID()},stagedCell=randomUUID();
+ for(const [id,environment,subnet] of [[cells.cellId,'test',64],[stagedCell,'test',66]] as const){
   await store.createCell({id,country:'ES',provider:'aws',environment,subnet,suffix:`go-live-${subnet}.example.test`,
    publicKey:publicKey(),endpoint:`gateway-${subnet}.example.test:51820`});
  }
- await store.provision(source.installationId,cells.preparation,publicKey());
+ const current=publicKey();
+ const placed=await store.provision(source.installationId,cells.cellId,current);
+ const other=await guestMenuFixture(db),foreign=publicKey();
+ await store.provision(other.installationId,cells.cellId,foreign);
  const choice='north.go-live-64.example.test';
  await db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[source.venueId,choice]);
  const operationId=randomUUID(),historicalKey=publicKey();
@@ -149,13 +152,19 @@ test('preparation placement refuses a pending cell move and a historical peer',a
   await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
   await store.movePreparationPlacement(client,{venueId:source.venueId,sourceInstallationId,installationId:id,peerPublicKey},cells);
  });
- await assert.rejects(move(publicKey()),/move_in_progress/);
+ await assert.rejects(move(current),/move_in_progress/);
  await store.cancelMove(operationId,1);
  await assert.rejects(move(historicalKey),/placement_conflict/);
- // A replacement may go live before it has reclaimed the preparation route from its predecessor.
+ await assert.rejects(move(foreign),/placement_conflict/);
+ await assert.rejects(move(publicKey()),/placement_conflict/);
  const replacement=await transaction(db.pool,client=>insertVenueInstallation(client,source.venueId,publicKey(),source.installationId));
- await move(publicKey(),replacement.id);
- const route=(await store.manifest(cells.production)).routes[0];
+ await assert.rejects(move(current,replacement.id),/placement_conflict/);
+ const reclaimed=await store.provision(replacement.id,cells.cellId,publicKey());
+ await assert.rejects(move(current,replacement.id),/placement_conflict/);
+ await move(reclaimed.peerPublicKey,replacement.id);
+ const route=(await store.manifest(cells.cellId)).routes.find(r=>r.venueId===source.venueId);
+ assert.equal(route?.address,placed.address);
+ assert.equal(route?.peerPublicKey,reclaimed.peerPublicKey);
  assert.equal(route?.venueId,source.venueId);
  assert.ok(route?.publicHostnames.includes(choice));
 });
@@ -216,4 +225,25 @@ test('adding a public domain keeps the printed name and removing it drops only t
   await remote.setHostname(f.installationId,'public',original.publicHostname,2);
   assert.deepEqual(await saved(),{version:1,...original});
  }finally{await f.db.close();}
+});
+
+test('a full gateway can give a new restaurant the address released by expired demo cleanup',async()=>{
+ const demo=await guestMenuFixture(),{db}=demo;
+ try{
+  const remote=new RemoteAccessStore(db.pool),cell=randomUUID(),restaurant=await guestMenuFixture(db);
+  await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'reuse.example.test',subnet:49,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
+  await db.pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 day',
+   setup_address='["Synthetic address"]' WHERE id=$1`,[demo.venueId,demo.owner.accountId]);
+  const first=await remote.provision(demo.installationId,cell,publicKey());
+  assert.equal(first.address,'10.77.49.2');
+  const targetCellId=randomUUID();
+  await remote.createCell({id:targetCellId,country:'ES',provider:'aws',environment:'test',suffix:'move.example.test',subnet:50,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
+  await remote.stageMove({operationId:randomUUID(),installationId:demo.installationId,targetCellId,targetPeerPublicKey:first.peerPublicKey,expectedRevision:1});
+  await fillCell(db,cell,63);
+  const key=publicKey(),place=()=>remote.provision(restaurant.installationId,cell,key);
+  await assert.rejects(place(),/cell_full/);
+  await db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 day' WHERE id=$1",[demo.venueId]);
+  assert.equal(await new LifecycleStore(db.pool).purgeExpiredDemos((_,error)=>{throw error;}),1);
+  assert.equal((await place()).address,first.address);
+ }finally{await db.close();}
 });

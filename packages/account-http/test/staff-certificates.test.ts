@@ -133,12 +133,11 @@ test('only the placed production pilot can exchange its assigned certificate',as
 test('ordinary Cloud issues only the currently placed real box its own assigned certificate',async t=>{
  const f=await staffExchangeFixture();t.after(()=>f.close());
  const production=await f.productionCell(),otherCell=randomUUID();
- const preparation=(await f.db.pool.query("SELECT id FROM remote_cells WHERE environment='test'")).rows[0].id;
  await f.store.createCell({id:otherCell,country:'ES',provider:'aws',environment:'production',suffix:'other-real.example.test',subnet:54,
   publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.example.test:51820'});
  const target=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:f.issuer,staffCertificates:true,
   config:{portalOrigin:f.origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]},
-  tunnelProvision:{mode:'customer',cells:{production,preparation}}});
+  tunnelProvision:{mode:'customer',cells:{cellId:production}}});
  const box=await f.productionVenue();
  const {body}=await f.placePilot(box,target);
  const other=await f.productionVenue();
@@ -165,11 +164,11 @@ test('ordinary Cloud issues only the currently placed real box its own assigned 
 
 test('ordinary Cloud issues a preparation box certificate but refuses engineer and expired demo boxes',async t=>{
  const f=await staffExchangeFixture();t.after(()=>f.close());
- const production=await f.productionCell(),box=await f.venue();
+ const box=await f.venue();
  const {cell_id:preparation}=(await f.db.pool.query('SELECT cell_id FROM remote_placements WHERE installation_id=$1',[box.installationId])).rows[0];
  const target=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:f.issuer,staffCertificates:true,
   config:{portalOrigin:f.origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]},
-  tunnelProvision:{mode:'customer',cells:{production,preparation}}});
+  tunnelProvision:{mode:'customer',cells:{cellId:preparation}}});
  const request=()=>f.request(submit,box.proof(submit,box.body,randomUUID(),box.lease),{},target);
  assert.equal((await request()).status,403);
  await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[box.venueId]);

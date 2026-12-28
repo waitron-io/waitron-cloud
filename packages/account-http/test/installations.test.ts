@@ -449,7 +449,7 @@ test('the box gets a public address link only while a live or preparation venue 
  }
  assert.equal((await refresh()).showAddressReminder,undefined);
  app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,
-  tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:cell}}});
+  tunnelProvision:{mode:'customer',cells:{cellId:cell}}});
  assert.equal((await refresh()).showAddressReminder,false);
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[placement.venueId]);
  assert.equal((await refresh()).showAddressReminder,true);
