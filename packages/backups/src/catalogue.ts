@@ -398,12 +398,15 @@ export class BackupCatalogue {
     return {storage, selected};
   }
   async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner, exporting = false, outputLimit?:number) {
-    const deadline = new PublicationDeadline(Date.now() + (rangeOwner || exporting ? 25_000 : 10_000));
+    const limitMs = exporting ? 180_000 : rangeOwner ? 25_000 : 10_000;
+    const deadline = new PublicationDeadline(Date.now() + limitMs);
     const signal = AbortSignal.any([deadline.signal, requestSignal]);
     // Version 2 replaces the 49-byte Cloud header with a 71-byte header.
     const maxBytes = outputLimit!==undefined ? Math.min(MAX_OBJECT_BYTES,outputLimit-22)
       : rangeOwner || exporting ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
-    const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, deadline, maxBytes, exporting));
+    // A long fetch must not lengthen how long a check can hold its database locks.
+    const check = () => exporting ? new PublicationDeadline(Date.now() + 10_000) : deadline;
+    const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, check(), maxBytes, exporting));
     const first = await deadline.run(read);
     signal.throwIfAborted();
     const objects = this.#objects(first.storage);
@@ -411,7 +414,7 @@ export class BackupCatalogue {
     let slot: ExitStage | undefined, source: ReplayableObject | undefined;
     try {
       if (this.#exitRanges) slot = await this.#claimExitStage(this.#exitRanges.stageRoot);
-      const fetch = () => objects.stage(first.selected.objectKey, undefined, {maxBytes, signal,
+      const fetch = () => objects.stage(first.selected.objectKey, undefined, {maxBytes, signal, timeoutMs: limitMs,
         ...(slot ? {temporaryRoot: slot.directory} : {})});
       // A private slot stays occupied while the provider may still be writing into it.
       source = slot ? await fetch() : await deadline.run(fetch, late => { void late.dispose().catch(() => {}); });

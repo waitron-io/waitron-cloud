@@ -6,6 +6,9 @@ import {PassThrough} from 'node:stream';
 import {createGunzip} from 'node:zlib';
 import type {ReplayableObject} from './object-transfer.ts';
 
+// Small pieces make a large copy several times slower to prepare.
+const pieceBytes = 1024 ** 2;
+
 function invalid():never { throw new Error('backup.restore_key_unavailable'); }
 
 function copyKey(bytes:Buffer) {
@@ -72,7 +75,7 @@ export async function exportBackup(source:ReplayableObject,password:string,file:
   if(!prefix.subarray(0,5).equals(Buffer.from('WBK1\x01'))) invalid();
   const secret = await new Promise<Buffer>((resolve,reject)=>scrypt(password,prefix.subarray(5,21),32,
     {N:131072,r:8,p:1,maxmem:256*1024**2},(err,key)=>err ? reject(err) : resolve(key)));
-  const body = ()=>source.open({offset:49,length:source.receipt.size-49});
+  const body = ()=>source.open({offset:49,length:source.receipt.size-49,pieceBytes});
   const decrypt = ()=>createDecipheriv('aes-256-gcm',secret,prefix.subarray(21,33))
     .setAAD(prefix.subarray(0,33)).setAuthTag(prefix.subarray(33));
   try {
@@ -82,7 +85,7 @@ export async function exportBackup(source:ReplayableObject,password:string,file:
         await pipeline(body(),decrypt(),async chunks=>{
           for await(const chunk of chunks) if(magic.length<4) magic += chunk.toString('hex',0,2-magic.length/2);
         },{signal});
-        return await pipeline(body(),decrypt(),magic === '1f8b' ? createGunzip() : new PassThrough(),readKey,{signal});
+        return await pipeline(body(),decrypt(),magic === '1f8b' ? createGunzip({chunkSize:pieceBytes}) : new PassThrough(),readKey,{signal});
       } catch(error) {
         signal.throwIfAborted();
         if(error instanceof Error && 'errno' in error && 'syscall' in error)throw error;

@@ -3,6 +3,7 @@ import {Readable} from 'node:stream';
 import {IdentityError,organisationScopeSql} from '@waitron-cloud/identity';
 import {keptPracticeSql,type BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {keepOrderSql,retentionExpirySql} from '@waitron-cloud/backups/retention';
+import type {HttpBindings} from '@hono/node-server';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
@@ -36,7 +37,12 @@ async function ownerVenue(client:PoolClient,venueId:string,accountId:string):Pro
  if(!rows[0])throw new AccountHttpError(403,'permission_denied');
  return rows[0].environment;
 }
-export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;ownerDeletion:boolean;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
+/** Sends an interim answer every ten seconds, so the proxy keeps waiting for a file that is still being prepared. */
+async function whilePreparing<T>(reply:HttpBindings['outgoing'],work:Promise<T>):Promise<T>{
+ const beat=setInterval(()=>{if(!reply.headersSent&&!reply.destroyed)reply.writeProcessing();},10_000);
+ try{return await work;}finally{clearInterval(beat);}
+}
+export async function backupResponse(c:Context<{Bindings:HttpBindings}>,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;ownerDeletion:boolean;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
  const {pool,origin,consume,backups,exports,outbox}=options;
  const action=c.req.path.slice('/api/account/backups/'.length);
  const exporting=action==='export';
@@ -104,12 +110,12 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
     return new Response(key+'\n',{headers:{...securityHeaders,'content-type':'text/plain; charset=utf-8',
      'content-disposition':`attachment; filename="waitron-backup-${pointId}.key"`}});
    }
-   const source=exporting?await exitDownloads.exportSnapshot(venueId,pointId,fence,c.req.raw.signal,async client=>{
+   const source=exporting?await whilePreparing(c.env.outgoing,exitDownloads.exportSnapshot(venueId,pointId,fence,c.req.raw.signal,async client=>{
     const {rows:[venue]}=await client.query('SELECT organisation_id,display_name FROM venues WHERE id=$1',[venueId]);
     const sourceId=await outbox.enqueueBackupDownload(client,venue.organisation_id,identity.accountId,venueId,venue.display_name);
     await recordSecurityAuditEvent(client,{organisationId:venue.organisation_id,venueId,type:'backup.downloaded',
      actorKind:'account',actorId:identity.accountId,subjectKind:'venue',subjectId:venueId,sourceId});
-   },body.maxBytes===undefined?undefined:Number(body.maxBytes)):await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
+   },body.maxBytes===undefined?undefined:Number(body.maxBytes))):await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
    try{
     const filename='capturedAt' in source
      ?`waitron-${source.capturedAt.slice(0,19).replace(/[-:]/g,'')}Z-${source.sourceNodeId}-${pointId}.backup.enc`

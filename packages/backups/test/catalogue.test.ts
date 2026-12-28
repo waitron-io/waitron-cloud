@@ -3,9 +3,11 @@ import {mkdtemp,readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buffer} from 'node:stream/consumers';
+import {PassThrough} from 'node:stream';
 
 import {admitPointFixture,verifyPointFixture,verificationOutput} from './fixtures/verification.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
+import type {PoolClient} from "pg";
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
@@ -16,7 +18,9 @@ import { BackupCatalogue, venuePoints } from "../src/catalogue.ts";
 import { receipt } from "../src/storage.ts";
 import {
   bufferObject,
+  stageReadable,
   type ReplayableObject,
+  type StageOptions,
 } from "../src/object-transfer.ts";
 let db: Awaited<ReturnType<typeof database>>,
   store: BackupCatalogue,
@@ -644,4 +648,64 @@ test('encrypted exports share the range slot and recheck permission before relea
     assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
   } finally {await result.dispose()}
   assert.deepEqual(await readdir(stageRoot),[]);
+});
+
+test('an owner download may take three minutes to fetch, while its database checks and the other downloads keep their limits',async t=>{
+  const stageRoot=await mkdtemp(join(tmpdir(),'slow-export-'));
+  t.after(()=>rm(stageRoot,{recursive:true}));
+  let fetching:PassThrough|undefined;
+  const slow=()=>({
+    stage(_key:string,_streamKey?:string,options?:StageOptions){
+      fetching=new PassThrough();
+      return stageReadable(fetching,source.length,options);
+    },
+    async putStaged(){assert.fail('unexpected write')},
+    async remove(){assert.fail('unexpected delete')},
+  });
+  const options={stageRoot,enabled:true};
+  const downloads=new BackupCatalogue(db.pool,vault,slow,'existing',options);
+  const ranges=new BackupCatalogue(db.pool,vault,slow,'test-free-paid',options);
+  const r=await store.reserveCapture(a.installationId,randomUUID());
+  const {source}=copy(undefined,true,r.keys.recoveryKey);
+  objects.set(r.location.bucket+'/'+r.incomingKey,source);
+  const point=await store.publish(a.installationId,r.id,{...receipt(source),capturedAt:new Date().toISOString(),
+    retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+  await admitPointFixture(db.pool,point.id);
+  const signal=new AbortController().signal, owner={session:randomUUID(),venueId:a.venueId,pointId:point.id};
+  const allow=async()=>{};
+  let limits:number[]=[];
+  const fence=async(client:PoolClient)=>{
+    limits.push(Number((await client.query("SELECT setting FROM pg_settings WHERE name='transaction_timeout'")).rows[0].setting));
+  };
+  // The installed Node types do not list AbortSignal.timeout yet.
+  t.mock.timers.enable({apis:['Date','AbortSignal.timeout'] as 'Date'[],now:Date.now()});
+  const begin=async<T>(start:()=>Promise<T>)=>{
+    fetching=undefined;
+    limits=[];
+    const work=start();
+    work.catch(()=>{});
+    await t.waitFor(()=>assert.ok(fetching),{timeout:5000});
+    return {work};
+  };
+  for(const {ms,check,start,release} of [
+    {ms:180_000,check:10_000,start:()=>downloads.exportSnapshot(a.venueId,point.id,fence,signal,allow),
+      release:(result:unknown)=>(result as {dispose():Promise<void>}).dispose()},
+    {ms:25_000,check:25_000,start:()=>ranges.startExitRange(owner,fence,signal),
+      release:(result:unknown)=>ranges.releaseExitRange(owner,(result as {attemptId:string}).attemptId)},
+    {ms:10_000,check:10_000,start:()=>ranges.exitArchive(a.venueId,point.id,fence,signal),
+      release:(result:unknown)=>(result as {dispose():Promise<void>}).dispose()},
+  ]){
+    const stuck=await begin<unknown>(start);
+    t.mock.timers.tick(ms);
+    await assert.rejects(stuck.work,/^Error: backup.cancelled$/,`${ms}`);
+    assert.deepEqual(await readdir(stageRoot),[],'a stuck fetch frees the one download slot');
+    const slow=await begin<unknown>(start);
+    assert.equal(limits.at(-1),check);
+    t.mock.timers.tick(ms-5_000);
+    fetching!.end(source);
+    const result=await slow.work;
+    assert.equal(limits.at(-1),ms===180_000?check:5_000,'only the owner download gives its last check a limit of its own');
+    await release(result);
+    assert.deepEqual(await readdir(stageRoot),[]);
+  }
 });
