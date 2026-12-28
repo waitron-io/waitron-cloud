@@ -76,6 +76,7 @@ export class EmailOutbox {
     const rows=messages.map(message=>{
       if(normaliseEmail(message?.email)!==message?.email||(message.locale!==undefined&&!validLocale(message.locale))||!validServiceAlert(message))throw new Error('Invalid queued email');
       const id=randomUUID(),nonce=randomBytes(12),content:ServiceAlert={email:message.email,locale:message.locale,incidentId:message.incidentId,revision:message.revision,venueId:message.venueId,issue:message.issue,state:message.state,...(message.checkedAt?{checkedAt:message.checkedAt}:{}),
+       ...(message.weekly?{weekly:true}:{}),
        ...(message.lastContactAt?{lastContactAt:message.lastContactAt,venueName:message.venueName}:{}),
        ...(message.hostname?{hostname:message.hostname,target:message.target}:{}),
        ...(message.notification?{notification:message.notification}:{})};
@@ -595,6 +596,7 @@ export class EmailWorker {
       const live=(await client.query(`SELECT p.locale FROM service_alert_deliveries d JOIN email_outbox e ON e.id=d.outbox_id JOIN venue_incidents i ON i.id=d.incident_id
         LEFT JOIN venue_alert_episodes episode ON episode.id=d.episode_id
         JOIN venues v ON v.id=i.venue_id JOIN installations n ON n.venue_id=v.id
+        LEFT JOIN installation_services snap ON snap.installation_id=n.id AND snap.service='retained_snapshots'
         JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=d.account_id
         JOIN cloud_accounts a ON a.id=d.account_id JOIN cloud_credentials c ON c.account_id=a.id
         LEFT JOIN account_alert_preferences p ON p.account_id=a.id
@@ -619,7 +621,7 @@ export class EmailWorker {
             ORDER BY point.captured_at DESC,point.id DESC LIMIT 1),false))
           AND (i.kind<>'snapshot_stale' OR (EXISTS(SELECT 1 FROM backup_points point
             JOIN backup_point_qualification q ON q.point_id=point.id WHERE point.venue_id=v.id
-            AND ${monitoredResultSql('point')}='verified' AND point.captured_at>clock_timestamp()-interval '172800 seconds'))=(i.status='recovered'))
+            AND ${monitoredResultSql('point')}='verified' AND point.captured_at>clock_timestamp()-CASE WHEN snap.configuration->>'schedule'='weekly' THEN interval '192 hours' ELSE interval '48 hours' END))=(i.status='recovered'))
           AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=n.id AND s.state<>'unconfigured' AND s.service<>'content_translation'
             AND (i.kind='disconnected' OR (i.kind IN ('snapshot_stale','verification_failed') AND s.service='retained_snapshots')
              OR (i.kind IN ('public_route_failed','staff_route_failed','public_probe_stale','staff_probe_stale','public_record_moved','staff_record_moved') AND s.service='remote_access'

@@ -1,3 +1,5 @@
+import {accountMail} from '../src/account-mail.ts';
+import type {ServiceAlert} from '../src/service-alert.ts';
 import {waitLock} from './fixtures/relay-stop-barrier.ts';
 import {monitorConfigFromEnv} from '../src/monitor-config.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
@@ -110,6 +112,24 @@ async function checkSnapshot(id:string,invalid=false){
  await db.pool.query("UPDATE backup_points SET modules='{\"core\":1}' WHERE id=$1",[id]);
  await admitPointFixture(db.pool,id,invalid?'invalid':'passed',invalid?'archive_invalid':'none');
 }
+test('weekly backups warn once after eight days and recover on a checked replacement',async()=>{
+ await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}' WHERE service='retained_snapshots'`);
+ await monitor.schedule();await contact(0);
+ const last=await snapshot('verified',191*3600);await checkSnapshot(last);
+ await monitor.runOnce();assert.deepEqual(await kinds(),[]);
+ await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '193 hours' WHERE id=$1",[last]);
+ await checkSnapshot(last);await due();await monitor.runOnce();await due();await monitor.runOnce();
+ await deliver();
+ assert.deepEqual(sent.map(m=>(m as {state:string}).state),['open']);
+ assert.equal((sent[0] as {issue:string}).issue,'snapshot_stale');
+ const warning=sent[0] as ServiceAlert;
+ assert.match(accountMail(new URL('https://cloud.example.test'),'service_alert',warning).text,/last eight days/);
+ assert.match(accountMail(new URL('https://cloud.example.test'),'service_alert',{...warning,locale:'es'}).text,/últimos ocho días/);
+ const next=await snapshot('verified',72*3600);await checkSnapshot(next);
+ await due();await monitor.runOnce();await deliver();
+ assert.deepEqual(sent.map(m=>(m as {state:string}).state),['open','recovered']);
+});
+
 test('missing-snapshot grace and failed-verification grace use independent durable clocks',async()=>{
  await db.pool.query("UPDATE installation_services SET state='ready' WHERE service='retained_snapshots'");
  await monitor.schedule();await contact(0);await monitor.runOnce();assert.deepEqual(await kinds(),[]);
