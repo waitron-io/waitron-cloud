@@ -8,14 +8,15 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
     const page=await browser.newPage({locale:'en',viewport:{width:390,height:900}});
     page.setDefaultTimeout(3000);
     let signedIn=entry!=='login';
-    const save=['passkey','verify','leave','email only','lost','taken','unsaved'].includes(entry);
+    const passkey=entry==='passkey'||entry==='no passkey support';
+    const save=passkey||['verify','leave','email only','lost','taken','unsaved'].includes(entry);
     const domain=entry.startsWith('domain');
     const chosen='casa-nandu-cia.es.waitron.io';
     const own='a'.repeat(49)+'.example';
@@ -23,7 +24,7 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','ta
     const applies:unknown[]=[];
     const check=['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
-    let fresh=entry!=='passkey'&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
+    let fresh=!passkey&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
     const assigned='v-123.es.waitron.io';
     const reads:unknown[]=[];
@@ -51,7 +52,7 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','ta
       }]}});
       if(endpoint==='/action-proof/passkey/options')return route.fulfill({json:{ceremonyId:venueId,options:{challenge:'YWJj',rpId:'portal.test',userVerification:'required'}}});
       if(endpoint==='/action-proof')return route.fulfill({json:{
-        methods:entry==='passkey'?['passkey']:entry==='email only'?['email']:['app','recovery'],freshUntil:fresh?'2099-01-01T00:00:00Z':null
+        methods:passkey?['passkey']:entry==='email only'?['email']:['app','recovery'],freshUntil:fresh?'2099-01-01T00:00:00Z':null
       }});
       if(endpoint==='/action-proof/factor'||endpoint==='/action-proof/passkey/verify'){
         fresh=true;
@@ -91,11 +92,14 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','ta
       }
       return route.fulfill({status:503,json:{error:'unavailable'}});
     });
-    if(entry==='passkey')await page.addInitScript(()=>{
+    if(passkey)await page.addInitScript(supported=>{
+      Object.defineProperty(PublicKeyCredential,'getClientCapabilities',{value:async()=>({
+        passkeyPlatformAuthenticator:supported,userVerifyingPlatformAuthenticator:supported,hybridTransport:supported,conditionalGet:false
+      })});
       const bytes=new Uint8Array([1,2,3]).buffer;
       navigator.credentials.get=async()=>({id:'AQID',rawId:bytes,type:'public-key',getClientExtensionResults:()=>({}),
         response:{clientDataJSON:bytes,authenticatorData:bytes,signature:bytes}} as unknown as Credential);
-    });
+    },entry==='passkey');
     await page.goto('https://portal.test'+remote+(entry==='ordinary link'?'':'#public-address'));
     if(entry==='login'){
       await page.locator('input[name=email]').fill('owner@example.com');
@@ -221,18 +225,23 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','invalid name','ta
       return;
     }
     if(save){
-      if(entry==='passkey')await page.route('**/action-proof',async route=>{
+      if(passkey)await page.route('**/action-proof',async route=>{
         await mail;
         await route.fallback();
       },{times:1});
       await field.press('Enter');
       await page.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
-      if(entry==='passkey'){
+      if(passkey){
         assert.equal(await panel.locator('.action-proof').count(),0);
         assert.equal(await panel.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
         finishMail();
         await panel.getByRole('button',{name:c.actionProofPasskey}).click();
+        if(entry==='no passkey support'){
+          await panel.getByText(c.passkeyUnavailable,{exact:true}).waitFor();
+          assert.deepEqual(claims,[]);
+          return;
+        }
       }
       if(entry==='email only'){
         await panel.getByRole('link',{name:c.accountSecurity}).waitFor();
