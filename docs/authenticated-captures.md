@@ -378,7 +378,7 @@ in sync with Cloud. A clock 55 seconds behind leaves no time to publish. The
 box receives HTTP 503 with `temporarily_unavailable` and `Retry-After: 1`.
 When a publish fails for a reason Cloud did not expect, such as storage that stops answering, the account
 server logs `Cloud backup publish failed` and the failure's code or class. A publish that runs out of time is
-logged too, also when the cause is a slow box clock. The line names no venue.
+logged too, unless its proof had no time left when it arrived. The line names no venue.
 Cloud rechecks live authority and proof age before committing the point.
 If the point commits and upload cleanup takes the request past its time limit,
 retry with the same capture ID and metadata to retrieve the saved point.

@@ -673,8 +673,11 @@ test('an owner download may take three minutes to fetch, while its database chec
   await admitPointFixture(db.pool,point.id);
   const signal=new AbortController().signal, owner={session:randomUUID(),venueId:a.venueId,pointId:point.id};
   const allow=async()=>{};
-  let limits:number[]=[];
+  let limits:number[]=[], checkTakes=0;
   const fence=async(client:PoolClient)=>{
+    const ms=checkTakes;
+    checkTakes=0;
+    if(ms)t.mock.timers.tick(ms);
     limits.push(Number((await client.query("SELECT setting FROM pg_settings WHERE name='transaction_timeout'")).rows[0].setting));
   };
   // The installed Node types do not list AbortSignal.timeout yet.
@@ -708,4 +711,16 @@ test('an owner download may take three minutes to fetch, while its database chec
     await release(result);
     assert.deepEqual(await readdir(stageRoot),[]);
   }
+  const exporting=()=>downloads.exportSnapshot(a.venueId,point.id,fence,signal,allow);
+  checkTakes=6_000;
+  const late=await begin(exporting);
+  t.mock.timers.tick(175_000);
+  checkTakes=6_000;
+  fetching!.end(source);
+  await (await late.work).dispose();
+  const slowCheck=await begin(exporting);
+  checkTakes=10_000;
+  fetching!.end(source);
+  await assert.rejects(slowCheck.work,/^Error: backup.cancelled$/,'a check waits ten seconds at most');
+  assert.deepEqual(await readdir(stageRoot),[]);
 });

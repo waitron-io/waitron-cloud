@@ -114,6 +114,9 @@ test('an unexpected publish failure logs one line naming its cause and nothing p
  for(const [failure,cause] of [
   [Object.assign(Error(secret),{name:'InternalError'}),'InternalError'],
   [Object.assign(Error(secret),{code:'ECONNRESET'}),'ECONNRESET'],
+  [Object.assign(Error(secret),{code:'ERR_HTTP2_STREAM_ERROR'}),'ERR_HTTP2_STREAM_ERROR'],
+  [Object.assign(Error(secret),{code:'42P01'}),'42P01'],
+  [Object.assign(Error(secret),{code:'AKIA'+'SYNTHETIC234'}),'Error'],
   [Error('backup.cancelled'),'backup.cancelled'],
   [Object.assign(Error(secret),{name:secret,code:secret}),'unknown'],
  ] as const){
@@ -128,12 +131,14 @@ test('an unexpected publish failure logs one line naming its cause and nothing p
  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[id]);assert.equal((await publish()).status,403);
  assert.deepEqual(logged,[]);
 });
-test('a signed publication timeout uses the account retry hint',async()=>{
+test('a signed publication timeout uses the account retry hint and logs no publish failure',async t=>{
+ const error=t.mock.method(console,'error',()=>{});
  app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:captureOptions,planMode:'test-venue-levels'});
  const response=await request('backup-publish',proof('backup-publish',randomUUID(),metadata(Buffer.from('archive')),id,lease,Date.now()-56_000));
  assert.equal(response.status,503);
  assert.equal(response.headers.get('retry-after'),'1');
  assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+ assert.equal(error.mock.callCount(),0);
 });
 test('an old-style upload request is refused by name where storage only signs links',async()=>{
  app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,signedUploadsOnly:true}} as Parameters<typeof createAccountApp>[0]);

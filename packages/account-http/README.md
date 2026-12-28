@@ -772,7 +772,8 @@ restore key returns `restore_key_unavailable`. Cloud records the download and
 queues the owner email before sending the attachment. Cloud waits up to 180 seconds
 for storage to supply the copy. Each check of your access and the copy has its own ten-second limit.
 Until the file or a refusal is ready, Cloud sends an interim `102 Processing` answer every
-ten seconds, so a proxy that allows 60 seconds of silence keeps the request open. See the
+ten seconds, so a proxy that allows 60 seconds of silence keeps the request open.
+If the browser goes away while the file is being prepared, Cloud stops and records no download. See the
 [route checks](test/backups.test.ts).
 
 Cloud keeps preparation backups for 30 days after go-live. Each backup’s

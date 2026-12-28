@@ -636,10 +636,11 @@ test('a download being prepared sends an interim answer every ten seconds, then 
  const point=await f.catalogue.publish(installationId,capture.id,{...receipt(source),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
  await verifyPointFixture(db.pool,f.catalogue,point.id);
  let fetching:PassThrough|undefined;
- const {fetch,headers}=exitDownload(f,'test-free-paid',(_key,options)=>{
+ const send=exitDownload(f,'test-free-paid',(_key,options)=>{
   fetching=new PassThrough();
   return stageReadable(fetching,source.length,options);
  },db.pool,{stageRoot,enabled:true});
+ const {fetch,headers}=send;
  const web=serve({fetch,port:0,hostname:'127.0.0.1'});
  t.after(()=>{web.close();if('closeAllConnections' in web)web.closeAllConnections();});
  if(!web.listening)await once(web,'listening');
@@ -677,6 +678,15 @@ test('a download being prepared sends an interim answer every ten seconds, then 
  const [refusal]=await refused.answer;
  assert.equal(refusal.statusCode,503);assert.equal(refusal.headers['retry-after'],'1');
  assert.deepEqual(JSON.parse((await buffer(refusal)).toString()),{error:'temporarily_unavailable'});
+ fetching=undefined;
+ const inProcess=send('export',point.id);
+ await t.waitFor(()=>assert.ok(fetching),{timeout:5000});
+ t.mock.timers.tick(10_000);
+ fetching!.end(source);
+ const direct=await inProcess;
+ assert.equal(direct.status,200,'a caller with no Node response gets the file without interim answers');
+ await direct.arrayBuffer();
+ await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
  const other=await start('download');
  t.mock.timers.tick(10_000);
  const [ended]=await other.answer;

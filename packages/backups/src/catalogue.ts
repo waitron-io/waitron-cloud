@@ -398,29 +398,33 @@ export class BackupCatalogue {
     return {storage, selected};
   }
   async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner, exporting = false, outputLimit?:number) {
-    const limitMs = exporting ? 180_000 : rangeOwner ? 25_000 : 10_000;
-    const deadline = new PublicationDeadline(Date.now() + limitMs);
-    const signal = AbortSignal.any([deadline.signal, requestSignal]);
+    const clock = (ms: number) => new PublicationDeadline(Date.now() + ms);
+    // An owner export gives its long fetch and each database check a clock of its own.
+    const shared = exporting ? undefined : clock(rangeOwner ? 25_000 : 10_000);
     // Version 2 replaces the 49-byte Cloud header with a 71-byte header.
     const maxBytes = outputLimit!==undefined ? Math.min(MAX_OBJECT_BYTES,outputLimit-22)
       : rangeOwner || exporting ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
-    // A long fetch must not lengthen how long a check can hold its database locks.
-    const check = () => exporting ? new PublicationDeadline(Date.now() + 10_000) : deadline;
-    const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, check(), maxBytes, exporting));
-    const first = await deadline.run(read);
-    signal.throwIfAborted();
+    const check = async () => {
+      const deadline = shared ?? clock(10_000);
+      const read = await deadline.run(() => transaction(this.#pool, client =>
+        this.#exitPoint(client, venueId, pointId, fence, deadline, maxBytes, exporting)));
+      requestSignal.throwIfAborted();
+      return read;
+    };
+    const first = await check();
     const objects = this.#objects(first.storage);
     if (!('stage' in objects)) backupFail('unavailable');
     let slot: ExitStage | undefined, source: ReplayableObject | undefined;
     try {
       if (this.#exitRanges) slot = await this.#claimExitStage(this.#exitRanges.stageRoot);
-      const fetch = () => objects.stage(first.selected.objectKey, undefined, {maxBytes, signal, timeoutMs: limitMs,
+      const deadline = shared ?? clock(180_000);
+      const signal = AbortSignal.any([deadline.signal, requestSignal]);
+      const fetch = () => objects.stage(first.selected.objectKey, undefined, {maxBytes, signal, timeoutMs: deadline.remaining(),
         ...(slot ? {temporaryRoot: slot.directory} : {})});
       // A private slot stays occupied while the provider may still be writing into it.
       source = slot ? await fetch() : await deadline.run(fetch, late => { void late.dispose().catch(() => {}); });
       if (slot) slot.source = source;
-      const second = await deadline.run(read);
-      signal.throwIfAborted();
+      const second = await check();
       this.#matchExitStage(source, first.selected, first.storage, second);
       if (slot) Object.assign(slot, {owner: rangeOwner, selected: first.selected, storage: first.storage});
       return {source, slot};

@@ -5,7 +5,7 @@ import type {BackupKeyVault} from './keys.ts';
 import type {StorageLocation,StorageScope,StorageCredentials} from './storage.ts';
 export {MAX_RESTORE_KEY_MS} from './storage.ts';
 import type {ManagedStreamAuthority} from './managed-streams.ts';
-import {PUBLICATION_WORK_MS,PublicationDeadline,signedPublicationDeadline} from './publication-deadline.ts';
+import {PUBLICATION_WORK_MS,SIGNED_PUBLICATION_WORK_MS,PublicationDeadline,signedPublicationDeadline} from './publication-deadline.ts';
 export interface CaptureOptions {
  vault:BackupKeyVault;
  objects:ObjectFactory;
@@ -28,6 +28,8 @@ export class BackupCaptures {
   const authenticate=()=>new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate(action,envelope);
   if(action!=='backup-publish'||this.#options.planMode!=='test-venue-levels')return authenticate();
   const claims=await new PublicationDeadline(startedAt+PUBLICATION_WORK_MS).run(authenticate);
+  // A proof with no time left on arrival, as from a slow box clock, is refused, not failed.
+  if(startedAt>=claims.issuedAt+SIGNED_PUBLICATION_WORK_MS)backupFail('unavailable');
   signedPublicationDeadline(startedAt,claims.issuedAt);
   return claims;
  }

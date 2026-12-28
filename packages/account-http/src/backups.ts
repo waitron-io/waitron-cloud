@@ -38,8 +38,8 @@ async function ownerVenue(client:PoolClient,venueId:string,accountId:string):Pro
  return rows[0].environment;
 }
 /** Sends an interim answer every ten seconds, so the proxy keeps waiting for a file that is still being prepared. */
-async function whilePreparing<T>(reply:HttpBindings['outgoing'],work:Promise<T>):Promise<T>{
- const beat=setInterval(()=>{if(!reply.headersSent&&!reply.destroyed)reply.writeProcessing();},10_000);
+async function whilePreparing<T>(reply:HttpBindings['outgoing']|undefined,work:Promise<T>):Promise<T>{
+ const beat=setInterval(()=>{if(reply&&!reply.headersSent&&!reply.destroyed)reply.writeProcessing();},10_000);
  try{return await work;}finally{clearInterval(beat);}
 }
 export async function backupResponse(c:Context<{Bindings:HttpBindings}>,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;ownerDeletion:boolean;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{

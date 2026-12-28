@@ -1,5 +1,5 @@
 export const PUBLICATION_WORK_MS = 45_000;
-const SIGNED_PUBLICATION_WORK_MS = 55_000;
+export const SIGNED_PUBLICATION_WORK_MS = 55_000;
 
 export function signedPublicationDeadline(startedAt: number, issuedAt: number) {
   return new PublicationDeadline(Math.min(startedAt + PUBLICATION_WORK_MS, issuedAt + SIGNED_PUBLICATION_WORK_MS));
