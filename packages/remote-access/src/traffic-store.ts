@@ -1,6 +1,6 @@
 import {createHash,createPublicKey} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
-import {recordUsageEvent,transaction,type BillingScope,type CivilDate} from '@waitron-cloud/registration';
+import {recordUsageEvent,transaction,type BillingScope,type CivilDate,publicNamesSql} from '@waitron-cloud/registration';
 import {readTrafficDays} from '../../registration/src/traffic-days.ts';
 import type {GatewayRoute,ManifestEnvelope} from './manifest.ts';
 import {routeBinding} from './forward-report.ts';
@@ -26,7 +26,7 @@ async function replay(client:PoolClient,mapping:TrafficMapping,report:TrafficRep
 }
 async function currentRoute(client:PoolClient,installationId:string):Promise<Row|undefined>{
  return (await client.query(`SELECT p.cell_id AS "cellId",p.installation_id AS "installationId",p.venue_id AS "venueId",host(p.address) AS address,
-  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS "publicHostnames",i.configuration_revision AS revision,
+  p.port,p.peer_public_key AS "peerPublicKey",s.hostname AS "staffHostname",${publicNamesSql('u')} AS "publicHostnames",i.configuration_revision AS revision,
   v.organisation_id,v.legal_business_id,v.environment
   FROM installations i JOIN venues v ON v.id=i.venue_id
   JOIN remote_placements p ON p.installation_id=i.id AND p.venue_id=i.venue_id

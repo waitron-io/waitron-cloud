@@ -11,6 +11,33 @@ Waitron's block, and lifting it leaves the owner's own block in place.
 A block belongs to one venue. A preparation venue that goes live keeps its block. If the owner sets
 up the same restaurant again as a new venue, block the new one too.
 
+## Disable a disputed address
+
+If the dispute concerns only the venue’s chosen address, leave its menu on.
+Check the venue ID and the full address together. Disabling the name is permanent.
+The venue keeps its generated address and any custom domain. It cannot choose again,
+and another venue cannot claim the disputed address.
+
+Set `CLOUD_CONTACT_EMAIL` to the address where the owner can appeal. Read the
+[contact settings](#reports-and-contact-messages) first because this address also
+receives public reports. Write the reason in the owner’s language. Never identify
+the other restaurant or person. Save the address and reason in a private file
+called `dispute.json`.
+
+```json
+{"hostname":"north.es.waitron.io","reason":"The name on this address belongs to a registered trademark."}
+```
+
+Replace the example ID with the venue’s ID and run this command.
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts disable-name 11111111-2222-4333-8444-555555555555 < dispute.json
+```
+
+The command returns the address and the time Cloud disabled it. It does not
+wait for replies from gateways. The menu check refuses the disabled address on
+the next request. Send the owner your decision and the appeal address yourself.
+
 ## Reports and contact messages
 
 Anyone can report illegal content at `/report` or write to Waitron at `/contact`. Both pages are built

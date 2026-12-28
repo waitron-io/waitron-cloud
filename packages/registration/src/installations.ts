@@ -79,17 +79,23 @@ export interface RemotePlacement {
 // With the ordinary customer menu settings the gateway serves no staff pages. The owner's own staff name stays in the portal,
 // and the box, its certificate and the gateway keep the assigned one.
 export const staffNameColumn=(customerGuestMenu:boolean)=>customerGuestMenu?'s.assigned_hostname':'s.hostname';
+// The last route name owns the generated certificate slot. Extra names have their own slots.
+export const publicNamesSql=(alias:'u'|'h')=>`array_remove(ARRAY[
+ NULLIF(${alias}.hostname,${alias}.assigned_hostname),
+ (SELECT n.hostname FROM venue_names n WHERE n.venue_id=${alias}.venue_id AND n.disabled_at IS NULL),
+ ${alias}.assigned_hostname],NULL)`;
 export async function readRemotePlacement(client:PoolClient,id:string,customerGuestMenu=false):Promise<RemotePlacement|undefined>{
  const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
   host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
-  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",u.assigned_hostname AS assigned
+  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",COALESCE(NULLIF(u.hostname,u.assigned_hostname),
+   (SELECT n.hostname FROM venue_names n WHERE n.venue_id=u.venue_id AND n.disabled_at IS NULL AND n.hostname=ANY(u.opened_names)),
+   u.assigned_hostname) AS "publicHostname",${publicNamesSql('u')} AS hosts
   FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);
  if(!rows[0])return;
- const {assigned,...result}=rows[0];
- // Box settings list the generated name first. Gateway routes put it last and the preferred name first.
- if(assigned!==result.publicHostname)result.publicHostnames=[assigned,result.publicHostname];
+ const {hosts,...result}=rows[0];
+ if(hosts.length>1)result.publicHostnames=hosts.reverse();
  return result;
 }
 

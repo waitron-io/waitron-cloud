@@ -215,11 +215,17 @@ waits for a free place. The proxy closes the connection after about three second
 
 **Readable venue names (D800).** Build the [one-time address choice](superpowers/plans/2026-12-28-d800-venue-name.md)
 before venues print table codes. Local [replacement tests](../packages/backups/test/replacement.test.ts)
-check that the new box keeps the printed address alongside the current custom domain.
+check that the new box keeps the printed address, chosen name and custom domain.
 The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
-cover moving both addresses together and returning to the printed address.
-The [menu checks](../packages/remote-access/src/probe-targets.ts) still cover only the preferred
-address. Check each name independently in PR 2 before rollout. The reminder drawing still awaits approval.
+check that a gateway move waits for the chosen name’s certificate and disabling that
+name keeps the printed and custom certificates.
+The [menu checks](../packages/remote-access/test/guest-readiness.test.ts) exercise
+each address and keep the chosen name after its first successful opening. Local
+[account tests](../packages/account-http/test/remote-access.test.ts) cover checking and claiming a name.
+[Gateway tests](../packages/remote-access/test/public-gate.test.ts) check a disputed name
+against a cached menu. [DNS tests](../packages/remote-access/test/name-records.test.ts)
+use a local stand-in. Finish the portal and check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
+then add the reminder approved on 28 December.
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
 ordering and dish links (D801). Upgrade the gateway before Waitron publishes them. D802 checks the offline
@@ -234,7 +240,8 @@ Before switching on Spain's production menus, verify the deployed account can
 reach the guest gateway over trusted HTTPS and the live dish link and photo load.
 Local D764 checks cover the proxy accepting a withdrawn printed name and the gateway
 returning menu and ordering cards until the last signed route expires. A gateway restart loses that
-temporary name. Custom addresses are outside this check. Production recovery at the original address remains open.
+temporary name. D800 checks the chosen name in the gateway's retry list on whole-route withdrawal
+and excludes a disputed name and a custom domain. The full proxy check for a chosen name remains open. Production recovery at the original address remains open.
 [Menu backlog](backlog/guest-menu.md)
 
 ## EU Digital Services Act duties (D731)

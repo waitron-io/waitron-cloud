@@ -623,6 +623,20 @@ test('a receipt keeps the printed order link after a custom domain is connected'
  assert.ok(mail.html.includes('href="' + orderUrl + '"'));
 });
 
+test('a receipt links to the chosen address only while it belongs to this venue and is enabled', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, 'printed.example.test', '10.77.7.2');
+ await c.f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)', [c.venue.venueId, publicName]);
+ const first = c.receipt('en', {orderUrl});
+ assert.equal(await c.submit(first), 202);
+ await c.f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1", [c.venue.venueId]);
+ const second = c.receipt('en', {orderUrl});
+ assert.equal(await c.submit(second), 202);
+ const delivered = await c.deliver();
+ assert.ok((await delivered(first)).text.includes(orderUrl));
+ assertPlainReceipt(await delivered(second), 'disabled name');
+});
+
 test('a receipt with a link outside the venue’s own order address arrives without it', async t => {
  const c = await collection(t);
  const unplaced = c.receipt('en', {orderUrl});

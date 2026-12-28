@@ -1046,9 +1046,15 @@ HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
 its `configuration` is `{version:1,...Placement}`, with the peer address,
 gateway public key and endpoint, staff/public hostnames, cell and port.
-Use `publicHostname` for new links. With a custom public domain, the optional
-`publicHostnames` list contains the generated address and the current domain.
-The box can accept an order from either address and return the guest to the
+Use `publicHostname` for new links. A custom domain takes precedence. Otherwise
+Cloud uses the generated address until the chosen address first opens the menu.
+A later outage keeps the choice. Disabling the choice restores the generated
+address when there is no custom domain. Read the address even when the revision
+is unchanged (see `packages/remote-access/test/guest-readiness.test.ts`).
+
+The optional `publicHostnames` list starts with
+the generated address and includes the venue’s enabled choice and custom domain
+when present. The box can accept an order from any listed address and return the guest to the
 address they used. Without the list, use only `publicHostname`. The placement,
 replacement and installation refresh cases in `packages/remote-access/test/placement.test.ts`,
 `packages/backups/test/replacement.test.ts` and `packages/account-http/test/installations.test.ts`
@@ -4846,8 +4852,9 @@ At the one-host proxy's 400-connection limit, up to 16 more connections (four pe
 
 ### When the box cannot be reached
 
-When a Waitron-issued `v-<venue ID>` address loses its route on a production menu gateway, that gateway remembers
-the name until the last signed route expires or the gateway restarts. With a working certificate
+When a venue loses its whole route on a production menu gateway, the gateway remembers
+the generated `v-<venue ID>` address and the chosen name until the last signed route expires
+or the gateway restarts. A custom domain or a name withdrawn on its own gets no retry page. With a working certificate
 and no current route, menu pages including `/` get a 503 with a button to retry the same address.
 Ordering pages get the ordering card without contact details. Order API requests get
 `503 venue.unavailable`. These replies use neither a saved menu nor a connection to a box.

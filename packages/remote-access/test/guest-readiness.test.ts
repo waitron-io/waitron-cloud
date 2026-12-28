@@ -61,6 +61,7 @@ test('guest readiness updates only the current Spain pilot without changing its 
  const moveName=()=>pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE venue_id=$1 AND kind='public'",[f.venueId]);
  await remote.setHostname(f.installationId,'public',custom,(await view()).revision,resolve);
  await check(async target=>{
+  if(target.publicHostname===placement.publicHostname)return healthy;
   assert.equal(target.publicHostname,custom);
   await moveName();
   return healthy;
@@ -71,7 +72,9 @@ test('guest readiness updates only the current Spain pilot without changing its 
  await check(async()=>healthy);
  assert.equal((await view()).state,'ready');
  await moveName();
- await check(async()=>assert.fail('moved names do not contact the gateway'));
+ const probed:string[]=[];
+ await check(async target=>{probed.push(target.publicHostname);return healthy;});
+ assert.deepEqual(probed,[placement.publicHostname]);
  assert.equal((await view()).state,'provisioning');
 });
 
@@ -152,4 +155,28 @@ test('guest readiness refuses a venue outside its cell environment and an expire
  assert.deepEqual(await guestProbeScopes(pool,{...cells,preparation:randomUUID()}),
   [{venueId:other.venueId,cellId:f.production,environment:'production'}]);
  assert.deepEqual(await guestProbeScopes(pool,{production:f.preparation,preparation:f.production}),[]);
+});
+
+test('new links use the chosen name only after its own menu opens and keep it through an outage',async t=>{
+ const f=await preparationMenu(t),{pool,venueId,installationId}=f;
+ const read=async()=> (await pool.query(`SELECT state,configuration->>'publicHostname' AS name,configuration_revision AS revision
+  FROM installation_services JOIN installations ON id=installation_id WHERE id=$1 AND service='remote_access'`,[installationId])).rows[0];
+ const initial=await read(),chosen='north'+initial.name.slice(initial.name.indexOf('.'));
+ await pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[venueId,chosen]);
+ const check=async (opens:string)=>{
+  const seen:string[]=[];
+  await checkGuestReadiness(pool,{venueId,cellId:f.preparation,environment:'test'},new AbortController().signal,async target=>{
+   seen.push(target.publicHostname);
+   const checkedAt=new Date().toISOString();
+   return target.publicHostname===opens?{status:'healthy',checkedAt,elapsedMs:1,
+    certificate:{notBefore:checkedAt,notAfter:checkedAt,fingerprint256:'fixture'}}:{status:'failed',failure:'http',checkedAt,elapsedMs:1};
+  });
+  assert.deepEqual(seen.sort(),[chosen,initial.name].sort());
+ };
+ await check(initial.name);
+ assert.deepEqual(await read(),{...initial,state:'ready'});
+ await check(chosen);
+ assert.deepEqual(await read(),{...initial,state:'ready',name:chosen});
+ await check('');
+ assert.deepEqual(await read(),{...initial,state:'provisioning',name:chosen});
 });

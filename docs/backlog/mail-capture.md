@@ -1,5 +1,13 @@
 # Mail capture investigations
 
+## Owner handover sign-in
+
+On 28 December, [the portal handover test](https://github.com/waitron-io/waitron-cloud/actions/runs/52303437863/job/161757662997)
+could not find the verification email. The inbox returned HTTP 200 with zero
+messages. The log shows accepted sign-in mail across the test, but does not
+identify which delivery belonged to this lookup. Check the latest delivery and
+inbox together on recurrence.
+
 ## Portal reset-mail boundary reporting
 
 The authenticator reset and Spanish monitoring recovery emails were missing.

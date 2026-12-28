@@ -87,3 +87,38 @@ test('only the printed name gets a retry page when a custom domain route is with
  await authority.accept(signed({...v1,sequence:3,routes:[both]}));
  assert.deepEqual(authority.retryNames,[]);
 });
+
+test('a chosen name gets a retry only while the whole venue is withdrawn and its signature is current',async()=>{
+ let time=now;
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>time);
+ const printed='v-'+route.venueId+'.example.test',chosenHostname='north.example.test';
+ const all={...route,chosenHostname,publicHostnames:[...route.publicHostnames,chosenHostname,printed]};
+ const remaining={...route,publicHostnames:[...route.publicHostnames,printed]};
+ await authority.accept(signed({...v1,routes:[all]}));
+ await authority.accept(signed({...v1,sequence:2,routes:[remaining]}));
+ assert.deepEqual(authority.retryNames,[]);
+ await authority.accept(signed({...v1,sequence:3,routes:[all]}));
+ await authority.accept(signed({...v1,sequence:4,routes:[]}));
+ assert.deepEqual(authority.retryNames,[chosenHostname,printed]);
+ await authority.accept(signed({...v1,sequence:5,routes:[remaining]}));
+ assert.deepEqual(authority.retryNames,[]);
+ await authority.accept(signed({...v1,sequence:6,routes:[all]}));
+ await authority.accept(signed({...v1,sequence:7,routes:[]}));
+ assert.deepEqual(authority.retryNames,[chosenHostname,printed]);
+ time=v1.expiresAt;
+ assert.deepEqual(authority.retryNames,[]);
+ assert.throws(()=>signed({...v1,routes:[{...remaining,chosenHostname}]}),/invalid_manifest/);
+});
+
+test('a failed update before withdrawal keeps the last working retry names',async()=>{
+ let fail=false;
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{if(fail)throw Error('failed');},close:async()=>{}},()=>now);
+ const chosenHostname='sol.example.test',printed='v-'+route.venueId+'.example.test';
+ const routes=[{...route,chosenHostname,publicHostnames:[chosenHostname,printed]}];
+ await authority.accept(signed({...v1,routes}));
+ fail=true;
+ await assert.rejects(authority.accept(signed({...v1,sequence:2,routes})),/failed/);
+ fail=false;
+ await authority.accept(signed({...v1,sequence:3,routes:[]}));
+ assert.deepEqual(authority.retryNames,[chosenHostname,printed]);
+});

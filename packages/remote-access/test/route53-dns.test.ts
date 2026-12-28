@@ -174,3 +174,12 @@ test('cleanup has a shorter request deadline and reports uncertain cleanup witho
  try{await f.received(3);t.mock.timers.tick(10000);assert.equal(await Promise.race([result,new Promise(resolve=>setImmediate(()=>resolve('pending')))]),'rejected');assert.deepEqual(warnings.mock.calls.map(c=>c.arguments),[['remote.dns_cleanup_failed']]);}
  finally{t.mock.timers.reset();await f.close();await result;}
 });
+
+test('a venue choice permits only the exact claimed label in the configured zone',async t=>{
+ const f=await fixture(1,'CNAME');t.after(()=>f.close());
+ const chosen='casa-sol.test.waitron.io',target='gw.example.test';
+ await f.dns.point(chosen,target,undefined,chosen);
+ for(const name of ['other.test.waitron.io','x.casa-sol.test.waitron.io','mail.test.waitron.io','casa-sol.other.test'])
+  await assert.rejects(f.dns.point(name,target,undefined,name.startsWith('other.')?chosen:name),/invalid_name_record/);
+ assert.deepEqual([...f.records],[[chosen,target]]);
+});

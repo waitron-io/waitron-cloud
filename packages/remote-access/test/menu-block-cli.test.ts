@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
+import {RemoteAccessStore} from '../src/placement.ts';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {after,before,test} from 'node:test';
 import {transaction} from '@waitron-cloud/registration';
@@ -160,4 +161,40 @@ test('a missing or unreachable database and a changed migration are refused with
  try{assert.deepEqual(await run(['block'],input),refused());}
  finally{await f.db.pool.query('UPDATE schema_migrations SET digest=$2 WHERE name=$1',[last.name,last.digest]);}
  assert.equal(await rows(),count);
+});
+
+test('disabling a disputed name keeps it reserved and restores the printed address without blocking the menu',async()=>{
+ const {pool}=f.db,{venueId,installationId}=f;
+ const cellId=randomUUID(),remote=new RemoteAccessStore(pool),key=()=>randomBytes(32).toString('base64');
+ await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'names.example.test',
+  subnet:49,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const {publicHostname:generated}=await remote.provision(installationId,cellId,key());
+ const hostname='north.names.example.test',reason='This address is disputed.',args=['disable-name',venueId];
+ await pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)',[venueId,hostname]);
+ await pool.query(`UPDATE installation_services SET state='ready',configuration=configuration || jsonb_build_object(
+  'publicHostname',$2::text,'publicHostnames',ARRAY[$3::text,$2::text]) WHERE installation_id=$1 AND service='remote_access'`,
+  [installationId,hostname,generated]);
+ await assert.rejects(remote.createCell({id:randomUUID(),country:'ES',provider:'aws',environment:'production',
+  suffix:'other.example.test',subnet:50,publicKey:key(),endpoint:hostname+':51820'}),/hostname_conflict/);
+ const input=JSON.stringify({hostname,reason}),count=await rows();
+ assert.deepEqual(await run(args,input,{CLOUD_CONTACT_EMAIL:''}),refused(contactFailure));
+ assert.deepEqual(await run(args,JSON.stringify({hostname:generated,reason})),refused());
+ assert.deepEqual(await run(args,JSON.stringify({hostname,reason:' '})),refused());
+ const reply=await transaction(pool,async client=>{
+  await client.query('SELECT id FROM venues WHERE id=$1 FOR KEY SHARE',[venueId]);
+  const url=new URL(connection);
+  url.searchParams.set('options',(url.searchParams.get('options')??'')+' -c lock_timeout=1500');
+  return run(args,input,{DATABASE_URL:url.href});
+ });
+ assert.equal(reply.code,0,reply.stderr);
+ const claim=(await pool.query('SELECT * FROM venue_names WHERE venue_id=$1',[venueId])).rows[0];
+ assert.equal(claim.hostname,hostname);
+ assert.equal(claim.reason,reason);
+ assert.ok(claim.disabled_at instanceof Date);
+ const {state,configuration}=(await pool.query("SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='remote_access'",[installationId])).rows[0];
+ assert.equal(state,'ready');
+ assert.equal(configuration.publicHostname,generated);
+ assert.equal(configuration.publicHostnames,undefined);
+ assert.equal(await rows(),count);
+ assert.deepEqual(await run(args,input),refused());
 });

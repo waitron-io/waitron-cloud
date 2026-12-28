@@ -29,7 +29,7 @@ export async function verifyDelegation(custom:string,assigned:string,resolve:typ
  }
  catch{throw new Error('dns_not_verified');}
 }
-export interface DnsChallengeProvider {present:(name:string,value:string,signal?:AbortSignal)=>Promise<void>;remove:(name:string,value:string,signal?:AbortSignal)=>Promise<void>;point:(name:string,target:string,signal?:AbortSignal)=>Promise<void>}
+export interface DnsChallengeProvider {present:(name:string,value:string,signal?:AbortSignal)=>Promise<void>;remove:(name:string,value:string,signal?:AbortSignal)=>Promise<void>;point:(name:string,target:string,signal?:AbortSignal,claimed?:string)=>Promise<void>}
 export type CertificateValidation =
  | {type:'dns-01';dnsName:string;dns:Pick<DnsChallengeProvider,'present'|'remove'>}
  | {type:'tls-alpn-01';present:(entry:{hostname:string;certificate:string;key:string},signal?:AbortSignal)=>Promise<void>;withdraw:(hostname:string)=>Promise<void>};

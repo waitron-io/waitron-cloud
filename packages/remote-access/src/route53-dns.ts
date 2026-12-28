@@ -1,3 +1,4 @@
+import {reservedVenueLabel} from './venue-name.ts';
 import {
  ChangeResourceRecordSetsCommand,GetChangeCommand,GetHostedZoneCommand,ListResourceRecordSetsCommand,
  Route53Client,type ResourceRecordSet,type Route53ClientConfig,
@@ -31,14 +32,15 @@ export function createRoute53DnsProvider(config:Route53Zone|Route53Zone[],client
  if(!zones.length||zones.some(({zoneId,suffix})=>!/^Z[A-Z0-9]+$/.test(zoneId)||!isHostname(suffix))||
   new Set(zones.map(zone=>zone.suffix)).size!==zones.length)throw new Error('invalid_route53_configuration');
  zones.sort((a,b)=>b.suffix.length-a.suffix.length);
- async function change(action:'UPSERT'|'DELETE',name:string,value:string,caller?:AbortSignal,type:'TXT'|'CNAME'='TXT'){
+ async function change(action:'UPSERT'|'DELETE',name:string,value:string,caller?:AbortSignal,type:'TXT'|'CNAME'='TXT',claimed?:string){
   const hostname=type==='TXT'?name.slice('_acme-challenge.'.length):name;
   const zone=zones.find(({suffix})=>hostname.endsWith('.'+suffix));
   if(!zone)throw new Error(type==='CNAME'?'invalid_name_record':'invalid_dns_challenge');
   const {zoneId,suffix}=zone;
   if(type==='CNAME'){
    const label=name.slice(0,-suffix.length-1),id=label.startsWith('staff-v-')?label.slice(8):label.startsWith('v-')?label.slice(2):'';
-   if(name!==label+'.'+suffix||!isUuid(id)||!isHostname(name)||!isHostname(value))throw new Error('invalid_name_record');
+   const choice=name===claimed&&!label.includes('.')&&!reservedVenueLabel(label);
+   if(name!==label+'.'+suffix||(!isUuid(id)&&!choice)||!isHostname(name)||!isHostname(value))throw new Error('invalid_name_record');
   }else{
   if(!name.startsWith('_acme-challenge.')||name.length>253||!isHostname(hostname)
    ||!/^[A-Za-z0-9_-]{43}$/.test(value))throw new Error('invalid_dns_challenge');
@@ -47,7 +49,7 @@ export function createRoute53DnsProvider(config:Route53Zone|Route53Zone[],client
    await changeRecord(client,zoneId,action,{Name:name,Type:type,TTL:60,ResourceRecords:[{Value:type==='TXT'?'"'+value+'"':value}]},caller);
   }catch(error){if(action==='DELETE')console.error('remote.dns_cleanup_failed');throw error;}
  }
- return {present:(name,value,signal)=>change('UPSERT',name,value,signal),remove:(name,value,signal)=>change('DELETE',name,value,signal),point:(name,target,signal)=>change('UPSERT',name,target,signal,'CNAME')};
+ return {present:(name,value,signal)=>change('UPSERT',name,value,signal),remove:(name,value,signal)=>change('DELETE',name,value,signal),point:(name,target,signal,claimed)=>change('UPSERT',name,target,signal,'CNAME',claimed)};
 }
 
 const dnsName=(name:string)=>name.toLowerCase().replace(/\.$/,'');
