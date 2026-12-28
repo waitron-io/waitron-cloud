@@ -3822,8 +3822,9 @@ for ordering only.
 
 Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
 but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
-box answers these addresses with a 404 that is not JSON. Only partly built in the box: paying before
-sending (`payFirst`), where [a phone cannot order yet](#sending-an-order).
+box answers these addresses with a 404 that is not JSON.
+An area that pays before sending (`payFirst`) [takes orders from phones too](#sending-an-order) (A2375, Waitron
+[#7635](https://github.com/clintongormley/waitron/pull/7635), not released).
 
 ### Rules for every ordering request
 
@@ -3856,7 +3857,7 @@ sending (`payFirst`), where [a phone cannot order yet](#sending-an-order).
     such as Cloud's `403`, `404` or `429`, says nothing about the first try, so the phone keeps the id.
   - **The phone sends an order again by itself only within five minutes of the first press**, for collection and tables, also after a
     reload (watcher, 24 December 2026). After that the page shows the order as it was first sent, with its button (at a table
-    **Send to the kitchen**, or **Pay** where `payFirst` is true, once [such areas take orders](#sending-an-order)), and a press sends the same id and body, with the same pass at a table. **Proposed**: other presses with an id,
+    **Send to the kitchen**, or, where `payFirst` is true, [**Pay** or **Send order**](#sending-an-order)), and a press sends the same id and body, with the same pass at a table. **Proposed**: other presses with an id,
     such as a payment or a cancellation, have no such limit. A collection order's payment asked again gets the answer under [Paying](#paying).
   - **Any answer that is not this contract's JSON, such as a 408, 502 or 503 page, counts as no answer**, so the two
     points above apply.
@@ -3970,9 +3971,9 @@ interface TableView {
          | "closed";                // the table's code was replaced after this visit began
     bookedFor: string | null;
   };
-  payFirst: boolean;                // this area pays before the kitchen gets anything; for now it takes no orders
-  phonePayment: boolean;            // whether guests can start a payment by phone at the table now, whatever
-                                    // `payFirst` says; see "Paying"
+  payFirst: boolean;                // this area pays before the kitchen gets anything
+  phonePayment: boolean;            // whether guests can start a payment by phone at the table now; see
+                                    // "Paying" and, with `payFirst`, "Sending an order"
   tips?: { percents: number[] } | null;   // only where `payFirst` is true: as in `BillView`
   askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
@@ -4123,7 +4124,7 @@ Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSel
 has none.
 
 `check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or at a table with `OrderWaiting` when
-[staff must approve the order first](#an-order-that-waits-for-staff), or with `OrderToPay` in [an area that pays before sending](#sending-an-order), once such areas take orders, or `409 order.changed` with a `Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
+[staff must approve the order first](#an-order-that-waits-for-staff), or with `OrderToPay` in [an area that pays before sending](#sending-an-order), or `409 order.changed` with a `Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
 
 ```ts
 interface Quote {
@@ -4171,7 +4172,7 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
 - **A collection order that comes to `"0.00"`** is `400 request.invalid` with the field `dishes`, from `check` and `orders`, whatever `expectedTotal`
   says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead.
   A collection order whose other dishes come to more than the venue's limit for a simplified receipt is the same `400`, even if a dish or the
-  time is refused too. Both are for collection only.
+  time is refused too. The second is for collection only; the first also holds in [an area that pays before sending](#sending-an-order).
 - **Emails**: Cloud can send the customer the order's link with the receipt, and an "order ready" email. What the box sends for them is in the
   [email contract](transactional-email-relay-contract.md#collection-order-emails).
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
@@ -4210,15 +4211,18 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. A payment started on a phone
   does not cause this refusal (A2277, not released): the order is taken, and a change to a dish follows `bill.covered` instead.
 - **A refund waiting on the bill**: the same, with `409 bill.refund_in_progress` and "A refund is in progress on this bill."
-- **An area that pays before sending** (`payFirst`) takes no orders for now: Waitron's main has staff's approval of such an order and its payment, but
-  the box's phone ordering does not use them yet. `check` and `orders` answer `409 ordering.not_open` with `state: "off"` and `opensAt: null`, even when the table's `ordering.state` is `open`;
-  in any other state they answer `409 table.not_open` as usual. So the page goes by `payFirst`, and offers neither **Send to the kitchen** nor **Pay** for an order there. Once it is built, the button is **Pay**.
-  The rest is how Waitron's main takes that payment. An order that does not wait is answered `{"state":"pay","submissionId":"…"}` by `orders`. One that waited
+- **An area that pays before sending** (`payFirst`) takes orders from phones while the box can take payment by phone. While it cannot, `ordering.state` is `menu_only`, and
+  `check` and `orders` answer `409 ordering.not_open` with `state: "off"` and `opensAt: null`, or `409 table.not_open` when the table could not take an order anyway.
+  The page's button is **Pay** with the total when `check` says `needsWaiter: false`, and **Send order** otherwise. Either sends the order to `orders`, as in any other area; after
+  **Pay**, the page opens the payment once the answer is `pay`. An order that does not wait is answered `{"state":"pay","submissionId":"…"}` by `orders`. One that waited
   reads the same from [`GET /_order/api/orders/<submissionId>`](#an-order-that-waits-for-staff) once staff accept it. Accepting a first order also seats the party.
   - **The payment names the order, not a bill**: `table.orderId` is that `submissionId`, in place of `table.billId`, and `what` is always `{ "kind": "everything" }`.
     `toBill` is the order's total. Only the phone that sent the order can pay for it.
   - **When the payment starts**, the box checks the order again and puts its dishes on a bill of their own, as `being_paid`. Until then they are on no bill. If a price, choice, dish or
     time no longer holds, or a dish has an allergy warning the phone did not send, the answer is `409 order.changed`, no payment starts, and the order reads `withdrawn`.
+  - **An order that comes to `"0.00"`** is `400 request.invalid` with the field `dishes`, as for collection.
+  - **A bill already open there**: while a seated party has no answer about allergies, `phonePayment` is false on a bill whose payment would send dishes to the kitchen,
+    and a payment for it is `409 payment.not_offered`.
   - **The kitchen gets the dishes only once they are paid.** A dish that can no longer be ordered by then is taken off the bill and not sent.
   - **`stopsAt` is `null`.** The box asks SumUp to cancel the payment once the guests' visit ends or the business day changes.
   - **If the payment stops**, the kitchen gets nothing and that bill is closed. The order still reads `pay`, so the phone can start another payment for it, with a new
@@ -4228,10 +4232,10 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` without `knownSeated` at a seated table whose bills in this visit are all paid, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
+| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` without `knownSeated` at a seated table whose bills in this visit are all paid, or an order at `"0.00"`, for collection or in an area that pays before sending, or a collection order above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
 | 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences`. At a table, also when a dish or set menu has [an allergy warning the phone did not send](#sending-an-order): see `warnings` |
-| 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, an area that pays before sending (for now) or a dish that the box can send to no kitchen station |
+| 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, an area that pays before sending while the box cannot take payment by phone, or a dish that the box can send to no kitchen station |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.waiting` | From `orders`, never from `check`: another order from this table [waits for staff](#an-order-that-waits-for-staff) |
 | 409 | `table.declined` | From `orders`, never from `check`: staff declined an order from this table and have not reopened ordering there |
@@ -4273,7 +4277,7 @@ The box checks the order itself first, so another refusal, such as `order.change
 until staff seat a party there or press **Allow online orders**, or the party there leaves. `check` does not say so.
 
 **`GET /_order/api/orders/<submissionId>`** says what became of the order. **`POST /_order/api/orders/<submissionId>/withdraw`**, body `{}`, or
-`{ "approved": true }` for an order staff have approved (not released yet, see below), is **Take back**. Both need the table visit that sent the order, and both reply:
+`{ "approved": true }` for an order that reads `pay` (see below), is **Take back**. Both need the table visit that sent the order, and both reply:
 
 ```ts
 type OrderDecision =
@@ -4312,10 +4316,10 @@ interface DishCount {
 | `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). In an area that pays before sending, such a warning found when staff take the payment on a till does the same. `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
 - **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
-- **Taking back an order staff have approved but nobody has paid for** (`pay`, in [an area that pays before sending](#sending-an-order)) needs
+- **Taking back an order that nobody has paid for** (`pay`, in [an area that pays before sending](#sending-an-order)) needs
   `{ "approved": true }` as the body of `withdraw`. The order then reads `withdrawn`, and an empty bill made to seat its party is closed. With `{}` nothing changes
   and the reply is still `pay`. Once a payment for the order has started, both bodies change nothing, until that payment has stopped. An order still waiting is taken
-  back with either body. This body is not released yet (A2375): Waitron's main still reads `approved` from a query, which the body replaces.
+  back with either body. This is on Waitron's main (#7635), not released.
 - **`billId` always comes with `bill`. It comes with `sent` and `paid` when staff accepted the order or the guest paid for it first**, in the reply to both requests (watcher, 26 December 2026, 06:59; Waitron
   [#7351](https://github.com/clintongormley/waitron/pull/7351), not released). Only the visit that sent the order gets it. It stays the bill the order
   first went to, also after staff merge that one into another. Cloud passes it on
@@ -4906,7 +4910,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` or `OrderToPay` at a table | Passes on |
 | `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
-| `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}`, or `{ "approved": true }` (not released yet) | `OrderDecision` | Passes on |
+| `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}`, or `{ "approved": true }` | `OrderDecision` | Passes on |
 | `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |
 | `POST /_order/api/call` | Visit | `{what, billId}` | `{table}` | Passes on |
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
