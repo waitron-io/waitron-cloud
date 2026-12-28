@@ -4264,6 +4264,10 @@ type OrderDecision =
 | `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
 - **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
+- **Taking back an order staff have approved but nobody has paid for** (`pay`, in [an area that pays before sending](#sending-an-order)) needs
+  `{ "approved": true }` as the body of `withdraw`. The order then reads `withdrawn`, and an empty bill made to seat its party is closed. With `{}` nothing changes
+  and the reply is still `pay`. Once a payment for the order has started, both bodies change nothing, until that payment has stopped. An order still waiting is taken
+  back with either body. This body is not released yet (A2375): Waitron's main still reads `approved` from a query, which the body replaces.
 - **`billId` comes only with `sent`, for an order that waited**, in the reply to both requests (watcher, 26 December 2026, 06:59; Waitron
   [#7351](https://github.com/clintongormley/waitron/pull/7351), not released). Only the visit that sent the order gets it. It stays the bill the order
   first went to, also after staff merge that one into another. Cloud passes it on
@@ -4841,7 +4845,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
 | `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
-| `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}` | `OrderDecision` | Passes on |
+| `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}`, or `{ "approved": true }` (not released yet) | `OrderDecision` | Passes on |
 | `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |
 | `POST /_order/api/call` | Visit | `{what, billId}` | `{table}` | Passes on |
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
