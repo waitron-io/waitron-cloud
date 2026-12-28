@@ -96,6 +96,8 @@ export class PortalApp {
   operatorVenues:OperatorVenuesController;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
+  #publicAddressPath = location.hash === '#public-address' && this.venueRoute?.[1] === 'remote-access'
+    && !this.venueRoute[3] ? this.path : undefined;
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
@@ -502,6 +504,10 @@ export class PortalApp {
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
+      if (this.#publicAddressPath === this.path) {
+        this.#publicAddressPath = undefined;
+        if (target.canRevoke && !target.revokedAt) void this.remote.open(target.installationId);
+      }
       this.#openRestaurantBackups(target);
       return;
     }
@@ -610,6 +616,7 @@ export class PortalApp {
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
     if(path!=='/login')this.#operatorSignin=undefined;
+    if(path!=='/login' && path!==this.#publicAddressPath)this.#publicAddressPath=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
@@ -901,7 +908,7 @@ export class PortalApp {
     }
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
-  #signedInPath(){return this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
+  #signedInPath(){return this.#publicAddressPath??this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
   get #setupEnded() { return !!this.setupPairing && Date.now() >= this.#setupEndsAt; }
   #watchSetup(delay?: number) {
     clearTimeout(this.#setupTimer);
