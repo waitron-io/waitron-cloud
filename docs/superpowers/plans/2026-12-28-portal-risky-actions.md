@@ -178,8 +178,9 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 | Another passkey | "You can still sign in with your other passkeys." | «Podrás seguir entrando con tus otras llaves de acceso.» |
 | The app, after the last passkey | "This is your last passkey. You will sign in with your password and app code." | «Es tu última llave de acceso. Entrarás con tu contraseña y el código de la app.» |
 | A passkey, after the app | "You will sign in with a passkey, or your password and an emailed code." | «Entrarás con una llave de acceso, o con tu contraseña y un código por correo.» |
-| Neither | "You will sign in with your password and, in a new browser, an emailed code. Your recovery codes will stop working." | «Entrarás con tu contraseña y, en un navegador nuevo, un código por correo. Tus códigos de recuperación dejarán de funcionar.» |
+| Neither | "You will sign in with your password. We may also email you a code. Your recovery codes will stop working." | «Entrarás con tu contraseña. Puede que también te enviemos un código por correo. Tus códigos de recuperación dejarán de funcionar.» |
 
+- If the passkey list or the app's status has not loaded, leave out the sentence about signing in; the window still asks.
 - New codes: "The old codes stop working." «Los códigos anteriores dejarán de funcionar.» Removing the app and replacing codes add `c.factorSessions`. Removing a passkey signs nobody out, so it does not.
 - When a transfer you sent is pending, add "Your pending transfer will be cancelled." «Se cancelará tu traspaso pendiente.» The server does that for each of these, and for a new password or email (Task 5).
 - On the forced set-up page (`app.enrollmentPage`) and while a box connects (`app.connect.active`), keep today's section and `#requireActionProof` path unchanged.
