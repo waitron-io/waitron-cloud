@@ -383,6 +383,24 @@ CLOUD_DNS_SUFFIX=es.waitron.io
 
 **Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cell.
 
+**Upgrading from two gateway IDs?** The account service now expects one ID.
+Keep the gateway that already serves your boxes, its key, range, endpoint,
+output folder and worker route. Keep a worker route for each remaining gateway
+row, even an empty one, so the worker can still publish its list. Use the serving ID in both `CLOUD_CUSTOMER_MENU_CELLS`
+and `CLOUD_GATEWAY_CELL_ID`. New names use that gateway’s zone. Keep DNS
+permissions for existing names too. If both gateways have placements,
+stop here. Rehearse [moving the boxes](../../docs/local-remote-access.md#move-a-venue-between-existing-cells)
+onto one gateway with the updated operator command and customer menu settings
+before changing the account settings. Check the printed
+names again. Changing an ID alone leaves the old routes behind.
+
+Keep a database backup from before the upgrade. The old allocator reads
+`next_address`, which this release leaves unchanged. Rolling back just the
+software after adding boxes can make the old allocator choose an occupied address.
+Before a rollback, stop allocations and set each gateway’s `next_address` to
+one above the highest address held by a placement or unfinished move (2 for
+an empty gateway, 66 for a highest address of .65).
+
 **Allow for guest menu downtime during this upgrade.** Stop the menu worker and gateways.
 Upgrade Cloud, then the gateways, then the boxes. Keep the cell identities and WireGuard keys.
 Start with fresh gateway state volumes and empty menu route and public certificate stores,
@@ -523,6 +541,10 @@ If Cloud already holds the venue’s backup location, [configure backup storage]
 
 Do not edit an imported menu on the real box until it is connected: Waitron refuses with "<menu> has changed since import." until the menu is put back exactly as it was.
 
+Check [the worker’s jobs](#check-that-it-works) before starting. The menu can
+close between the switch and the gateway loading the new installation. If the
+worker is stopped, that wait can last until it runs again.
+
 The venue owner approves the request in the portal. The same gateway keeps the tunnel key, address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
@@ -586,6 +608,8 @@ Backups are off by default. Put the backup settings in your private `.env` file.
 A box sends its copy straight to storage. The account server then fetches the whole file, checks it and saves it under its final name. Meanwhile that file is on the `backup-stage` volume, not in memory, and is deleted when the copy is done or fails. A fresh volume needs no preparation.
 
 Setting the master key also gives the account server its working directory on the disk volume. A key alone fails startup.
+Enabling backup downloads also gives the owner the **Download** button. The
+account server handles one download at a time.
 
 The database is on the same disk, and the volume has no size limit. Each copy can be up to 512 MiB:
 

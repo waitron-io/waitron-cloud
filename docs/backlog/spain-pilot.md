@@ -32,17 +32,15 @@ The ordinary customer menu path assigns new addresses from the production DNS
 zone. Preparation boxes can publish verified snapshots and recover them on a
 replacement box in the local rehearsal. The local go-live checks cover signed
 owner-approved pairing, recovery of a lost completion reply and the first real
-backup reservation. Go-live keeps the printed menu address and assigns the
-new staff address in the production zone in the local rehearsal. The deployed
-gateway check, a go-live with an unmodified Waitron release, and a paired snapshot
-upload and restore remain open.
+backup reservation. The [one-gateway rehearsal](../../scripts/test-local-remote.mjs) keeps the tunnel key,
+printed address and staff name on one simulated box. Check the menu gap while the
+gateway picks up the new installation on a deployed gateway. Go live with an
+unmodified Waitron release and a paired snapshot upload and restore remain open.
 
-Before a second customer: after a venue goes live, its menu stays down at least until our
-operator [switches the gateway](../../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database)
-by hand, and nothing tells the operator. For the pilot the owner does that step themselves.
-
-Before opening demo menus, reuse tunnel addresses freed by expired demos and
-retire their public DNS records. Keep ordinary customer admission off while
+Before opening demo menus, retire expired demos’ public DNS records.
+The allocator reuses addresses after cleanup removes the placement. Check cleanup
+for demos with a move history before moving one between gateways.
+Keep ordinary customer admission off while
 the gateway and demo onboarding checks are open.
 The billing slice will add free promotions for preparation and real venues.
 The [nightly backup](../database-recovery.md#nightly-backup-to-madrid-and-paris) and a restore of

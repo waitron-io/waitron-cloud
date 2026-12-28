@@ -56,8 +56,10 @@ test('a tested destination route cuts over once and preserves customer-facing na
 for(const customerGuestMenu of [true,false])test(`a move ${customerGuestMenu?'with customer menu cells keeps the assigned staff name':"without customer menu cells carries the owner's staff name"} in its replies, the target list and the box settings`,async()=>{
  const stem=`menu-move-${customerGuestMenu}`,custom=`staff.${stem}.example`,subnet=customerGuestMenu?36:38,remote=new RemoteAccessStore(db.pool,'existing',undefined,customerGuestMenu);
  const [source,target]=[subnet,subnet+1].map(subnet=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:`${stem}-${subnet}.example.test`,subnet,publicKey:peerKey(),endpoint:'gateway.example.test:51820'})) as [Parameters<typeof store.createCell>[0],Parameters<typeof store.createCell>[0]];
+ if(customerGuestMenu)target.environment='production';
  await remote.createCell(source);await remote.createCell(target);
  const installed=await installation(`${stem}@example.test`),active=await remote.provision(installed.installationId,source.id,peerKey()),expected=customerGuestMenu?active.staffHostname:custom;
+ if(customerGuestMenu)await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[installed.venueId]);
  await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[installed.venueId,custom]);
  const operationId=randomUUID(),staged=await remote.stageMove({operationId,installationId:installed.installationId,targetCellId:target.id,targetPeerPublicKey:active.peerPublicKey,expectedRevision:1});
  assert.deepEqual([staged.source.staffHostname,staged.target.staffHostname],[expected,expected]);

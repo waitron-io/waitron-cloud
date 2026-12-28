@@ -175,7 +175,7 @@ export class RemoteAccessStore {
    if(install.revoked_at)fail('revoked');if(install.configuration_revision!==input.expectedRevision)fail('revision_conflict');
    const source=await placement(client,input.installationId);if(!source)fail('installation_unavailable');if(source.cellId===input.targetCellId)fail('move_conflict');
    const cell=(await client.query('SELECT * FROM remote_cells WHERE id=$1 FOR UPDATE',[input.targetCellId])).rows[0];
-   if(!cell||cell.environment!==install.environment)fail('cell_unavailable');
+   if(!cell||(!this.#customerGuestMenu&&cell.environment!==install.environment))fail('cell_unavailable');
    const address=await freeAddress(client,cell);
    await lockPeerKey(client,input.targetPeerPublicKey);
    const conflict=await client.query(`SELECT 1 FROM remote_placements WHERE peer_public_key=$1 AND installation_id<>$2
