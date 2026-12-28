@@ -1441,3 +1441,37 @@ test('source-signed switch requires backup settings before stopping and rolls ba
   assert.equal((await box.call('complete')).status, 200);
   assert.equal((await box.call('status', {}, missing)).status, 200);
 });
+
+test('source-signed go-live requires an active owner at start and again at completion', async () => {
+  const source = await preparationInstallation(), box = goLive(source);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1', [owner.accountId]);
+  const start = await sourceStart(goLive(source), source);
+  const complete = await box.call('complete');
+  await answer(start, 403, 'permission_denied');
+  await answer(complete, 403, 'permission_denied');
+});
+
+test('source-signed completion lets an ownership transfer clear the saved reply address', async t => {
+  const source = await preparationInstallation(), box = goLive(source);
+  await db.pool.query("UPDATE venues SET waitron_mail_reply_to='bar@example.test' WHERE id=$1", [source.venueId]);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  const transfer = await db.secondPool.connect();
+  let completion: Promise<Response> | undefined;
+  try {
+    await transfer.query('BEGIN');
+    await transfer.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE', [owner.organisationId]);
+    completion = Promise.resolve(box.call('complete'));
+    await t.waitFor(async () => {
+      assert.ok((await transfer.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+        AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`)).rowCount);
+    }, {timeout: 3000});
+    await transfer.query('UPDATE venues SET waitron_mail_reply_to=NULL WHERE organisation_id=$1 AND waitron_mail_reply_to IS NOT NULL', [owner.organisationId]);
+    await transfer.query('COMMIT');
+    assert.equal((await completion).status, 200);
+  } finally {
+    await transfer.query('ROLLBACK');
+    transfer.release();
+    await completion?.catch(() => undefined);
+  }
+});

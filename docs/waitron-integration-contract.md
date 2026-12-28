@@ -630,7 +630,8 @@ approves its organisation and legal business through the account pairing routes.
 For a connected switch, include `sourceSignature` on `start` only. The current
 Preparation installation signs the same decoded payload bytes with its Cloud
 Ed25519 key. Encode both signatures as unpadded base64url. Cloud takes the
-organisation and legal business from that installation's venue. It returns
+organisation and legal business from that installation's venue. An active owner
+with access to that organisation is required at start and completion. Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding
 backup settings or existing tunnel key at start.

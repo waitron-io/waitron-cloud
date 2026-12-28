@@ -163,6 +163,19 @@ type MovePreparationPlacement = (client: PoolClient, binding: {
 }) => Promise<void>;
 type GoLiveServices = {backupsConfigured:boolean;reclaimBackup: ReclaimBackup;movePlacement: MovePreparationPlacement};
 
+async function activeOwner(client:PoolClient,venueId:string,accountId:string|null) {
+  const owner = (await client.query<{organisation_id: string}>(`
+    SELECT v.organisation_id FROM cloud_accounts a
+    JOIN organisation_memberships m ON m.account_id=a.id
+    JOIN organisations o ON o.id=m.organisation_id
+    JOIN venues v ON v.organisation_id=o.id
+    WHERE ($1::uuid IS NULL OR a.id=$1) AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
+      AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
+    FOR SHARE OF a,m,o`, [accountId, venueId])).rows[0];
+  if (!owner) throw new PairingError('permission_denied');
+  return owner;
+}
+
 /** The caller owns the transaction and has verified the signed binding and owner session. */
 export async function switchPreparationVenue(client: PoolClient, input: {
   accountId: string;
@@ -176,15 +189,8 @@ async function switchVenue(client:PoolClient,input:{
   venueId:string;sourceInstallationId:string;publicKey:string;
 } & ({accountId:string}|{organisationId:string}),reclaimBackup:ReclaimBackup):Promise<Registration>{
   const {venueId, sourceInstallationId, publicKey} = input;
-  const owner = "organisationId" in input ? {organisation_id:input.organisationId} : (await client.query<{organisation_id: string}>(`
-    SELECT v.organisation_id FROM cloud_accounts a
-    JOIN organisation_memberships m ON m.account_id=a.id
-    JOIN organisations o ON o.id=m.organisation_id
-    JOIN venues v ON v.organisation_id=o.id
-    WHERE a.id=$1 AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
-      AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
-    FOR SHARE OF a,m,o`, [input.accountId, venueId])).rows[0];
-  if (!owner) throw new PairingError('permission_denied');
+  const owner = await activeOwner(client,venueId,"accountId" in input ? input.accountId : null);
+  if ("organisationId" in input && owner.organisation_id!==input.organisationId) throw new PairingError('binding_conflict');
 
   // Backup verification takes the policy before the location and point locks.
   await client.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR SHARE');
@@ -235,7 +241,9 @@ export class PairingStore {
       if(proof){
         if(!row.go_live||!this.#goLive||row.cloud_account_id)throw new PairingError('binding_conflict');
         if(!row.result){
+          const owner=await activeOwner(client,c.venueId,null);
           const source=await practiceSource(client,row);
+          if(source.organisation_id!==owner.organisation_id)throw new PairingError('binding_conflict');
           verifySource(proof,source.public_key);
           if(!this.#goLive.backupsConfigured && (await client.query(
             'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)
