@@ -93,3 +93,33 @@ test("invalid stream proofs cannot bypass the durable per-IP allowance",async()=
  for(let count=0;count<60;count++){assert.equal((await request("backup-stream-observe",{})).status,400);resetApp();}
  const limited=await request("backup-stream-observe",{});assert.equal(limited.status,429);assert.ok(Number(limited.headers.get("retry-after"))>0);
 });
+
+test('signed configure distinguishes a retired writer still within its lifetime from a different venue',async()=>{
+ const revision=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision);
+ const desired=configuration(revision);
+ const configure=()=>request('backup-stream-configure',proof('backup-stream-configure',desired));
+ const credentials={accessKeyId:'temporary',secretAccessKey:'test',sessionToken:'session',expiresAt:new Date(Date.now()+900_000).toISOString()};
+ provisions.set(venueId,{writerReference:'writer:'+venueId,readerReference:'reader:'+venueId,writerCredentials:credentials});
+ assert.equal((await configure()).status,200);
+ desired.revision++;
+ const retired=randomUUID();
+ await db.pool.query(`INSERT INTO installations(id,venue_id,public_key,revoked_at,superseded_by)
+  VALUES($1,$2,$3,clock_timestamp(),$4)`,[retired,venueId,randomUUID(),installationId]);
+ await db.pool.query('UPDATE backup_managed_streams SET installation_id=$1 WHERE venue_id=$2',[retired,venueId]);
+ const waiting=await configure();
+ assert.equal(waiting.status,503);
+ assert.equal(waiting.headers.get('retry-after'),'60');
+ assert.equal((await waiting.json()).error,'temporarily_unavailable');
+ await db.pool.query('UPDATE installations SET venue_id=(SELECT venue_id FROM installations WHERE id=$1) WHERE id=$2',[otherInstallationId,retired]);
+ assert.equal((await configure()).status,409);
+ await db.pool.query("UPDATE installations SET venue_id=$1,revoked_at=clock_timestamp()-interval '16 minutes' WHERE id=$2",[venueId,retired]);
+ const grant=provisions.get(venueId)!;
+ grant.writerCredentials={accessKeyId:'fixed',secretAccessKey:'test'};
+ assert.equal((await configure()).status,409);
+ grant.writerCredentials=credentials;
+ grant.writerReference="other-writer";
+ assert.equal((await configure()).status,409);
+ assert.equal((await db.pool.query("SELECT installation_id FROM backup_managed_streams WHERE venue_id=$1",[venueId])).rows[0].installation_id,retired);
+ grant.writerReference="writer:"+venueId;
+ assert.equal((await configure()).status,200);
+});

@@ -47,9 +47,11 @@ attempt limits and binding.
 - Qualify production activation, route-switch interruption checks, production service setup and
   [replacing a box](../waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2)
   that is still registered. Expand diagnostics and planned-handover support before production rollout.
-- Withdraw the old continuous writer credential and rebind `backup_managed_streams` in the joint
-  continuous-backup restart slice; ordinary replacement pairing does neither. The A1018
-  selected-successor retirement adapter remains separate.
+- Qualify live uploads after replacement with temporary writer access. The
+  [local checks](../../packages/backups/test/venue-service-replacement.test.ts) cover
+  the same node and signer after the old grant lifetime. Pairing alone does not
+  withdraw a persistent key. A different signer stays out of scope until A1425.
+  The A1018 selected-successor retirement adapter remains separate.
 - Before public exposure, choose exact retention cutoffs for installation operation
   results and pairing requests, and define revocation-audit retention separately. The cleanup command
   enables no category automatically.

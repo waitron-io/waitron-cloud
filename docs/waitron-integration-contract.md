@@ -721,8 +721,8 @@ Tunnel provisioning can reclaim the same venue's placement from a revoked, super
 predecessor, for test and real venues. Operator-run retained-snapshot provisioning can
 reclaim its storage, by default on test venues only. Setup uses a fresh backup-key version and tunnel peer key while retaining recovery history,
 addresses and hostnames (`packages/backups/test/catalogue.test.ts` and
-`packages/remote-access/test/placement.test.ts`). Continuous backup is not rebound,
-and its old writer credential is not withdrawn here. Cloud revocation is not proof that an offline writer stopped;
+`packages/remote-access/test/placement.test.ts`). Pairing alone leaves continuous backup with the previous installation
+and does not withdraw its writer credential. Cloud revocation is not proof that an offline writer stopped;
 the A1018 selected-successor retirement adapter remains separate.
 
 For a managed stream, `streamId` is that same authenticated Cloud venue id. Configure
@@ -1524,6 +1524,22 @@ service changed the revision, Cloud refreshes the same managed live copy for
 the same installation, node and signer. It advances the setup and live copy
 revisions together. If the reply was lost, signing with the resulting current
 revision renews access without advancing it again. A stale revision cannot renew access.
+
+On a test venue with temporary writer access, a replacement can sign
+`backup-stream-configure` with its current revision once it owns the backup
+location. It must keep the original node ID and pointer signing key. During
+the 16 minutes after the last writer's installation was retired, Cloud replies
+503 `temporarily_unavailable` with `Retry-After: 60`. The saved writer and the new grant must
+both come from the temporary issuer (`writer:<venueId>`). The grant must include
+a session token. A persistent writer or a different node or signer returns
+409 `conflict`. Until configuration succeeds, new sales on the replacement
+have no live upload and the old live copy is unavailable for recovery.
+Afterwards the last signed copy can be offered with its upload time, even
+if a scheduled copy is newer. Configuration preserves the last confirmed copy
+and advances the replacement's revision once, even for simultaneous retries.
+See the [local replacement tests](../packages/backups/test/venue-service-replacement.test.ts).
+They use simulated temporary access and check the saved copy and the next
+observation. They do not check the ordering of copies offered for recovery. Test Cloud's persistent keys do not qualify.
 
 The live copy uses the box’s master key. Neither configuration nor live recovery opens the snapshot key.
 The live recovery kit carries its own

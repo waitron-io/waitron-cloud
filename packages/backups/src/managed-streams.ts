@@ -159,8 +159,29 @@ function validProvision(value: ManagedStreamProvision) {
 }
 
 function sameSource(row: StreamRow, installationId: string, input: ManagedStreamInput) {
-  return row.installation_id === installationId && row.source_node_id === input.sourceNodeId &&
+  return row.installation_id === installationId && sameWriter(row, input);
+}
+
+function sameWriter(row: StreamRow, input: ManagedStreamInput) {
+  return row.source_node_id === input.sourceNodeId &&
     row.pointer_signer_public_key === input.pointerSignerPublicKey;
+}
+
+async function checkReplacement(
+  client: PoolClient, row: StreamRow, input: ManagedStreamInput,
+  install: {id:string;venue_id:string;location_owner:string;configuration_revision:number},
+  revision: number,
+) {
+  if (install.configuration_revision !== revision || install.location_owner !== install.id ||
+      row.writer_reference !== `writer:${install.venue_id}` || !sameWriter(row, input)) backupFail("conflict");
+  // Only the installation bound to the stream could have collected its last writer grant.
+  const retired = (await client.query(
+    `SELECT revoked_at + $3 * interval '1 millisecond' <= clock_timestamp() AS ready
+     FROM installations WHERE id=$1 AND venue_id=$2 AND revoked_at IS NOT NULL AND superseded_by IS NOT NULL`,
+    [row.installation_id, install.venue_id, MAX_RESTORE_KEY_MS],
+  )).rows[0];
+  if (!retired) backupFail("conflict");
+  if (!retired.ready) backupFail("temporarily_unavailable");
 }
 
 function canRenew(row: StreamRow, install: { configuration_revision: number; managed: boolean }, revision: number) {
@@ -199,7 +220,7 @@ async function lockedInstallation(client: PoolClient, installationId: string, mo
   await backupPlan(client,initial.venue_id,mode);
   const row = (
     await client.query(
-      `SELECT i.*,v.environment,l.endpoint,l.bucket,l.region,l.active_key_version
+      `SELECT i.*,v.environment,l.endpoint,l.bucket,l.region,l.active_key_version,l.installation_id AS location_owner
        FROM installations i JOIN venues v ON v.id=i.venue_id
        JOIN backup_locations l ON l.venue_id=i.venue_id
        WHERE i.id=$1 FOR UPDATE OF i`,
@@ -402,11 +423,15 @@ export class ManagedStreams {
       const cleared = existing && current && install.serviceState === "unconfigured" &&
         (this.#planMode === "test-free-paid" || this.#planMode === "test-venue-levels");
       const refresh = existing && current && existing.configuration_revision < revision && install.managed;
+      if (existing && existing.installation_id !== installationId) {
+        await checkReplacement(client, existing, input, install, revision);
+        return {install, existing, replacing:true, cleared:false, refresh:false};
+      }
       if (existing) {
         if (!sameSource(existing, installationId, input)) backupFail("conflict");
         if (!cleared && !refresh && !canRenew(existing, install, revision)) backupFail("conflict");
       } else if (!current) backupFail("conflict");
-      return { install, existing, cleared, refresh };
+      return { install, existing, cleared, refresh, replacing:false };
     });
     const prefix = `streams/${initial.install.venue_id}/`;
     const provision = await this.#authority.provision({
@@ -415,22 +440,30 @@ export class ManagedStreams {
       prefix,
     });
     validProvision(provision);
+    if (initial.replacing && (!provision.writerCredentials.sessionToken ||
+        provision.writerReference !== initial.existing!.writer_reference)) backupFail("conflict");
     return transaction(this.#pool, async (client) => {
       const install = await lockedInstallation(client, installationId, this.#planMode);
       await fence?.(client);
-      if ((initial.refresh || this.#planMode === 'test-venue-levels') &&
+      if ((initial.replacing || initial.refresh || this.#planMode === 'test-venue-levels') &&
           (install.venue_id !== initial.install.venue_id || install.endpoint !== initial.install.endpoint ||
            install.bucket !== initial.install.bucket || install.region !== initial.install.region)) backupFail('conflict');
       let row = await streamRow(client, install.venue_id, true);
-      if (initial.cleared || initial.refresh) {
-        if (!row || !sameSource(row, installationId, input))
+      if (initial.replacing && (!row || install.location_owner !== installationId)) backupFail("conflict");
+      const replacing = initial.replacing && row && row.installation_id !== installationId;
+      if (replacing || initial.cleared || initial.refresh) {
+        if (replacing && row) {
+          if (row.installation_id !== initial.existing!.installation_id) backupFail("conflict");
+          await checkReplacement(client, row, input, install, revision);
+        } else if (!row || !sameSource(row, installationId, input))
           backupFail("conflict");
         if (initial.refresh && (!install.managed ||
             row.reader_reference !== provision.readerReference)) backupFail("conflict");
         if(install.configuration_revision!==revision || row.configuration_revision!==initial.existing!.configuration_revision)backupFail('conflict');
-        row=(await client.query<StreamRow>(`UPDATE backup_managed_streams SET requested_revision=$2,configuration_revision=$2+1,writer_reference=$3,reader_reference=$4
-          WHERE venue_id=$1 RETURNING *,$5::text AS endpoint,$6::text AS bucket,$7::text AS region`,[install.venue_id,revision,provision.writerReference,provision.readerReference,install.endpoint,install.bucket,install.region])).rows[0]!;
-        if (initial.cleared) await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
+        row=(await client.query<StreamRow>(`UPDATE backup_managed_streams SET requested_revision=$2,configuration_revision=$2+1,writer_reference=$3,reader_reference=$4,
+          installation_id=$8,key_version=$9 WHERE venue_id=$1 RETURNING *,$5::text AS endpoint,$6::text AS bucket,$7::text AS region`,[install.venue_id,revision,provision.writerReference,provision.readerReference,install.endpoint,install.bucket,install.region,
+            installationId,replacing ? install.active_key_version : row.key_version])).rows[0]!;
+        if (replacing || initial.cleared) await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='continuous_backup'",[installationId,{version:1,managed:true}]);
         await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
       } else if (row) {
         if (

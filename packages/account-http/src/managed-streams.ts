@@ -49,5 +49,7 @@ export async function managedStreamResponse(c:Context,options:{streams?:ManagedS
  const envelope=await readAccountBody(c.req.raw,['payload','signature']),action=c.req.path.slice('/api/installations/'.length) as StreamAction;
  const claims=await options.streams.authenticate(action,envelope);await options.consume([{scope:'installation-key',subject:claims.installationId,limit:30,windowSeconds:60}]);
  try{return c.json(await options.streams.execute(action,envelope));}
- catch(error){const code=error instanceof Error?error.message:'';const status:Record<string,400|403|409>={'backup.invalid_stream_configuration':400,'backup.invalid_stream_pointer':409,'backup.conflict':409,'backup.permission_denied':403,'backup.revoked':403,'backup.local_integration_only':403};if(status[code])throw new AccountHttpError(status[code],code.slice(7));throw error;}
+ catch(error){const code=error instanceof Error?error.message:'';
+  if(code==='backup.temporarily_unavailable')throw new AccountHttpError(503,'temporarily_unavailable',60);
+  const status:Record<string,400|403|409>={'backup.invalid_stream_configuration':400,'backup.invalid_stream_pointer':409,'backup.conflict':409,'backup.permission_denied':403,'backup.revoked':403,'backup.local_integration_only':403};if(status[code])throw new AccountHttpError(status[code],code.slice(7));throw error;}
 }
