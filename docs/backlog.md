@@ -217,7 +217,7 @@ Before a box runs Waitron [#7575](https://github.com/clintongormley/waitron/pull
 then the API, to Cloud with [A2407 login codes and grouped temporary passwords](transactional-email-relay-contract.md#version-1-account-actions).
 Local relay tests cover both forms. Check the full reset on a test box and test Cloud before release.
 Once every box sends grouped passwords and queued resets have drained, remove six-digit support for forgotten
-passwords. Keep six-digit PIN recovery.
+passwords. Keep six digits for invitations, login, PIN recovery and email changes.
 
 Every connected venue may send through Cloud (D779). Deploy Cloud with
 [#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike, before a box runs Waitron with
