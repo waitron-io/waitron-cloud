@@ -413,6 +413,7 @@ export class BackupObjects {
               bodyController.abort(error);
             }),
             ContentLength: expected.size,
+            ...(key.startsWith("snapshots/") && !options.weekly ? { Tagging: "schedule=daily" } : {}),
             IfNoneMatch: "*",
             ...encryption(streamKey),
           }),

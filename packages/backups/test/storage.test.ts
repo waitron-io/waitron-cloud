@@ -601,3 +601,27 @@ test("an ended key is refused a restore key", async (t) => {
   fake.keys.set("SERVER", { role: "server", ends: Date.now() - 1 });
   await assert.rejects(restore(serverKey), { name: "ExpiredToken" });
 });
+
+test("only daily snapshots request the automatic Paris copy at creation", async () => {
+  const objects = new BackupObjects(location, credentials);
+  const puts: unknown[] = [];
+  try {
+    await fakeS3(async ({ input }) => {
+      await (input.Body as Readable).toArray();
+      puts.push([input.Key, input.IfNoneMatch, input.Tagging]);
+      return {};
+    }, async () => {
+      const file = bufferObject(Buffer.from("archive"));
+      await objects.putStaged("snapshots/daily", file);
+      await objects.putStaged("snapshots/weekly", file, undefined, { weekly: true });
+      await objects.putStaged("incoming/upload", file);
+    });
+    assert.deepEqual(puts, [
+      ["snapshots/daily", "*", "schedule=daily"],
+      ["snapshots/weekly", "*", undefined],
+      ["incoming/upload", "*", undefined],
+    ]);
+  } finally {
+    objects.close();
+  }
+});

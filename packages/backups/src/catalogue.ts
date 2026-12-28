@@ -254,9 +254,17 @@ export async function provisionRetainedService(client: PoolClient, id: string, b
 const newerWeekly = `q.weekly AND q.installation_id=p.installation_id AND
   (SELECT created_at FROM backup_captures WHERE id=q.id)>(SELECT created_at FROM backup_captures WHERE id=p.id)`;
 
-// The schedule belongs to the installation at publication. The box's monthly mark is independent.
+// Storage can keep the file and lose the reply. Commit its schedule before the first write.
+async function pinSchedule(client: PoolClient, id: string, installationId: string) {
+  const {rows} = await client.query<{weekly:boolean}>(`UPDATE backup_captures SET weekly=${weeklyServiceSql('$2')}
+    WHERE id=$1 AND installation_id=$2 AND weekly IS NULL AND expired_at IS NULL
+      AND created_at+interval '24 hours'>clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM backup_points WHERE id=$1) RETURNING weekly`, [id, installationId]);
+  return rows[0]?.weekly;
+}
+
 const insertSnapshot = `INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,weekly)
-  VALUES($1,$2,$3,$4,'snapshot',$5,$6,$7,$8,$9,$10,$11,${weeklyServiceSql('$3')})`;
+  VALUES($1,$2,$3,$4,'snapshot',$5,$6,$7,$8,$9,$10,$11,$12)`;
 
 const metadataColumns = `p.id,p.venue_id AS "venueId",p.installation_id AS "installationId",p.key_version AS "keyVersion",p.kind,p.object_key AS "objectKey",p.digest,p.size,p.captured_at AS "capturedAt",p.retention,p.source_node_id AS "sourceNodeId",p.modules,p.deleting,p.deleted_at AS "deletedAt"`;
 const pointColumns = `${metadataColumns},CASE WHEN p.kind='snapshot' THEN COALESCE(q.current_verification,'pending') ELSE p.verification END AS verification`;
@@ -759,6 +767,12 @@ export class BackupCatalogue {
     const venueMode=this.#planMode==='test-venue-levels';
     validateMetadata(m,venueMode?MAX_OBJECT_BYTES:MAX_LEGACY_BACKUP_BYTES);
     if(venueMode)return this.#publishVenue(installationId,id,m,fence,deadline);
+    await transaction(this.#pool, async client => {
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly);
+      await fence?.(client);
+      await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
+      await pinSchedule(client, id, installationId);
+    });
     const published = await transaction(this.#pool, async (client) => {
       const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
         l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly),
@@ -783,7 +797,7 @@ export class BackupCatalogue {
         if (source.receipt.digest !== m.digest || source.receipt.size !== m.size)
           backupFail("object_mismatch");
         const objectKey = "snapshots/" + id;
-        await putStaged(objects,objectKey, source);
+        await putStaged(objects,objectKey, source,{weekly:capture.weekly});
         await fence?.(client);
         const finalCapture=(await client.query("SELECT expired_at IS NOT NULL OR created_at+interval '24 hours'<=clock_timestamp() AS expired FROM backup_captures WHERE id=$1",[id])).rows[0];
         if(!finalCapture)backupFail("unavailable");
@@ -803,6 +817,7 @@ export class BackupCatalogue {
             m.retention,
             m.sourceNodeId,
             m.modules,
+            capture.weekly,
           ],
         );
         return { point: (await point(client, id))!, location: location(l) };
@@ -826,7 +841,9 @@ export class BackupCatalogue {
         if(!prior&&capture.expired)backupFail('capture_expired');
         const permission=await readVenuePermissions(client,install.venue_id,'test-venue-levels');
         await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
-        return {prior,venueId:install.venue_id as string,publicKey:install.public_key as string,generation:permission.revision,keyVersion:capture.key_version as number,location:location(l)};
+        const weekly=capture.weekly??(!prior&&await pinSchedule(client,id,installationId));
+        if(weekly===undefined)backupFail('capture_expired');
+        return {prior,weekly,venueId:install.venue_id as string,publicKey:install.public_key as string,generation:permission.revision,keyVersion:capture.key_version as number,location:location(l)};
       });
       const objects=this.#objects(first.location);
       if(first.prior){await objects.remove('incoming/'+id,storageOptions());return first.prior;}
@@ -837,7 +854,7 @@ export class BackupCatalogue {
         const source=await staged(objects,'incoming/'+id,storageOptions());
         try{
           if(source.receipt.digest!==m.digest||source.receipt.size!==m.size)backupFail('object_mismatch');
-          await putStaged(objects,objectKey,source,storageOptions());
+          await putStaged(objects,objectKey,source,{...storageOptions(),weekly:first.weekly});
         }finally{await source.dispose();}
       }
       const published=await transact(async client=>{
@@ -856,7 +873,7 @@ export class BackupCatalogue {
         if(prior){if(!sameMetadata(prior,m))backupFail('conflict');return prior;}
         if(latest.expired)backupFail('capture_expired');
         await client.query(insertSnapshot,
-          [id,first.venueId,installationId,first.keyVersion,objectKey,m.digest,m.size,m.capturedAt,m.retention,m.sourceNodeId,m.modules]);
+          [id,first.venueId,installationId,first.keyVersion,objectKey,m.digest,m.size,m.capturedAt,m.retention,m.sourceNodeId,m.modules,first.weekly]);
         return (await point(client,id))!;
       });
       await objects.remove('incoming/'+id,storageOptions());
