@@ -29,6 +29,23 @@ beforeEach(async()=>{
 async function snapshot(days=0){const capture=await catalogue.reserveCapture(venue.installationId,randomUUID()),bytes=Buffer.from('encrypted fixture '+capture.id);objects.set(capture.incomingKey,bytes);const point=await catalogue.publish(venue.installationId,capture.id,{...receipt(bytes),capturedAt:new Date(Date.now()-days*86400000).toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
  if(days)await db.pool.query('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1',[point.id,point.capturedAt]);return point;}
 async function only(kind:string){await worker.schedule();await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>$1",[kind]);}
+test('a passed weekly file is not checked again when the next daily recheck runs',async()=>{
+ const daily=await snapshot(9);
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ const weekly=await snapshot(8);
+ await only('verify');
+ assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),true);
+ assert.equal(restores,2);
+ await worker.schedule();
+ await db.pool.query("UPDATE backup_jobs SET available_at=available_at-interval '8 days' WHERE kind='verify'");
+ assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),false);
+ const checks=await db.pool.query("SELECT point_id FROM backup_verifications");
+ assert.equal(checks.rows.filter(r=>r.point_id===weekly.id).length,1);
+ assert.equal(checks.rows.filter(r=>r.point_id===daily.id).length,2);
+});
 test('scheduling is idempotent and concurrent workers claim verification once',async()=>{
  const point=await snapshot();await Promise.all([worker.schedule(),worker.schedule()]);await only('verify');
  const other=new BackupWorker(db.secondPool,new BackupCatalogue(db.secondPool,vault,storage),async(_s,_k,r)=>{await restore();return verificationOutput(r);},'worker-fixture');

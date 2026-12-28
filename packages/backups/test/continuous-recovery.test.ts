@@ -241,6 +241,20 @@ test('live kits require temporary read access within approval and recheck after 
  assert.equal((await read()).status,410);
 });
 
+test('closing a recovery takes precedence over a live copy dated ahead',async()=>{
+ const {requests,box,session,venueId,recovery,advance}=await liveFixture();
+ await requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ const {live}=await recovery.points(box.id,box.envelope('points'));
+ assert(live);
+ await recovery.select(box.id,box.envelope('select',live.sourceDigest));
+ const read=()=>recovery.target(box.id,'read',box.envelope('read',live.sourceDigest));
+ advance(new Date(Date.now()+120_000).toISOString());
+ await assert.rejects(read(),/backup.temporarily_unavailable/);
+ await recovery.close(session.token,session.csrfToken,box.id);
+ await assert.rejects(read(),/backup.unavailable/);
+});
+
 test('a failed live-only approval can be retried',async()=>{
  const {authority,requests,box,session,venueId,recovery,advance,store,body,signature}=await liveFixture(machineTarget(otherTarget()));
  const approve=()=>requests.approve(box.id,box.code,session.token,session.csrfToken,

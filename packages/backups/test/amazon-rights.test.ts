@@ -46,9 +46,11 @@ test('only the account server is given a restore key, and it opens the one copy'
  const place={endpoint:fake.endpoint,region,bucket:'named'};
  const ask=(accessKeyId:string)=>withAwsSettings({AWS_ENDPOINT_URL_STS:fake.endpoint},()=>new RestoreRole(arn(RESTORE),{...key,accessKeyId}).grant(place,{kind:'restore',bucket:'named',scope:'snapshots/one'},fake.ca));
  await assert.rejects(ask('PORTAL'),{name:'AccessDenied'});
- const box=new BackupObjects(place,(await ask('SERVER')).credentials,fake.ca);
+ const {credentials}=await ask('SERVER');
+ const box=new BackupObjects(place,credentials,fake.ca);
  try{assert.equal((await box.read('snapshots/one')).toString(),'one');await assert.rejects(box.read('snapshots/two'),{name:'AccessDenied'});}
  finally{box.close();}
+ assert.deepEqual(await attempts(fake,credentials,'named'),{...everythingRefused,'read copy one':'yes'});
 });
 async function storeCopies(without?:string){
  const f=await recoveryFixture(db),id=f.installed.installationId,bucket=(await db.pool.query("UPDATE backup_locations SET endpoint=$2,region=$3 WHERE venue_id=$1 RETURNING bucket",[f.installed.venueId,fake.endpoint,region])).rows[0].bucket as string;

@@ -264,6 +264,45 @@ const line = (venue: Venue, reason: 'stopped' | 'arrived') => [{venueId: venue.v
 const told = async (venue: Venue) =>
   (await db.pool.query('SELECT stopped_told_at AS at FROM backup_locations WHERE venue_id=$1', [venue.venueId])).rows[0].at !== null;
 
+for (const result of [undefined, 'failed'] as const) test(`a slow clock cannot hide a weekly file: ${result ?? 'unchecked'}`, async () => {
+  const venue = await venueWithPlace();
+  const prior = await copy(venue, {hours: 170, result: 'verified'});
+  const incoming = await copy(venue, {hours: 25, capturedHours: 190, result});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[prior, incoming]]);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: venue.venueId, reasons: [result ? 'refused' : 'unchecked']}]]);
+});
+
+test('a missed weekly delivery does not repeat as unchecked, but an unchecked file still warns after a day', async () => {
+  const late = await venueWithPlace(), waiting = await venueWithPlace();
+  const passed = await copy(late, {hours: 217, result: 'verified'});
+  const pending = await copy(waiting, {hours: 25});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[passed, pending]]);
+  await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '9 days' WHERE point_id=$1", [passed]);
+  await db.pool.query("UPDATE backup_jobs SET status='completed',available_at=clock_timestamp()-interval '2 days' WHERE target_id=$1", [passed]);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: waiting.venueId, reasons: ['unchecked']}]]);
+});
+
+test('a weekly box warns the operator once after nine days and once on arrival', async () => {
+  const venue = await connectedPlace();
+  await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
+  await copy(venue, {hours: 215, result: 'verified'});
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  assert.deepEqual(await emails(), []);
+  await hoursPass(2);
+  await stoppedPass();
+  await stoppedPass();
+  const stopped = [{venueId: venue.venueId, reasons: ['weekly_stopped']}];
+  assert.deepEqual(await emails(), [stopped]);
+  await copy(venue);
+  await stoppedPass();
+  await stoppedPass();
+  assert.deepEqual(await emails(), [stopped, line(venue, 'arrived')]);
+});
+
 test('no copy for three days sends one email, none for 40 more days, and one when a copy arrives', async () => {
   const venue = await connectedPlace();
   await copy(venue, {hours: 73});

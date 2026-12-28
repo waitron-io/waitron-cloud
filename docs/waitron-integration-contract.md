@@ -89,6 +89,33 @@ within the original 150-minute deadline. A full 15-minute grant will generally
 no longer fit in the last 15 minutes. Scheduled downloads keep their
 archive keys. See the [local checks](../packages/backups/test/continuous-recovery.test.ts).
 
+## Weekly backups (A2330, local only)
+
+Keep the daily schedule unless the configured `retained_snapshots` service returns
+`configuration.schedule` set to `weekly`. Leave this setting absent until the box
+and portal support weekly service and independent storage and cleanup protect
+three monthly files (A2330 PRs 11 and 12). Daily backups continue meanwhile.
+The [installation settings](../packages/registration/src/installations.ts)
+carry it with the existing storage configuration.
+
+Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
+separately on first publication. A retry preserves that choice. See the
+[publication tests](../packages/backups/test/venue-service-captures.test.ts).
+Replacement and reclamation carry the schedule to the new box. Going Live
+starts daily backups even if practice used weekly backups. A practice file
+awaiting automatic removal stays separate for 30 days from the switch.
+On the same box, a weekly file can go as soon as a later weekly upload passes the
+[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
+The owner list's `expiresAt` uses the daily or monthly mark and does not predict
+weekly replacement. Once that file goes you cannot use it to undo a mistake.
+If its download was still running, you may need to start again with another file.
+
+Files from a previous box and weekly files after a return to daily follow ordinary
+expiry dates. Returning to daily can trigger the three-day operator warning at
+once if the most recent upload was already over three days ago. See the
+[replacement checks](../packages/backups/test/replacement.test.ts) and
+[operator timing](../packages/account-http/src/backup-alarm.ts).
+
 ## Owner backup download (D765, local)
 
 Waitron [#6993](https://github.com/clintongormley/waitron/pull/6993) supplies

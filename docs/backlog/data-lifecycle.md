@@ -10,7 +10,10 @@ and history cleanup are implemented ([proof](../local-backups.md),
 [captures](../authenticated-captures.md), [containment](../backup-verifier-containment.md),
 [recovery code keys](../recovery-code-keys.md)).
 
-**Decisions and limits.** Daily retention is 30 days and monthly 12 months, with daily timing at
+**Decisions and limits.** The [weekly rehearsal](../waitron-integration-contract.md#weekly-backups-a2330-local-only)
+keeps the previous file until a newer weekly file from the same box passes. Keep weekly service off until
+the box, portal and operations count use the new schedule and three monthly files survive weekly cleanup. Outside that rehearsal,
+daily retention is 30 days and monthly 12 months, with daily timing at
 the venue's business-day cutover. The last verified snapshot is protected from automatic expiry
 while the backup subscription is active. An ordinary backup download does not satisfy a future
 hosted target with an external application-vault key: that stays blocked on

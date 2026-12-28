@@ -1,9 +1,10 @@
 import type {Pool} from 'pg';
 import {transaction, type BackupProblemVenue, type EmailOutbox} from '@waitron-cloud/registration';
-import {passedCheckSql as passed} from '@waitron-cloud/backups/retention';
+import {passedCheckSql} from '@waitron-cloud/backups/retention';
 import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
+const passed = (alias: string) => passedCheckSql(alias, 'alarm');
 const warnAboveBytes = 256 * 1024 * 1024;
 // backup_points_catalogue covers these conditions, so each venue reads only its kept and ordered copies.
 const kept = (alias: string) =>
@@ -13,6 +14,8 @@ const counted = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.ki
   AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL AND ${alias}.verification='verified')`;
 const sent = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
   AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL)`;
+const fileTime = (alias: string) => `CASE WHEN ${alias}.weekly THEN
+  (SELECT created_at FROM backup_captures WHERE id=${alias}.id) ELSE ${alias}.captured_at END`;
 const newestIsLarge = (which: (alias: string) => string) =>
   `(SELECT p.size FROM backup_points p WHERE ${which('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1`;
 // Age uses Cloud's own clock: captured_at comes from the box.
@@ -21,12 +24,12 @@ const problems = `SELECT * FROM (
       WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL ORDER BY c.created_at,c.id LIMIT 5) AS files,
     array_remove(CASE WHEN EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL) THEN ARRAY[
     CASE WHEN (SELECT p.verification FROM backup_points p WHERE ${counted('p')} AND p.verification<>'pending'
-      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
+      ORDER BY ${fileTime('p')} DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
     CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_captures c ON c.id=p.id
       WHERE ${kept('p')} AND p.verification<>'failed' AND c.created_at<clock_timestamp()-interval '24 hours'
         AND (NOT EXISTS(SELECT 1 FROM backup_verification_policy WHERE id=1 AND release_ready)
           OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${counted('n')} AND ${passed('n')}
-            AND (n.captured_at,n.id)>(p.captured_at,p.id)))) THEN 'unchecked' END,
+            AND (${fileTime('n')},n.id)>(${fileTime('p')},p.id)))) THEN 'unchecked' END,
     -- A small newest copy that its owner deleted must not bring back an older large one.
     CASE WHEN ${newestIsLarge(kept)} AND ${newestIsLarge(sent)} THEN 'large' END] ELSE '{}' END
     -- A venue whose box was removed still has copies to clean up.
@@ -63,15 +66,16 @@ export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, 
   if (warned) logVenues(warned);
 }
 
-// Any copy that arrived counts, whatever its check said and even if its owner has deleted it; the daily email
-// covers refused ones. When the operator was told, every such copy was over three days old, so a newer one
-// arrived since. The days restart with the active key, made when the present box got its place. A box just back
-// from a closure is in contact at once, so it must also have renewed its Cloud key at least a day ago and two
-// days after that last copy, which is then over three days old.
+// Any arrival counts, even a refused or deleted copy. At either warning the last arrival was
+// at least three days old. Keep this recovery boundary stable across a change of schedule.
+// A recent connection alone can be the first after a closure, so require a day since a late renewal.
 // stopped_told_at is compared outside the subqueries: after another server saves, PostgreSQL rereads only the
 // locked row.
 const arrived = "newest.at>l.stopped_told_at-interval '3 days'";
-const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRUE AS stopped FROM backup_locations l
+const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRUE AS stopped,service.weekly FROM backup_locations l
+  CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM installation_services s JOIN installations i ON i.id=s.installation_id
+    WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND s.service='retained_snapshots'
+      AND s.state<>'unconfigured' AND s.configuration->>'schedule'='weekly') AS weekly) service
   CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${sent('p')}) newest
   CROSS JOIN LATERAL (SELECT GREATEST(newest.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
     WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
@@ -79,17 +83,18 @@ const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRU
     WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND i.last_contact_at>clock_timestamp()-interval '15 minutes'
       AND EXISTS(SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
         WHERE v.id=l.venue_id AND e.event_type='installation.credentials_renewed' AND e.subject_id=i.id
-          AND e.occurred_at>since.at+interval '2 days' AND e.occurred_at<clock_timestamp()-interval '1 day'))
+          AND e.occurred_at>since.at+CASE WHEN service.weekly THEN interval '8 days' ELSE interval '2 days' END AND e.occurred_at<clock_timestamp()-interval '1 day'))
   ORDER BY 1 FOR NO KEY UPDATE OF l SKIP LOCKED`;
 
-/** Tells the operator once when a connected box has sent no copy for three days, and once when one arrives. */
+/** Tells the operator once when a connected box has sent no copy for three days (nine on weekly service), and once when one arrives. */
 export async function warnAboutStoppedBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
   const warned = await transaction(pool, async client => {
     // Compiling this query takes far longer than running it.
     await client.query('SET LOCAL jit=off');
-    const {rows} = await client.query<{venueId: string; stopped: boolean}>(stoppedOrArrived);
+    const {rows} = await client.query<{venueId: string; stopped: boolean; weekly: boolean}>(stoppedOrArrived);
     if (!rows.length) return;
-    const venues = rows.map(({venueId, stopped}) => ({venueId, reasons: [stopped ? 'stopped' as const : 'arrived' as const]}));
+    const venues = rows.map(({venueId, stopped, weekly}): BackupProblemVenue =>
+      ({venueId, reasons: [!stopped ? 'arrived' : weekly ? 'weekly_stopped' : 'stopped']}));
     const recipient = operator ? await operatorNoticeRecipient(client, operator) : undefined;
     // With nobody to tell, nothing is saved, so the email goes once an operator can be reached.
     if (!operator || !recipient) return (await limiter.consume([{scope: 'backup-stopped', subject: 'log', limit: 1, windowSeconds: 86400}], client)).allowed

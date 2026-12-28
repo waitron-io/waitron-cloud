@@ -4,7 +4,7 @@ import type {IncidentKind,ServiceAlert} from './service-alert.ts';
 import {monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
 import {validatedMonitorConfig} from './monitor-config.ts';
 import {transaction} from './transaction.ts';
-type AlertEvidence = Pick<ServiceAlert,'checkedAt'|'hostname'|'target'|'lastContactAt'|'venueName'>;
+type AlertEvidence = Pick<ServiceAlert,'weekly'|'checkedAt'|'hostname'|'target'|'lastContactAt'|'venueName'>;
 export interface MonitorConfig {silentBoxAlerts?:boolean;probeStaleSeconds?:number;quietSeconds?:number;reminderSeconds?:number}
 export class MonitorWorker {
  readonly #silentBoxAlerts:boolean;
@@ -43,7 +43,9 @@ export class MonitorWorker {
     return true;
    }
    const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
-   const services=(await client.query("SELECT service FROM installation_services WHERE installation_id=$1 AND state<>'unconfigured' AND service<>'content_translation'",[installation?.id])).rows.map(r=>r.service);
+   const configured=(await client.query("SELECT service,configuration FROM installation_services WHERE installation_id=$1 AND state<>'unconfigured' AND service<>'content_translation'",[installation?.id])).rows;
+   const services=configured.map(r=>r.service);
+   const weekly=configured.some(r=>r.service==='retained_snapshots'&&r.configuration.schedule==='weekly');
    const active=installation&&installation.environment==='test'&&installation.venue_kind!=='demo'&&!installation.revoked_at&&services.length>0;
    const snapshots=active&&services.includes('retained_snapshots');
    const contactSince:Date|null=active?(monitor.contact_since??now):null;
@@ -79,7 +81,7 @@ export class MonitorWorker {
    }
    if(installation.environment==='production')await this.#silentBox(client,installation,now,monitor.checked_at);
    else await this.#transition(client,installation.id,monitor.venue_id,'disconnected',!!active,!!active&&old(installation.last_contact_at??contactSince,900),now);
-   await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,172800),now);
+   await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,weekly?8*86400:172800),now,weekly?{weekly:true}:{});
    await this.#transition(client,installation.id,monitor.venue_id,'verification_failed',!!snapshots,!!failureSince&&old(failureSince,300),now);
    for(const {service,observation,fresh,custom,moved} of checks){
     const checkedAt=observation?.checked_at?.toISOString();

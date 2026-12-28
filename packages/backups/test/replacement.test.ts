@@ -178,6 +178,33 @@ test('reissue refuses expired recovery without replacing its saved candidate',as
  await assert.rejects(f.store.machine('reissue',f.envelope('reissue')),/unavailable/);
  assert.deepEqual((await db.pool.query('SELECT * FROM installation_replacements WHERE id=$1',[f.t.id])).rows,before);
 });
+test('restoring an older copy preserves the weekly schedule and the previous box’s newer file',async()=>{
+ const f=await fixture();
+ const schedule=async(id:string)=>db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[id]);
+ async function send(id:string){
+  const capture=await f.catalogue.reserveCapture(id,randomUUID()),bytes=Buffer.from('weekly '+id);
+  f.objects.set(capture.incomingKey,bytes);
+  const point=await f.catalogue.publish(id,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:f.point.sourceNodeId,modules:{core:1}});
+  await verifyPointFixture(db.pool,f.catalogue,point.id);
+  return point;
+ }
+ await schedule(f.installed.installationId);
+ const newer=await send(f.installed.installationId);
+ const r=await ready(false,f);
+ await r.store.machine('prepare',r.envelope('prepare'));
+ const result=await r.store.complete(r.t.id,r.session.token,r.session.csrfToken,
+  {oldInstallationId:f.installed.installationId,oldServerUnavailable:true,confirmReplacement:true});
+ const id=result.registration.installationId;
+ const settings=(await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0];
+ await send(id);
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),null);
+ assert(f.objects.has(newer.objectKey));
+ assert.equal(settings.configuration.schedule,'weekly');
+ await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
+ await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),newer.id);
+});
 test('restored replacement preserves venue and history, retires old authority, and replays one result',async()=>{
  const f=await ready();
  const proposal=await f.store.machine('prepare',f.envelope('prepare'));
@@ -221,6 +248,23 @@ test('preparation replacement requires the venue label for completion and replay
  await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
  await assert.rejects(store.machine('status',f.envelope('status')),/permission_denied/);
 });
+test('a practice schedule and interrupted weekly removal cannot carry over to Live',async()=>{
+ const f=await fixture();
+ const {venueId,installationId:sourceInstallationId}=f.installed;
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[venueId]);
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[sourceInstallationId]);
+ await db.pool.query('UPDATE backup_points SET weekly=true,deleting=true WHERE id=$1',[f.point.id]);
+ const live=new BackupCatalogue(db.pool,f.vault,()=>assert.fail('no storage calls'),'existing',undefined,true);
+ const registration=await transaction(db.pool,client=>switchPreparationVenue(client,{
+  accountId:f.owner.accountId,venueId,sourceInstallationId,publicKey:target().publicKey,
+ },(tx,id,location)=>live.provision(id,location,tx)));
+ const {rows:[row]}=await db.pool.query(`SELECT s.configuration->>'schedule' AS schedule,p.practice,
+  p.keep_until>clock_timestamp()+interval '719 hours' AS kept FROM installation_services s,backup_points p
+  WHERE s.installation_id=$1 AND s.service='retained_snapshots' AND p.id=$2`,[registration.installationId,f.point.id]);
+ assert.deepEqual(row,{schedule:null,practice:true,kept:true});
+});
+
 test('taking a preparation venue live retires its recovery and verification authority', async () => {
  const f = await ready();
  const {venueId, installationId: sourceInstallationId} = f.installed;
