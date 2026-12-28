@@ -176,6 +176,9 @@ for (const path of ['/account', '/login', 'the page for a waiting box'])
   test(`authenticator settings still being read on ${path} are dropped when another account is found`, async t => {
     const {f, email, open, start, signIn} = await setup(t), {context, page} = await open(), c = translations.en, other = await otherAccount(f), reply = latch();
     const settings = '**/api/account/authenticator', button = (name: string) => page.getByRole('button', {name, exact: true, disabled: false});
+    // Without a passkey device, a waiting box's page goes on to the app by itself.
+    const virtual = await addVirtualAuthenticator(context, page);
+    t.after(() => virtual.close());
     t.after(async () => reply.resolve());
     if (path.startsWith('/')) assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
     if (path === '/login') await changeSession(page, {enrollmentRequired: true});
