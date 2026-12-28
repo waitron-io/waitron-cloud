@@ -6,7 +6,7 @@ import type {Page} from 'playwright';
 import {hashSecret} from '@waitron-cloud/identity';
 import {completeBrowserEmail,addVirtualAuthenticator, contextSignIn, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
-import {otherAccount} from './connect-dropout-fixture.ts';
+import {hearSession, otherAccount} from './connect-dropout-fixture.ts';
 import {password as setupPassword, setup} from './setup-request-fixture.ts';
 
 const password = 'A real session race account password';
@@ -122,19 +122,14 @@ for (const signedIn of [false, true]) for (const [moment, first] of [['while the
     await page.getByText(c.accountIntro, {exact: true}).waitFor();
   });
 const sessionPath = '**/api/account/session';
-/** The page asks Cloud again who is signed in here. */
-async function lookAgain(page: Page, status: number) {
-  const [answer] = await Promise.all([page.waitForResponse(sessionPath), page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
-  assert.equal(answer.status(), status);
-  await page.waitForTimeout(300);
-}
 const changeSession = (page: Page, change: object) => page.route(sessionPath, async route => {
   const response = await route.fetch();
   await route.fulfill({response, json: {...await response.json() as object, ...change}});
 }, {times: 1});
-for (const end of ['goes through', 'is refused', 'loses that session', 'must first add a sign-in method'] as const)
+for (const end of ['goes through', 'is refused', 'loses that session', 'loses that session after another failed check', 'must first add a sign-in method'] as const)
   test(`after a first session check that failed, a session found during a password sign-in leaves the page working when the sign-in ${end}`, async t => {
     const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en, reply = latch(), login = '**/api/account/login';
+    const lost = end.startsWith('loses'), codeSent = lost || end === 'goes through';
     t.after(async () => reply.resolve());
     assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
     await page.route(sessionPath, route => route.abort(), {times: 1});
@@ -145,23 +140,38 @@ for (const end of ['goes through', 'is refused', 'loses that session', 'must fir
     await Promise.all([page.waitForRequest(login), page.getByRole('button', {name: c.login, exact: true}).click()]);
     const codePage = page.getByRole('heading', {name: c.emailCheckTitle, exact: true}), refused = page.getByText(c.credentials, {exact: true});
     if (end.startsWith('must')) await changeSession(page, {enrollmentRequired: true});
-    await lookAgain(page, 200);
+    await hearSession(page);
     if (end.startsWith('must')) return page.getByRole('button', {name: c.factorEnable, exact: true, disabled: false}).waitFor();
-    if (end === 'goes through') await page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1}).then(() => lookAgain(page, 500));
+    const fail = () => page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1}).then(() => hearSession(page, undefined, 500));
+    if (end === 'goes through') await fail();
     reply.resolve();
     await (end === 'is refused' ? refused : codePage).waitFor();
-    if (end === 'loses that session') await context.clearCookies();
-    await lookAgain(page, end === 'loses that session' ? 401 : 200);
-    if (end === 'goes through') await completeBrowserEmail(f, page, email);
+    if (end.endsWith('failed check')) await fail();
+    if (lost) await context.clearCookies();
+    await hearSession(page, undefined, lost ? 401 : 200);
+    if (codeSent) await completeBrowserEmail(f, page, email);
     else {
-      if (end === 'is refused') assert.equal(await refused.isVisible(), true);
+      assert.equal(await refused.isVisible(), true);
       await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
-      if (end === 'loses that session') return;
       await page.locator('a[href="/"]').first().click();
     }
     await page.getByText(c.factorOff, {exact: true}).waitFor();
-    assert.deepEqual(calls.filter(path => path.startsWith('/login')), end === 'goes through' ? ['/login', '/login/email'] : ['/login']);
+    assert.deepEqual(calls.filter(path => path.startsWith('/login')), codeSent ? ['/login', '/login/email'] : ['/login']);
   });
+test('the message of a refused password stays when the first session check then finds an account', async t => {
+  const {f, email, open} = await setup(t), {context, page} = await open(), c = translations.en, first = latch();
+  t.after(async () => first.resolve());
+  assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+  await page.route(sessionPath, async route => { const response = await route.fetch(); await first.promise; await route.fulfill({response}); }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await page.locator('input[name=email]').fill(email);
+  await page.locator('input[name=password]').fill('Not the password of this account');
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  const refused = page.getByText(c.credentials, {exact: true});
+  await refused.waitFor();
+  await hearSession(page, async () => first.resolve());
+  assert.equal(await refused.isVisible(), true);
+});
 for (const path of ['/account', '/login', 'the page for a waiting box'])
   test(`authenticator settings still being read on ${path} are dropped when another account is found`, async t => {
     const {f, email, open, start, signIn} = await setup(t), {context, page} = await open(), c = translations.en, other = await otherAccount(f), reply = latch();
@@ -169,10 +179,14 @@ for (const path of ['/account', '/login', 'the page for a waiting box'])
     t.after(async () => reply.resolve());
     if (path.startsWith('/')) assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
     if (path === '/login') await changeSession(page, {enrollmentRequired: true});
-    await page.route(settings, async route => { await reply.promise; await route.continue(); }, {times: 1});
+    await page.route(settings, async route => { const response = await route.fetch(), json = await response.json() as object; await reply.promise; await route.fulfill({response, json: {...json, active: true}}); }, {times: 1});
     const url = path.startsWith('/') ? f.origin + path : (await start()).authorizationUrl;
     await Promise.all([page.waitForRequest(settings), page.goto(url).then(() => path.startsWith('/') ? undefined : signIn(page))]);
     assert.equal((await contextSignIn(f, context, other.email, setupPassword)).status(), 200);
-    await lookAgain(page, 200);
-    await (path === '/account' ? page.getByText(c.factorOff, {exact: true}) : button(path === '/login' ? c.login : c.connectUseApp)).waitFor();
+    await hearSession(page);
+    const settled = path === '/account' ? page.getByText(c.factorOff, {exact: true}) : button(path === '/login' ? c.login : c.connectUseApp);
+    await settled.waitFor();
+    await Promise.all([page.waitForResponse(settings), reply.resolve()]);
+    await page.waitForTimeout(300);
+    assert.deepEqual([await settled.isVisible(), await page.getByText(c.factorOn, {exact: true}).count()], [true, 0]);
   });

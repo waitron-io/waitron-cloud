@@ -303,8 +303,6 @@ export class PortalApp {
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     const typed = this.#typing;
-    // On the ordinary /login page this is a password sign-in, unless a first sign-in method is being added there.
-    const signingIn = !this.setupPairing && this.path === '/login' && !this.#enrollmentRestricted && (this.authenticator.pending || !!this.authenticator.challenge);
     this.#sessionHeard = true;
     this.#resumeSetup(state);
     const signInAgain = this.connect.signInAgain(state);
@@ -328,8 +326,8 @@ export class PortalApp {
     const verificationPage = page === 'account' || page === 'remoteAccess' || page === 'billing';
     this.actionProof.account(state.kind==='authenticated'?state.accountId:undefined);
     if(state.kind==='authenticated'&&(verificationPage || enrolling)&&!this.actionProof.loaded&&!this.actionProof.pending)void this.actionProof.load();
-    // Only the end of the session, or an account that must first add a sign-in method, ends that sign-in.
-    if (!typed) this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined, signingIn && !restricted && state.kind !== 'anonymous');
+    // Without a waiting box, a password sign-in does not belong to the session this browser had before; settings already asked for do.
+    if (!typed) this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined, !this.setupPairing && !restricted);
     if (state.kind === 'authenticated' && (page === 'account' || enrolling) && !this.authenticator.loadAttempted) void this.authenticator.load();
     this.cloudActions.account(ordinary?state.accountId:undefined);
     this.operatorVenues.account(ordinary&&this.path===operatorVenuesPath?state.accountId:undefined);

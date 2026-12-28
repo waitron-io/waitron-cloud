@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
 import {translations} from '../src/locale.ts';
-import {dropReturn, failedReturn, otherAccount} from './connect-dropout-fixture.ts';
+import {dropReturn, failedReturn, hearSession, lookAgain, otherAccount} from './connect-dropout-fixture.ts';
 import {heading, holdPasskeys, knownAccount, press} from './connect-password-fixture.ts';
 import {contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
 import {password, redirectUri, returned, setup} from './setup-request-fixture.ts';
@@ -32,13 +32,6 @@ async function hold(t: Test, page: Page, url: string, change?: object) {
 const restore = (page: Page) => page.evaluate(() => {
   for (const type of ['pagehide', 'pageshow']) dispatchEvent(new PageTransitionEvent(type, {persisted: true}));
 });
-/** The page hears who is signed in now. */
-async function hearSession(page: Page, how: () => Promise<unknown>) {
-  const [heard] = await Promise.all([page.waitForResponse(session), how()]);
-  assert.equal(heard.status(), 200);
-  await page.waitForTimeout(300);
-}
-const lookAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 /** This device holds the account's passkey. */
 async function device(t: Test, signedIn: boolean) {
   const kit = await knownAccount(t, {passkey: true}), {f, context, page, calls, email, c} = kit;

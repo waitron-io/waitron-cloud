@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
-import {dropReturn, failedReturn, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
+import {dropReturn, failedReturn, hearSession, logIn, losePasskeyAnswer, otherAccount, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
 import {heading, knownAccount, press, redLines} from './connect-password-fixture.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {password as fixturePassword, returned, setup, toPassword, type SetupFixture} from './setup-request-fixture.ts';
@@ -202,6 +202,15 @@ test('on the password page, a wrong password after a failed return is said above
   await logIn(page, c, email, 'A wrong synthetic password');
   await page.getByText(c.credentials, {exact: true}).waitFor();
   assert.deepEqual([await rowOf(page, c.continue), await redLines(page), await page.locator('input[name=email]').inputValue(), calls], [[c.credentials], [c.credentials], email, ['/login']]);
+});
+
+test('on the password page, the message of a wrong password goes when another account is found', async t => {
+  const {f, context, page, email, c} = await atPassword(t), other = await otherAccount(f);
+  await logIn(page, c, email, 'A wrong synthetic password');
+  await page.getByText(c.credentials, {exact: true}).waitFor();
+  assert.equal((await contextSignIn(f, context, other.email, fixturePassword)).status(), 200);
+  await hearSession(page);
+  assert.deepEqual([path(page), await redLines(page)], ['/login', []]);
 });
 
 test('after a wrong password and Back, the passkey says its own dropout or limit, in its own row', async t => {
