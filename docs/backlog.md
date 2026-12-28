@@ -116,6 +116,11 @@ The [table of local checks and limits](backlog/deployment-qualification.md) has 
 
 Start with the isolated restart and refresh check. Keep continuous recovery unavailable
 until the [full pairing journey](backlog/deployment-qualification.md#pairing-and-continuous-recovery) passes.
+The [local live recovery checks](../packages/backups/test/continuous-recovery.test.ts)
+cover selecting a live copy by code, renewing temporary access and switching to
+a checked scheduled copy. Before enabling live recovery, rehearse a full restore
+in Test Cloud with temporary access that cannot write or delete (A2330).
+Its storage adapter still needs to list the newest upload in a generation.
 The older two-restaurant run stops at `scripts/test-local-backups.mjs:523` because it expects `secrets/backup.env` among the unpacked files while Waitron reports sealed recovery data (`apps/server/scripts/cloud-backup-fixture.ts:133–152` at `126e901474`).
 
 Before public deployment, check [gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191)

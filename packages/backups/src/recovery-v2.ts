@@ -27,8 +27,8 @@ export function recoveryNegotiation(proof:RecoveryMachineEnvelope){
  if(proof.version!==2)throw Error('backup.invalid_proof');
  return {version:2 as const,target:snapshotRecoveryTarget(proof.target)};
 }
-export function requestPayloadV2(origin:string,id:string,action:'start'|'status',key:string,code:string,targetDigest:string,issuedAt:number){
- return Buffer.from(JSON.stringify(['waitron-cloud-recovery-request-v2',origin,id,action,key,code,targetDigest,issuedAt]));
+export function requestPayloadV2(origin:string,id:string,action:'start'|'status',key:string,code:string,targetDigest:string,issuedAt:number,live=false){
+ return Buffer.from(JSON.stringify(['waitron-cloud-recovery-request-v2',origin,id,action,key,code,targetDigest,issuedAt,...(live?['live']:[])]));
 }
 export type RecoverySelectionAction = 'points' | 'select';
 export type RecoveryAction = 'info' | 'read' | 'restored' | RecoverySelectionAction;

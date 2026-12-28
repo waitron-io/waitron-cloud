@@ -52,6 +52,7 @@ export class RecoveryController {
   }
   const check=result.ok&&result.value.requestId===requestId?result.value.snapshotCheck:undefined;
   this.snapshotCheck=check?.venueId===venueId?check:{venueId,status:'unavailable'};
+  if(this.snapshotCheck.status==='live')this.choose(venueId);
   this.#changed();
  }
  approve(){return this.#exchange('approve');}
@@ -78,12 +79,13 @@ export class RecoveryController {
   // A confirmed or uncertain approval consumes its confirmations before another authorisation.
   // The box can select a copy after the last inspection of a venue-only approval.
   const returned=result.ok?result.value.operation:null;
-  if(result.ok&&result.value.requestId===this.requestId&&(action!=='approve'||(!!returned&&returned.venueId===venue&&returned.source.kind===source&&(returned.pointId===point||source==='snapshot'&&point===null)))&&(action!=='replace'||(result.value.replacement?.state==='complete'&&replacement&&result.value.replacement.oldInstallationId===replacement.oldInstallationId&&result.value.replacement.publicKey===replacement.publicKey&&result.value.replacement.peerPublicKey===replacement.peerPublicKey&&result.value.replacement.nodeId===replacement.nodeId))){if(action==='approve'||returned?.id!==operation?.id){this.stopped=false;this.acceptLoss=false;}this.view=result.value;if(this.view.acceptedSource!=='snapshot')this.snapshotCheck=undefined;if(this.#proposal()!==proposal)this.#confirmedReplacement=undefined;this.uncertain=false;}
+  if(result.ok&&result.value.requestId===this.requestId&&(action!=='approve'||(!!returned&&returned.venueId===venue&&((returned.source.kind===source&&(returned.pointId===point||source==='snapshot'&&point===null))||(returned.liveApproved&&source==='snapshot'&&point===null&&returned.source.kind==='continuous'))))&&(action!=='replace'||(result.value.replacement?.state==='complete'&&replacement&&result.value.replacement.oldInstallationId===replacement.oldInstallationId&&result.value.replacement.publicKey===replacement.publicKey&&result.value.replacement.peerPublicKey===replacement.peerPublicKey&&result.value.replacement.nodeId===replacement.nodeId))){if(action==='approve'||returned?.id!==operation?.id){this.stopped=false;this.acceptLoss=false;}this.view=result.value;if(this.view.acceptedSource!=='snapshot')this.snapshotCheck=undefined;if(this.#proposal()!==proposal)this.#confirmedReplacement=undefined;this.uncertain=false;}
   else{
    if(!result.ok)this.#refuse(action,result);
    else this.error='unavailable';
    if(action!=='inspect'&&(result.ok||result.status===0||result.status>=500||result.code==='unexpected_response')){if(action==='approve'){this.stopped=false;this.acceptLoss=false;}this.#confirmedReplacement=undefined;this.uncertain=true;this.error='recoveryUncertain';this.#changed();await this.#exchange('inspect',action);}
   }
+  if(action==='inspect'&&asked==='approve'&&this.snapshotCheck?.status==='live'&&result.ok&&!this.uncertain&&this.view?.state==='awaiting_owner')this.error='recoveryNotAuthorised';
   this.#changed();
  }
  #refuse(action:RecoveryExchange|'snapshot',result:Extract<ApiResult<unknown>,{ok:false}>){

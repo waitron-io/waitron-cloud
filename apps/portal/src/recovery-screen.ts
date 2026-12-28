@@ -18,9 +18,11 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const continuous=accepted==='snapshot'||available?.environment!=='test'?undefined:b.page?.continuousRecovery,usingContinuous=r.source==='continuous';
  const snapshotAvailable=accepted!=='continuous'&&b.hasCheckedSnapshot;
  const check=r.snapshotCheck?.venueId===b.venueId?r.snapshotCheck?.status:undefined;
- const noCheckedSnapshots=!!b.page&&b.page.venueId===b.venueId&&accepted!=='continuous'&&!snapshotAvailable&&check!=='checked';
+ const fallback=check==='checked'&&r.snapshotCheck?.status==='checked'&&r.snapshotCheck.liveUnavailable;
+ const live=check==='live',selectedLive=op?.liveApproved&&op.source.kind==='continuous';
+ const noCheckedSnapshots=(accepted!=='snapshot'||check==='none')&&!!b.page&&b.page.venueId===b.venueId&&accepted!=='continuous'&&!snapshotAvailable&&check!=='checked';
  const sourceDisabled=selectionDisabled||b.pending;
- const ready=available&&b.page?.venueId===r.venueId&&(usingContinuous?!!continuous:r.source==='snapshot'&&snapshotAvailable);
+ const ready=available&&b.page?.venueId===r.venueId&&(usingContinuous?!!continuous:r.source==='snapshot'&&(live||snapshotAvailable));
  const selectingSnapshot=op?op.source.kind==='snapshot'&&op.pointId===null:!usingContinuous;
  const proofRequested=app.actionProof.loaded||app.actionProof.pending||['pairEnrollment','actionProofUnavailable','recoveryProofRequired'].includes(r.error??'');
  const errorMessage=r.error==='recoveryActive'&&r.recoveryExpiresAt
@@ -30,18 +32,19 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const checkRow=!r.view||r.action==='inspect',checkRefusal=checkRow&&r.error!=='pairCodeError'?errorMessage:'';
  const approvalDisabled=op?disabled:sourceDisabled,approval=html`
       <label class="disclosure"><input type="checkbox" .checked=${r.stopped} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.stopped=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryStopped}</label>
-      <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
-      <wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${()=>{void app.approveRecovery();}}>${c.recoveryApprove}</wt-button>`;
+      <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:selectedLive?c.recoveryAcceptLiveLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
+      <wt-form-actions class="in-place" .error=${r.error==='recoveryNotAuthorised'?errorMessage:''}><wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${()=>{void app.approveRecovery();}}>${c.recoveryApprove}</wt-button></wt-form-actions>`;
  return html`<p>${c.recoveryIntro}</p>
-  ${!checkRow&&r.error&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
+  ${!checkRow&&r.error&&r.error!=='recoveryNotAuthorised'&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
   <wt-input name="recoveryCode" .label=${c.pairCode} .value=${r.code} .error=${r.error==='pairCodeError'?c.pairCodeError:''} .required=${true} .disabled=${disabled||!!r.view} autocomplete="off" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.code=e.detail.value;if(r.error==='pairCodeError')r.error=undefined;app.draw();}}></wt-input>
   <wt-form-actions class="in-place" .error=${checkRefusal}><wt-button id="submit" .disabled=${disabled} @click=${()=>{void app.inspectRecovery();}}>${r.view?(r.error?c.recoveryCheckRequest:c.retry):c.pairInspect}</wt-button></wt-form-actions>
   ${r.view?html`<p>${c.recoveryExpires} <time datetime=${op?.expiresAt??r.view.expiresAt}>${formatDateTime(op?.expiresAt??r.view.expiresAt,app.locale)}</time></p>`:nothing}
   ${expired?html`<p role="status">${c.recoveryExpired}</p>`:nothing}
   ${r.view&&(!op||op.status==='pending')&&!expired&&proofRequested?html`${r.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
-  ${op?html`${!complete?html`<p role="status">${op.status==='closed'?c.recoveryClosed:op.status==='restored'?c.recoveryRestored:op.source.kind==='continuous'?c.recoveryApprovedContinuous:c.recoveryApprovedSnapshot}</p>`:nothing}
-    <dl>${op.source.kind==='continuous'?html`<dt>${c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.backupIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.recoveryRestaurantId}</dt><dd>${op.venueId}</dd></dl>
-    ${op.status==='pending'&&!expired&&selectingSnapshot?html`<p>${c.recoverySnapshotLoss}</p>`:nothing}
+  ${op?html`${!complete?html`<p role="status">${op.status==='closed'?c.recoveryClosed:op.status==='restored'?c.recoveryRestored:op.source.kind==='continuous'&&!selectedLive?c.recoveryApprovedContinuous:c.recoveryApprovedSnapshot}</p>`:nothing}
+    <dl>${op.source.kind==='continuous'?html`<dt>${selectedLive?c.recoveryLiveBackup:c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.backupIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.recoveryRestaurantId}</dt><dd>${op.venueId}</dd></dl>
+    ${op.liveUnavailable?html`<p role="status">${c.recoveryLiveUnavailable}</p>`:nothing}
+    ${op.status==='pending'&&!expired&&selectingSnapshot?html`<p>${op.liveApproved?c.recoveryBackupLoss:c.recoverySnapshotLoss}</p>`:nothing}
     ${op.status==='pending'&&!expired?html`<p>${c.recoveryReauthoriseHelp}</p>${approval}`:nothing}
     ${op.status!=='closed'&&!expired?html`<p>${c.recoveryCancelHelp}</p><wt-button .disabled=${disabled} @click=${()=>{app.error=undefined;void r.close();}}>${c.recoveryCancel}</wt-button>`:nothing}`:nothing}
   ${op&&!replacement&&op.status==='restored'&&!expired?html`<p role="status">${c.recoveryReplacementWaiting}</p>`:nothing}
@@ -67,14 +70,15 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
       ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
       ${b.waiting?html`<p role="status">${c.recoverySourceRetry}</p>`:nothing}
       ${b.error?html`<wt-button .disabled=${sourceDisabled} @click=${()=>{void b.load();}}>${c.retry}</wt-button>`:nothing}
-      ${accepted==='snapshot'?html`<p>${c.recoveryAcceptsSnapshot}</p><p role="status">${check==='checked'?c.recoverySnapshotChecked:check==='none'&&!noCheckedSnapshots?c.recoverySnapshotNone:check==='unavailable'?c.recoverySnapshotCheckUnavailable:nothing}</p>`:nothing}
+      ${accepted==='snapshot'?html`<p>${live?c.recoveryAcceptsBackup:c.recoveryAcceptsSnapshot}</p><p role="status">${check==='checked'?c.recoverySnapshotChecked:check==='none'&&!noCheckedSnapshots?c.recoverySnapshotNone:check==='unavailable'?c.recoverySnapshotCheckUnavailable:nothing}</p>`:nothing}
+      ${fallback?html`<p role="status">${c.recoveryLiveUnavailable}</p>`:nothing}
       ${accepted==='continuous'?html`<p>${continuous?c.recoveryAcceptsContinuous:c.recoveryContinuousUnavailable}</p>`:nothing}
       ${noCheckedSnapshots?html`<p>${b.page?.points.length?c.recoveryNoCheckedSnapshots:c.noBackups}</p>`:nothing}
       ${ready?html`
         ${continuous?html`<label class="disclosure"><input type="radio" name="recovery-source" .checked=${usingContinuous} ?disabled=${sourceDisabled} @change=${()=>b.selectContinuous()}> ${c.recoveryContinuous}</label>
           <dl><dt>${c.recoveryRecoverable}</dt><dd><time datetime=${continuous.recoverableAt}>${formatDateTime(continuous.recoverableAt,app.locale)}</time></dd><dt>${c.recoveryChecked}</dt><dd><time datetime=${continuous.checkedAt}>${formatDateTime(continuous.checkedAt,app.locale)}</time></dd></dl>`:nothing}
-        ${snapshotAvailable?html`<label class="disclosure"><input type="radio" name="recovery-source" .checked=${!usingContinuous} ?disabled=${sourceDisabled} @change=${()=>b.selectSnapshot()}> ${c.recoverySnapshotFallback}</label>`:nothing}
-        <p><strong>${usingContinuous&&continuous?`${c.recoveryLoss} ${formatDateTime(continuous.recoverableAt,app.locale)}`:c.recoverySnapshotLoss}</strong></p>
+        ${snapshotAvailable&&!live?html`<label class="disclosure"><input type="radio" name="recovery-source" .checked=${!usingContinuous} ?disabled=${sourceDisabled} @change=${()=>b.selectSnapshot()}> ${c.recoverySnapshotFallback}</label>`:nothing}
+        <p><strong>${usingContinuous&&continuous?`${c.recoveryLoss} ${formatDateTime(continuous.recoverableAt,app.locale)}`:live||fallback?c.recoveryBeforeApproval:c.recoverySnapshotLoss}</strong></p>
         ${approval}`:nothing}
       </section>`:nothing}`:nothing}
   ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account" @click=${(e:MouseEvent)=>app.follow(e,'/account')}>${c.account}</a></wt-form-actions>`}`;

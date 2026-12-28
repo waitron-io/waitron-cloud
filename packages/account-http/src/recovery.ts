@@ -1,4 +1,4 @@
-import {validStreamCredentials} from '@waitron-cloud/backups/managed-streams';
+import {recoveryTransaction,validStreamCredentials} from '@waitron-cloud/backups/managed-streams';
 import type {RecoveryCodeKeys} from '@waitron-cloud/backups/recovery-codes';
 import {ReplacementStore} from '@waitron-cloud/backups/replacement';
 import type {Context} from 'hono';
@@ -27,7 +27,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
  if(!(owner?['inspect','approve','close','replace']:['start','status','info','read','restored','points','select']).includes(action))throw new AccountHttpError(404,'not_found');
  if(owner?c.req.header('origin')!==origin:c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
  const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly,options.customerGuestMenu);
- const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.customerSnapshotsOnly),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.customerSnapshotsOnly);
+ const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.customerSnapshotsOnly,captures.managedStreams),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.customerSnapshotsOnly,captures.managedStreams);
  try{
   if(owner){
    const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrf=c.req.header('x-csrf-token')??'';
@@ -94,8 +94,8 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   };
   const read=async()=>{
    if(captures.planMode!=='test-venue-levels')return sameCopy(await recovery.target(body.id!,'read',proof));
-   return transaction(pool,async client=>{
-    const access=await new BackupRecovery(pool,captures.vault,origin,client,captures.planMode,captures.customerSnapshotsOnly).target(body.id!,'read',proof);
+   return recoveryTransaction(pool,async (client,seen)=>{
+    const access=await new BackupRecovery(pool,captures.vault,origin,client,captures.planMode,captures.customerSnapshotsOnly,captures.managedStreams,seen).target(body.id!,'read',proof);
     // Target admission holds venue authority through this snapshot; provider work happens after commit.
     const current=await readVenuePermissions(client,'stream' in access?access.stream.venueId:access.point.venueId,'test-venue-levels');
     if(permission&&(current.revision!==permission.revision||current.organisationId!==permission.organisationId||current.legalBusinessId!==permission.legalBusinessId||current.venueId!==permission.venueId))throw new Error('backup.conflict');
@@ -112,8 +112,13 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    const credentials=await reader({reference:first.stream.readerReference,venueId:first.stream.venueId,location:first.stream.location,prefix:first.stream.prefix});
    const current=await read();
    if(!('stream' in current)||!validStreamCredentials(credentials))throw new AccountHttpError(503,'temporarily_unavailable');
+   if(first.version===2){
+    const expires=Date.parse(credentials.expiresAt??'');
+    if(!credentials.sessionToken||!(expires<=Date.parse(current.operationExpiresAt))||
+       recoveryDestination(first)!==recoveryDestination(current))throw new AccountHttpError(503,'temporarily_unavailable');
+   }
    const recoveryKit='WAITRON-RECOVERY-KIT-2:'+Buffer.from(JSON.stringify({version:2,streamId:current.stream.streamId,bucket:{...current.stream.location,prefix:current.stream.prefix,...credentials},pointerSignerPublicKey:current.stream.pointerSignerPublicKey})).toString('base64url');
-   return machineJson({source:current.source,recoveryKit,operationExpiresAt:current.operationExpiresAt});
+   return machineJson({...(current.version===2?{version:2}:{}),source:current.source,recoveryKit,operationExpiresAt:current.operationExpiresAt});
   }
   const grant=await captures.grant(first.location,{kind:'restore',bucket:first.location.bucket,scope:first.point.objectKey});
   // Cancellation or another choice of copy can commit while the provider issues credentials. Recheck before disclosing keys.
@@ -127,6 +132,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   if(owner&&action==='approve'&&error instanceof RecoveryActiveError)return c.json({error:'recovery_active',recoveryExpiresAt:error.recoveryExpiresAt},409);
   if(!owner&&(action==='read'||action==='restored'||action==='select')&&error instanceof IdentityError&&(error.code==='session_unavailable'||error.code==='session_expired'))throw new AccountHttpError(403,'proof_required');
   const code=error instanceof Error?error.message:'';
+  if(code==='backup.temporarily_unavailable')throw new AccountHttpError(503,'temporarily_unavailable');
   const statuses:Record<string,400|401|403|409|410>={'backup.invalid_proof':401,'backup.revoked':403,'backup.permission_denied':403,'backup.local_integration_only':403,'backup.unavailable':410,'backup.conflict':409,'backup.approval_required':409,'backup.selection_required':409,'backup.target_not_fresh':409,'backup.recovery_active':409,'backup.confirmation_required':400,'backup.invalid_input':400,'backup.unverified':400};
   if(statuses[code])throw new AccountHttpError(statuses[code],code.slice(7));throw error;
  }

@@ -253,6 +253,7 @@ test('box sees eligible newest-first copies and can replace a named approval bef
  const info=await f.recovery.target(t.id,'info',t.envelope('info'));
  assert.equal(info.source.kind==='snapshot'&&info.source.pointId,f.point.id);
  const selected=await f.recovery.select(t.id,t.envelope('select',newer.id));
+ assert('point' in selected);
  assert.equal(selected.point.id,newer.id);
  assert.equal(selected.verification?.archiveSha256,newer.digest);
  assert.equal(selected.operationExpiresAt,approval.operation?.expiresAt);
@@ -294,13 +295,16 @@ test('a selection waiting behind a download follows it and refuses the earlier c
   await blocker.query('COMMIT');
   const downloaded=await read;
   assert.equal('point' in downloaded&&downloaded.point.id,f.point.id);
-  assert.equal((await select).point.id,other.id);
+  const chosen=await select;
+  assert('point' in chosen);
+  assert.equal(chosen.point.id,other.id);
  }finally{
   await blocker.query('ROLLBACK');
   blocker.release();
   await Promise.allSettled([read,select]);
  }
  const retry=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert('point' in retry);
  assert.equal(retry.point.id,other.id);
  for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
 });
@@ -312,8 +316,11 @@ test('another checked copy can be chosen after a download until the restore is r
  await f.requests.machine('start',t.envelope('start'));
  const expiresAt=(await approve(f.input)).operation?.expiresAt;
  await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
- assert.equal((await f.recovery.select(t.id,t.envelope('select',f.point.id))).point.id,f.point.id);
+ const first=await f.recovery.select(t.id,t.envelope('select',f.point.id));
+ assert('point' in first);
+ assert.equal(first.point.id,f.point.id);
  const selected=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert('point' in selected);
  assert.equal(selected.point.id,other.id);
  assert.equal(selected.operationExpiresAt,expiresAt);
  for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
@@ -392,10 +399,29 @@ test('an explicit selection can refresh a superseded check until the first admit
  const original=await f.recovery.select(t.id,t.envelope('select',f.point.id));
  await verifyPointFixture(db.pool,f.catalogue,f.point.id);
  const updated=await f.recovery.select(t.id,t.envelope('select',f.point.id));
+ assert('point' in updated);
+ assert('point' in original);
  assert.equal(updated.point.id,original.point.id);
  assert.equal(updated.operationExpiresAt,original.operationExpiresAt);
  assert.notEqual(updated.verification?.requestDigest,original.verification?.requestDigest);
  assert.deepEqual((await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest))).verification,updated.verification);
  await verifyPointFixture(db.pool,f.catalogue,f.point.id);
  assert.deepEqual(await f.recovery.select(t.id,t.envelope('select',f.point.id)),updated);
+});
+
+test('live recovery opt-in is signed and cannot change on retry or status',async()=>{
+ const {requests}=await recoveryFixture(db),box=machineTarget();
+ function live(action:'start'|'status',option='live'){
+  const proof=box.envelope(action);
+  const fields=JSON.parse(Buffer.from(proof.payload,'base64url').toString());
+  const bytes=Buffer.from(JSON.stringify([...fields,option]));
+  return {...proof,payload:bytes.toString('base64url'),signature:box.sign(bytes)};
+ }
+ const start=live('start');
+ await assert.rejects(requests.machine('start',{...start,signature:box.envelope('start').signature}),/invalid_proof/);
+ await assert.rejects(requests.machine('start',live('start','other')),/invalid_proof/);
+ const pending=await requests.machine('start',start);
+ assert.equal(pending.state,'awaiting_owner');
+ assert.deepEqual(await requests.machine('status',live('status')),pending);
+ for(const action of ['start','status'] as const)await assert.rejects(requests.machine(action,box.envelope(action)),/conflict/);
 });

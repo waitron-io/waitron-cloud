@@ -44,7 +44,9 @@ test('a newer box is offered the copy with the checker’s description and signs
  assert.deepEqual((await f.recovery.points(t.id,t.envelope('points'))).points.map(p=>p.id),[f.point.id]);
  const attempt=(await db.pool.query('SELECT a.* FROM backup_recoveries r JOIN backup_verification_attempts a ON a.id=r.verification_attempt_id WHERE r.id=$1',[t.id])).rows[0];
  const verification={protocol:'backup-data-restore/v1',target:fixtureTarget,policyDigest:fixtureTarget.policyDigest,requestDigest:attempt.request_digest,archiveSha256:f.point.digest,archiveBytes:f.point.size,pointId:f.point.id};
- assert.deepEqual((await f.recovery.select(t.id,t.envelope('select',f.point.id))).verification,verification);
+ const selected=await f.recovery.select(t.id,t.envelope('select',f.point.id));
+ assert('point' in selected);
+ assert.deepEqual(selected.verification,verification);
  const signedAs=(target:BackupVerificationTarget)=>Object.assign(Object.create(t),{target}) as typeof t;
  for(const action of ['info','read','restored'] as const){
   const digest=action==='info'?'':f.point.digest;

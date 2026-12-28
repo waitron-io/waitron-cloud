@@ -7,10 +7,10 @@ export interface ReplacementView {
 }
 export type RecoverySource={kind:'snapshot';pointId:string}|{kind:'continuous';recoverableAt:string;sourceNodeId:string};
 type RecoveryOperationSource=RecoverySource|{kind:'snapshot';pointId:null};
-export interface SnapshotCheck {venueId:string;status:'checked'|'none'|'unavailable'}
+export interface SnapshotCheck {liveUnavailable?:true;venueId:string;status:'live'|'checked'|'none'|'unavailable'}
 export interface RecoveryView {
  requestId:string;state:'awaiting_owner'|'approved';expiresAt:string;operationId:string|null;
- operation:null|{id:string;venueId:string;pointId:string|null;source:RecoveryOperationSource;mode:'failure';status:'pending'|'restored'|'closed';expiresAt:string};
+ operation:null|{liveUnavailable?:true;liveApproved?:true;id:string;venueId:string;pointId:string|null;source:RecoveryOperationSource;mode:'failure';status:'pending'|'restored'|'closed';expiresAt:string};
  replacement?:ReplacementView|null;
  acceptedSource?:RecoverySource['kind'];
  snapshotCheck?:SnapshotCheck;
@@ -55,7 +55,7 @@ export function validRecoveryView(value:unknown):value is RecoveryView {
  if(v.snapshotCheck!==undefined){
   if(v.acceptedSource!=='snapshot'||!v.snapshotCheck||typeof v.snapshotCheck!=='object')return false;
   const check=v.snapshotCheck as Record<string,unknown>;
-  if(!exact(check,['venueId','status'])||!uuid(check.venueId)||(check.status!=='checked'&&check.status!=='none'&&check.status!=='unavailable'))return false;
+  if(!exact(check,['venueId','status',...(check.liveUnavailable===true&&check.status==='checked'?['liveUnavailable']:[])])||!uuid(check.venueId)||(check.status!=='live'&&check.status!=='checked'&&check.status!=='none'&&check.status!=='unavailable'))return false;
  }
  if(!uuid(v.requestId)||!validRecoveryDate(v.expiresAt))return false;
  if(v.state==='awaiting_owner')return v.operationId===null&&v.operation===null&&(v.replacement===undefined||v.replacement===null);
@@ -63,6 +63,6 @@ export function validRecoveryView(value:unknown):value is RecoveryView {
  const op=v.operation as Record<string,unknown>;
  const source=op.source as Record<string,unknown>|null|undefined;
  const awaitingCopy=source?.kind==='snapshot'&&exact(source,['kind','pointId'])&&source.pointId===null&&op.status!=='restored';
- if(!exact(op,['id','venueId','pointId','source','mode','status','expiresAt'])||op.id!==v.requestId||!uuid(op.venueId)||(!validSource(source)&&!awaitingCopy)||op.pointId!==(source?.kind==='snapshot'?source.pointId:null)||op.mode!=='failure'||!['pending','restored','closed'].includes(String(op.status))||!validRecoveryDate(op.expiresAt))return false;
+ if(!exact(op,[...(op.liveUnavailable===true&&awaitingCopy&&!op.liveApproved?['liveUnavailable']:[]),...(op.liveApproved===true?['liveApproved']:[]),'id','venueId','pointId','source','mode','status','expiresAt'])||op.id!==v.requestId||!uuid(op.venueId)||(!validSource(source)&&!awaitingCopy)||op.pointId!==(source?.kind==='snapshot'?source.pointId:null)||op.mode!=='failure'||!['pending','restored','closed'].includes(String(op.status))||!validRecoveryDate(op.expiresAt))return false;
  return v.replacement===undefined||v.replacement===null||validReplacement(v.replacement,v.requestId as string,op as NonNullable<RecoveryView['operation']>);
 }

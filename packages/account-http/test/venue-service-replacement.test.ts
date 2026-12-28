@@ -7,6 +7,7 @@ import {database} from './fixtures.ts';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
 import {recoveryFixture,machineTarget,origin} from '../../backups/test/fixtures/recovery-v2.ts';
 import {BackupRecovery,streamRecoveryDigest} from '../../backups/src/recovery.ts';
+import {requestPayloadV2} from '../../backups/src/recovery-v2.ts';
 import {RecoveryRequests} from '../../backups/src/recovery-request.ts';
 import {replacementPayload} from '../../backups/src/replacement.ts';
 import {ManagedStreams,type ManagedStreamAuthority} from '../../backups/src/managed-streams.ts';
@@ -17,7 +18,7 @@ let template:Awaited<ReturnType<typeof createVenueServiceTemplate>>;
 before(async()=>{template=await createVenueServiceTemplate();});
 after(async()=>{await template?.close();});
 
-async function fixture(source:'snapshot'|'continuous',initial:BillingLevel='connected'){
+async function fixture(source:'snapshot'|'continuous'|'live',initial:BillingLevel='connected'){
  const db=await database(template.name);
  try{
   const f=await recoveryFixture(db),venueId=f.installed.venueId,billing=new BillingStore(db.pool),scope={organisationId:f.owner.organisationId,legalBusinessId:f.owner.legalBusinessId};
@@ -27,30 +28,53 @@ async function fixture(source:'snapshot'|'continuous',initial:BillingLevel='conn
    await billing.transition(scope,event(),{type:'set_venue',venueId,expectedRevision:old.revision,value:{level:value,connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
   }
   await level(initial);let nodeId=f.point.sourceNodeId;
-  if(source==='continuous'){
+  let authority:ManagedStreamAuthority|undefined,renewWriter:(()=>Promise<unknown>)|undefined;
+  if(source!=='snapshot'){
    nodeId=randomUUID();const pointerKey=generateKeyPairSync('ed25519');
-   const pointer={streamId:venueId,term:2,nodeId,generation:`gen-2-${nodeId}-20261030T090000Z`,writtenAt:'2026-10-30T09:00:00.000Z'};
-   const bytes=Buffer.from(`{"pointer":{"generation":"${pointer.generation}","nodeId":"${nodeId}","streamId":"${venueId}","term":2,"writtenAt":"${pointer.writtenAt}"},"purpose":"waitron.stream.pointer.v1"}`);
-   const authority:ManagedStreamAuthority={
+   const pointerSignerPublicKey=pointerKey.publicKey.export({type:'spki',format:'der'}).toString('base64');
+   const recoveryFields=source==='live'?{recovery:{keyNumber:1,masterKeyId:'0123456789abcdef',signerPublicKey:pointerSignerPublicKey}}:{};
+   const pointer={generation:`gen-2-${nodeId}-20261030T090000Z`,nodeId,...recoveryFields,streamId:venueId,term:2,writtenAt:'2026-10-30T09:00:00.000Z'};
+   const bytes=Buffer.from(JSON.stringify({pointer,purpose:'waitron.stream.pointer.v1'}));
+   authority={
+    async reader(){return {accessKeyId:'temporary',secretAccessKey:'test',sessionToken:'session',expiresAt:new Date(Date.now()+890000).toISOString()};},
+    async newestUpload(){return new Date(pointer.writtenAt);},
     async provision(){return {writerReference:'http-replacement-writer',readerReference:'http-replacement-reader',writerCredentials:{accessKeyId:'synthetic-writer',secretAccessKey:'synthetic-secret'}};},
     async read(){return Buffer.from(JSON.stringify({body:pointer,signature:sign(null,bytes,pointerKey.privateKey).toString('base64')}));},
    };
    const streams=new ManagedStreams(db.pool,f.vault,authority,'test-venue-levels');
    const revision=Number((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.installed.installationId])).rows[0].configuration_revision);
    const configured=await streams.configure(f.installed.installationId,revision,{sourceNodeId:nodeId,pointerSignerPublicKey:pointerKey.publicKey.export({type:'spki',format:'der'}).toString('base64')});
+   renewWriter=()=>streams.configure(f.installed.installationId,configured.configurationRevision,{sourceNodeId:nodeId,pointerSignerPublicKey});
    await streams.observe(f.installed.installationId,configured.configurationRevision);
   }
-  const target=machineTarget(),version=source==='snapshot'?2:1,requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'test-venue-levels'),recovery=new BackupRecovery(db.pool,f.vault,origin,undefined,'test-venue-levels');
-  await requests.machine('start',target.envelope('start','',Date.now(),origin,version));
-  await requests.approve(target.id,target.code,f.session.token,f.session.csrfToken,source==='snapshot'?f.input:{source:'continuous',venueId,oldServerUnavailable:true,acceptDataLoss:true});
-  await recovery.target(target.id,'restored',target.envelope('restored',source==='snapshot'?f.point.digest:streamRecoveryDigest(`gen-2-${nodeId}-20261030T090000Z`),Date.now(),origin,version));
+  const target=machineTarget(),version=source==='continuous'?1:2;
+  const requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'test-venue-levels',false,authority);
+  const recovery=new BackupRecovery(db.pool,f.vault,origin,undefined,'test-venue-levels',false,authority);
+  let digest:string;
+  if(source==='live'){
+   const payload=requestPayloadV2(origin,target.id,'start',target.publicKey,target.code,target.target.digest,Date.now(),true);
+   await requests.machine('start',{...target.envelope('start'),payload:payload.toString('base64url'),signature:target.sign(payload)});
+   await requests.approve(target.id,target.code,f.session.token,f.session.csrfToken,{source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+   const {live}=await recovery.points(target.id,target.envelope('points'));
+   assert(live);
+   digest=live.sourceDigest;
+   await recovery.select(target.id,target.envelope('select',digest));
+  }else{
+   await requests.machine('start',target.envelope('start','',Date.now(),origin,version));
+   await requests.approve(target.id,target.code,f.session.token,f.session.csrfToken,source==='snapshot'?f.input:{source:'continuous',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+   digest=source==='snapshot'?f.point.digest:streamRecoveryDigest(`gen-2-${nodeId}-20261030T090000Z`);
+  }
+  await recovery.target(target.id,'restored',target.envelope('restored',digest,Date.now(),origin,version));
+  const readLive=()=>recovery.target(target.id,'read',target.envelope('read',digest));
   const key=generateKeyPairSync('ed25519');
   const proposed={id:target.id,nodeId,publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),peerPublicKey:randomBytes(32).toString('base64')};
   function proof(action:'prepare'|'status'|'reissue',issuedAt=Date.now()){
    const bytes=replacementPayload(origin,action,proposed,issuedAt);
    return {id:target.id,payload:bytes.toString('base64url'),signature:target.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};
   }
-  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},planMode:'test-venue-levels',leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>f.store,async grant(){throw new Error('replacement must not issue data credentials');}}});
+  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},planMode:'test-venue-levels',leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{...(source==='live'?{managedStreams:authority}:{}),vault:f.vault,objects:()=>f.store,async grant(){throw new Error('replacement must not issue data credentials');}}});
+  const download=()=>app.request(origin+'/api/recovery/read',{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify(target.envelope('read',digest))},{incoming:{socket:{remoteAddress:'192.0.2.1'}}});
   const confirmation={oldInstallationId:f.installed.installationId,oldServerUnavailable:'true',confirmReplacement:'true'};
   async function machine(action:'prepare'|'status'|'reissue',envelope=proof(action)){
    return app.request(origin+'/api/replacement/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},{incoming:{socket:{remoteAddress:'192.0.2.1'}}});
@@ -59,7 +83,7 @@ async function fixture(source:'snapshot'|'continuous',initial:BillingLevel='conn
    return app.request(origin+'/api/account/recovery/'+action,{method:'POST',headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken,...headers},body:JSON.stringify({requestId:target.id,code:target.code,...(action==='replace'?confirmation:{}),...extra})},{incoming:{socket:{remoteAddress:'192.0.2.1'}}});
   }
   async function state(){const value:Record<string,unknown>={};for(const table of ['installations','backup_locations','backup_key_versions','backup_points','backup_recoveries','backup_managed_streams','installation_replacements','security_audit_events'])value[table]=(await db.pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;return value;}
-  return {...f,db,app,venueId,target,proposed,proof,level,machine,account,state,close:()=>db.close()};
+  return {...f,db,app,venueId,download,readLive,renewWriter,target,proposed,proof,level,machine,account,state,close:()=>db.close()};
  }catch(error){await db.close();throw error;}
 }
 async function json(response:Response,status:number){assert.equal(response.status,status,await response.clone().text());return response.json();}
@@ -178,5 +202,21 @@ for(const outcome of ['passed','failed'] as const)test(`Close reports closed aft
    const next=machineTarget();await f.requests.machine('start',next.envelope('start'));
    assert.equal((await f.requests.approve(next.id,next.code,f.session.token,f.session.csrfToken,f.input)).operationId,next.id);
   }else await refused(await f.account('inspect'),410,'unavailable');
+ }finally{await f.close();}
+});
+
+test('replacing a box after live restore ends both old writer renewal and further recovery grants',async()=>{
+ const f=await fixture('live');
+ try{
+  assert(f.renewWriter);
+  await f.renewWriter();
+  assert('stream' in await f.readLive());
+  assert.equal((await json(await f.download(),200)).source.kind,'continuous');
+  await json(await f.machine('prepare'),200);
+  const result=await json(await f.account('replace'),200);
+  assert.equal(result.replacement.source.kind,'continuous');
+  assert.equal(result.replacement.source.sourceNodeId,f.proposed.nodeId);
+  await assert.rejects(f.renewWriter(),/backup.revoked/);
+  await assert.rejects(f.readLive(),/backup.unavailable/);
  }finally{await f.close();}
 });
