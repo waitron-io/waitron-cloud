@@ -219,7 +219,9 @@ check that the new box keeps the printed address alongside the current custom do
 The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
 cover moving both addresses together and returning to the printed address.
 The [menu checks](../packages/remote-access/src/probe-targets.ts) still cover only the preferred
-address. Check each name independently in PR 2 before rollout. The reminder drawing still awaits approval.
+address. Check each name independently in PR 2 before rollout. Local
+[account tests](../packages/account-http/test/remote-access.test.ts) cover checking and claiming a name.
+Connect the choice to the gateway and the portal, then add the reminder approved on 28 December.
 
 Local [gateway checks](../packages/remote-access/test/public-gate.test.ts) cover language-first menu,
 ordering and dish links (D801). Upgrade the gateway before Waitron publishes them. D802 checks the offline
