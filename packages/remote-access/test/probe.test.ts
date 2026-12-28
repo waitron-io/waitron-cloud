@@ -69,7 +69,7 @@ test('guest readiness stays healthy through the gate when the main address leads
   res.writeHead(req.url==='/'?302:200,req.url==='/'?{location}:{'content-type':'text/html'}).end();
  });
  t.after(()=>venue.close());
- const gate=createPublicGate({key:randomBytes(32),ca:staff.cert,routes:()=>[{...box,address:'127.0.0.1',port:venue.port}],
+ const gate=createPublicGate({key:randomBytes(32),ca:staff.cert,routes:()=>[{...box,publicHostnames:[box.publicHostname],address:'127.0.0.1',port:venue.port}],
   menu:{port:venue.port,match:path=>path==='/'?'page':undefined,authorize:async()=>true}});
  const edge=await listenHttps(material,(req,res)=>{
   req.headers['x-waitron-client-ip']='192.0.2.2';req.headers['x-waitron-sni']=box.publicHostname;
@@ -140,7 +140,7 @@ test('staff TLS distinguishes hostname, trust, refused and timed-out connections
 test('public probe completes the real challenge before reporting verified HTTPS healthy',async()=>{
  const publicMaterial=await certificate('probe.example.test'),staff=await certificate('staff.probe.example.test');
  const upstream=await listenHttps(staff,(_req,res)=>{res.setHeader('content-type','application/json');res.end('{"available":true}');});
- const gate=createPublicGate({key:randomBytes(32),difficulty:8,ca:staff.cert,routes:()=>[{publicHostname:'probe.example.test',staffHostname:'staff.probe.example.test',address:'127.0.0.1',port:upstream.port}]});
+ const gate=createPublicGate({key:randomBytes(32),difficulty:8,ca:staff.cert,routes:()=>[{publicHostnames:['probe.example.test'],staffHostname:'staff.probe.example.test',address:'127.0.0.1',port:upstream.port}]});
  const ingress=await listenHttps(publicMaterial,(req,res)=>{req.headers['x-waitron-client-ip']='192.0.2.20';req.headers['x-waitron-sni']='probe.example.test';gate.handle(req,res);});
  try{
   const result=await probeTarget(target(),{ca:publicMaterial.cert,connect:connect(ingress.port)});assert.equal(result.public.status,'healthy');

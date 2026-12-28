@@ -133,7 +133,7 @@ net.createServer = (options, handle) => originalServer(options, socket => {
     secret('wireguard.key', gatewayKey.privateKey); secret('bot.key', randomBytes(32));
     const now = Date.now(); secret('manifest.json', JSON.stringify(signManifest({ version: 1, audience: 'waitron-cloud-gateway',
       cellId: cell, sequence: 1, issuedAt: now, expiresAt: now + 600000, routes: [{ installationId: randomUUID(),
-        venueId: randomUUID(), staffHostname: staffHost, publicHostname: publicHost, address: '10.77.17.2', port: 443,
+        venueId: randomUUID(), staffHostname: staffHost, publicHostnames: [publicHost], address: '10.77.17.2', port: 443,
         peerPublicKey: peerKey.publicKey }] }, issuer.privateKey)));
     const image = docker('image', 'inspect', 'waitron-cloud-local-remote:dev', '--format', '{{.Id}}');
     assert.match(image, /^sha256:[a-f0-9]{64}$/);

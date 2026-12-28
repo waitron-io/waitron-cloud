@@ -54,7 +54,7 @@ for(const publish of [false,true])for(const mode of ['existing','test-free-paid'
    key=peer();port=9443+i;
    await store.stageMove({operationId:randomUUID(),installationId:resident.installationId,targetCellId:target.id,targetPeerPublicKey:key,port,expectedRevision:1});
   }
-  expected.push({installationId:resident.installationId,venueId:resident.venueId,staffHostname:`staff-v-${resident.venueId}.reads-${target.id}.example.test`,publicHostname:`v-${resident.venueId}.reads-${target.id}.example.test`,address,port,peerPublicKey:key});
+  expected.push({installationId:resident.installationId,venueId:resident.venueId,staffHostname:`staff-v-${resident.venueId}.reads-${target.id}.example.test`,publicHostnames:[`v-${resident.venueId}.reads-${target.id}.example.test`],address,port,peerPublicKey:key});
  }
  await venue(account,source);
  const measured=await measuredExport(target.id,mode,publish);

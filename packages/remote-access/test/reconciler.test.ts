@@ -376,13 +376,11 @@ test('route worker signs the printed name alongside a custom domain and withdraw
   return verifyManifest(JSON.parse(published.pop()!),signing.publicKey,current.cell.id).routes[0]!;
  }
  const custom=await publish('menu.cafe.example');
- assert.equal(custom.publicHostname,'menu.cafe.example');
- assert.equal(custom.printedHostname,current.placement.publicHostname);
+ assert.deepEqual(custom.publicHostnames,['menu.cafe.example',current.placement.publicHostname]);
  const replacement='printed.cafe.example';
  await db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[replacement,current.venueId]);
- assert.equal((await publish()).printedHostname,replacement);
+ assert.equal((await publish()).publicHostnames[1],replacement);
  await db.pool.query("UPDATE remote_hostnames SET assigned_hostname=$1 WHERE venue_id=$2 AND kind='public'",[current.placement.publicHostname,current.venueId]);
  const restored=await publish(current.placement.publicHostname);
- assert.equal(restored.publicHostname,current.placement.publicHostname);
- assert.equal(restored.printedHostname,undefined);
+ assert.deepEqual(restored.publicHostnames,[current.placement.publicHostname]);
 });

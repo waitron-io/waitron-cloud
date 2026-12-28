@@ -74,7 +74,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
   }
  }finally{await f.close();}
 });
-async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
+async function fixture(beginForward?:(route:Readonly<{publicHostnames:string[];staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
  liveMenu?:{warn?:PublicGateOptions<SignedRoute>["warn"];collectionLimit?:number;retryName?:(host:string)=>boolean;authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
  let routed=true,installationId=liveMenu?.installationId??'first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
@@ -85,7 +85,7 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
  const gatewayOptions=liveMenu?.gatewayEnv&&gatewayPublicGateOptions(liveMenu.gatewayEnv,false);
- const gate=createPublicGate({warn:liveMenu?.warn,collectionLimit:liveMenu?.collectionLimit,retryName:liveMenu?.retryName,production:!!liveMenu?.retryName,key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
+ const gate=createPublicGate({warn:liveMenu?.warn,collectionLimit:liveMenu?.collectionLimit,retryName:liveMenu?.retryName,production:!!liveMenu?.retryName,key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostnames:[host],staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
@@ -102,7 +102,7 @@ async function accessCookie(f:Awaited<ReturnType<typeof fixture>>){
 
 for(const status of [201,302,403,404,503])test(`completed_http_is_not_transport: ${status}`,async()=>{
  const calls:unknown[][]=[];let begins=0;
- const f=await fixture((route,startedAt)=>{begins++;assert.equal(route.publicHostname,host);assert.ok(Number.isSafeInteger(startedAt));return (...args)=>{calls.push(args);};});
+ const f=await fixture((route,startedAt)=>{begins++;assert.equal(route.publicHostnames[0]!,host);assert.ok(Number.isSafeInteger(startedAt));return (...args)=>{calls.push(args);};});
  try{
   const cookie=await accessCookie(f);f.unavailable(false,status);
   const response=await f.send('/public/availability',{cookie,accept:'application/json'});
@@ -577,9 +577,9 @@ test('one venue with eight cached menu requests in flight leaves room for anothe
  let hold=false;
  const f=await fixture(undefined,{
   additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',
-   publicHostname:otherHost,staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
+   publicHostnames:[otherHost],staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
   authorize:async route=>{
-   if(hold&&route.publicHostname===host&&waiting.length<8)await new Promise<void>(resolve=>{
+   if(hold&&route.publicHostnames[0]===host&&waiting.length<8)await new Promise<void>(resolve=>{
     waiting.push(resolve);
     if(waiting.length===8)signalFull();
    });
@@ -1160,7 +1160,7 @@ test('production gateway requires its private reader even for a cached menu',asy
 test('the production gateway sends its cell and the signed route hostname to the menu reader',async t=>{
  const cellId='10000000-0000-4000-8000-000000000001';
  const menu=gatewayGuestMenu({...productionMenuEnabled,GATEWAY_CELL_ID:cellId},false)!;
- const route={venueId:'20000000-0000-4000-8000-000000000002',installationId:'30000000-0000-4000-8000-000000000003',publicHostname:'menu.example.test'};
+ const route={venueId:'20000000-0000-4000-8000-000000000002',installationId:'30000000-0000-4000-8000-000000000003',publicHostnames:['menu.example.test']};
  t.mock.method(globalThis,'fetch',async(url:string)=>new Response(null,{status:new URL(url).pathname===
   `/guest-menu/${route.venueId}/${route.installationId}/${cellId}/menu.example.test`?204:404}));
  assert.equal(await menu.authorize(route,new AbortController().signal),true);
@@ -1504,7 +1504,7 @@ test(`busy ${name} at every venue leave the other kind its places`,async t=>{
  const waiting:(()=>void)[]=[];
  let hold=false;
  const f=await fixture(undefined,{
-  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:otherHost,staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
+  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[otherHost],staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
   authorize:async()=>{if(hold&&waiting.length<16)await new Promise<void>(resolve=>{waiting.push(resolve);});return true;},
   respond:(_req,res)=>res.writeHead(200,pageCache).end('ok'),
  });
@@ -1751,7 +1751,7 @@ test('a HEAD on an ordering page leaves the next GET its whole body',async t=>{
 
 test('two venues reading the same ordering address at once each get their own box’s reply',async t=>{
  const otherHost='luna.example.test',staffHostname='staff.luna.example.test',held:[string,ServerResponse][]=[];
- const f=await fixture(undefined,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:otherHost,staffHostname,address:'127.0.0.1',port:1}],
+ const f=await fixture(undefined,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[otherHost],staffHostname,address:'127.0.0.1',port:1}],
   respond:(req,res)=>{
    held.push([req.headers.host!,res]);
    if(held.length===2)for(const [box,response] of held.splice(0).reverse())response.writeHead(200,pageCache).end(box);
@@ -2140,7 +2140,7 @@ test('a venue that stops sharing loses its name and number, and a box replaced m
 
 test('two venues each show their own name and number',async t=>{
  const other='luna.example.test',luna={host:other,'x-waitron-sni':other};
- const {f,box,without}=await venueBox(t,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:other,staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
+ const {f,box,without}=await venueBox(t,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[other],staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
  await f.send(orderLive);
  box.live=venueSays('Casa Luna','922 777 888');
  await f.send(orderLive,luna);
@@ -2332,7 +2332,7 @@ test('a refusal before dispatch leaves the collection allowance intact',async t=
 test('only a valid collection retry for the same venue gets through a full allowance',async t=>{
  const other='luna.example.test';
  const f=await fixture(undefined,{collectionLimit:1,respond:(_req,res)=>answer(res),
-  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:other,staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
+  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[other],staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
  t.after(()=>f.close());
  const body=JSON.stringify({collection:{},submissionId:orderId});
  assert.equal((await post(f,{},body)).status,200);
@@ -2550,13 +2550,13 @@ test('collection keeps its own name with the matching number and offers retry wh
 
 test('printed and custom addresses share menu permission and order capacity but keep their own origins',async t=>{
  const printedHostname='v-luna.example.test',publicHostname='luna.example.test';
- const route={venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',printedHostname,publicHostname,
+ const route={venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[publicHostname,printedHostname],
   staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1};
  const headers=(name:string)=>({host:name,'x-waitron-sni':name,origin:'https://'+name});
  const printed=headers(printedHostname),custom=headers(publicHostname);
  let shared=false;
  const held:ServerResponse[]=[];
- const f=await fixture(undefined,{additionalRoutes:[route],authorize:async r=>shared&&r.publicHostname===publicHostname,
+ const f=await fixture(undefined,{additionalRoutes:[route],authorize:async r=>shared&&r.publicHostnames[0]===publicHostname,
   respond:async(req,res)=>{await readBody(req);if(held.length<2)held.push(res);else answer(res);}});
  const pending:Promise<Response>[]=[];
  t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
@@ -2582,7 +2582,7 @@ test('printed and custom addresses share menu permission and order capacity but 
 test('the busy listener recognises a printed name and reports the same venue',async t=>{
  const {busyServer}=await import('../src/public-unavailable.ts');
  const printedHostname='v-'+venueId+'.example.test';
- const route={venueId,installationId:'first-box',printedHostname,publicHostname:host,
+ const route={venueId,installationId:'first-box',publicHostnames:[host,printedHostname],
   staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1,peerPublicKey:''};
  const reported:string[]=[];
  const listener=busyServer(()=>[route],r=>reported.push(r.venueId));

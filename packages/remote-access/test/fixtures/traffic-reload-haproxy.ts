@@ -28,7 +28,7 @@ test('real HAProxy reload retains both child identities and final tail bytes wit
  await new Promise<void>(r=>backend.listen(19081,'127.0.0.1',r));
  const issuer=generateKeyPairSync('ed25519'),reporter=generateKeyPairSync('ed25519'),cellId=randomUUID(),installationId=randomUUID(),directory=join(root,'state'),reports=join(root,'reports');
  for(const path of [directory,reports,join(root,'country')])await mkdir(path,{mode:0o700});await chown(reports,process.geteuid!(),process.getegid!());await chmod(reports,0o2750);
- const began=Date.now()-1000,route={installationId,venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const began=Date.now()-1000,route={installationId,venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:began,expiresAt:began+60000,reporter:{gatewayId:randomUUID(),generation:1},routes:[route]};
  const mapping={country:'ES' as const,environment:'test' as const,cellId,directory:reports,writerUid:process.geteuid!(),readerGid:process.getegid!()},lifetimeSocket=join(root,'country','life.sock'),received:unknown[]=[];
  country=await serveTrafficLifetimes({socket:lifetimeSocket,mappings:[mapping],store:{async recordLifecycle(_m,e){received.push(e);}}});

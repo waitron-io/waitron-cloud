@@ -6,7 +6,7 @@ import {signManifest,type GatewayManifest} from '../src/manifest.ts';
 import {routeBinding} from '../src/forward-report.ts';
 import {renderHaproxy,renderWireGuard} from '../src/config.ts';
 const keys=generateKeyPairSync('ed25519'),cellId=randomUUID(),gatewayId=randomUUID(),now=1_000_000;
-const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
 const v1:GatewayManifest={version:1,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:now,expiresAt:now+600000,routes:[route]};
 const v2={...v1,version:2,reporter:{gatewayId,generation:1},routes:[{...route,revision:7}]};
 const signed=(value:unknown)=>signManifest(value as GatewayManifest,keys.privateKey,now);
@@ -30,6 +30,7 @@ test('failed_apply_or_expired_manifest_has_no_binding and returned binding is im
  assert.equal(renderWireGuard(authority.routes),renderWireGuard([route]));
  // Exposing routes must not let a consumer rewrite applied report authority.
  authority.routes[0]!.port=444;assert.equal(authority.forwardBinding(route.installationId)!.routeBinding,binding.routeBinding);
+ authority.routes[0]!.publicHostnames.push('other.example.test');assert.equal(authority.forwardBinding(route.installationId)!.routeBinding,binding.routeBinding);
  fail=true;await assert.rejects(authority.accept(signed({...v2,sequence:2})),/apply failed/);
  assert.equal(authority.forwardBinding(route.installationId),undefined);
  fail=false;await authority.accept(signed({...v2,sequence:2}));time+=600000;
@@ -58,8 +59,8 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
  const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async routes=>{
   if(routes.length)during=authority.retryNames;
  },close:async()=>{}},()=>time),publicHostname='v-'+route.venueId+'.example.test';
- await authority.accept(signed({...v1,routes:[{...route,publicHostname}]}));
- await authority.accept(signed({...v1,sequence:2,expiresAt:now+120000,routes:[{...route,publicHostname}]}));
+ await authority.accept(signed({...v1,routes:[{...route,publicHostnames:[publicHostname]}]}));
+ await authority.accept(signed({...v1,sequence:2,expiresAt:now+120000,routes:[{...route,publicHostnames:[publicHostname]}]}));
  const empty=signed({...v1,sequence:3,routes:[]});
  await authority.accept(empty);
  assert.deepEqual(authority.routes,[]);
@@ -68,7 +69,7 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
  assert.deepEqual(restarted.retryNames,[]);
  await authority.accept(signed({...v1,sequence:4,routes:[]}));
  time+=119999;assert.deepEqual(authority.retryNames,[publicHostname]);
- const replacement=signed({...v1,sequence:5,expiresAt:now+120000,routes:[{...route,installationId:randomUUID(),publicHostname}]});
+ const replacement=signed({...v1,sequence:5,expiresAt:now+120000,routes:[{...route,installationId:randomUUID(),publicHostnames:[publicHostname]}]});
  during=[];await authority.accept(replacement);
  assert.deepEqual(during,[publicHostname]);
  assert.deepEqual(authority.retryNames,[]);
@@ -79,7 +80,7 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
 
 test('only the printed name gets a retry page when a custom domain route is withdrawn',async()=>{
  const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>now);
- const printedHostname='v-'+route.venueId+'.example.test',both={...route,printedHostname};
+ const printedHostname='v-'+route.venueId+'.example.test',both={...route,publicHostnames:[...route.publicHostnames,printedHostname]};
  await authority.accept(signed({...v1,routes:[both]}));
  await authority.accept(signed({...v1,sequence:2,routes:[]}));
  assert.deepEqual(authority.retryNames,[printedHostname]);

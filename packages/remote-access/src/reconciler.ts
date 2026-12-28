@@ -23,8 +23,8 @@ export interface RemoteConfigurationJob {
 interface ExecuteContext {signal:AbortSignal;isCurrent:()=>Promise<boolean>}
 export interface PublicCertificateCopy {pem:string;csr:string}
 export interface ReconcilerArtifacts {
- readPublicCertificate:(installationId:string,printed?:boolean)=>Promise<PublicCertificateCopy|undefined>;
- publishPublicCertificate:(installationId:string,venueId:string,cellIds:string[],copy:PublicCertificateCopy,printed?:boolean,single?:boolean)=>Promise<{copied:string[];complete:boolean}>;
+ readPublicCertificate:(installationId:string,name?:string)=>Promise<PublicCertificateCopy|undefined>;
+ publishPublicCertificate:(installationId:string,venueId:string,cellIds:string[],copy:PublicCertificateCopy,name?:string,additional?:string[])=>Promise<{copied:string[];complete:boolean}>;
  publishManifest:(cellId:string,envelope:string)=>Promise<void>;
  hasChallengeFolder?:(cellId:string)=>Promise<boolean>;
  writeChallenge?:(cellId:string,file:ChallengeFile)=>Promise<void>;
@@ -94,13 +94,13 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
   LEFT JOIN remote_forward_reporters r ON r.cell_id=c.id WHERE ($1::uuid IS NULL OR c.id=$1) ORDER BY c.id`:'SELECT id,environment,suffix FROM remote_cells WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[cellId])).rows;
  const targets:DesiredTarget[]=[];
  const active=installationId?[]:(await client.query(`SELECT p.cell_id,p.installation_id,p.venue_id,host(p.address) AS address,p.port,p.peer_public_key,
-    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,NULLIF(u.assigned_hostname,u.hostname) AS printed_hostname,i.configuration_revision
+    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS public_hostnames,i.configuration_revision
    FROM remote_placements p JOIN installations i ON i.id=p.installation_id
    JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
    WHERE i.revoked_at IS NULL AND ($1::uuid IS NULL OR p.cell_id=$1) ORDER BY p.cell_id,p.venue_id`,[cellId])).rows;
  const staged=installationId?[]:(await client.query(`SELECT m.target_cell_id AS cell_id,m.installation_id,m.venue_id,host(m.target_address) AS address,m.target_port AS port,m.target_peer_public_key AS peer_public_key,
-    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,NULLIF(u.assigned_hostname,u.hostname) AS printed_hostname,i.configuration_revision
+    ${staffNameColumn(customerGuestMenu)} AS staff_hostname,array_remove(ARRAY[u.hostname,NULLIF(u.assigned_hostname,u.hostname)],NULL) AS public_hostnames,i.configuration_revision
    FROM remote_cell_moves m JOIN installations i ON i.id=m.installation_id
    JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'
@@ -110,7 +110,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,customerGuestMenu:
  for(const row of [...active,...staged]){
   if(eligible&&!eligible.has(row.installation_id))continue;
   let routes=routesByCell.get(row.cell_id);if(!routes){routes=[];routesByCell.set(row.cell_id,routes);}
-  routes.push({...(forwardReports||mode==='test-venue-levels'?{revision:Number(row.configuration_revision)}:{}),installationId:row.installation_id,venueId:row.venue_id,address:row.address,port:row.port,peerPublicKey:row.peer_public_key,staffHostname:row.staff_hostname,publicHostname:row.public_hostname,...(row.printed_hostname?{printedHostname:row.printed_hostname}:{})});
+  routes.push({...(forwardReports||mode==='test-venue-levels'?{revision:Number(row.configuration_revision)}:{}),installationId:row.installation_id,venueId:row.venue_id,address:row.address,port:row.port,peerPublicKey:row.peer_public_key,staffHostname:row.staff_hostname,publicHostnames:row.public_hostnames});
  }
  for(const cell of cells){
   const routesDigest=publicationDigest(routesByCell.get(cell.id)??[],forwardReports&&cell.gateway_id&&!cell.revoked_at?{gatewayId:cell.gateway_id,generation:Number(cell.generation)}:undefined,mode==='test-venue-levels');
@@ -343,7 +343,7 @@ export class RemoteConfigurationReconciler {
   const names:string[]=[...new Set<string>([target.assigned_hostname,target.hostname])];
   const copies=new Map<string,PublicCertificateCopy>();
   for(const name of names){
-   const copy=await this.#usableCopy(job,name,name!==target.hostname,names.length===1);
+   const copy=await this.#usableCopy(job,name,name===target.assigned_hostname?undefined:name);
    if(copy)copies.set(name,copy);
   }
   // A move can finish while the issuer is still answering.
@@ -368,21 +368,17 @@ export class RemoteConfigurationReconciler {
   }
   await this.#complete(job,async()=>{});
  }
- async #usableCopy(job:RemoteConfigurationJob,hostname:string,printed:boolean,single:boolean){
-  for(const slot of printed||single?[printed,!printed]:[printed]){
-   const candidate=await this.#artifacts!.readPublicCertificate(job.targetId,slot);
-   if(!candidate)continue;
-   try{
-    validateCsr(candidate.csr,hostname);
-    if(!certificateNeedsRenewal(candidate.pem,candidate.csr,hostname,this.#now(),false)&&new X509Certificate(candidate.pem).checkPrivateKey(createPrivateKey(candidate.pem))){
-     return candidate;
-    }
-   }catch{}
-  }
-  return undefined;
+ async #usableCopy(job:RemoteConfigurationJob,hostname:string,name?:string){
+  const candidate=await this.#artifacts!.readPublicCertificate(job.targetId,name);
+  if(!candidate)return;
+  try{
+   validateCsr(candidate.csr,hostname);
+   if(!certificateNeedsRenewal(candidate.pem,candidate.csr,hostname,this.#now(),false)&&new X509Certificate(candidate.pem).checkPrivateKey(createPrivateKey(candidate.pem)))return candidate;
+  }catch{}
  }
  async #publicName(job:RemoteConfigurationJob,signal:AbortSignal,target:{hostname:string;venue_id:string;assigned_hostname:string},cells:string[],hostname:string,copy:PublicCertificateCopy|undefined,remaining:number,delivered:(cells:string[])=>void){
-  const printed=hostname!==target.hostname,single=target.hostname===target.assigned_hostname;
+  const name=hostname===target.assigned_hostname?undefined:hostname;
+  const additional=target.hostname===target.assigned_hostname?[]:[target.hostname];
   const publish=async(value:PublicCertificateCopy,authority:CertificateAuthorization,renewal=false,checkDeadline?:()=>void)=>{
    let complete=false;
    await this.#complete(job,async client=>{
@@ -391,7 +387,7 @@ export class RemoteConfigurationReconciler {
      if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},await routeCells(client,job.targetId))!==job.desiredDigest)throw new Error('placement_changed');
      checkDeadline?.();
      if(certificateNeedsRenewal(value.pem,value.csr,authority.hostname,this.#now(),false))throw new Error('invalid_certificate');
-     const result=await this.#artifacts!.publishPublicCertificate(job.targetId,target.venue_id,cells,value,printed,single);
+     const result=await this.#artifacts!.publishPublicCertificate(job.targetId,target.venue_id,cells,value,name,additional);
      complete=result.complete;
      delivered(result.copied);
     });
@@ -399,12 +395,12 @@ export class RemoteConfigurationReconciler {
    if(!renewal&&!complete)throw new Error('public_copy_incomplete');
   };
   if(copy){
-   const authority=await this.#store.authorizeCertificate(job.targetId,'public',copy.csr,printed);
+   const authority=await this.#store.authorizeCertificate(job.targetId,'public',copy.csr,hostname);
    if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},cells)!==job.desiredDigest)throw new Error('stale_configuration');
    const renewal=certificateNeedsRenewal(copy.pem,copy.csr,authority.hostname,this.#now());await publish(copy,authority,renewal);if(!renewal)return;
   }
   // The Common Name field holds at most 64 characters. The DNS name field carries the full hostname.
-  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:hostname.length<=64?hostname:undefined,altNames:[hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr,printed);
+  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:hostname.length<=64?hostname:undefined,altNames:[hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr,hostname);
   if(certificateDigest(job.targetId,'public',{...authority,hostname:target.hostname},cells)!==job.desiredDigest)throw new Error('stale_configuration');
   const {certificate,checkDeadline}=await this.#order(job,{...authority,installationId:job.targetId,kind:'public',csr},signal,cells,remaining);
   if(certificateNeedsRenewal(certificate,csr,authority.hostname,this.#now()))throw new Error('invalid_certificate');

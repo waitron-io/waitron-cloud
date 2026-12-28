@@ -69,7 +69,7 @@ try{
  await secret(join(input,'public-certs/site.pem'),Buffer.concat([await readFile(join(root,'public.key')),await readFile(join(root,'public.pem'))]));
  await secret(join(input,'issuer.pem'),issuer.publicKey.export({type:'spki',format:'pem'}));
  await secret(join(input,'wireguard.key'),gatewayKey.privateKey);await secret(join(input,'bot.key'),randomBytes(32));
- const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname,publicHostname,address:'10.77.17.2',port:443,peerPublicKey:peerKey.publicKey};
+ const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname,publicHostnames:[publicHostname],address:'10.77.17.2',port:443,peerPublicKey:peerKey.publicKey};
  for(const [pair,strategy] of [['traffic','control'],['traffic','peer-traffic'],['reset','control'],['reset','peer-reset']]){
   console.log('Starting '+pair+'/'+strategy);
   const now=Date.now();await secret(join(input,'manifest.json'),JSON.stringify(signManifest({version:1,audience:'waitron-cloud-gateway',cellId,sequence:++sequence,issuedAt:now,expiresAt:now+600000,routes:[route]},issuer.privateKey)));

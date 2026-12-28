@@ -1,5 +1,5 @@
 import type {KeyObject} from 'node:crypto';
-import {publicNames,verifyManifest,type AcceptedGatewayManifest,type GatewayRoute,type HostedStaffRoute,type ManifestEnvelope} from './manifest.ts';
+import {verifyManifest,type AcceptedGatewayManifest,type GatewayRoute,type HostedStaffRoute,type ManifestEnvelope} from './manifest.ts';
 import {routeBinding,type ForwardBinding} from './forward-report.ts';
 interface Hooks {persist:(envelope:unknown)=>Promise<void>;apply:(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute)=>Promise<void>;close:()=>Promise<void>;allowHostedStaff?:boolean}
 /** The caller serializes accept/restore/tick and calls tick at least once a second. */
@@ -8,7 +8,7 @@ export class GatewayAuthority {
  readonly #key:KeyObject;readonly #cell:string;readonly #hooks:Hooks;readonly #now:()=>number;
  constructor(key:KeyObject,cell:string,hooks:Hooks,now=Date.now){this.#key=key;this.#cell=cell;this.#hooks=hooks;this.#now=now;}
  get hasAuthority():boolean{return !!this.#manifest&&this.#manifest.expiresAt>this.#now();}
- get routes():GatewayRoute[]{return this.hasAuthority?this.#manifest!.routes.map(route=>({...route})):[];}
+ get routes():GatewayRoute[]{return this.hasAuthority?this.#manifest!.routes.map(route=>({...route,publicHostnames:[...route.publicHostnames]})):[];}
  get hostedStaff():HostedStaffRoute|undefined{
   const manifest=this.#manifest;
   if(this.hasAuthority&&manifest?.version===3)return {...manifest.hostedStaff};
@@ -36,10 +36,10 @@ export class GatewayAuthority {
    if(!retry){await this.#hooks.persist(envelope);this.#sequence=value.sequence;this.#pending={payload:candidate!.payload!,signature:candidate!.signature!};}
    // A withdrawal grants no forwarding rights. Only the printed name can outlive its route.
    if(this.#manifest)for(const route of this.#manifest.routes)
-    for(const name of publicNames(route))if(name.startsWith('v-'+route.venueId+'.'))this.#withdrawn.set(name,this.#manifest.expiresAt);
-   await this.#hooks.apply(value.routes.map(route=>({...route})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
+    for(const name of route.publicHostnames)if(name.startsWith('v-'+route.venueId+'.'))this.#withdrawn.set(name,this.#manifest.expiresAt);
+   await this.#hooks.apply(value.routes.map(route=>({...route,publicHostnames:[...route.publicHostnames]})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
    for(const route of value.routes){
-    for(const name of publicNames(route))this.#withdrawn.delete(name);
+    for(const name of route.publicHostnames)this.#withdrawn.delete(name);
     this.#withdrawn.delete(route.staffHostname);
    }
   }

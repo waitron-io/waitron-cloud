@@ -13,8 +13,8 @@ import {connect as connectTls,createServer as createTlsServer} from 'node:tls';
 import {guestConnections,renderHaproxy} from '../../src/config.ts';
 
 const hostname='sol.example.test',photo=Buffer.alloc(200*1024,1);
-const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:hostname,address:'10.77.0.2',port:443,peerPublicKey:Buffer.alloc(32,1).toString('base64')};
-const second={...route,installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.moon.example.test',publicHostname:'moon.example.test',address:'10.77.0.3'};
+const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:[hostname],address:'10.77.0.2',port:443,peerPublicKey:Buffer.alloc(32,1).toString('base64')};
+const second={...route,installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.moon.example.test',publicHostnames:['moon.example.test'],address:'10.77.0.3'};
 const withdrawn='v-'+route.venueId+'.example.test',unknown='v-'+randomUUID()+'.example.test';
 interface Sent {method?:'GET'|'POST';finish?:boolean}
 interface Answer {status:number;type?:string;retryAfter?:string;cache?:string;body:string}
@@ -217,7 +217,7 @@ test('the proxy closes incomplete openings and idle sessions while a longer tran
 
 test('a full gateway answers guests separately and leaves the portal and existing guests connected',async t=>{
  const {root,ca}=await start(t,true);
- const many=Array.from({length:64},(_,i)=>({...route,publicHostname:'v'+i+'.example.test',staffHostname:'s'+i+'.example.test',address:'10.77.0.'+(i+2)}));
+ const many=Array.from({length:64},(_,i)=>({...route,publicHostnames:['v'+i+'.example.test'],staffHostname:'s'+i+'.example.test',address:'10.77.0.'+(i+2)}));
  const full=renderHaproxy(many,{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:join(root,'certs'),guestOnly:true,proxySource:'127.0.0.1'});
  await writeFile(join(root,'full.cfg'),full);execFileSync('haproxy',['-c','-f',join(root,'full.cfg')]);
  const {busyServer}=await import('../../src/public-unavailable.ts');
@@ -311,7 +311,7 @@ test('the first guest turned away reaches the account service without sending gu
  assert.equal(reports.length,3);assert.ok(reports[2]!.includes(second.venueId));
  busy.record(route,now,'checks');await busy.flush();
  busy.record(second,now,'menus');await busy.flush();await busy.flush();
- assert.deepEqual(reports.slice(3).sort(),[first+'/checks',first+'/checks','POST /busy/'+[second.venueId,second.installationId,cell,second.publicHostname,now,'menus'].join('/')].sort());
+ assert.deepEqual(reports.slice(3).sort(),[first+'/checks',first+'/checks','POST /busy/'+[second.venueId,second.installationId,cell,second.publicHostnames[0]!,now,'menus'].join('/')].sort());
 });
 
 test('each refusal counts once, with open connections taking precedence over starts',async t=>{

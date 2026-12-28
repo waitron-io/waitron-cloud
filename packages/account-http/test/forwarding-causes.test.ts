@@ -28,7 +28,7 @@ test('owner status returns exactly the recorded outcome with no caching or sessi
   assert.deepEqual((await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions')).rows,before);
   await f.budget();assert.equal(await f.send(f.report(2,null)),'accepted');assert.equal((await (await f.call()).json()).publicForward.category,null);
   await prepareConnectionProof(f.db.pool,f.owner.accountId,f.session.token);
-  const applied=await f.call('remote-access/apply',{installationId:f.installed.installationId,kind:'public',hostname:f.manifest.routes[0]!.publicHostname,expectedRevision:'1'});
+  const applied=await f.call('remote-access/apply',{installationId:f.installed.installationId,kind:'public',hostname:f.manifest.routes[0]!.publicHostnames[0],expectedRevision:'1'});
   assert.equal(applied.status,200);assert.equal(Object.hasOwn(await applied.json(),'publicForward'),false);
  }finally{await f.db.close();}
 });

@@ -88,7 +88,7 @@ test('volume-backed remote reconciler publishes paid routes and trusted certific
  const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[installationId])).rows[0].configuration_revision;
  await store.setHostname(installationId,'public',custom,revision,async name=>[name===custom?placement.publicHostname:'_acme-challenge.'+placement.publicHostname]);
  await drain(restarted.worker);
- assert.equal(await readFile(join(directory,'public-certs',placement.venueId+'.printed.pem'),'utf8'),publicBytes[1]);
+ assert.equal(await readFile(join(directory,'public-certs',placement.venueId+'.pem'),'utf8'),publicBytes[1]);
  // The local issuer only signs its own suffix.
  assert.equal((await db.pool.query("SELECT last_error FROM remote_configuration_jobs WHERE kind='certificate_public' AND target_id=$1",[installationId])).rows[0].last_error,'reconcile_failed');
  // Durable state is authoritative; a mismatched cell must not be silently overwritten.
@@ -291,7 +291,7 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
   }).listen(443,'0.0.0.0');
   for(;;){
    const manifest=verifyManifest(JSON.parse(await readFile('/state/gateway-manifest.json')),trust,process.argv[1]);
-   names=new Set(manifest.routes.flatMap(route=>[route.staffHostname,route.publicHostname]));
+   names=new Set(manifest.routes.flatMap(route=>[route.staffHostname,...route.publicHostnames]));
    await responder.refresh();
    await writeFile('/status/pending',JSON.stringify({ready:true,challenges:{answerable:responder.answerable()}}));
    await rename('/status/pending','/status/status.json');
@@ -312,10 +312,10 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
   t.diagnostic(docker('logs','--tail','15',acme.name+'-ca'));
  }
  assert.deepEqual(job,{applied:true,last_error:null});
- assert.equal(await readFile(join(directory,'public-certs',venue+'.printed.pem'),'utf8'),original);
+ assert.equal(await readFile(join(directory,'public-certs',venue+'.pem'),'utf8'),original);
  const printed=new X509Certificate(original);
  assert.equal(printed.checkHost(placement.publicHostname),placement.publicHostname);
- const pem=await readFile(join(directory,'public-certs',venue+'.pem'),'utf8');
+ const pem=await readFile(join(directory,'public-certs',venue+'.'+createHash('sha256').update(hostname).digest('hex')+'.pem'),'utf8');
  const [leaf,intermediate]=pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map(bytes=>new X509Certificate(bytes));
  assert.equal(leaf.checkHost(hostname),hostname);
  assert.ok(leaf.verify(intermediate.publicKey));

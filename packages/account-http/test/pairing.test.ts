@@ -843,7 +843,7 @@ test('go-live rolls back when the production cell is full and moves the printed 
   assert.deepEqual((await db.pool.query(`SELECT v.environment,i.revoked_at FROM venues v
     JOIN installations i ON i.venue_id=v.id WHERE v.id=$1`, [source.venueId])).rows,
   [{environment: 'test', revoked_at: null}]);
-  assert.equal((await remote.manifest(cells.preparation)).routes[0]?.publicHostname, printed.publicHostname);
+  assert.equal((await remote.manifest(cells.preparation)).routes[0]?.publicHostnames[0], printed.publicHostname);
 
   await transaction(db.pool, client => setGuestMenuBlocked(client, source.venueId, true));
   await db.pool.query('UPDATE remote_cells SET next_address=2 WHERE id=$1', [cells.production]);

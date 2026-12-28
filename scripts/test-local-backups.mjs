@@ -1166,7 +1166,7 @@ try {
   assert.equal((await f.db.pool.query('SELECT installation_id FROM backup_points WHERE id=$1',[item.point.id])).rows[0].installation_id,item.venue.registration.installationId);
   const routes=(await remote.manifest(cell)).routes,newRoute=routes.find(r=>r.venueId===item.venue.registration.venueId),neighbourRoute=routes.find(r=>r.venueId===neighbour.venueId);
   assert.equal(newRoute.installationId,connected.registration.installationId);assert.equal(newRoute.peerPublicKey,proposal.peerPublicKey);
-  for(const name of ['staffHostname','publicHostname','address','port'])assert.equal(newRoute[name],oldPlacement[name]);
+  assert.deepEqual(newRoute.publicHostnames,[oldPlacement.publicHostname]);for(const name of ['staffHostname','address','port'])assert.equal(newRoute[name],oldPlacement[name]);
   assert.equal(neighbourRoute.peerPublicKey,neighbour.peerPublicKey);
   assert(!JSON.stringify(routes).includes(oldPlacement.peerPublicKey));
   let oldAuthorityRefused=false;
@@ -1226,7 +1226,7 @@ try {
       restoredArchive,
       nodeIdentity:{continuousSourceNodeId:continuousEntry.snapshot.point.sourceNodeId,continuousRestoredNodeId,snapshotSourceNodeId:fallbackEntry.snapshot.point.sourceNodeId,snapshotRestoredNodeId,replacementInstallationFresh:connected.registration.installationId!==item.venue.registration.installationId,replacementMachineAuthorityFresh:proposal.publicKey!==sourceCloudAuthority.publicKey},
     },
-    replacement:{venueId:item.venue.registration.venueId,oldInstallationId:item.venue.registration.installationId,newInstallationId:connected.registration.installationId,elapsedMs:replacementMs,oldRecoveryKeyDigest:createHash('sha256').update(item.reservation.recoveryKey).digest('hex'),newRecoveryKeyDigest:createHash('sha256').update(fresh.recoveryKey).digest('hex'),oldAuthorityRefused,newAuthorityWorked:freshPoint.installationId===connected.registration.installationId,routePreserved:{staffHostname:newRoute.staffHostname===oldPlacement.staffHostname,publicHostname:newRoute.publicHostname===oldPlacement.publicHostname,address:newRoute.address===oldPlacement.address,port:newRoute.port===oldPlacement.port,neighbour:neighbourRoute.peerPublicKey===neighbour.peerPublicKey},freshSnapshotPointId:freshPoint.id,freshSnapshotRestored:freshRestored.integrityOk===true},
+    replacement:{venueId:item.venue.registration.venueId,oldInstallationId:item.venue.registration.installationId,newInstallationId:connected.registration.installationId,elapsedMs:replacementMs,oldRecoveryKeyDigest:createHash('sha256').update(item.reservation.recoveryKey).digest('hex'),newRecoveryKeyDigest:createHash('sha256').update(fresh.recoveryKey).digest('hex'),oldAuthorityRefused,newAuthorityWorked:freshPoint.installationId===connected.registration.installationId,routePreserved:{staffHostname:newRoute.staffHostname===oldPlacement.staffHostname,publicHostname:newRoute.publicHostnames[0]===oldPlacement.publicHostname,address:newRoute.address===oldPlacement.address,port:newRoute.port===oldPlacement.port,neighbour:neighbourRoute.peerPublicKey===neighbour.peerPublicKey},freshSnapshotPointId:freshPoint.id,freshSnapshotRestored:freshRestored.integrityOk===true},
     activation:'not-performed',
     checks:['real-seaweedfs','real-waitron','verifier-process-isolation','fresh-replacement-authority','no-production-resources'],
   };

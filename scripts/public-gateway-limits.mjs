@@ -42,7 +42,7 @@ export async function measureControlledGate(){
     observed.push({index,path:req.url,headers:req.headers});
     const finish=()=>{pending.delete(finish);res.setHeader('Set-Cookie','management_session=must-not-escape');res.statusCode=index===0&&broken?503:200;res.end(JSON.stringify({venue:host}));};
     if(index===0&&hold){pending.add(finish);res.once('close',()=>pending.delete(finish));}else finish();
-   }));routes.push({publicHostname:host,staffHostname:'staff.'+host,address:'127.0.0.1',port});
+   }));routes.push({publicHostnames:[host],staffHostname:'staff.'+host,address:'127.0.0.1',port});
   }
   gate=createPublicGate({key:randomBytes(32),ca:cert,now:()=>now,routes:()=>routes});
   const port=await listen(createServer(gate.handle));

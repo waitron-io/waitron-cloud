@@ -20,7 +20,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  const root=await realpath(await mkdtemp('/tmp/gtc-')),state=join(root,'traffic'),reports=join(root,'reports'),stats=join(root,'stats'),country=join(root,'country'),base=join(root,'gateway'),bin=join(root,'bin');
  for(const p of [state,reports,stats,country,base,bin])await mkdir(p,{mode:0o700});await chown(reports,process.geteuid!(),process.getegid!());await chmod(reports,0o2750);
  const issuer=generateKeyPairSync('ed25519'),reporter=generateKeyPairSync('ed25519'),cellId=randomUUID(),input=join(root,'manifest.json');
- const route={installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const route={installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const now=Date.now(),manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:now,expiresAt:now+ttl,reporter:{gatewayId:randomUUID(),generation:1},routes:[route]};
  const publish=async(value:AcceptedGatewayManifest=manifest)=>{await writeFile(input,JSON.stringify(signManifest(value,issuer.privateKey)));};await publish();
  await writeFile(join(root,'issuer.pem'),issuer.publicKey.export({type:'spki',format:'pem'}));await writeFile(join(root,'reporter.pem'),reporter.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});

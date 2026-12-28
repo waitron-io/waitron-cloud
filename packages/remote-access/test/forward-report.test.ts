@@ -15,7 +15,7 @@ const report:ForwardReport={version:1,audience:'waitron-cloud-public-forward-rep
 function envelope(value:unknown){const bytes=Buffer.from(JSON.stringify(value));return {payload:bytes.toString('base64url'),signature:sign(null,bytes,keys.privateKey).toString('base64url')};}
 
 test('route binding hashes only the ordered full route tuple',()=>{
- const route={installationId,venueId,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:'A'.repeat(43)+'='};
+ const route={installationId,venueId,staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:'A'.repeat(43)+'='};
  const tuple='["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444","staff.sol.example.test","sol.example.test","10.77.0.2",443,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]';
  assert.equal(routeBinding(route),createHash('sha256').update(tuple).digest('hex'));
  for(const [key,value] of Object.entries(route))assert.notEqual(routeBinding({...route,[key]:typeof value==='number'?444:value+'x'}),routeBinding(route));

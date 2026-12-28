@@ -18,7 +18,7 @@ for (const locale of ['en', 'es']) for (const theme of ['light', 'dark'] as cons
     if (handler === 'missing' && (locale !== 'en' || theme !== 'light' || width !== 390 || failure !== '503')) continue;
     test(`${locale} ${theme} ${width}${handler === 'normal' ? '' : ` with ${handler} challenge handler`}: reload link restarts the browser check after ${failure}`, async t => {
       const gate = createPublicGate({key: randomBytes(32), difficulty: 8, routes: () => [
-        {publicHostname: 'sol.example.test', staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: 1},
+        {publicHostnames: ['sol.example.test'], staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: 1},
       ]});
       let pageRequests = 0;
       const server = createServer((req, res) => {

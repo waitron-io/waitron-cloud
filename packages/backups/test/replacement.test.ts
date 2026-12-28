@@ -333,7 +333,7 @@ test('fresh remote peer replaces only this venue while preserving hostnames, add
  const old=await remote.provision(f.installed.installationId,cell,randomBytes(32).toString('base64')),neighbour=await remote.provision(other.installed.installationId,cell,randomBytes(32).toString('base64'));
  await f.store.machine('prepare',f.envelope('prepare'));const [a,b]=await Promise.all([f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f)),new ReplacementStore(db.secondPool,f.vault,origin).complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f))]);assert.deepEqual(a,b);
  const manifest=await remote.manifest(cell),route=manifest.routes.find(r=>r.venueId===f.installed.venueId)!;
- assert.equal(route.installationId,a.registration.installationId);assert.equal(route.peerPublicKey,f.proposed.peerPublicKey);for(const field of ['staffHostname','publicHostname','address','port'] as const)assert.equal(route[field],old[field]);
+ assert.equal(route.installationId,a.registration.installationId);assert.equal(route.peerPublicKey,f.proposed.peerPublicKey);assert.deepEqual(route.publicHostnames,[old.publicHostname]);for(const field of ['staffHostname','address','port'] as const)assert.equal(route[field],old[field]);
  assert.equal(manifest.routes.find(r=>r.venueId===other.installed.venueId)!.peerPublicKey,neighbour.peerPublicKey);assert(!JSON.stringify(manifest).includes(old.peerPublicKey));
 });
 for(const via of ['store','portal'] as const)for(const customerGuestMenu of [true,false])test(`a replacement approved through the ${via} ${customerGuestMenu?'with customer menu cells saves the assigned staff name':"without customer menu cells saves the owner's staff name"} for the new box`,async()=>{

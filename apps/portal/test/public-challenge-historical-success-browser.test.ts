@@ -43,7 +43,7 @@ for (const locale of ['en', 'es']) for (const theme of ['light', 'dark'] as cons
       await new Promise<void>(resolve => venue.listen(0, '127.0.0.1', resolve));
       const upstream = venue.address(); assert.ok(upstream && typeof upstream !== 'string');
       const gate = createPublicGate({key: randomBytes(32), difficulty: 8, ca: cert, routes: () => [
-        {publicHostname: 'sol.example.test', staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: upstream.port},
+        {publicHostnames: ['sol.example.test'], staffHostname: 'staff.sol.example.test', address: '127.0.0.1', port: upstream.port},
       ]});
       server = createServer({key, cert}, (req, res) => {
         req.headers.host = 'sol.example.test'; req.headers['x-waitron-sni'] = 'sol.example.test';

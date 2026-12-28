@@ -42,11 +42,11 @@ test('a moved CNAME preserves the last public certificate and retries until DNS 
   await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp() WHERE target_id=$1 AND kind='certificate_public'",[installationId]);
   assert.equal(await worker.runOnce(),true);
  }
- await run();const good=await artifacts.readPublicCertificate(installationId);assert.ok(good);
+ await run();const good=await artifacts.readPublicCertificate(installationId,hostname);assert.ok(good);
  assert.equal(orders,1);
  now+=61*86400000;lookupError='ETIMEOUT';
  await run();assert.equal(orders,1);assert.equal(await record(),null);
- const renewed=await artifacts.readPublicCertificate(installationId,true);
+ const renewed=await artifacts.readPublicCertificate(installationId);
  assert.ok(renewed);
  assert.equal(new X509Certificate(renewed.pem).checkHost(assigned),assigned);
  assert.ok(Date.parse(new X509Certificate(renewed.pem).validTo)>now+60*86400000);
@@ -62,11 +62,11 @@ test('a moved CNAME preserves the last public certificate and retries until DNS 
  assert.equal(orders,1);assert.deepEqual(await record(),moved);
  lookupError='ESERVFAIL';await run();assert.deepEqual(await record(),moved);
  lookupError=undefined;
- assert.deepEqual(await artifacts.readPublicCertificate(installationId),good);
+ assert.deepEqual(await artifacts.readPublicCertificate(installationId,hostname),good);
  assert.deepEqual(await job(),{status:'pending',last_error:'dns_not_verified',attempts:7,bounded:true});
  await f.db.pool.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
  await worker.schedule();assert.equal((await job()).last_error,null);assert.deepEqual(await record(),moved);
  destination=assigned;await run();
  assert.equal(orders,2);assert.equal(await record(),null);
- assert.notEqual((await artifacts.readPublicCertificate(installationId))?.pem,good.pem);
+ assert.notEqual((await artifacts.readPublicCertificate(installationId,hostname))?.pem,good.pem);
 });

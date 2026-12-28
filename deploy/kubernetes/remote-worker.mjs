@@ -1,3 +1,4 @@
+import {certificateSuffix} from '../../packages/remote-access/src/public-certificate-files.ts';
 import {createPublicKey} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -36,25 +37,27 @@ export function secretArtifacts({secret, cellId, trust}) {
         return {...previous, manifest};
       });
     },
-    async readPublicCertificate(installationId, printed = false) {
+    async readPublicCertificate(installationId, name) {
       if (!isUuid(installationId)) throw Error('remote.publication_installation');
       const {certificates, publicRequests = {}} = decode(await secret.get());
-      const venueId = Object.keys(publicRequests).find(venue => venue.endsWith('.printed') === printed && publicRequests[venue]?.installationId === installationId);
+      const venueId = Object.keys(publicRequests).find(venue => venue.slice(36) === certificateSuffix(name) && publicRequests[venue]?.installationId === installationId);
       if (venueId && certificates[venueId] && publicRequests[venueId].csr) {
         return {pem: certificates[venueId], csr: publicRequests[venueId].csr};
       }
     },
-    async publishPublicCertificate(installationId, venueId, {pem, csr}, printed = false, single = false) {
+    async publishPublicCertificate(installationId, venueId, {pem, csr}, name, additional = []) {
       if (!isUuid(venueId)) throw Error('remote.publication_venue');
       if (!isUuid(installationId)) throw Error('remote.publication_installation');
       // Keep the gateway's certificate projection and the worker's reusable request in one versioned write.
-      const key = printed ? venueId + '.printed' : venueId;
+      const key = venueId + certificateSuffix(name);
       await update(previous => {
         const certificates = {...previous.certificates, [key]: pem};
         const publicRequests = {...previous.publicRequests, [key]: {installationId, csr}};
-        if (single) {
-          delete certificates[venueId + '.printed'];
-          delete publicRequests[venueId + '.printed'];
+        const keep = additional.map(host => venueId + certificateSuffix(host));
+        for (const id of Object.keys(certificates)) {
+          if (!id.startsWith(venueId + '.') || keep.includes(id)) continue;
+          delete certificates[id];
+          delete publicRequests[id];
         }
         return {...previous, certificates, publicRequests};
       });

@@ -3,7 +3,7 @@ import {isIP} from 'node:net';
 import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
-import {publicNames,isHostname,isUuid} from './manifest.ts';
+import {isHostname,isUuid} from './manifest.ts';
 import {jsonType,matchOrderPath,orderBodyBytes,orderCollectionPath,orderLivePath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
 import {buffer} from 'node:stream/consumers';
@@ -12,7 +12,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {ForwardCause} from './forward-report.ts';
-export interface PublicGateRoute {venueId?:string;publicHostname:string;printedHostname?:string;staffHostname:string;address:string;port:number}
+export interface PublicGateRoute {venueId?:string;publicHostnames:string[];staffHostname:string;address:string;port:number}
 type MenuKind='page'|'asset';
 interface MenuForward<R> {
  port:number;
@@ -141,9 +141,10 @@ async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolea
  if(response.status===404)return false;
  throw new Error('guest_menu_authority_unavailable');
 }
-export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string;publicHostname?:string}>|undefined{
+export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string;publicHostnames?:string[]}>|undefined{
  if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchProductionGuestMenu,
-  authorize:async({venueId,installationId,publicHostname},signal)=>{
+  authorize:async({venueId,installationId,publicHostnames},signal)=>{
+   const publicHostname=publicHostnames?.[0];
    if(!isUuid(installationId))return false;
    const cellId=env.GATEWAY_CELL_ID;
    if(cellId===undefined)return authorizeGuestMenu(`${venueId}/${installationId}`,signal);
@@ -220,7 +221,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   while(menuCache.size>=256||menuCacheBytes+entry.body.length>32*1024*1024)removeCachedMenu(menuCache.keys().next().value!);
   menuCache.set(key,entry);menuCacheBytes+=entry.body.length;
  }
- const contactKey=(route:R)=>route.venueId??route.publicHostname;
+ const contactKey=(route:R)=>route.venueId??route.publicHostnames[0]!;
  /** Milliseconds until this source is admitted; 0 admits it now. */
  function admissionWait(counts:typeof collections,source:string,limit:number,duration=60000,id?:string):number{
   const time=now();
@@ -237,7 +238,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   return ++bucket.count<=limit?0:bucket.until-time;
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,{source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
-  const visitor=new AbortController(),host=route.publicHostname,venue=contactKey(route),root=path.split('?',1)[0]==='/';
+  const visitor=new AbortController(),host=route.publicHostnames[0]!,venue=contactKey(route),root=path.split('?',1)[0]==='/';
   const pageRead={venue};
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
@@ -469,7 +470,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   try{
    const ip=req.headers['x-waitron-client-ip'],sni=req.headers['x-waitron-sni'],host=req.headers.host?.split(':')[0];
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
-   const route=options.routes().find(r=>publicNames(r).includes(host));
+   const route=options.routes().find(r=>r.publicHostnames.includes(host));
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const order=menu&&matchOrderPath(path);
    if(!route){
