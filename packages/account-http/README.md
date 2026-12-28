@@ -737,6 +737,8 @@ The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
 Choose **Download** on the row with the time you need. The continuous copy
 shows how far you could recover and has no download button.
+Where the list says `deletionAvailable:true`, **Select** opens the whole list and the preparation backups, and gives
+each one a tick box. **Delete** asks before it deletes. A backup being deleted, or in use by a recovery, cannot be ticked.
 Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
@@ -799,7 +801,7 @@ its check; those then appear with `deleting:true`.
 The list says `deletionAvailable:true` only when the account server itself has a usable second storage place:
 `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`, both set, the region not the first place's own.
 Stand-in storage (region `local`, neither one set) counts too. No deployment file gives the account server the two settings.
-The field is for the portal: the delete request does not look at it, and the page shows no way to delete either way.
+The field is for the portal: the delete request does not look at it, and without it the page shows no way to delete.
 See the [deletion checks](test/backup-deletion.test.ts) and the [settings check](../backups/test/capture-config.test.ts).
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
@@ -819,7 +821,7 @@ months, calculated in UTC for both display and cleanup, from the later of the bo
 the backup. Cleanup deletes no expired backup unless another one stays that passed its latest check and is stored in
 both places. Preparation backups go 30 days after go-live regardless. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
 unexpired recovery operations also prevent deletion. Expiry dates do not guarantee
-when deletion occurs. There is no customer deletion action in this screen.
+when deletion occurs. The owner can delete backups in this screen only where the list offers it, as above.
 
 Continuous backups normally provide the newest recovery point. If continuous
 data is lost, you can use a scheduled backup. To start recovery from

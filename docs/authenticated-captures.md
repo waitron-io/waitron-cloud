@@ -210,7 +210,8 @@ These rules are proved locally with imitation storage (`packages/backups/test/de
 ## Delete the copies an owner orders
 
 A venue's owner can order copies deleted, the last good one too. Cloud's server takes the
-[order](../packages/account-http/README.md), but no page sends one yet. Each ordered copy gets a date in
+[order](../packages/account-http/README.md#browse-backups). The restaurant's page sends one from **Select** and **Delete**, which it shows
+only once [deletion is switched on](#switch-deletion-on-in-a-running-cloud). Each ordered copy gets a date in
 `backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
 
 Backup checks and deletions, including orders from an owner, wait if the production worker
@@ -256,12 +257,12 @@ This is a live step that nobody has run: the owner approves it first. Keep this 
 5. Start the new backup worker, then the monitor and the email worker, then the account server. An older email worker
    cannot send the email about a deletion. The [one-host stack](../deploy/one-host/README.md) starts neither a backup
    worker nor the monitor today.
-6. On the test account, order two copies deleted: one three days old and one just sent. List every version under
+6. On the test account, order two copies deleted with a direct request to `/api/account/backups/delete`, because the
+   page shows no **Select** before step 7: one three days old and one just sent. List every version under
    `snapshots/<id>` in both places and under `incoming/<id>` in Spain, as in
    [this check](database-recovery.md#check-the-venues-stored-backups), until nothing is left. Write down how long each took.
-7. Once step 6 has passed and the owner agrees, give the account server the same two settings.
-
-Open a page that can order a deletion only after step 6 has passed.
+7. Once step 6 has passed and the owner agrees, give the account server the same two settings and restart it.
+   Owners then see **Select** when they next open or refresh a restaurant's page.
 
 ## Get told about backup problems
 

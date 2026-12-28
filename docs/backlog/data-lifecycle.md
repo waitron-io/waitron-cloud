@@ -39,8 +39,8 @@ activation.
     release first.
 - **Backups an owner deletes (D780).** The server's part is
   [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. The
-  page's Delete window is built, but nothing on the page opens it yet. Open: Select, the ticks and the bar on the page;
-  then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud), with the owner's approval and
+  page's Select, ticks, bar and Delete window are built and proved with invented answers; the page shows them only where
+  the list offers deletion. Open: the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud), with the owner's approval and
   after D782's rights; and last, the [two settings](../../packages/account-http/README.md#browse-backups) that make the account
   server offer deletion. The window asks for the passkey or code, but not again within
   ten minutes of the last check (owner, 2026-12-26). For "all" it sends the ids of the list, which comes whole in one answer of up to 400.

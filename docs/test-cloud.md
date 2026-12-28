@@ -1294,6 +1294,11 @@ The [checker switch](backup-verifier-containment.md#switch-to-the-checker-from-a
 makes snapshots available, so do not run it on a Cloud with real venues before then. The Amazon
 test Cloud, with one synthetic venue, is the exception.
 
+### Delete chosen backups
+
+With its stand-in storage, Test Cloud offers deletion, so a restaurant's **Backups** has **Select**. Tick the backups and
+choose **Delete**; [what follows](authenticated-captures.md#delete-the-copies-an-owner-orders) needs the backup worker.
+
 ### Save a verified backup while the test box stays online
 
 If you leave Test Cloud, use **Backups** to save a verified copy before the
