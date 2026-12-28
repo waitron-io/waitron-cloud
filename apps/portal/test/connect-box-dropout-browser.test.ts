@@ -278,7 +278,7 @@ test("on the box's first page, a failed return is never tried for the next box",
   const {page, requestId, link, c} = await atLostPasskey(t), next = await link();
   const asked: string[] = [];
   page.on('request', request => { if (request.url().endsWith('/pairing/authorize')) asked.push(request.postDataJSON().requestId); });
-  // The page first tries the session it finds, and a press made before that is dropped.
+  // The page first tries the session it finds.
   const tried = page.waitForResponse('**/pairing/authorize');
   await page.goto(next.url);
   assert.equal((await tried).status(), 403);

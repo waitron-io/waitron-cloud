@@ -99,6 +99,9 @@ export class PortalApp {
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
+  #setupResume?: Promise<void>;
+  /** Cloud has said who is signed in here, or could not be asked, since the page opened. */
+  #sessionHeard = false;
   /** Cloud has not yet said whether the last sign-in is tied to the request. */
   #tieUnsure = false;
   /** The step after the password whose own lost answer left #tieUnsure. */
@@ -242,6 +245,7 @@ export class PortalApp {
       void this.#returnEndedSetup();
       if (event.persisted) {
         this.session = this.#session();
+        this.#sessionHeard = false;
         if (this.turnstileSiteKey) this.#pageHidden=false;
         if(this.turnstileSiteKey||this.path===operatorVenuesPath)this.draw();
         void this.session.check();
@@ -295,6 +299,7 @@ export class PortalApp {
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     const typed = this.#typing;
+    this.#sessionHeard = true;
     this.#resumeSetup(state);
     const signInAgain = this.connect.signInAgain(state);
     if (state.kind !== 'authenticated' || this.#passkeyAddRequest?.accountId !== state.accountId) {
@@ -375,7 +380,7 @@ export class PortalApp {
     if (!this.signInPage || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
       || state.enrollmentRequired || this.connect.enrolling || this.connect.tied || this.#setupResumeAttempted) return;
     this.#setupResumeAttempted = true;
-    void this.returnToSetup(false, true);
+    this.#setupResume = this.returnToSetup(false, true);
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
@@ -1109,6 +1114,7 @@ export class PortalApp {
   async signInWithPasskey(autofill = false) {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     if (!autofill) {
+      if (!this.#sessionHeard && !await this.#firstSessionAnswer()) return;
       this.#clearRefusal();
       if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
     }
@@ -1127,6 +1133,19 @@ export class PortalApp {
     if (result === 'authenticated') { this.navigate(this.#signedInPath()); return; }
     await this.session.check();
     if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusUnlessTyping(); }
+  }
+  /** The first answer drops a passkey sign-in already under way when it names an account, so the press waits for it. True when the sign-in may start. */
+  async #firstSessionAnswer() {
+    if (this.passkeys.pending) return false;
+    const route = this.#route;
+    this.passkeys.pending = true;
+    this.draw();
+    await this.session.check();
+    if (route !== this.#route) return false;
+    this.passkeys.pending = false;
+    await this.#setupResume;
+    this.draw();
+    return route === this.#route && !this.pending && !this.enrollmentPage;
   }
   // The fields stay open while a passkey is checked, so someone can already be typing a password.
   #focusUnlessTyping() { if (!this.root.querySelector('wt-input:focus-within')) this.#focusRefusal(); }
