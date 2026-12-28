@@ -4,7 +4,7 @@ import {resolveCname} from 'node:dns/promises';
 import {dnsInstructions,verifyDelegation,validateCsr} from './certificates.ts';
 import {boundedResolveCname,type ResolveCname} from './dns-lookup.ts';
 import {requireRemotePlan,eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
-import {transaction,readRemotePlacement as placement,staffNameColumn,type RemotePlacement,type PlanMode,publicNamesSql} from '@waitron-cloud/registration';
+import {freeAddress,transaction,readRemotePlacement as placement,staffNameColumn,type RemotePlacement,type PlanMode,publicNamesSql} from '@waitron-cloud/registration';
 import {isUuid,isHostname,isPeerKey,type GatewayManifest,type GatewayRoute,type AcceptedGatewayManifest,type ReportingGatewayRoute} from './manifest.ts';
 import type {CustomerMenuCells} from './guest-menu.ts';
 export interface CellInput {id:string;country:string;provider:string;environment:string;suffix:string;zone?:string;subnet:number;publicKey:string;endpoint:string}
@@ -18,15 +18,6 @@ export interface StageMoveInput {operationId:string;installationId:string;target
 export interface CertificateAuthorization {chosen?:string;hostname:string;assigned:string;dnsName:string;revision:number;binding?:{venueId:string;publicKey:string}}
 export interface TrafficCoverageJournal {expect(client:PoolClient,manifest:AcceptedGatewayManifest):Promise<void>}
 function fail(code:string):never {throw new Error(code);}
-// Callers hold the cell row lock until the placement or move commits.
-async function freeAddress(client:PoolClient,cell:{id:string;subnet:number}):Promise<string>{
- const {rows:[free]}=await client.query(`SELECT host(candidate) AS address
-  FROM (SELECT $2::inet + n AS candidate FROM generate_series(2,65) n) addresses
-  WHERE NOT EXISTS (SELECT FROM remote_placements WHERE cell_id=$1 AND address=candidate)
-   AND NOT EXISTS (SELECT FROM remote_cell_moves WHERE target_cell_id=$1 AND target_address=candidate AND state IN ('staged','ready'))
-  ORDER BY candidate LIMIT 1`,[cell.id,`10.77.${cell.subnet}.0`]);
- return free?.address??fail('cell_full');
-}
 export const routeNamesSql=`${publicNamesSql('u')} AS "publicHostnames",
  (SELECT n.hostname FROM venue_names n WHERE n.venue_id=u.venue_id AND n.disabled_at IS NULL) AS "chosenHostname"`;
 export const gatewayRoute=(p:GatewayRoute):GatewayRoute=>({installationId:p.installationId,venueId:p.venueId,staffHostname:p.staffHostname,publicHostnames:p.publicHostnames,...(p.chosenHostname&&{chosenHostname:p.chosenHostname}),address:p.address,port:p.port,peerPublicKey:p.peerPublicKey});
@@ -140,9 +131,10 @@ export class RemoteAccessStore {
     const predecessor=await isRetiredPredecessor(client,install.venue_id,installationId,retained.installation_id);
     if(!predecessor||retained.cell_id!==cellId||retained.port!==port||retained.peer_public_key===peerPublicKey)fail('placement_conflict');
     await rejectRetiredPeer(client,install.venue_id,peerPublicKey);
-    await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[install.venue_id,installationId,peerPublicKey]);
+    const address=retained.address??await freeAddress(client,cell)??fail('cell_full');
+    await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3,address=$4 WHERE venue_id=$1',[install.venue_id,installationId,peerPublicKey,address]);
    }else{
-    const address=await freeAddress(client,cell);
+    const address=await freeAddress(client,cell)??fail('cell_full');
     await client.query('INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,$4,$5,$6)',[install.venue_id,installationId,cellId,address,peerPublicKey,port]);
     const stem=`v-${install.venue_id}`;
     await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${zone.suffix}`]);
@@ -176,7 +168,7 @@ export class RemoteAccessStore {
    const source=await placement(client,input.installationId);if(!source)fail('installation_unavailable');if(source.cellId===input.targetCellId)fail('move_conflict');
    const cell=(await client.query('SELECT * FROM remote_cells WHERE id=$1 FOR UPDATE',[input.targetCellId])).rows[0];
    if(!cell||(!this.#customerGuestMenu&&cell.environment!==install.environment))fail('cell_unavailable');
-   const address=await freeAddress(client,cell);
+   const address=await freeAddress(client,cell)??fail('cell_full');
    await lockPeerKey(client,input.targetPeerPublicKey);
    const conflict=await client.query(`SELECT 1 FROM remote_placements WHERE peer_public_key=$1 AND installation_id<>$2
     UNION ALL SELECT 1 FROM remote_cell_moves WHERE target_peer_public_key=$1 AND id<>$3 AND state IN ('staged','ready') LIMIT 1`,[input.targetPeerPublicKey,input.installationId,input.operationId]);

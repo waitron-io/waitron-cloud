@@ -236,6 +236,9 @@ test('a full gateway can give a new restaurant the address released by expired d
    setup_address='["Synthetic address"]' WHERE id=$1`,[demo.venueId,demo.owner.accountId]);
   const first=await remote.provision(demo.installationId,cell,publicKey());
   assert.equal(first.address,'10.77.49.2');
+  const targetCellId=randomUUID();
+  await remote.createCell({id:targetCellId,country:'ES',provider:'aws',environment:'test',suffix:'move.example.test',subnet:50,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
+  await remote.stageMove({operationId:randomUUID(),installationId:demo.installationId,targetCellId,targetPeerPublicKey:first.peerPublicKey,expectedRevision:1});
   await fillCell(db,cell,63);
   const key=publicKey(),place=()=>remote.provision(restaurant.installationId,cell,key);
   await assert.rejects(place(),/cell_full/);

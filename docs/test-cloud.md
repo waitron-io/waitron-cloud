@@ -307,10 +307,12 @@ its addresses in the configured cell. After pairing, check **Remote access**
 for the assigned Staff address. Use the switch on the box to stop access.
 If the cell is still starting, the box can retry with the same key. If all 64 addresses
 are in use, a new request returns HTTP 503 and the portal shows no assigned
-address. To check capacity, count the cell’s rows in `remote_placements`
+address. To check capacity, count non-null addresses in the cell’s `remote_placements` rows
 and add the moves in `remote_cell_moves` that target the cell and have state
 `staged` or `ready`. An expired demo holds its address until cleanup removes
-the placement.
+the placement. Removing a box releases its tunnel address. When you pair the venue again
+or restore a backup, the printed name stays the same even if another venue has taken
+the old tunnel address.
 
 In **Billing**, choose the venue by the name shown under **Restaurants**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from

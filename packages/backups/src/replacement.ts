@@ -5,7 +5,7 @@ import {snapshotBinding} from './recovery.ts';
 import {randomUUID,verify} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {readRemotePlacement,installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
+import {freeAddress,readRemotePlacement,installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
 import {decode,publicKey,type Proof} from './recovery.ts';
 import {backupPlan,backupFail,provisionRetainedService,lockCustomerSnapshotVenue,lockVenue,snapshotVenueSql,uuid,uniqueViolation} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
@@ -159,9 +159,10 @@ export class ReplacementStore {
    const remote=(await client.query('SELECT * FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[r.venue_id])).rows[0];
    if(remote){
     // Export holds the cell while reading installation ids and routes in separate statements.
-    await client.query('SELECT id FROM remote_cells WHERE id=$1 FOR UPDATE',[remote.cell_id]);
+    const {rows:[cell]}=await client.query('SELECT id,subnet FROM remote_cells WHERE id=$1 FOR UPDATE',[remote.cell_id]);
     if(remote.installation_id!==old.id||remote.peer_public_key!==p.old_peer_public_key)backupFail('conflict');
-    await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[r.venue_id,installationId,p.peer_public_key]);
+    const address=remote.address??await freeAddress(client,cell)??backupFail('unavailable');
+    await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3,address=$4 WHERE venue_id=$1',[r.venue_id,installationId,p.peer_public_key,address]);
     const config=await readRemotePlacement(client,installationId,this.#customerGuestMenu);
     if(!config)backupFail('unavailable');
     await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...config}]);

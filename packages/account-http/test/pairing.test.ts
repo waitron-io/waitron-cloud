@@ -1175,6 +1175,12 @@ test('after the lost box is removed, the owner sees the printed address move and
   await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',subnet:21,publicKey:peer(),endpoint:'gateway.example.test:51820'});
   const prior=await store.provision(installationId,cellId,peer());
   const removed=await request('/api/account/installations/remove',{installationId},{origin,cookie,'x-csrf-token':csrf});assert.equal(removed.status,200,await removed.clone().text());
+  const other=machine();other.c.environment='production';
+  assert.equal((await other.call('start',{venueName:'Other'})).status,200);
+  assert.equal((await browser('approve',choice(other))).status,200);
+  const {registration:replacement}=await (await other.call('complete')).json();
+  const used=await store.provision(replacement.installationId,cellId,peer());
+  assert.equal(used.address,prior.address);
   const box=machine();box.c.environment='production';box.c.venueId=venueId;
   assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
   for(const reply of [await browser('inspect',{requestId:box.c.requestId,code:box.c.code}),await browser('approve',choice(box))]){
@@ -1186,7 +1192,7 @@ test('after the lost box is removed, the owner sees the printed address move and
   assert.equal(Object.hasOwn(done,'keptAddress'),false);
   const {installations}=await (await request('/api/account/installations',undefined,{cookie})).json();assert.equal(installations[0].overview.venueName,'Café Sol');
   const next=done.registration.installationId,peerPublicKey=peer();
-  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,installationId:next,peerPublicKey});
+  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,address:'10.77.21.3',installationId:next,peerPublicKey});
 });
 
 test('the signed status reply says the venue belongs to another business until its owner picks the right one',async()=>{
