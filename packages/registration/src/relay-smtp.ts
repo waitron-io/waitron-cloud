@@ -57,6 +57,11 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const options={timeZone:body.timeZone,...(body.greetingName&&{sender:body.displayName})};
  const account={locale:body.locale,displayName:body.greetingName??body.displayName,code:body.code};
  if(body.class==='password_reset'&&('dashboardOrigin' in body||'purpose' in body)){
+  if('purpose' in body&&body.purpose==='sign_in'){
+   if(body.dashboardOrigin!==linkOrigin||linkOrigin===managementOrigin)throw new Error('relay_unavailable');
+   return accountEmail(WAITRON_DEFAULTS,{...account,purpose:body.purpose,
+    codeExpiresAt:body.expiresAt,actionUrl:linkOrigin},options);
+  }
   if('dashboardOrigin' in body&&body.dashboardOrigin!==managementOrigin)throw new Error('relay_unavailable');
   const pin='purpose' in body;
   return accountEmail(WAITRON_DEFAULTS,{...account,purpose:pin?body.purpose:body.class,

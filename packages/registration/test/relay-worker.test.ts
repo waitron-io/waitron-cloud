@@ -62,6 +62,27 @@ test('password codes accept only the verified Dashboard and refuse a Dashboard f
  assert.ok(raw.includes('Enter it in Password at '+dashboardOrigin));
  assert.ok(raw.includes('href="'+dashboardOrigin+'"'));
 });
+test('a login code goes to the assigned outside Dashboard until the box deadline', async t => {
+ const f = await setup(t), s = await smtp(t), v = await f.venue();
+ const worker = new Worker(f.pool, {...f.config, smtpPort: s.port});
+ const dashboardOrigin = 'https://staff.example.test';
+ const expiresAt = new Date(Date.now() + 600_000).toISOString();
+ const login = {purpose: 'sign_in', code: '014529', locale: 'en-GB', dashboardOrigin, expiresAt};
+ await assert.rejects(v.submit(login), {code: 'invalid_message'});
+ await f.pool.query(`INSERT INTO installation_services(installation_id,service,state,configuration)
+  VALUES($1,'remote_access','ready',$2)`, [v.installation, {staffHostname: 'staff.example.test'}]);
+ for (const bad of [undefined, 'https://manage.example.test', 'https://other.example.test']) {
+  await assert.rejects(v.submit({...login, dashboardOrigin: bad}), {code: 'invalid_message'});
+ }
+ const body = await v.submit(login);
+ assert.equal((await f.row(body.messageId)).expires_at.toISOString(), expiresAt);
+ assert.equal(await worker.runOnce(), true);
+ const raw = readable(s.captured[0]!);
+ assert.ok(raw.includes('014529'));
+ assert.ok(raw.includes('href="' + dashboardOrigin + '"'));
+ assert.ok(raw.includes('somebody else used your password'));
+});
+
 test('the relay delivers signed PIN recovery mail within the box deadline', async t => {
  const f = await setup(t), s = await smtp(t), v = await f.venue();
  const payload = {purpose: 'pin_recovery', code: '014529', token: undefined, locale: 'en-GB'};

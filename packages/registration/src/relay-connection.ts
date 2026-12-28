@@ -20,7 +20,7 @@ interface Connection {account_id:string;organisation_id:string;legal_business_id
 /** Both the answer and the refusal of a new email go by this. */
 const hasAddress=<T extends Pick<Connection,'management_origin'>>(row:T):row is T&{management_origin:string}=>row.management_origin!==null;
 
-interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
+interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true;signInCode?:true}
 type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
 interface PaidRelayFailures {
  entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
@@ -38,7 +38,7 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
  if(!row)return {version:1,grant:null};
  const enabled=row.stopped===false&&hasAddress(row);
  return {version:1,grant:{id:row.id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z',enabled,
-  ...(enabled&&{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true})}};
+  ...(enabled&&{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true,signInCode:true})}};
 }
 
 export async function readPaidRelayFailures(client:PoolClient,venueId:string):Promise<PaidRelayFailures>{

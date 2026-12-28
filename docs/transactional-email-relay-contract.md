@@ -106,7 +106,14 @@ email names **Forgot PIN?** on the till and never links to the Dashboard.
 
 Cloud leaves the venue’s privacy link out of code emails because it cannot verify that address.
 
-For a password reset, send the box’s own Dashboard address in `dashboardOrigin`.
+For a Dashboard login code, check for `signInCode: true` on the enabled grant.
+Send `class: "password_reset"` with `purpose: "sign_in"` and the six-digit code.
+Set `dashboardOrigin` to `https://` followed by the remote staff name Cloud assigned
+to this box. Cloud refuses the local address, a missing address or another box’s
+name. The email shows the verified link and warns the recipient if they did
+not sign in. You can use all five languages.
+
+For a forgotten password, send the box’s own Dashboard address in `dashboardOrigin`.
 Cloud accepts only the exact HTTPS origin it holds for that box. It refuses an
 empty value, a path or a different address, including the remote Dashboard name.
 When an older box omits the field, Cloud still sends the temporary password with
@@ -137,19 +144,19 @@ The box sends the existing signed `configuration` action to
 When the answer is on, the reply includes:
 
 ```json
-{"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true}}}
+{"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true,"signInCode":true}}}
 ```
 
 `grant` is an old name: it records no agreement. `id` is the box's own installation ID, and
 `revision` and `expiresAt` never change. Every new email carries that ID and revision 1.
 The flags name what this Cloud accepts: `paid` ([restaurant emails](#paid-venue-notices-in-test-cloud)),
 `collectionMail` ([collection emails](#collection-order-emails)), `dailyReportStuckOrders`
-and `invoiceBranding` ([reports and invoices](#daily-reports-and-invoices)), and `remoteLinks`
-([remote Dashboard links](#version-1-account-actions)).
+and `invoiceBranding` ([reports and invoices](#daily-reports-and-invoices)), `remoteLinks`
+([remote Dashboard links](#version-1-account-actions)) and `signInCode` (Dashboard login codes).
 
 | Answer | Meaning |
 | --- | --- |
-| `enabled: true` with all five flags | The box is connected and has stated a usable address. |
+| `enabled: true` with all six flags | The box is connected and has stated a usable address. |
 | The same `id`, `revision` and `expiresAt` with `enabled: false`, and no flags | The operator has stopped all relay email, or the box has not stated a usable address. |
 | `grant: null` | The box is not connected, the operator has stopped this restaurant's email, the restaurant is a Demo, or this Cloud is not set up to send. |
 
@@ -226,14 +233,14 @@ Send codes as strings of six ASCII digits, keeping any leading zero. For a
 `password_reset` without a `purpose`, send the temporary password in `code` as
 three groups of four uppercase letters or digits separated by hyphens, for
 example `K7MQ-4XPD-9RTW`. Leave out `0`, `O`, `1`, `I` and `L`. Cloud also accepts
-six digits from older boxes. Upgrade the mail workers and API before boxes
-start sending grouped passwords. Drain queued grouped passwords before rolling
-back the workers.
+six digits from older boxes. Upgrade the mail workers first, then the API,
+before boxes send grouped passwords or login codes. Before rolling back, stop
+new submissions of both forms and drain both from the queue.
 
 | Class | Exact additional fields |
 | --- | --- |
 | `invitation` | `code` and optional `greetingName`, `roles` and [`dashboardOrigin`](#version-1-account-actions). |
-| `password_reset` | `code` with optional `dashboardOrigin`, or `code` with `purpose: "pin_recovery"`. You can include `greetingName` with either the Dashboard address or the PIN recovery purpose. |
+| `password_reset` | `code` with optional `dashboardOrigin`, `code` with `purpose: "pin_recovery"`, or `code` with `purpose: "sign_in"` and required `dashboardOrigin`. You can include `greetingName` with a Dashboard address or PIN recovery. |
 | `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin` and `greetingName`. The earlier code or action deadline controls delivery. |
 
 A new `invitation` or `password_reset` with the older link `token` returns
@@ -258,7 +265,7 @@ in the order you send them. Leave `roles` out if the venue named any of the pers
 put the person in `displayName`.
 
 Waitron issues and redeems the codes. Put the deadline in `expiresAt` for
-invitation, password reset and PIN recovery codes. Cloud prints that deadline in the supplied language and time zone
+invitation, password reset, Dashboard login and PIN recovery codes. Cloud prints that deadline in the supplied language and time zone
 and uses it to stop delivery.
 
 Proposed protocol bounds: at most 4,096 UTF-8 bytes for the serialized body within

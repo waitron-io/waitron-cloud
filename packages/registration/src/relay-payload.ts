@@ -23,6 +23,7 @@ type RelayV1Body = RelayRequest & {version: 1} & (
   | {class: 'invitation' | 'password_reset'; token: string}
   | {class: 'password_reset'; code: string; dashboardOrigin?: string; greetingName?: string}
   | {class: 'invitation'; code: string; dashboardOrigin?: string; greetingName?: string; roles?: (keyof typeof builtInRoles)[]}
+  | {class: 'password_reset'; purpose: 'sign_in'; code: string; dashboardOrigin: string; greetingName?: string}
   | {class: 'password_reset'; purpose: 'pin_recovery'; code: string; greetingName?: string}
   | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string; greetingName?: string}
 );
@@ -481,6 +482,10 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
       ? [...submitFields, 'code', 'purpose']
       : [...submitFields, 'code', ...dashboardField(value)];
+    if (value.class === 'password_reset' && value.purpose === 'sign_in') {
+      if (!Object.hasOwn(value, 'dashboardOrigin')) messageError('invalid_message');
+      fields.push('purpose');
+    }
     if (value.class === 'invitation' || value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')) {
       fields.push(...greetingField(value));
     }
