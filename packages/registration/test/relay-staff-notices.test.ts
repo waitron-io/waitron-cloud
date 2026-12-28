@@ -260,6 +260,7 @@ for (const [locale, invitation, reset] of [
     for (const part of [mail.text, mail.html]) {
       assert.ok(part.includes(managementOrigin) && part.includes('014529'));
       assert.match(part, /2026 20:15 GMT-5/);
+      assert.doesNotMatch(part, /in Password at|campo Contraseña|camp Contrasenya|campo Contrasinal/);
     }
     assert.throws(() => relayTemplate({...body, managementOrigin: 'https://other.example.test'}));
   });

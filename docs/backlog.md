@@ -228,10 +228,8 @@ Once every box sends grouped passwords and queued resets have drained, remove si
 passwords. Keep six digits for invitations, login, PIN recovery and email changes.
 
 Before a box runs Waitron [#7569](https://github.com/clintongormley/waitron/pull/7569),
-deploy the mail workers with a release of `@waitron-io/ui-core` that drops the field
-instruction from linked password resets. In `relay-staff-notices.test.ts`, check all five
-languages for the password, expiry and Dashboard link without that instruction in
-text and HTML. Remove the **Password** field sentence from the reset email contract.
+deploy the mail workers with `@waitron-io/ui-core` 0.2.195 or later, which drops the field
+instruction from linked password resets.
 
 Every connected venue may send through Cloud (D779). Deploy Cloud with
 [#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike, before a box runs Waitron with
