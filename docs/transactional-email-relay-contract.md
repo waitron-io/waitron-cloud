@@ -233,9 +233,14 @@ Send codes as strings of six ASCII digits, keeping any leading zero. For a
 `password_reset` without a `purpose`, send the temporary password in `code` as
 three groups of four uppercase letters or digits separated by hyphens, for
 example `K7MQ-4XPD-9RTW`. Leave out `0`, `O`, `1`, `I` and `L`. Cloud also accepts
-six digits from older boxes. Upgrade the mail workers first, then the API,
-before boxes send grouped passwords or login codes. Before rolling back, stop
-new submissions of both forms and drain both from the queue.
+six digits from older boxes.
+
+Upgrade all mail workers first, then the API, then the boxes. A box checks
+`signInCode` only for login codes. It has no separate signal for grouped
+temporary passwords. Keep Cloud on this release or later while any box can
+submit either new form. Before reverting Cloud, stop those submissions at
+the boxes and let the workers drain the queue. Earlier versions refuse both
+forms and cannot deliver them from the queue.
 
 | Class | Exact additional fields |
 | --- | --- |
