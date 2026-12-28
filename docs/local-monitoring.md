@@ -105,8 +105,8 @@ Open the Account link in the email and find the venue with the ID shown in the a
 Public website and staff access have separate check results and dates.
 
 - If a recent check failed, check the venue's internet connection. Open **Remote
-  access** for that venue and check **Selected hostname** and the setup
-  status. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
+  access** for that venue and check the address and setup status. For a public menu,
+  look under **On new links and QR codes**. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
   explains how to review a custom name's DNS record. Do not change a working
   name merely because an external check failed; changing it can interrupt access.
 - A missing recent check does not establish an outage. The round refresh button

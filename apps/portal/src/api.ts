@@ -116,7 +116,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/passkeys/registration/verify')return validPasskeySummary(value);
   if(path==='/passkeys/authentication/verify')return typeof data.accountId==='string'&&data.accountId.length>0;
   if(path.startsWith('/recovery/'))return validRecoveryView(value);
-  if(path==='/remote-access/status'||path==='/remote-access/apply'||path==='/remote-access/recheck')return validRemoteView(value);
+  if(path==='/remote-access/claim-name'||path==='/remote-access/status'||path==='/remote-access/apply'||path==='/remote-access/recheck')return validRemoteView(value);
   if(path==='/remote-access/check-name'){
     const check=value as {hostname?:unknown;available?:unknown}|null;
     return status===200&&remoteHostname(check?.hostname)&&typeof check?.available==='boolean';

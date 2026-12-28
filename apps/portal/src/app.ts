@@ -506,7 +506,12 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if (this.#publicAddressPath === this.path) {
         this.#publicAddressPath = undefined;
-        if (target.canRevoke && !target.revokedAt) void this.remote.open(target.installationId,target.overview?.venueName);
+        if (target.canRevoke && !target.revokedAt) {
+          const current=this.sameView();
+          void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
+            if(current()&&this.remote.installationId===target.installationId)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+          });
+        }
       }
       this.#openRestaurantBackups(target);
       return;
@@ -818,12 +823,18 @@ export class PortalApp {
     const proof=r.addressProof={hostname};
     const proved=await this.actionProof.ensure();
     if(!current()||r.addressProof!==proof)return;
-    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await r.claimAddress(proof);
+    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
     else this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
+  }
+  async #saveAddress(proof:{hostname:string}){
+    const current=this.sameView();
+    await this.remote.claimAddress(proof);
+    if(current()&&this.remote.view?.venueName?.hostname)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
   async applyRemote() {
     const remote=this.remote,change=remote.confirmation,id=remote.installationId;
     if(!change||remote.pending||remote.waiting)return;
+    remote.addressProof=undefined;
     const proved=await this.#requireActionProof();
     if(remote.installationId!==id||remote.confirmation!==change)return;
     if(this.actionProof.status?.methods.every(m=>m==='email'))remote.error='pairEnrollment';
@@ -1275,7 +1286,7 @@ export class PortalApp {
     const route=this.#route,add = this.#passkeyAddRequest;
     const address=this.remote.addressProof;
     const proved = await this.actionProof.verify(method);
-    if(proved&&method!=='email'&&route===this.#route&&address)await this.remote.claimAddress(address);
+    if(proved&&method!=='email'&&route===this.#route&&address)await this.#saveAddress(address);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
@@ -1295,7 +1306,7 @@ export class PortalApp {
     if (!current()) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
-    if(proved&&address)await this.remote.claimAddress(address);
+    if(proved&&address)await this.#saveAddress(address);
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.

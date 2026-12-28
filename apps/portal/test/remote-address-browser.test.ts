@@ -8,22 +8,22 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['passkey','co-owner','cursor','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
     const page=await browser.newPage({locale:'en',viewport:{width:390,height:900}});
     page.setDefaultTimeout(3000);
     let signedIn=entry!=='login';
-    const save=['verify','leave','email only','lost','taken','unsaved'].includes(entry);
+    const save=['passkey','verify','leave','email only','lost','taken','unsaved'].includes(entry);
     const domain=entry.startsWith('domain');
     const chosen='casa-nandu-cia.es.waitron.io';
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const check=details||save||entry==='check and cancel';
+    const check=['change action','co-owner','cursor'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
-    let fresh=entry!=='leave'&&entry!=='verify'&&entry!=='email only';
+    let fresh=entry!=='passkey'&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
     const assigned='v-123.es.waitron.io';
     const reads:unknown[]=[];
@@ -47,32 +47,37 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
           service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
         }))
       }]}});
+      if(endpoint==='/action-proof/passkey/options')return route.fulfill({json:{ceremonyId:venueId,options:{challenge:'YWJj',rpId:'portal.test',userVerification:'required'}}});
       if(endpoint==='/action-proof')return route.fulfill({json:{
-        methods:entry==='email only'?['email']:['app','recovery'],freshUntil:fresh?'2099-01-01T00:00:00Z':null
+        methods:entry==='passkey'?['passkey']:entry==='email only'?['email']:['app','recovery'],freshUntil:fresh?'2099-01-01T00:00:00Z':null
       }});
-      if(endpoint==='/action-proof/factor'){
+      if(endpoint==='/action-proof/factor'||endpoint==='/action-proof/passkey/verify'){
         fresh=true;
         return route.fulfill({status:204});
       }
       if(endpoint==='/remote-access/claim-name'){
         claims.push(route.request().postDataJSON());
         if(entry==='taken')return route.fulfill({status:409,json:{error:'hostname_conflict'}});
-        if(entry!=='verify')return route.abort();
+        if(entry!=='verify'&&entry!=='passkey')return route.abort();
       }
       if(endpoint==='/remote-access/check-name'){
         const body=route.request().postDataJSON();
         checks.push(body);
         if(body.label==='offline')return route.abort();
-        return route.fulfill({json:{hostname:body.label+'.es.waitron.io',available:body.label!=='admin'}});
+        return route.fulfill({json:{hostname:body.label+'.es.waitron.io',available:entry!=='co-owner'&&body.label!=='admin'}});
       }
+      const alias={type:'CNAME',name:'mail.example.org',value:'cloud.example.org'};
+      if(endpoint==='/venue-email/check-dns')return route.fulfill({json:{replyTo:null,domain:{address:'owner@example.org',records:[{...alias,status:'verified'}]}}});
       if(endpoint==='/remote-access/apply')applies.push(route.request().postDataJSON());
       if(endpoint==='/remote-access/apply'||endpoint==='/remote-access/status'||endpoint==='/remote-access/claim-name'){
         if(entry==='lost'&&reads.length===1){reads.push(null);return route.abort();}
-        const current=domain&&!applies.length?own:assigned;
+        const current=(domain||entry==='change action')&&!applies.length?own:assigned;
         const state=entry==='blocked'?'blocked':entry==='domain pending'?'setting-up':'open';
-        const saved=claims.length>0&&entry!=='taken'&&entry!=='unsaved';
+        const saved=entry==='co-owner'&&checks.length>0||claims.length>0&&entry!=='taken'&&entry!=='unsaved';
         reads.push(route.request().postDataJSON());
-        return route.fulfill({json:{installationId,revision:1,revoked:false,names:check?{
+        return route.fulfill({json:{installationId,revision:1,revoked:false,
+          ...(entry==='verify'&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
+          names:check?{
           staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current}
         }:null,changeable:['public'],venueName:details&&entry!=='domain without choice'
           ?{eligible:true,hostname:chosen,state,...(state==='blocked'&&{reason:'Name registered to someone else.',disabledAt:'2026-12-20T14:00:00Z',contactEmail:'help@example.com'})}
@@ -81,6 +86,11 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
           service:{state:'unconfigured',health:'unknown',observedAt:null,validUntil:null}}});
       }
       return route.fulfill({status:503,json:{error:'unavailable'}});
+    });
+    if(entry==='passkey')await page.addInitScript(()=>{
+      const bytes=new Uint8Array([1,2,3]).buffer;
+      navigator.credentials.get=async()=>({id:'AQID',rawId:bytes,type:'public-key',getClientExtensionResults:()=>({}),
+        response:{clientDataJSON:bytes,authenticatorData:bytes,signature:bytes}} as unknown as Credential);
     });
     await page.goto('https://portal.test'+remote+(entry==='ordinary link'?'':'#public-address'));
     if(entry==='login'){
@@ -95,6 +105,39 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry==='cursor'){
+      assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
+
+      await field.press('Home');
+      await field.pressSequentially('El');
+      assert.equal(await field.inputValue(),'elcasa-nandu-cia');
+      return;
+    }
+    if(entry==='co-owner'){
+      await field.press('Enter');
+      await page.waitForLoadState('networkidle');
+      await page.getByText(c.addressSettingUp,{exact:true}).waitFor();
+      assert.equal(await field.count(),0);
+      return;
+    }
+    if(entry==='change action'){
+      await field.press('Enter');
+      await page.getByRole('button',{name:c.addressChoose}).click();
+      const panel=page.locator('.remote-setup');
+      await panel.locator('.action-proof').waitFor();
+      await panel.getByText(c.addressDomain,{exact:true}).click();
+      await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
+      await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+      await page.locator('.action-proof wt-input[name=actionProofCode] input').fill('123456');
+      await page.getByRole('button',{name:c.factorTotp}).click();
+      await page.getByText(c.actionProofReady,{exact:true}).waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.deepEqual(claims,[]);
+      await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+      await panel.getByText(c.remoteSaved).waitFor();
+      assert.equal(applies.length,1);
+      return;
+    }
     if(details){
       const panel=page.locator('.remote-setup');
       const replacement=entry==='domain'||entry==='open'?chosen:assigned;
@@ -118,6 +161,10 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
       if(!domain){
         await panel.getByText(c.remoteCustom,{exact:true}).click();
         await input.waitFor();
+        if(entry==='open'){
+          await input.fill(chosen);
+          assert.ok(await panel.getByRole('button',{name:c.remoteReview}).isDisabled());
+        }
         assert.equal(await panel.getByRole('button',{name:/Stop using/}).count(),0);
         return;
       }
@@ -154,6 +201,7 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
       await field.press('Enter');
       await page.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
+      if(entry==='passkey')await panel.getByRole('button',{name:c.actionProofPasskey}).click();
       if(entry==='email only'){
         await panel.getByRole('link',{name:c.accountSecurity}).waitFor();
         assert.equal(await page.getByText(c.actionProofEmail).count(),0);
@@ -202,6 +250,11 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
         await panel.getByText('casa-nandu-cia.es.waitron.io',{exact:true}).waitFor();
         assert.equal(await panel.getByRole('link',{name:'casa-nandu-cia.es.waitron.io'}).count(),0);
       }
+      if(entry==='verify'){
+        assert.equal(reads.length,2,'initial read and claim only');
+        await panel.getByText(c.venueDnsVerified,{exact:true}).waitFor();
+        assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
+      }
       assert.deepEqual(claims,[{installationId,label:'casa-nandu-cia'}]);
     }else if(check){
       assert.equal(await field.inputValue(),'casa-nandu-cia');
@@ -228,6 +281,7 @@ for(const entry of ['open','blocked','domain','domain pending','domain without c
       await page.getByText('You cannot change it later.').waitFor();
       await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
       assert.equal(await field.inputValue(),'new-name');
+      assert.ok(await field.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(checks,['admin','offline','new-name'].map(label=>({installationId,label})));
     }
     if(opens)await page.getByRole('button',{name:c.remoteClose,exact:true}).click();

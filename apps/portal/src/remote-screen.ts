@@ -44,7 +44,12 @@ function addressChoice(app:PortalApp,disabled:boolean){
  }
  if(r.addressUnknown)return html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
   <wt-button .disabled=${disabled} @click=${()=>r.load()}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`;
- const cancel=()=>r.editAddress(r.addressLabel);
+ const cancel=async()=>{
+  r.editAddress(r.addressLabel);
+  const field=app.root.querySelector<LitElement>('wt-input[name=addressLabel]');
+  await field?.updateComplete;
+  field?.focus();
+ };
  const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.billingBackupCancel}</wt-button>`;
  const [before,after]=c.addressQuestion.split('{a}');
  if(r.checkedAddress)return html`<div>
@@ -62,7 +67,11 @@ function addressChoice(app:PortalApp,disabled:boolean){
  const error=!r.addressLabel?c.addressEmpty:!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
  return html`<wt-input name="addressLabel" .label=${c.addressLabel} .maxlength=${63} .required=${true}
   .value=${r.addressLabel} .disabled=${disabled} .error=${error} autocapitalize="none" .spellcheck=${false}
-  @wt-change=${(e:CustomEvent<{value:string}>)=>r.editAddress(e.detail.value)}
+  @wt-change=${(e:CustomEvent<{value:string}>)=>{
+   const field=e.currentTarget as LitElement,input=field.shadowRoot?.querySelector('input'),cursor=input?.selectionStart;
+   r.editAddress(e.detail.value);
+   if(input&&cursor!=null&&e.detail.value!==r.addressLabel)void field.updateComplete.then(()=>input.setSelectionRange(cursor,cursor));
+  }}
   @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
   ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
   <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:''}>

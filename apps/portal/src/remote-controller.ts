@@ -54,7 +54,10 @@ export class RemoteController {
  editVenueEmail(value:string,field:'replyTo'|'address'='replyTo'){
   if(field==='replyTo')this.venueEmailDraft=value;else this.venueDomainDraft=value;this.venueEmailResult=undefined;this.error=undefined;this.#changed();
  }
- get hostnameChanged(){return !!this.view?.names&&this.hostname.trim().toLowerCase().replace(/\.$/,'')!==this.view.names[this.kind].current;}
+ get hostnameChanged(){
+  const name=this.view?.names?.[this.kind],input=this.hostname.trim().toLowerCase().replace(/\.$/,'');
+  return !!name&&input!==name.current&&!(this.kind==='public'&&name.current===name.assigned&&input===this.openChoice);
+ }
  // Relative server waits keep their deadline across wall-clock corrections and account changes.
  #retryUntil=0;
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
@@ -85,6 +88,7 @@ export class RemoteController {
    return;
   }
   this.#changed();
+  if(result.ok)await this.#checkVenueDns();
  }
  get addressPreview(){
   const assigned=this.view?.names?.public.assigned;
@@ -104,7 +108,12 @@ export class RemoteController {
   this.pending=false;
   if(result.ok&&result.value.hostname===preview){
    if(result.value.available)this.checkedAddress=preview;
-   else this.addressError='addressTaken';
+   else {
+    // A co-owner may have chosen while this page was open.
+    const refreshed=await this.#load(true);
+    if(generation!==this.#generation)return;
+    if(!refreshed?.venueName?.hostname&&!this.error)this.addressError='addressTaken';
+   }
   }else if(!result.ok&&[401,403,429].includes(result.status))this.#failure(result);
   else this.addressError='requestFailed';
   this.#changed();

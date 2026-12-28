@@ -114,8 +114,17 @@ Choose **Remote access** in the navigation bar, then open your venue’s panel. 
 organisation owner. Start with the assigned staff and public addresses. If your
 server is still waiting for an address, the panel shows that status.
 
-To use a name such as `staff.your-cafe.es`, choose the address to change, enter the name
-and select **Review DNS settings**. Create the displayed CNAME record at your domain
+For a live or preparation venue with customer menus, open **Public address**.
+Edit the suggested name and select **Check address**. Read the full address before
+you select **Choose address**. You can choose only once. The generated address
+keeps working. Your own domain stays on new links and QR codes while you use it.
+
+Open **Use your own domain** to add a domain. To remove it, open **Your own domain**
+and select **Stop using** beside the domain name. Check which address takes over
+before you confirm. Links and printed codes that use the domain will stop working.
+
+If the panel offers both staff and public addresses, choose which one to change.
+Enter your domain, such as `menu.your-cafe.es`, and select **Review DNS settings**. Create the displayed CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while
 you use the name. Use a subdomain because many DNS providers cannot put a CNAME at
@@ -123,7 +132,8 @@ the domain root. The name can contain at most 237 characters.
 
 Select **Check DNS and use this name** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
-and retry. **Use assigned name** lets you review a switch back without custom records.
+and retry. In the panel with both choices, select **Use assigned name** to review
+a switch back without custom records.
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
@@ -131,15 +141,14 @@ With `CLOUD_CUSTOMER_MENU_CELLS` set, the panel lets an owner change only the pu
 address, and Cloud refuses a new staff name of their own. One saved while the setting was
 on shows in the portal only: the box and the gateway keep the assigned one, and Cloud
 issues no certificate for the owner's name. One saved before that still reaches the box and
-closes the guest menu until either address is next saved. **Use assigned name** clears
-either.
+closes the guest menu until either address is next saved. **Use assigned name** under the staff address clears either.
 
-Changing a name returns the service to setup pending and can interrupt access until its
+Changing a custom domain returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the
 updated gateway route and issue a matching certificate after an operator changes the
 trusted mapping. This screen does not
-activate a live subscription or install a tunnel on a customer appliance. Once fresh
-service observations confirm the selected configuration, the addresses become links.
+activate a live subscription or install a tunnel on a customer appliance. Under **Public address**, each menu address
+becomes a link when Cloud has opened it successfully.
 That confirmation expires with the observation or connection lease, even on an open page.
 
 The existing screen's **Use the staff address on your local network** guidance
