@@ -614,12 +614,15 @@ transport. The fresh box signs this compact JSON array with its Cloud Ed25519 ke
 
 `requestId` identifies the switch. `venueId` and `sourceInstallationId` identify the
 Cloud venue and its current preparation installation. `nodeId` identifies the new
-local node. Supply the current WireGuard public key in its existing 32-byte format and
+local node. Supply the WireGuard public key in its existing 32-byte format and
 the signing key in the existing pairing format. Use a fresh millisecond timestamp.
 Cloud binds the local node ID and tunnel key to the pairing attempt. When the
-venue has a saved route, only its installation ID changes. The address, staff and
-menu names, tunnel key and menu block stay in place. A different gateway, source
-installation or tunnel key returns `409`. An unfinished gateway move returns
+venue has a saved route, its address, staff and menu names and menu block stay
+in place. A connected switch requires the current tunnel key. For an import or
+Start again with owner approval in the browser, you can supply a fresh key.
+Cloud replaces the key and installation ID together on the same route.
+A different gateway or source installation, a key in use elsewhere or a change
+of key on a connected switch returns `409`. An unfinished gateway move returns
 `503`. The preparation installation stays current on refusal.
 
 For browser approval send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,

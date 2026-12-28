@@ -811,6 +811,35 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal((await box.call('complete')).status, 400);
 });
 
+test('browser-approved import replaces the practice key on the same route and refuses another venue’s key', async () => {
+  const source = await preparationInstallation(), other = await preparationInstallation();
+  const remote = new RemoteAccessStore(db.pool), cells = {cellId: randomUUID()};
+  await remote.createCell({id: cells.cellId, environment: 'test', suffix: 'prep.example.test', subnet: 31,
+    country: 'ES', provider: 'aws', publicKey: randomBytes(32).toString('base64'), endpoint: 'gateway.prep.example.test:51820'});
+  const practice = await remote.provision(source.sourceInstallationId, cells.cellId, randomBytes(32).toString('base64'));
+  const taken = await remote.provision(other.sourceInstallationId, cells.cellId, randomBytes(32).toString('base64'));
+  const routes = async () => (await remote.manifest(cells.cellId)).routes;
+  const before = await routes();
+  const conflict = goLive(source, db.pool, undefined, cells, undefined, taken.peerPublicKey);
+  assert.equal((await conflict.call('start')).status, 200);
+  assert.equal((await conflict.account('approve')).status, 200);
+  await answers(await conflict.call('complete'), 409, 'placement_conflict');
+  assert.deepEqual(await routes(), before);
+
+  const box = goLive(source, db.pool, undefined, cells);
+  assert.equal((await box.call('start')).status, 200);
+  assert.equal((await box.account('approve')).status, 200);
+  const complete = await box.call('complete');
+  assert.equal(complete.status, 200, await complete.clone().text());
+  const {registration} = await complete.json();
+  const after = await routes();
+  assert.equal(after.some(route => route.peerPublicKey === practice.peerPublicKey), false);
+  assert.deepEqual(after.filter(route => route.venueId === source.venueId), [{
+    ...before.find(route => route.venueId === source.venueId),
+    installationId: registration.installationId, peerPublicKey: box.tunnelPublicKey,
+  }]);
+});
+
 test('go-live keeps the route and block on a full customer gateway', async t => {
   const source = await preparationInstallation(), remote = new RemoteAccessStore(db.pool);
   const cells = {cellId: randomUUID()};
@@ -1525,6 +1554,7 @@ for (const key of ['current','retired','held elsewhere']) test('source-signed sw
     }
     await db.pool.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[source.venueId]);
     await db.pool.query('DELETE FROM remote_placements WHERE venue_id=$1',[source.venueId]);
+    if(key==='current')await answers(await sourceStart(goLive(source,db.pool,undefined,cells),source),409,'placement_conflict');
     assert.equal((await sourceStart(box,source)).status,200);
     if(key==='current'){
       assert.equal((await box.call('complete')).status,200);

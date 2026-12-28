@@ -161,7 +161,7 @@ function verifySource(proof:SourceProof,publicKey:string) {
 }
 type ReclaimBackup = (client: PoolClient, installationId: string, location: {endpoint: string; bucket: string; region: string}) => Promise<void>;
 type MovePreparationPlacement = (client: PoolClient, binding: {
-  venueId: string; sourceInstallationId: string; installationId: string|null; peerPublicKey: string;
+  venueId: string; sourceInstallationId: string; installationId: string|null; peerPublicKey: string; browserApproved?: boolean;
 }) => Promise<void>;
 type GoLiveServices = {requireBackups:()=>void;reclaimBackup: ReclaimBackup;movePlacement: MovePreparationPlacement};
 
@@ -427,6 +427,7 @@ export class PairingStore {
         await this.#goLive.movePlacement(client,{
           venueId:registered.venueId,sourceInstallationId:row.go_live.sourceInstallationId,
           installationId:registered.installationId,peerPublicKey:row.go_live.tunnelPublicKey,
+          browserApproved:!!row.cloud_account_id,
         });
         return this.#saveResult(client,row,registered);
       }
