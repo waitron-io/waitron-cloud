@@ -33,6 +33,9 @@ const readsOnly={...everythingRefused,'read copy one':'yes','read copy two':'yes
 test('a stolen account server reads every copy, and can replace, hide or destroy none',async()=>{
  rights('stolen');for(const name of ['one','two'])fake.files.set('stolen/snapshots/'+name,Buffer.from(name));
  assert.deepEqual(await attempts(fake,key,'stolen'),{...readsOnly,'replace a copy, asking for a free name':'PreconditionFailed','store a new file, asking for a free name':'yes','hide an upload':'yes'});
+ const storage=new BackupObjects({endpoint:fake.endpoint,region,bucket:'stolen'},key,fake.ca);
+ try{assert.ok(await storage.newestUpload('snapshots/'));}
+ finally{storage.close();}
  // The thief leaves out the rule that names one file.
  const sts=new STSClient({region,endpoint:fake.endpoint,credentials:key,requestHandler:{httpsAgent:new Agent({ca:fake.ca})}});
  try{
