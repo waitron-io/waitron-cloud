@@ -4004,7 +4004,10 @@ interface BillView {
   owed: string;                     // total - paid - waiting; see "Paying"
   split: SplitView | null;          // see "Paying"
   tips: { percents: number[] } | null;   // null: the venue takes no tips
-  printed: boolean;                 // Proposed: staff have printed the bill for payment; see "Paying"
+  printed: boolean;                 // staff have printed the bill for payment; see "Paying"
+  payPrinted?: true;                // a phone can pay that printed bill; left out: it cannot
+  tillOnly?: true;                  // paid only at the till, as when staff opened it again: the page offers
+                                    // neither Pay nor "Ask for the bill"; left out otherwise
   payments: PaymentView[];          // this phone's own
   link?: string;                    // the key of a "bill link"; see "The visitor's pass"
 }
@@ -4405,7 +4408,7 @@ interface PayBody {
       | { kind: "amount" };
     toBill: string;                                // what comes off the bill
     tip: string;                                   // on top; "0.00" for none
-    receipt: { kind: "none" }                      // only for a share or an amount that leaves something owed
+    receipt: { kind: "none" }                      // only for a share or an amount that leaves something owed, or a printed bill
            | { kind: "email"; email: string; language: string };
   };
 }
@@ -4428,7 +4431,7 @@ bill** in place of **Pay**, and the bill, its total and **Call waiter** stay. Af
 payment already started can finish, and its repeat, state and `stop` still work. The address in the table's code stays the same. Collection orders do not change.
 
 **A receipt for a payment at a table goes by email, never printed from the phone** (owner, 24 December 2026; A2277, not released). `everything`, chosen `dishes`
-and any payment that leaves nothing owed need `email`. A share or another amount that leaves something owed may say `none`. The box prints a receipt only
+and any payment that leaves nothing owed need `email`, except on [a printed bill](#paying). A share or another amount that leaves something owed may say `none`. The box prints a receipt only
 where nobody gave an address: when staff's or a guest's cancellation closes the bill after such a payment.
 
 **What is owed.** `owed` is `total` less the money received (`paid`) and the money in payments with no final answer
@@ -4509,10 +4512,10 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `bill.no_discount` | [A question](#paying) about dishes on a bill with no discount. Never from a payment |
 | `split.none` | `share`, but the bill has no split |
 | `split.too_many` `{left}` | `share` for more people than are left |
-| `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
+| `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed on a bill that is not printed |
 | `payment.not_offered` | The venue has no online payment account, or the restaurant does not take payment by phone at the table |
 | `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
-| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have printed it for payment |
+| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have printed it for payment or opened it again, except as [below](#paying) |
 | `bill.payment_in_progress` | At a table, chosen dishes: a card payment staff started is waiting |
 | `order.payment_in_flight` `{billId}` | The same, for the other kinds |
 | `bill.refund_in_progress` `{billId}` | At a table: a refund is waiting on the bill |
@@ -4526,10 +4529,13 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 Two are `400 request.invalid` instead. The field is `table.what` for a part that a row cannot be split into, such as half of a single piece. It is `body` for a
 body of the wrong shape, which includes a `quantity` with more than three decimals.
 
-**A bill staff have printed for payment takes no new payment from a phone**, for now (watcher, 24 December 2026): paying one by phone comes
-later (A2352). The page offers no **Pay** and says "The bill has been printed." **Proposed**: it knows this from `printed`, and reads the
-bill again after a `409 bill.closed`. A bill staff have opened again after its receipt was issued is refused in the same way, and its
-`printed` is `true` too.
+**A phone can pay a bill staff have printed for payment** (owner, 26 December 2026; A2352, Waitron
+[#7362](https://github.com/clintongormley/waitron/pull/7362), not released), but only `everything`, with a tip if the guest likes and, unlike other
+payments of all that is owed, with `receipt` `none`: the printed receipt is enough, and the box sends no email and prints no second copy.
+Anything else on that bill is `409 bill.closed`. So is every payment for a printed bill in an area that pays before sending, for a bill whose
+receipt was issued but never printed or failed to print for good, and for a bill staff have opened again, even once it is printed again. When a
+bill is `printed` and has no `payPrinted`, or has it while `phonePayment` is false, the page offers no **Pay** and says "The bill has been printed." It reads the
+bill again after a `409 bill.closed`.
 
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
 that save. It then waits at most half a second for SumUp, answers, and carries on with the same SumUp call. If it cannot save
