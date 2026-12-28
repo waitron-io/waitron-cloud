@@ -373,7 +373,7 @@ async function observeLive({row,authority}:ReadLiveCopy) {
     const bytes=await authority.read(row.reader_reference,streamLocation(row),row.object_prefix+'current.json');
     const point=pointer(bytes,row);
     if(!point.recovery)return {row};
-    if(tooFarAhead(point))return {row,failed:true};
+    if(tooFarAhead(point))return {row,failed:true,future:true};
     const latest=await authority.newestUpload?.(row.reader_reference,streamLocation(row),row.object_prefix+point.generation+'/');
     if(!latest||!Number.isFinite(latest.getTime()))return {row};
     return {row,point,recoverableAt:latest.toISOString()};

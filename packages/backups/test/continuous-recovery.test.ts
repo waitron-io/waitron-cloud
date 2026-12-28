@@ -229,6 +229,8 @@ test('live kits require temporary read access within approval and recheck after 
  const restored=await app.request(origin+'/api/recovery/restored',{method:'POST',headers:{'content-type':'application/json'},
   body:JSON.stringify(box.envelope('restored',live.sourceDigest))},{incoming:{socket:{remoteAddress:'192.0.2.77'}}});
  assert.equal(restored.status,503);
+ await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[box.id]);
+ assert.equal((await read()).status,410);
  store(Buffer.from(JSON.stringify({body,signature})));
  await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()+interval '1 minute' WHERE id=$1",[box.id]);
  assert.equal((await read()).status,503);
@@ -277,7 +279,7 @@ test('storage reads do not hold the database connection',async()=>{
 });
 
 test('a future live copy warns until the clock catches up',async t=>{
- const {requests,box,session,venueId,body,signature,store,upload,advance}=await liveFixture();
+ const {requests,box,session,venueId,body,signature,store,upload,advance}=await liveFixture(machineTarget(),true);
  let now=Date.now();
  t.mock.method(Date,'now',()=>now);
  upload(new Date(now).toISOString());
@@ -291,6 +293,10 @@ test('a future live copy warns until the clock catches up',async t=>{
  assert.deepEqual(await inspect(),{venueId,status:'checked',liveUnavailable:true});
  now+=60_000;
  assert.deepEqual(await inspect(),{venueId,status:'live'});
+ advance(new Date(now+120_000).toISOString());
+ await requests.approve(box.id,box.code,session.token,session.csrfToken,{source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ const {rows:[row]}=await db.pool.query('SELECT extract(epoch from expires_at-created_at)::int AS seconds FROM backup_recoveries WHERE id=$1',[box.id]);
+ assert.equal(row.seconds,3600);
 });
 
 test('a scheduled fallback survives a storage outage and the owner can approve the missing live copy again',async()=>{

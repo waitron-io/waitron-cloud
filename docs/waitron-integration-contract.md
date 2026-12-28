@@ -60,7 +60,9 @@ from the first approval. Approving again never restarts that clock.
 
 If Cloud cannot read storage or the signed recovery pointer is more than
 60 seconds ahead of Cloud’s clock, you can still approve a checked scheduled
-copy. The check and the approval report `liveUnavailable: true`. The portal
+copy. When the signed time is ahead by more than a minute, the scheduled
+approval lasts 60 minutes. A storage outage allows 150 minutes.
+The check and the approval report `liveUnavailable: true`. The portal
 warns that newer sales may be missing. An invalid signature alone does not
 trigger this warning. Before approval, each inspection checks again. Cloud
 does not save the warning, so it is absent when you reload an approved
