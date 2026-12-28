@@ -836,6 +836,9 @@ approval replies as `venueName`. It is display text. The venue ID and installati
 the binding. Upgrade the box and start again for any pairing in flight at the
 version switch. Existing installations use the separate machine-proof format.
 
+Once a Waitron version has been released, Cloud must keep accepting the pairing form that every
+released version sends.
+
 Tunnel provisioning can reclaim the same venue's placement from a revoked, superseded
 predecessor, for test and real venues. Operator-run retained-snapshot provisioning can
 reclaim its storage, by default on test venues only. Setup uses a fresh backup-key version and tunnel peer key while retaining recovery history,
