@@ -282,6 +282,19 @@ test('venue overview includes public business context and verified snapshot time
  await db.pool.query('DELETE FROM organisation_memberships');assert.deepEqual(await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,json.installations),[]);assert.deepEqual(await (await browser('')).json(),{installations:[]});
 });
 
+test('venue overview reports only the configured weekly schedule',async()=>{
+ const installation=async()=> (await (await browser('')).json()).installations[0];
+ const daily=(await installation()).overview;
+ assert.equal('weekly' in daily,false);
+ await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly","private":"hidden-setting"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[id]);
+ const weekly=await installation();
+ assert.deepEqual(weekly.overview,{...daily,weekly:true});
+ assert(!JSON.stringify(weekly).includes('hidden-setting'));
+ await db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1 AND service='retained_snapshots'",[id]);
+ assert.deepEqual((await installation()).overview,daily);
+});
+
 test('only a preparation venue carries the preparation label', async () => {
  const overview = async () => (await (await browser('')).json()).installations[0].overview;
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");

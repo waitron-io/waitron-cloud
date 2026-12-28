@@ -93,10 +93,24 @@ archive keys. See the [local checks](../packages/backups/test/continuous-recover
 
 Keep the daily schedule unless the configured `retained_snapshots` service returns
 `configuration.schedule` set to `weekly`. Leave this setting absent until the box
-and portal support weekly service and independent storage and cleanup protect
+supports weekly service and independent storage and cleanup protect
 three monthly files (A2330 PRs 11 and 12). Daily backups continue meanwhile.
 The [installation settings](../packages/registration/src/installations.ts)
 carry it with the existing storage configuration.
+
+The [venue overview](../packages/account-http/src/venue-overview.ts) includes
+`weekly: true` only for configured weekly backups. In the local rehearsal the
+[portal](../apps/portal/test/backup-list-browser.test.ts) and [operations](../packages/operations/test/status.test.ts)
+accept a six-day-old verified file and warn at 193 hours. Before enabling weekly
+backups, review these limits. The [owner email check](../packages/registration/test/monitoring.test.ts)
+covers eligible test installations only. Operations counts a replacement as missing
+until that box uploads its first file. When the backup service is unconfigured, the portal
+uses the daily warning period even for weekly files. A six-day-old weekly file can then trigger a
+48-hour warning if you register a new box before setting up backups. A
+[recovery replacement](../packages/backups/src/replacement.ts) carries the
+schedule across in the same step. [Ending the plan](../packages/registration/src/organisation-plans.ts)
+clears the weekly setting. [Setting up backups again](../packages/backups/src/catalogue.ts)
+defaults to daily in that case. See the [overview check](../packages/account-http/test/installations.test.ts).
 
 Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
 separately on first publication. A retry preserves that choice. See the

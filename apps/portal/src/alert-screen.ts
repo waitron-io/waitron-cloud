@@ -16,14 +16,17 @@ export function alertScreen(app:PortalApp){
 export function recentCheck(check:RemoteCheck|null,cutoff:number){
  return check&&Date.parse(check.checkedAt)>cutoff?check.status:'unknown';
 }
+export function backupOverdue(date:string|null|undefined,weekly?:boolean){
+ return !!date&&Date.parse(date)<Date.now()-(weekly?8:2)*86400000;
+}
 export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boolean,listed?:string){
  const m=i.monitoring,c=app.copy;
  if(i.revokedAt)return nothing;
  const verified=listed??i.overview?.verifiedSnapshotAt;
  const last=verified??i.overview?.latestSnapshotAt;
  const incidents=m?.enabled?m.incidents.map(i=>i.kind):[];
- const overdue=(last&&Date.parse(last)<Date.now()-172800000)||(!verified&&incidents.includes('snapshot_stale'));
- return html`${overdue?html`<wt-banner tone="warning" .message=${c.noRecentBackup}></wt-banner>`:nothing}
+ const overdue=backupOverdue(last,i.overview?.weekly)||(!verified&&incidents.includes('snapshot_stale'));
+ return html`${overdue?html`<wt-banner tone="warning" .message=${i.overview?.weekly?c.noRecentWeeklyBackup:c.noRecentBackup}></wt-banner>`:nothing}
   ${!failedBadge&&incidents.includes('verification_failed')?html`<wt-banner tone="warning" .message=${c.snapshotFailed}></wt-banner>`:nothing}`;
 }
 
@@ -45,7 +48,7 @@ export function monitoringScreen(app:PortalApp,installation:AccountInstallation)
  const cutoff=Date.now()-300000;
  const fresh=m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff;
  const clear=!m.incidents.length&&(!m.remoteChecks||Object.values(m.remoteChecks).every(check=>recentCheck(check,cutoff)==='healthy'));
- const copy={disconnected:c.monitorDisconnected,snapshot_stale:c.monitorSnapshotStale,verification_failed:c.monitorVerificationFailed};
+ const copy={disconnected:c.monitorDisconnected,snapshot_stale:installation.overview?.weekly?c.monitorWeeklyStale:c.monitorSnapshotStale,verification_failed:c.monitorVerificationFailed};
  const current=new Set(m.incidents.map(i=>i.kind));
  const remote=(['public','staff'] as const).map(kind=>{
   const check=m.remoteChecks?.[kind],stale=current.has(`${kind}_probe_stale`),result=recentCheck(check??null,cutoff);

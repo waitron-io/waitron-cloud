@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
@@ -30,7 +31,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function open(points: Point[], options: {locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>; overview?: Record<string, unknown>} = {}) {
+async function open(points: Point[], options: {incident?: boolean; locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>; overview?: Record<string, unknown>} = {}) {
   const {locale = 'en', stream = true} = options;
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}});
   page.setDefaultTimeout(4000);
@@ -42,7 +43,8 @@ async function open(points: Point[], options: {locale?: 'en' | 'es'; stream?: bo
       latestSnapshotAt: points[0]?.capturedAt ?? null, verifiedSnapshotAt: good?.capturedAt ?? null, ...options.overview},
     services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service,
       state: service === 'continuous_backup' && !stream ? 'unconfigured' : 'ready', health: 'healthy', failure: null, observedAt: now})),
-    monitoring: {enabled: false, fresh: false, checkedAt: null, incidents: [], remoteChecks: null}};
+    monitoring: options.incident ? {enabled: true, fresh: true, checkedAt: now, remoteChecks: null,
+      incidents: [{kind: 'snapshot_stale', openedAt: now, changedAt: now}]} : {enabled: false, fresh: false, checkedAt: null, incidents: [], remoteChecks: null}};
   await page.route('https://portal.test/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/session') || path.endsWith('/session/activity')) return route.fulfill({json: {accountId: 'owner', expiresAt: late}});
@@ -191,6 +193,32 @@ test('a verified backup in the list is enough, whatever the older venue summary 
     assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
     await page.close();
   }
+});
+
+test('weekly backup warnings agree on Backups and Venue details', async () => {
+  for (const hours of [144, 191, 193]) {
+    const capturedAt = new Date(Date.parse(now) - hours * 3600000).toISOString();
+    const {page, c} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});
+    const warning = hours === 193 ? 1 : 0;
+    assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
+    const banner = page.locator('.backup-list wt-banner');
+    assert.equal(await banner.count(), warning);
+    if (warning) await banner.getByText('No verified backup in eight days', {exact: true}).waitFor();
+    await openVenueSection(page, 'details');
+    await page.locator('.venue-details').waitFor();
+    assert.equal(await page.getByText(c.snapshotOld, {exact: true}).count(), 0);
+    assert.equal(await page.getByText('This verified backup is more than eight days old.', {exact: true}).count(), warning);
+    assert.equal(await page.getByText('There is no verified backup from the last eight days.', {exact: true}).count(), warning);
+    await page.close();
+  }
+});
+
+test('a newer listed weekly copy clears the warning from a late overview', async () => {
+  const older = new Date(Date.parse(now) - 193 * 3600000).toISOString();
+  const {page, c} = await open([point(6)], {overview: {weekly: true, verifiedSnapshotAt: older, latestSnapshotAt: older}});
+  assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
+  assert.equal(await page.locator('.backup-list wt-banner').count(), 0);
+  await page.close();
 });
 
 test('none verified: the page says so above the first backup and still shows seven', async () => {
