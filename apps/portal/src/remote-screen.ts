@@ -1,3 +1,5 @@
+import {accountActionProofScreen} from './account-action-proof-screen.ts';
+import {focusControl} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -27,6 +29,59 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
    ${address?row(c.menuBlockChallenge,html`${beforeAddress}${address}${afterAddress}`):nothing}`}
   </dl>${block.ownerBlocked?html`<p>${c.menuBlockOwnerToo}</p>`:nothing}`;
 }
+function addressChoice(app:PortalApp,disabled:boolean){
+ const r=app.remote,c=app.copy,choice=r.view?.venueName,name=r.view?.names?.public;
+ if(!choice?.eligible||!name||r.view?.revoked)return nothing;
+ if(choice.hostname){
+  if(choice.state==='open')return nothing;
+  const blocked=choice.state==='blocked',[before,after]=c.menuBlockWrite.split('{email}');
+  return html`<p role="status"><dashboard-status-dot tone=${blocked?'danger':'hollow'}></dashboard-status-dot>
+    <span>${blocked?c.menuBlockState:c.serviceProvisioning}</span><br><span>${choice.hostname}</span></p>
+   ${blocked?html`<p>${c.addressBlocked}</p><dl class="pairing-details">
+    <dt>${c.menuBlockSince}</dt><dd><time datetime=${choice.disabledAt!}>${formatDateTime(choice.disabledAt!,app.locale)}</time></dd>
+    <dt>${c.menuBlockReason}</dt><dd>${choice.reason}</dd>
+    ${choice.contactEmail?html`<dt>${c.menuBlockChallenge}</dt><dd>${before}<a href=${'mailto:'+encodeURIComponent(choice.contactEmail).replace('%40','@')}>${choice.contactEmail}</a>${after}</dd>`:nothing}
+   </dl>`:name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`;
+ }
+ const focusName=()=>focusControl(app.root,'wt-input[name=addressLabel]');
+ const cancel=async()=>{
+  r.editAddress(r.addressLabel);
+  await focusName();
+ };
+ const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.billingBackupCancel}</wt-button>`;
+ const [before,after]=c.addressQuestion.split('{a}');
+ if(r.checkedAddress)return html`<div>
+  <h5 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h5>
+  <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
+  <p><strong>${c.addressPermanent}</strong></p>
+  ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
+  <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
+   :r.addressProof&&!r.addressProof.checking?app.actionProof.status?.methods.every(m=>m==='email')
+   ?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(e:MouseEvent)=>app.openAccountSecurity(e)}>${c.accountSecurity}</a>${stop}</wt-form-actions>`
+   :accountActionProofScreen(app,3,cancel,()=>void app.chooseAddress())
+   :html`<wt-form-actions class="in-place">${stop}
+    <wt-button variant="primary" .loading=${r.pending||!!r.addressProof?.checking} .disabled=${disabled||app.actionProof.pending} @click=${()=>app.chooseAddress()}>${c.addressChoose}</wt-button>
+   </wt-form-actions>`}
+ </div>`;
+ const preview=r.addressPreview;
+ const error=r.addressTried&&r.addressLabel&&!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
+ return html`<wt-input name="addressLabel" .label=${c.addressLabel} .maxlength=${63} .required=${true}
+  .value=${r.addressLabel} .invalid=${r.addressTried&&!r.addressLabel} .disabled=${disabled} .error=${error} autocapitalize="none" .spellcheck=${false}
+  @wt-change=${(e:CustomEvent<{value:string}>)=>{
+   const field=e.currentTarget as LitElement,input=field.shadowRoot?.querySelector('input'),cursor=input?.selectionStart;
+   r.editAddress(e.detail.value);
+   if(input&&cursor!=null&&e.detail.value!==r.addressLabel)void field.updateComplete.then(()=>input.setSelectionRange(cursor,cursor));
+  }}
+  @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
+  ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
+  <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:''}>
+   <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async()=>{
+    if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
+    else if(r.view?.venueName?.hostname)app.focusPublicAddress();
+    else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
+   }}>${c.addressCheck}</wt-button>
+  </wt-form-actions>`;
+}
 export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const {installationId:id,venueId,revokedAt}=installation;
  const c=app.copy,r=app.remote,triggerId='remote-details-'+id;
@@ -42,7 +97,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
    start?.shadowRoot?.querySelector('button')?.focus();
  }}>${c.billingStart}</a></p>`:nothing;
  if(r.installationId!==id){
-  const trigger=html`<wt-button id=${triggerId} .disabled=${app.installations.pending} @click=${()=>{void r.open(id);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
+  const trigger=html`<wt-button id=${triggerId} .disabled=${app.installations.pending} @click=${()=>{void r.open(id,installation.overview?.venueName);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
   return html`${trial}${installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger}`;
  }
  const disabled=app.installations.pending||r.pending||!!r.waiting,ready=remoteReady(v);
@@ -56,12 +111,39 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const confirmation=()=>html`<div role="group" aria-label=${c.remoteConfirmTitle}><h5>${c.remoteConfirmTitle}</h5>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${staffFixed?nothing:' '+c.remoteInterruptionLan}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
      ${r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl><dt>${c.remoteRecord}</dt><dd>CNAME</dd><dt>${c.remoteRecordName}</dt><dd>${record.name}</dd><dt>${c.remoteRecordValue}</dt><dd>${record.value}</dd></dl>`)}<p class="help">${c.remoteDnsApex}</p>`:html`<p>${c.remoteAssignedHelp}</p>`}
      <wt-button .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.applyRemote();}}>${kinds.includes(r.confirmation!.kind)?c.remoteConfirm:c.remoteUseAssigned}</wt-button></div>`;
+ const publicPanel=staffFixed&&v?.venueName?.eligible;
+ const pub=v?.names?.public,own=pub&&pub.current!==pub.assigned?pub.current:undefined;
+ const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
+ const publicList=()=>html`<dl class="public-addresses">${addresses.map((address,i)=>html`
+  ${i===0?html`<dt>${c.addressPrimary}</dt>`:i===1?html`<dt>${addresses.length===2?c.addressAlso:c.addressOthers}</dt>`:nothing}
+  <dd>${v?.openedAddresses?.includes(address)?html`<a href=${'https://'+address} target="_blank" rel="noopener noreferrer">${address}</a>`:address}</dd>`)}
+ </dl>`;
+ const focusStop=()=>app.root.querySelector<HTMLElement>('#stop-domain')?.focus();
+ const domainForm=()=>publicPanel&&own&&r.confirmation?.kind==='public'&&!r.confirmation.records.length
+  ?html`<h5 id="stop-domain" tabindex="-1">${c.remoteConfirmTitle}</h5><p>${c.remoteInterruption}</p>
+   <p><strong>${r.confirmation.hostname}</strong></p><p>${c.addressStopEffect.replace('{a}',own)}</p>
+   <wt-form-actions class="in-place">
+    <wt-button slot="cancel" .disabled=${disabled} @click=${async()=>{
+     r.edit(r.hostname);
+     const stop=app.root.querySelector<LitElement>('#stop-domain-button');
+     await stop?.updateComplete;
+     stop?.shadowRoot?.querySelector('button')?.focus();
+    }}>${c.billingBackupCancel}</wt-button>
+    <wt-button variant="primary" .disabled=${disabled||app.actionProof.pending} @click=${()=>app.applyRemote()}>${c.addressStopConfirm}</wt-button>
+   </wt-form-actions>`
+  :html`
+    <wt-input name="remoteHostname" .label=${kinds.length>1?c.remoteHostname:c.remotePublic} .required=${true} .error=${r.error==='remoteInvalid'?c.remoteInvalid:''} .value=${r.hostname} .disabled=${disabled} @wt-change=${(e:CustomEvent<{value:string}>)=>r.edit(e.detail.value)}
+      @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#remote-review'))}></wt-input>
+    <div class="snapshot-actions"><wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${async()=>{await r.preview();focusStop();}}>${c.remoteReview}</wt-button>
+     ${publicPanel?own?html`<wt-button id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
+      :html`<wt-button .disabled=${disabled} @click=${()=>r.edit(v!.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button>`}</div>
+    ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
  return html`${menuPlanRequired?nothing:trial}<section class="remote-setup" aria-label=${c.remoteSetupTitle}><h4>${c.remoteSetupTitle}</h4>
   ${r.error?html`<p role=${r.error==='remoteProofRequired'?'status':'alert'}>${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
   ${r.error==='pairEnrollment'?html`<a href="/account" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:r.error==='actionProofUnavailable'||r.error==='remoteProofRequired'?html`<a href="#action-proof-heading" @click=${(event:MouseEvent)=>{event.preventDefault();app.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}}>${c.actionProofTitle}</a>`:nothing}
   ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{void app.installations.load();}}>${c.remoteRefreshInstallations}</wt-button>`:nothing}
-  ${r.pending?html`<p role="status">${c.wait}</p>`:nothing}
+  ${r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${state?html`<p role="status">${state}</p>`:nothing}
   ${menu?html`<section aria-label=${c.guestMenuTitle}><h5>${c.guestMenuTitle}</h5>
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
@@ -84,18 +166,17 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h5 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h5>
-     <dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd><dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd></dl>
+     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd><dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd></dl>`}
+     ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <wt-button .disabled=${disabled} @click=${async()=>{if(await r.recheck(kind))app.root.querySelector<HTMLElement>('#'+heading)?.focus();}}>${c.remoteCheckAgain}</wt-button>`:nothing}
      ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?html`<wt-button .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.remoteUseAssigned}</wt-button>
       ${r.confirmation?.kind===kind?confirmation():nothing}`:nothing}`;
    })}
    ${staffFixed?nothing:html`<details><summary>${c.remoteLan}</summary><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></details>`}
-   ${!v.revoked?html`<h5>${c.remoteCustom}</h5>${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
-    <wt-input name="remoteHostname" .label=${kinds.length>1?c.remoteHostname:c.remotePublic} .required=${true} .error=${r.error==='remoteInvalid'?c.remoteInvalid:''} .value=${r.hostname} .disabled=${disabled} @wt-change=${(e:CustomEvent<{value:string}>)=>r.edit(e.detail.value)}
-      @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#remote-review'))}></wt-input>
-    <div class="snapshot-actions"><wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${()=>{void r.preview();}}>${c.remoteReview}</wt-button><wt-button .disabled=${disabled} @click=${()=>r.edit(v.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button></div>
-    ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`:nothing}`:nothing}
+   ${v.revoked?nothing:publicPanel?html`<wt-disclosure class="own-domain"><span slot="heading">${own?c.addressDomain:c.remoteCustom}</span>
+    ${domainForm()}</wt-disclosure>`:html`<h5>${c.remoteCustom}</h5>${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
+    ${domainForm()}`}`:nothing}
   ${v&&!v.revoked&&!v.connectedRequired?html`<p class="help">${c.remoteBoxSwitch}</p>`:nothing}
   <div class="snapshot-actions"><wt-button .disabled=${disabled} @click=${()=>{void r.load();}}>${c.refreshStatus}</wt-button><wt-button @click=${async()=>{
     r.close();

@@ -422,3 +422,39 @@ test('a configuration refresh includes the printed address for an existing custo
  assert.equal(config.publicHostname,custom);
  assert.deepEqual(config.publicHostnames,[original.publicHostname,custom]);
 });
+test('the box gets a public address link only while a live or preparation venue still needs a name',async()=>{
+ const remote=new RemoteAccessStore(db.pool),cell=randomUUID(),key=()=>randomBytes(32).toString('base64');
+ await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'cell.example.test',subnet:7,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const placement=await remote.provision(id,cell,key());
+ let {lease}=await (await request('/api/installations/renew',proof('renew'))).json();
+ async function refresh(){
+  const response=await request('/api/installations/configuration',proof('configuration',lease));
+  assert.equal(response.status,200);
+  const reply=await response.json();
+  assert.ok(JSON.stringify(reply).length<=4096);
+  return reply.services.find((s:{service:string})=>s.service==='remote_access').configuration;
+ }
+ assert.equal((await refresh()).showAddressReminder,undefined);
+ app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,
+  tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:cell}}});
+ assert.equal((await refresh()).showAddressReminder,false);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[placement.venueId]);
+ assert.equal((await refresh()).showAddressReminder,true);
+ assert.equal((await refresh()).publicAddressUrl,origin+'/account/remote-access/'+placement.venueId+'#public-address');
+ const custom='menu.cafe.example',dns=await remote.hostnameInstructions(id,'public',custom);
+ await remote.setHostname(id,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
+ assert.equal((await refresh()).showAddressReminder,false);
+ await remote.setHostname(id,'public',placement.publicHostname,2,async()=>[]);
+ assert.equal((await refresh()).showAddressReminder,true);
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[placement.venueId]);
+ const renewed=await (await request('/api/installations/renew',proof('renew'))).json();
+ lease=renewed.lease;
+ const remoteConfig=renewed.services.find((s:{service:string})=>s.service==='remote_access').configuration;
+ assert.equal(remoteConfig.showAddressReminder,true);
+ assert.equal(remoteConfig.publicAddressUrl,origin+'/account/remote-access/'+placement.venueId+'#public-address');
+ assert.equal((await refresh()).showAddressReminder,true);
+ await db.pool.query("INSERT INTO venue_names(venue_id,hostname) VALUES($1,'sol.cell.example.test')",[placement.venueId]);
+ const claimed=await refresh();
+ assert.equal(claimed.showAddressReminder,false);
+ assert.equal(claimed.publicAddressUrl,undefined);
+});

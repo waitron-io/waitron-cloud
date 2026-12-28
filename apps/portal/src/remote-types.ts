@@ -11,7 +11,7 @@ export interface VenueEmailSettings {
  replyTo:string|null;domain?:{address:string|null;records:VenueDnsAlias[]};
  sender?:{address:string;signing:'not_started'|'waiting'|'failed'|'verified'|null};
 }
-export interface RemoteView {venueEmail?:VenueEmailSettings;guestMenu?:GuestMenuView;publicForward?:PublicForwardView|null;connectedRequired?:true;/** Absent when the owner may change both. */changeable?:readonly RemoteKind[];installationId:string;revision:number;revoked:boolean;names:Record<RemoteKind,RemoteName>|null;service:{state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';observedAt:string|null;validUntil:string|null};}
+export interface RemoteView {openedAddresses?:string[];venueName?:{eligible:boolean;hostname?:string;state?:"setting-up"|"open"|"blocked";reason?:string;contactEmail?:string;disabledAt?:string};venueEmail?:VenueEmailSettings;guestMenu?:GuestMenuView;publicForward?:PublicForwardView|null;connectedRequired?:true;/** Absent when the owner may change both. */changeable?:readonly RemoteKind[];installationId:string;revision:number;revoked:boolean;names:Record<RemoteKind,RemoteName>|null;service:{state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';observedAt:string|null;validUntil:string|null};}
 export interface RemoteDns {installationId:string;kind:RemoteKind;hostname:string;records:[RemoteDnsRecord];}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const id=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
@@ -59,6 +59,14 @@ export function validVenueEmail(v:unknown):v is VenueEmailSettings{
 }
 export function validRemoteView(v:unknown):v is RemoteView{
  if(!object(v)||(v.venueEmail!==undefined&&!validVenueEmail(v.venueEmail))||(v.guestMenu!==undefined&&!validGuestMenuView(v.guestMenu))||!validForward(v.publicForward)||(v.publicForward!=null&&(v.revoked===true||v.names===null))||!id(v.installationId)||!Number.isSafeInteger(v.revision)||(v.revision as number)<0||typeof v.revoked!=='boolean'||!object(v.service))return false;
+ if(v.openedAddresses!==undefined&&(!Array.isArray(v.openedAddresses)||!v.openedAddresses.every(remoteHostname)))return false;
+ const choice=v.venueName;
+ if(choice!==undefined){
+  if(!object(choice)||typeof choice.eligible!=='boolean')return false;
+  if(choice.hostname!==undefined&&(!remoteHostname(choice.hostname)||!['setting-up','open','blocked'].includes(String(choice.state))))return false;
+  if(choice.state==='blocked'&&(typeof choice.disabledAt!=='string'||!Number.isFinite(Date.parse(choice.disabledAt))||
+   typeof choice.reason!=='string'||(choice.contactEmail!==undefined&&(typeof choice.contactEmail!=='string'||!validEmail(choice.contactEmail)))))return false;
+ }
  const names=v.names;
  return (v.connectedRequired===undefined||v.connectedRequired===true)&&(v.changeable===undefined||Array.isArray(v.changeable)&&v.changeable.length>0&&v.changeable.every(k=>k==='staff'||k==='public'))&&(names===null||(object(names)&&['staff','public'].every(k=>validRemoteName(names[k]))))&&['unconfigured','provisioning','ready','failed'].includes(String(v.service.state))&&['unknown','healthy','degraded','failed'].includes(String(v.service.health))&&(v.service.validUntil===null||(typeof v.service.validUntil==='string'&&Number.isFinite(Date.parse(v.service.validUntil))))&&(v.service.observedAt===null||(typeof v.service.observedAt==='string'&&Number.isFinite(Date.parse(v.service.observedAt))));
 }

@@ -181,7 +181,11 @@ each address and keep the chosen name after its first successful opening. Local
 [account tests](../packages/account-http/test/remote-access.test.ts) cover checking and claiming a name.
 [Gateway tests](../packages/remote-access/test/public-gate.test.ts) check a disputed name
 against a cached menu. [DNS tests](../packages/remote-access/test/name-records.test.ts)
-use a local stand-in. Finish the portal and check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
+use a local stand-in. The [box configuration test](../packages/account-http/test/installations.test.ts)
+checks that the reminder link disappears when a preparation venue chooses a name
+or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-browser.test.ts)
+cover the choice, lost replies, verified links, blocked names and removing a custom domain.
+Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
 Upgrade the gateway to a version with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802
@@ -430,6 +434,7 @@ you change anything. A passing rerun repairs nothing.
 | --- | --- |
 | Tests on PostgreSQL | [Migration setup timeouts](backlog/worker-scheduling.md#migration-setup-timeout-remains-unexplained-d530) on registration shards 1, 2, 3 and 5 (D530), the [operations scale test](backlog/ci-failures.md#operations-scale-test-timeout), and [local handles, capacity and fixture timing](backlog/package-ci-runtime.md#other-fixture-causes-still-unknown). |
 | Email in tests | Missing [portal and account reset emails, and two five-second Mailpit sends](backlog/mail-capture.md), and the [portal journey failure](backlog/mail-capture.md#portal-journey-failure-at-journeytestts68). |
+| Authenticator browser test | The Spanish dark desktop case exceeded 120 seconds on #1835. The cause remains open. If it recurs, check the last stage logged by `authenticator-browser.test.ts`, including which cleanup step finished. |
 | Portal browser tests | [First signed-in screen](backlog/portal-session-startup.md), [recovery, remote-name, passkey and sign-out waits](backlog/portal-panel-waits.md) (D530), [lost replies and consent waits](backlog/portal-lost-reply-ordering.md), and [email-proof confirmation and sign-in](backlog/identity-and-organisations.md#shared-action-proof-email-confirmation-in-ci). A new sign-out timeout needs priority root-cause work. |
 | Remote browser journeys | [Reconnect and socket resets](backlog/browser-reconnect.md) (D201, D373) and [remote fixture startup](backlog/ci-failures.md#remote-fixture-startup). |
 | Translation | [Launcher startup, which keeps recurring](backlog/translation-startup.md) (D574) and the [worker disconnect case](backlog/translation.md#unexplained-test-failures). |

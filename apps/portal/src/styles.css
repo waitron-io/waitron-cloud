@@ -160,6 +160,9 @@ summary { cursor: pointer; }
 .remote-closed { display: flex; align-items: center; gap: .75rem; }
 .remote-closed wt-button { flex: none; }
 .remote-closed strong { display: inline-block; }
+.remote-setup .action-proof wt-button[slot=cancel] { min-inline-size: max-content; }
+#address-question, #stop-domain, .own-domain::part(heading) { font-size: 1rem; }
+.remote-setup :is(#remote-name-public, #address-question, #stop-domain):focus { outline: none; }
 .remote-setup details { margin-block: 1rem; }
 .venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h6 { font-size: 1rem; margin-block: .5rem; }
@@ -354,3 +357,8 @@ wt-delete-dialog > p { margin: 0 0 var(--wt-space-3); }
 @media (max-width: 40rem) {
  .backup-list .action-proof:lang(es) wt-button { --wt-button-padding-inline: .5rem; }
 }
+.public-addresses dt { color: var(--wt-color-text-muted); margin-block-start: .75rem; }
+.public-addresses dd { margin-block-end: .25rem; }
+.own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }
+.own-domain::part(header), .own-domain::part(body) { padding-inline: 0; }
+.own-domain wt-button { max-inline-size: 100%; }

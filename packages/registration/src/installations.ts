@@ -143,9 +143,10 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #sending:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',sending=false,typedRetry=false,emergencyHandover=false){
+  readonly #sending:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;readonly #customerGuestMenu:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',sending=false,typedRetry=false,emergencyHandover=false,customerGuestMenu=false){
     this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#sending=sending;this.#typedRetry=typedRetry;
+    this.#customerGuestMenu=customerGuestMenu;
     this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
@@ -176,6 +177,18 @@ export class InstallationStore {
       const body=spare?undefined:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
+        if((action==='configuration'||action==='renew')&&this.#customerGuestMenu&&paidInstallationPlan(plan,this.#planMode)){
+          const config=result.services.find(s=>s.service==='remote_access')?.configuration;
+          if(config?.installationId===row.id&&config.venueId===row.venue_id){
+            const eligible=await client.query(`SELECT 1 FROM remote_placements p JOIN venues v ON v.id=p.venue_id
+              JOIN remote_hostnames h ON h.venue_id=v.id AND h.kind='public'
+              JOIN remote_hostnames staff ON staff.venue_id=v.id AND staff.kind='staff'
+              WHERE p.installation_id=$1 AND v.id=$2 AND (v.environment='production' OR v.venue_kind='preparation')
+              AND h.hostname=h.assigned_hostname AND NOT EXISTS(SELECT 1 FROM venue_names WHERE venue_id=v.id)`,[row.id,row.venue_id]);
+            config.showAddressReminder=eligible.rowCount===1;
+            if(config.showAddressReminder)config.publicAddressUrl=new URL('/account/remote-access/'+row.venue_id+'#public-address',this.#origin).href;
+          }
+        }
         if(!body||!('servicesVersion' in body))return result;
         if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
         const emailRelay=await readRelayConfiguration(client,row.id,this.#sending);

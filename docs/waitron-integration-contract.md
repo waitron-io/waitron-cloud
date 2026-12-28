@@ -1090,6 +1090,12 @@ A later outage keeps the choice. Disabling the choice restores the generated
 address when there is no custom domain. Read the address even when the revision
 is unchanged (see `packages/remote-access/test/guest-readiness.test.ts`).
 
+Show the address reminder only when the remote configuration includes
+`showAddressReminder: true` and `publicAddressUrl` points to
+`/account/remote-access/<venueId>#public-address` on your paired Cloud origin.
+A custom domain or a name already chosen suppresses the reminder, even while
+the new address is being set up. Read these fields from both configuration and renewal replies.
+
 The optional `publicHostnames` list starts with
 the generated address and includes the venue’s enabled choice and custom domain
 when present. The box can accept an order from any listed address and return the guest to the

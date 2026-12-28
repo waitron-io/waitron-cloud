@@ -96,6 +96,8 @@ export class PortalApp {
   operatorVenues:OperatorVenuesController;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
+  #publicAddressPath = location.hash === '#public-address' && this.venueRoute?.[1] === 'remote-access'
+    && !this.venueRoute[3] ? this.path : undefined;
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
@@ -502,6 +504,15 @@ export class PortalApp {
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
+      if (this.#publicAddressPath === this.path) {
+        this.#publicAddressPath = undefined;
+        if (target.canRevoke && !target.revokedAt) {
+          const current=this.sameView();
+          void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
+            if(current()&&this.remote.installationId===target.installationId)this.focusPublicAddress();
+          });
+        }
+      }
       this.#openRestaurantBackups(target);
       return;
     }
@@ -610,10 +621,12 @@ export class PortalApp {
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
     if(path!=='/login')this.#operatorSignin=undefined;
+    if(path!=='/login' && path!==this.#publicAddressPath)this.#publicAddressPath=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
+    this.remote.addressProof=undefined;
     this.actionProof.fence();this.#route++; this.path = path;
     const accountPage = this.accountPage;
     const session = this.session;
@@ -804,9 +817,27 @@ export class PortalApp {
     });
     this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
   }
+  async chooseAddress(){
+    const r=this.remote,hostname=r.checkedAddress,current=this.sameView();
+    if(!hostname||r.pending||this.actionProof.pending)return;
+    const proof={hostname,checking:true};r.addressProof=proof;
+    const proved=await this.actionProof.ensure();
+    if(!current()||r.addressProof!==proof)return;
+    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
+    else {proof.checking=false;this.draw();this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}
+  }
+  focusPublicAddress(){
+    if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+  }
+  async #saveAddress(proof:{hostname:string}){
+    const current=this.sameView();
+    await this.remote.claimAddress(proof);
+    if(current())this.focusPublicAddress();
+  }
   async applyRemote() {
     const remote=this.remote,change=remote.confirmation,id=remote.installationId;
     if(!change||remote.pending||remote.waiting)return;
+    remote.addressProof=undefined;
     const proved=await this.#requireActionProof();
     if(remote.installationId!==id||remote.confirmation!==change)return;
     if(this.actionProof.status?.methods.every(m=>m==='email'))remote.error='pairEnrollment';
@@ -901,7 +932,7 @@ export class PortalApp {
     }
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
-  #signedInPath(){return this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
+  #signedInPath(){return this.#publicAddressPath??this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
   get #setupEnded() { return !!this.setupPairing && Date.now() >= this.#setupEndsAt; }
   #watchSetup(delay?: number) {
     clearTimeout(this.#setupTimer);
@@ -1256,7 +1287,9 @@ export class PortalApp {
   }
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
+    const address=this.remote.addressProof;
     const proved = await this.actionProof.verify(method);
+    if(proved&&method!=='email'&&route===this.#route&&address)await this.#saveAddress(address);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
@@ -1266,6 +1299,7 @@ export class PortalApp {
   async proveWithPasskey(): Promise<boolean> {
     const current = this.sameView();
     const add = this.#passkeyAddRequest;
+    const address=this.remote.addressProof;
     const result = await this.passkeys.signIn(false, true);
     if (!current()) return false;
     const {error, notice, waiting} = this.passkeys;
@@ -1275,6 +1309,7 @@ export class PortalApp {
     if (!current()) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
+    if(proved&&address)await this.#saveAddress(address);
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.
