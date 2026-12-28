@@ -105,7 +105,7 @@ const parts = ({page, c}: Opened) => {
   const bar = page.locator('.backup-list wt-selecting-header');
   return {bar, boxes: page.locator('.backup-list [data-point] input[type=checkbox]'), all: bar.getByRole('checkbox', {name: c.selectAllFiles, exact: true}),
     select: page.getByRole('button', {name: c.selectFiles, exact: true}), stop: bar.getByRole('button', {name: c.billingBackupCancel, exact: true}),
-    remove: bar.getByRole('button', {name: c.deleteFiles, exact: true}), count: () => bar.getByRole('status').innerText(),
+    remove: bar.getByRole('button', {name: c.deleteFiles, exact: true}), count: () => bar.getByRole('status').textContent(),
     box: (n: number) => page.locator(`[data-point="${id(n)}"] input[type=checkbox]`)};
 };
 // The bar's words for a screen reader; the box's own state: ticked, a dash, or empty.
@@ -361,8 +361,8 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: with text at twice 
   }
   await page.setViewportSize({width: 390, height: 900}); await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
   for (const row of await page.locator('.file-line').all()) {
-    const [words, button] = [(await row.locator('time').boundingBox())!, (await row.locator('wt-button').boundingBox())!];
-    assert.ok(words.y > button.y && words.y < button.y + button.height, 'at the usual size Download stays beside the time');
+    const [words, button] = [(await row.locator('> div').boundingBox())!, (await row.locator('wt-button').boundingBox())!];
+    assert.ok(button.x >= words.x + words.width && button.y < words.y + words.height, 'at the usual size Download stays beside the time');
   }
   await page.close();
 });
