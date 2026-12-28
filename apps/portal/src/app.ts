@@ -820,11 +820,11 @@ export class PortalApp {
   async chooseAddress(){
     const r=this.remote,hostname=r.checkedAddress,current=this.sameView();
     if(!hostname||r.pending||this.actionProof.pending)return;
-    const proof=r.addressProof={hostname};
+    const proof={hostname,checking:true};r.addressProof=proof;
     const proved=await this.actionProof.ensure();
     if(!current()||r.addressProof!==proof)return;
     if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
-    else this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
+    else {proof.checking=false;this.draw();this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}
   }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();

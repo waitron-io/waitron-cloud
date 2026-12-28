@@ -194,6 +194,8 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       await stop.click();
       const heading=panel.getByRole('heading',{name:c.remoteConfirmTitle});
       assert.ok(await heading.evaluate(el=>el.matches(':focus')));
+      assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'16px');
+      assert.equal(await heading.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
       assert.equal(await input.count(),0);
       const confirmation=panel.locator('wt-disclosure');
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
@@ -212,10 +214,19 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       return;
     }
     if(save){
+      if(entry==='passkey')await page.route('**/action-proof',async route=>{
+        await mail;
+        await route.fallback();
+      },{times:1});
       await field.press('Enter');
       await page.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
-      if(entry==='passkey')await panel.getByRole('button',{name:c.actionProofPasskey}).click();
+      if(entry==='passkey'){
+        assert.equal(await panel.locator('.action-proof').count(),0);
+        assert.equal(await panel.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
+        finishMail();
+        await panel.getByRole('button',{name:c.actionProofPasskey}).click();
+      }
       if(entry==='email only'){
         await panel.getByRole('link',{name:c.accountSecurity}).waitFor();
         assert.equal(await page.getByText(c.actionProofEmail).count(),0);
@@ -252,6 +263,7 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       }
       if(entry==='lost'){
         await panel.getByText('Waitron Cloud did not answer. The address may already be yours.').waitFor();
+        await panel.getByRole('heading',{name:'Choose casa-nandu-cia.es.waitron.io?'}).waitFor();
         assert.equal(await panel.getByText(c.billingBackupCancel).count(),0);
         await panel.getByRole('button',{name:c.remoteCheckAgain}).click();
       }
@@ -276,6 +288,12 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       assert.equal(await field.inputValue(),'casa-nandu-cia');
       const button=page.getByRole('button',{name:'Check address'});
       await page.getByText('casa-nandu-cia.es.waitron.io',{exact:true}).waitFor();
+      await field.fill('casa-');
+      assert.equal(await field.getAttribute('aria-invalid'),'false');
+      await field.fill('');
+      await button.click();
+      assert.equal(await field.getAttribute('aria-invalid'),'true');
+      assert.equal(await page.locator('wt-input[name=addressLabel]').evaluate(el=>(el as HTMLElement & {error:string}).error),'');
       for(const value of ['','-bad','with.dot','ñ','end-']){
         await field.fill(value);
         assert.equal(await button.isDisabled(),true);
@@ -292,9 +310,15 @@ for(const entry of ['slow mail','passkey','co-owner','cursor','change action','o
       await button.click();
       await page.getByText(c.requestFailed).waitFor();
       await field.fill('New-NAME');
+      await page.route('**/remote-access/check-name',async route=>{
+        await mail;
+        await route.fallback();
+      },{times:1});
       assert.equal(await field.inputValue(),'new-name');
       await page.getByText('new-name.es.waitron.io',{exact:true}).waitFor();
       await button.click();
+      assert.equal(await button.getAttribute('aria-busy'),'true');
+      finishMail();
       const question=page.getByRole('heading',{name:'Choose new-name.es.waitron.io?'});
       await question.waitFor();
       assert.ok(await question.evaluate(el=>el.matches(':focus')));

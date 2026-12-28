@@ -65,7 +65,9 @@ export class RemoteController {
  addressLabel='';
  addressError:'addressTaken'|'requestFailed'|undefined;
  checkedAddress:string|undefined;
- addressProof:{hostname:string}|undefined;
+ addressTried=false;
+ checkingAddress=false;
+ addressProof:{hostname:string;checking?:boolean}|undefined;
  addressUnknown=false;
  #unconfirmed:'addressTaken'|'requestFailed'|undefined;
  async claimAddress(proof=this.addressProof){
@@ -100,9 +102,11 @@ export class RemoteController {
  }
  async checkAddress(){
   const installationId=this.installationId,preview=this.addressPreview,choice=this.view?.venueName;
-  if(!installationId||!choice?.eligible||choice.hostname||!preview||this.pending||this.waiting)return;
+  this.addressTried=true;
+  if(!preview){this.#changed();return;}
+  if(!installationId||!choice?.eligible||choice.hostname||this.pending||this.waiting)return;
   const generation=this.#generation;
-  this.pending=true;this.addressError=undefined;this.#changed();
+  this.checkingAddress=true;this.pending=true;this.addressError=undefined;this.#changed();
   const result=await this.#request<{hostname:string;available:boolean}>('/remote-access/check-name',{installationId,label:this.addressLabel});
   if(generation!==this.#generation)return;
   this.pending=false;
@@ -121,12 +125,12 @@ export class RemoteController {
    }
   }else if(!result.ok&&[401,403,429].includes(result.status))this.#failure(result);
   else this.addressError='requestFailed';
-  this.#changed();
+  this.checkingAddress=false;this.#changed();
   return this.checkedAddress;
  }
  close(){
   this.addressProof=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
-  this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
+  this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
  async open(id:string,venueName=''){
   if(!this.#account)return;

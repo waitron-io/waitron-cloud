@@ -42,8 +42,6 @@ function addressChoice(app:PortalApp,disabled:boolean){
     ${choice.contactEmail?html`<dt>${c.menuBlockChallenge}</dt><dd>${before}<a href=${'mailto:'+encodeURIComponent(choice.contactEmail).replace('%40','@')}>${choice.contactEmail}</a>${after}</dd>`:nothing}
    </dl>`:name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`;
  }
- if(r.addressUnknown)return html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
-  <wt-button .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`;
  const cancel=async()=>{
   r.editAddress(r.addressLabel);
   const field=app.root.querySelector<LitElement>('wt-input[name=addressLabel]');
@@ -56,17 +54,19 @@ function addressChoice(app:PortalApp,disabled:boolean){
   <h5 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h5>
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
-  ${r.addressProof?app.actionProof.status?.methods.every(m=>m==='email')
+  ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
+  <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
+   :r.addressProof&&!r.addressProof.checking?app.actionProof.status?.methods.every(m=>m==='email')
    ?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(e:MouseEvent)=>app.openAccountSecurity(e)}>${c.accountSecurity}</a>${stop}</wt-form-actions>`
    :accountActionProofScreen(app,3,cancel,()=>void app.chooseAddress())
    :html`<wt-form-actions class="in-place">${stop}
-    <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled||app.actionProof.pending} @click=${()=>app.chooseAddress()}>${c.addressChoose}</wt-button>
+    <wt-button variant="primary" .loading=${r.pending||!!r.addressProof?.checking} .disabled=${disabled||app.actionProof.pending} @click=${()=>app.chooseAddress()}>${c.addressChoose}</wt-button>
    </wt-form-actions>`}
  </div>`;
  const preview=r.addressPreview;
- const error=!r.addressLabel?c.addressEmpty:!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
+ const error=r.addressTried&&r.addressLabel&&!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
  return html`<wt-input name="addressLabel" .label=${c.addressLabel} .maxlength=${63} .required=${true}
-  .value=${r.addressLabel} .disabled=${disabled} .error=${error} autocapitalize="none" .spellcheck=${false}
+  .value=${r.addressLabel} .invalid=${r.addressTried&&!r.addressLabel} .disabled=${disabled} .error=${error} autocapitalize="none" .spellcheck=${false}
   @wt-change=${(e:CustomEvent<{value:string}>)=>{
    const field=e.currentTarget as LitElement,input=field.shadowRoot?.querySelector('input'),cursor=input?.selectionStart;
    r.editAddress(e.detail.value);
@@ -75,7 +75,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
   @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
   ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
   <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:''}>
-   <wt-button id="address-check" variant="primary" .disabled=${disabled||!preview} @click=${async()=>{
+   <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async()=>{
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
     else if(r.view?.venueName?.hostname)app.focusPublicAddress();
    }}>${c.addressCheck}</wt-button>
@@ -142,7 +142,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   ${r.error==='pairEnrollment'?html`<a href="/account" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:r.error==='actionProofUnavailable'||r.error==='remoteProofRequired'?html`<a href="#action-proof-heading" @click=${(event:MouseEvent)=>{event.preventDefault();app.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}}>${c.actionProofTitle}</a>`:nothing}
   ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{void app.installations.load();}}>${c.remoteRefreshInstallations}</wt-button>`:nothing}
-  ${r.pending?html`<p role="status">${c.wait}</p>`:nothing}
+  ${r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${state?html`<p role="status">${state}</p>`:nothing}
   ${menu?html`<section aria-label=${c.guestMenuTitle}><h5>${c.guestMenuTitle}</h5>
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
