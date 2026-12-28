@@ -1414,7 +1414,11 @@ for (const existing of [true,false]) test('source-signed business switch '+(exis
   await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
     VALUES($1,$2,'Separate SL','ES','B12345678')`,[randomUUID(),elsewhere]);
   const match = existing ? await otherBusiness() : null;
-  if (match) await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[match]);
+  if (match) {
+    await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[match]);
+    await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
+      VALUES('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'Third SL','ES','B12345678')`,[owner.organisationId]);
+  }
   await answers(await sourceStart(box,source,box.target,'B12345678',randomUUID()),400,'binding_conflict');
   assert.equal((await sourceStart(box,source)).status,200);
   await answers(await sourceStart(box,source,box.target,'B99999999'),400,'binding_conflict');
@@ -1452,13 +1456,19 @@ for (const table of ['billing_venues','billing_service_authority']) test('source
   assert.equal((await sourceStart(box,source,box.target,'B11111111')).status,200);
 });
 
-test('source-signed business refuses ambiguous matches and control characters', async () => {
+test('source-signed business rejects control characters and keeps the billed practice match', async () => {
   const source=await preparationInstallation(), box=goLive(source);
-  await otherBusiness();
-  await db.pool.query("UPDATE legal_businesses SET tax_number='B12345678' WHERE organisation_id=$1",[owner.organisationId]);
-  await answers(await sourceStart(box,source),409,'business_match_ambiguous');
+  await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
+    VALUES('00000000-0000-0000-0000-000000000001',$1,'Second SL','ES','B12345678')`,[owner.organisationId]);
+  await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[owner.legalBusinessId]);
+  await db.pool.query('INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision) VALUES($1,$2,$3,1)',
+    [owner.organisationId,owner.legalBusinessId,source.venueId]);
   await answers(await sourceStart(box,source,box.target,'B123\u000045678'),401,'invalid_proof');
   await answers(await sourceStart(box,source,box.target,'B123\ud80045678'),401,'invalid_proof');
+  assert.equal((await sourceStart(box,source)).status,200);
+  const completed=await box.call('complete');
+  assert.equal(completed.status,200);
+  assert.equal((await completed.json()).registration.legalBusinessId,owner.legalBusinessId);
 });
 
 test('source-signed business switch refuses a changed practice binding', async () => {

@@ -390,6 +390,8 @@ implementation or production evidence.
   passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
   Cloud accepts a switch signed by the practice and Live installations in the local pairing tests
   (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
+  When several businesses match, the tests check that Cloud keeps a matching
+  practice business or uses the lowest matching ID in the organisation.
   Keep it off pending the Waitron client and the paired run.
   A practice venue with a billing plan row or service authority cannot switch
   businesses at Go live (`billing_business_change`).

@@ -193,8 +193,8 @@ async function activeOwner(client:PoolClient,venueId:string,accountId:string|nul
 
 async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string) {
   const matches=await matchingTaxBusinesses(client,[b.organisationId],b.country,b.taxNumber);
-  if(matches.length>1)throw new RegistrationError('business_match_ambiguous');
-  if(matches[0]?.id!==b.legalBusinessId && (await client.query(`
+  if(matches.some(match=>match.id===b.legalBusinessId))return b.legalBusinessId;
+  if((await client.query(`
     SELECT 1 FROM billing_venues WHERE venue_id=$1
     UNION ALL SELECT 1 FROM billing_service_authority WHERE venue_id=$1`,[venueId])).rowCount)
     throw new RegistrationError('billing_business_change');
