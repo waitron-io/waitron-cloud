@@ -15,7 +15,7 @@ export async function exitWorkerArgs(directory:string,args:string[]){
 export async function openExitStage(directory:string|undefined,locked:string|undefined,enabled=false){
  if(directory===undefined)return undefined;
  if(locked!=='1')throw Error('test_cloud.exit_stage');
- // Copies a killed server left on disk. The lock and this place, before listening, keep live ones safe.
+ // A killed server leaves its copies on disk. Call this before listening, so that none is still in use.
  for(const name of await readdir(directory))
   if(name==='exit-download'||name.startsWith('cloud-backup-object-'))await rm(join(directory,name),{force:true,recursive:true});
  return {stageRoot:directory,enabled};
