@@ -138,7 +138,9 @@ the old storage, [version by version](database-recovery.md#check-the-venues-stor
 the change touches. Take each `id` from `backup_captures` for those venues (`snapshots/<id>` and `incoming/<id>`), never
 everything in the bucket. Then start the worker.
 
-On the weekly schedule, Cloud keeps a file until a newer weekly file passes.
+On the weekly schedule, Cloud keeps a file until a later weekly upload from the
+same box passes. Cloud orders these uploads by when it reserved them. Files from a
+previous box, or left after a return to daily, use the usual expiry dates.
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
 See the [weekly replacement test](../packages/backups/test/catalogue.test.ts).

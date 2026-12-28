@@ -383,11 +383,49 @@ test("key-vault failure does not change archive verification status", async () =
   );
 });
 
+async function weeklyService() {
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+}
+
+test('interrupted weekly removal puts the previous file back if the replacement fails', async () => {
+  await weeklyService();
+  const old = await capture(a, 9), next = await capture(a, 2);
+  await verifyPointFixture(db.pool, store, old.point.id);
+  await verifyPointFixture(db.pool, store, next.point.id);
+  failDelete = true;
+  await assert.rejects(store.cleanupOne(a.venueId), /store offline/);
+  failDelete = false;
+  await verifyPointFixture(db.pool, store, next.point.id, async (_s, _k, r) => verificationOutput(r, 'invalid', 'archive_invalid'));
+  await assert.rejects(store.cleanupOne(a.venueId), /no_checked_copy/);
+  assert.deepEqual((await db.pool.query('SELECT deleting,deleted_at FROM backup_points WHERE id=$1', [old.point.id])).rows,
+    [{deleting: false, deleted_at: null}]);
+});
+
+test('a slow box clock does not expire the arriving weekly backup before its check', async () => {
+  await weeklyService();
+  const old = await capture(a, 7);
+  await verifyPointFixture(db.pool, store, old.point.id);
+  const next = await capture(a, 8);
+  await db.pool.query('UPDATE backup_captures SET created_at=clock_timestamp() WHERE id=$1', [next.point.id]);
+  assert.equal(await store.cleanupOne(a.venueId), null);
+  await verifyPointFixture(db.pool, store, next.point.id);
+  assert.equal(await store.cleanupOne(a.venueId), old.point.id);
+});
+
+test('returning to daily lets the last weekly file expire on its ordinary date', async () => {
+  await weeklyService();
+  const old = await capture(a, 31);
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration-'schedule'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  await verifyPointFixture(db.pool, store, (await capture()).point.id);
+  assert.equal(await store.cleanupOne(a.venueId), old.point.id);
+});
+
 test('only a newer checked weekly copy releases the previous one after recovery closes', async () => {
   const historical = await capture(a, 21);
   await verifyPointFixture(db.pool, store, historical.point.id);
-  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
-    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  await weeklyService();
   const old = await capture(a, 14, 'monthly');
   await verifyPointFixture(db.pool, store, old.point.id);
   const missing = await store.reserveCapture(a.installationId, randomUUID());
@@ -417,8 +455,7 @@ test('only a newer checked weekly copy releases the previous one after recovery 
 test('a daily fallback cannot release the last weekly file when the replacement is missing', async () => {
   const daily = await capture(a, 40);
   await verifyPointFixture(db.pool, store, daily.point.id);
-  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
-    WHERE installation_id=$1 AND service='retained_snapshots'`, [a.installationId]);
+  await weeklyService();
   const old = await capture(a, 10), next = await capture(a, 3);
   await verifyPointFixture(db.pool, store, old.point.id);
   await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '10 days' WHERE point_id=$1", [old.point.id]);
@@ -610,6 +647,7 @@ test('retention wins an acknowledged venue lock race against result admission',a
 });
 
 test('retained storage follows a retired installation chain with a fresh key and unchanged recovery history', async () => {
+  await weeklyService();
   const captured = await capture();
   const location = {endpoint:'https://store.test',bucket:'venue-a',region:'local'};
   const oldKeys = (await store.reserveCapture(a.installationId, randomUUID())).keys;
@@ -627,6 +665,7 @@ test('retained storage follows a retired installation chain with a fresh key and
   }
   await assert.rejects(store.provision(current.installationId,{...location,bucket:'another-bucket'}), /backup.conflict/);
   await store.provision(current.installationId, location);
+  assert.equal((await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'", [current.installationId])).rows[0].configuration.schedule, 'weekly');
   const reservation = await store.reserveCapture(current.installationId, randomUUID());
   assert.equal(reservation.keyVersion, 2); assert.notEqual(reservation.keys.recoveryKey, oldKeys.recoveryKey);
   assert.deepEqual((await db.pool.query('SELECT * FROM backup_key_versions WHERE venue_id=$1 AND version=1', [a.venueId])).rows, versions);

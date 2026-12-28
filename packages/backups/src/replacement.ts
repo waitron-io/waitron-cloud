@@ -7,7 +7,7 @@ import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
 import {readRemotePlacement,installationContactSql,recordSecurityAuditEvent,transaction,resetInstallationMonitor,type PlanMode} from '@waitron-cloud/registration';
 import {decode,publicKey,type Proof} from './recovery.ts';
-import {backupPlan,backupFail,lockCustomerSnapshotVenue,lockVenue,snapshotVenueSql,uuid,uniqueViolation} from './catalogue.ts';
+import {backupPlan,backupFail,provisionRetainedService,lockCustomerSnapshotVenue,lockVenue,snapshotVenueSql,uuid,uniqueViolation} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
 export interface ReplacementClaims {id:string;nodeId:string;publicKey:string;peerPublicKey:string;environment?:'test'|'production';issuedAt?:number;replacementChart?:string;}
 export interface ReplacementEnvelope extends Proof {id:string;keySignature:string;}
@@ -155,7 +155,7 @@ export class ReplacementStore {
    const version=l.active_key_version+1;
    await client.query('INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,$2,$3)',[r.venue_id,version,this.vault.create(r.venue_id,version)]);
    await client.query('UPDATE backup_locations SET installation_id=$2,active_key_version=$3 WHERE venue_id=$1',[r.venue_id,installationId,version]);
-   await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='retained_snapshots'",[installationId,{version:1,provider:'local-s3',bucket:l.bucket}]);
+   await provisionRetainedService(client,installationId,l.bucket,old.id);
    const remote=(await client.query('SELECT * FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[r.venue_id])).rows[0];
    if(remote){
     // Export holds the cell while reading installation ids and routes in separate statements.

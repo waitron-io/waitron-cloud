@@ -178,6 +178,30 @@ test('reissue refuses expired recovery without replacing its saved candidate',as
  await assert.rejects(f.store.machine('reissue',f.envelope('reissue')),/unavailable/);
  assert.deepEqual((await db.pool.query('SELECT * FROM installation_replacements WHERE id=$1',[f.t.id])).rows,before);
 });
+test('restoring an older copy preserves the weekly schedule and the previous box’s newer file',async()=>{
+ const f=await fixture();
+ const schedule=async(id:string)=>db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[id]);
+ async function send(id:string){
+  const capture=await f.catalogue.reserveCapture(id,randomUUID()),bytes=Buffer.from('weekly '+id);
+  f.objects.set(capture.incomingKey,bytes);
+  const point=await f.catalogue.publish(id,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:f.point.sourceNodeId,modules:{core:1}});
+  await verifyPointFixture(db.pool,f.catalogue,point.id);
+  return point;
+ }
+ await schedule(f.installed.installationId);
+ const newer=await send(f.installed.installationId);
+ const r=await ready(false,f);
+ await r.store.machine('prepare',r.envelope('prepare'));
+ const result=await r.store.complete(r.t.id,r.session.token,r.session.csrfToken,
+  {oldInstallationId:f.installed.installationId,oldServerUnavailable:true,confirmReplacement:true});
+ const id=result.registration.installationId;
+ const settings=(await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0];
+ await send(id);
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),null);
+ assert(f.objects.has(newer.objectKey));
+ assert.equal(settings.configuration.schedule,'weekly');
+});
 test('restored replacement preserves venue and history, retires old authority, and replays one result',async()=>{
  const f=await ready();
  const proposal=await f.store.machine('prepare',f.envelope('prepare'));
