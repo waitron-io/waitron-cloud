@@ -92,7 +92,8 @@ activation.
   [capacity guide](../local-backups.md#measure-local-transfer-capacity) records local numbers.
 - **Memory while a box publishes.** On the one-host server `/tmp` is in memory, and publishing stages the
   whole copy there. One 505 MB copy took the account server's container to 641 MiB on a Mac (28 December 2026).
-  Decide before backups are switched on: a folder on disk for these copies, or a larger machine.
+  Before backups are switched on, publishing gets a folder on disk for these copies, as the download has, in its
+  own pull request (watcher, 28 December 2026).
   Amazon's speed from that server is also unmeasured; each storage call in publishing has 30 seconds.
 - **Custody and isolation:** production master-key custody and rewrapping, dynamic writer/reader
   credential delivery, rotation and revocation (static or renewable), a journey that applies

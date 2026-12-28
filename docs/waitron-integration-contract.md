@@ -3952,6 +3952,7 @@ interface TableView {
   payFirst: boolean;                // this area pays before the kitchen gets anything; for now it takes no orders
   phonePayment: boolean;            // whether guests can start a payment by phone at the table now, whatever
                                     // `payFirst` says; see "Paying"
+  tips?: { percents: number[] } | null;   // only where `payFirst` is true: as in `BillView`
   askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
                                     // order must carry `party`, with `guests`
@@ -4109,6 +4110,7 @@ interface Quote {
     now: string | null;             // the new price, for "price"
   }[];
   warnings: { key: string; allergens: AllergenCode[] }[];   // table only
+  needsWaiter?: boolean;            // from `check`, only where `payFirst` is true: whether staff must accept the order first
   stale?: true;                     // only from a change to a dish: see "Changing and cancelling"
 }
 type OrderSent =
@@ -4280,9 +4282,9 @@ interface DishCount {
 | `pay` | In [an area that pays before sending](#sending-an-order): the guest can pay, or go back to a payment already started |
 | `bill` | In such an area: staff took over the payment, on the bill `billId` |
 | `paid` | In such an area: the payment was taken, but the order was not sent to the kitchen |
-| `withdrawn` | The guest took it back, or, in an area that pays before sending, the order no longer held when its payment started |
+| `withdrawn` | The guest took it back, or, in an area that pays before sending, the order no longer held when its payment started, or none of its dishes could still be ordered when staff took the payment on a till |
 | `declined` | **Staff pressed Decline.** Phone ordering stops at that table |
-| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
+| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). In an area that pays before sending, such a warning found when staff take the payment on a till does the same. `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
 - **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
 - **Taking back an order staff have approved but nobody has paid for** (`pay`, in [an area that pays before sending](#sending-an-order)) needs
@@ -4474,6 +4476,8 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | Code | When |
 | --- | --- |
 | `payment.in_progress` `{paymentId}` | The last payment, for this order or from this phone, has no final answer, or the money for this order has come and the box has not yet closed the order as paid |
+| `order.changed`, a `Quote` | With `orderId`: [the order no longer holds](#sending-an-order) |
+| `order.not_waiting` | With `orderId`: the order is not waiting to be paid. A repeat after the payment succeeded gets this too, not the first answer: the page then reads the order |
 | `order.not_payable` `{state}` | The collection order is already paid, expired or cancelled |
 | `copied_bill.unanswered` | A new payment for an [unanswered copy](#paying) |
 | `invoice_delivery.email_unavailable` | The box cannot email the receipt now |
@@ -4666,7 +4670,7 @@ other bills is not followed once it leaves: the guest scans again. No clock is c
 
 - **Merged**: `GET /_order/api/table/<billId>` with the old id answers with the bill it joined, and the page uses that `bill.billId` from
   then on. Anything sent with the old id is still `409 bill.closed {billId}`; the page then reads, and the guest presses again.
-- **Cancelled**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
+- **Cancelled, or closed because the payment for [an order paid before it is sent](#sending-an-order) stopped**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
 - **At the counter**: every request that names the bill is `410 visit.ended`, until staff move it back to a table.
 - **Moved alone to another table** (`movedAlone`): the page never offers "Start my own bill", nor a new order once that bill is paid. A guest
   who wants either scans that table's code (watcher, 24 December 2026).

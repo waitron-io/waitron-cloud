@@ -5,7 +5,7 @@ import {readAccountBody} from './request.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
 // Storage and database messages can carry addresses or keys, so only names in a fixed shape are logged.
-// Digits pass only in Node's ERR_ codes and PostgreSQL's five characters: an access key ID is capitals and digits.
+// Digits pass only in Node's ERR_ codes and PostgreSQL's five characters, which stops most access key IDs.
 function failureName(error:unknown){
  const {code,message,name}=(error&&typeof error==='object'?error:{}) as {code?:unknown;message?:unknown;name?:unknown};
  if(typeof message==='string'&&/^backup\.[a-z_]{1,64}$/.test(message))return message;
