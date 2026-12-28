@@ -670,6 +670,12 @@ expiry, use signed `status` to read the saved registration. Retry `complete`
 if the venue is still waiting for the box. Cloud returns the same
 registration while its successor remains current.
 
+If a connected `complete` returns `403 permission_denied` because there is no
+active owner, retry once the organisation has an active owner again.
+For `billing_business_change` or `business_match_ambiguous`, keep the attempt
+and report the conflict. Retrying while the billing link or duplicate match
+remains will give the same refusal.
+
 When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
 a connected `start` or a `complete` returns `400 backup_settings_missing` and the

@@ -147,14 +147,15 @@ test('preparation placement refuses a pending cell move and a historical peer',a
  const operationId=randomUUID(),historicalKey=publicKey();
  await store.stageMove({operationId,installationId:source.installationId,targetCellId:stagedCell,
   targetPeerPublicKey:historicalKey,expectedRevision:1});
- const move=(peerPublicKey:string,sourceInstallationId=source.installationId)=>transaction(db.pool,async client=>{
+ const move=(peerPublicKey:string,sourceInstallationId=source.installationId,browserApproved=false)=>transaction(db.pool,async client=>{
   const {id}=await insertVenueInstallation(client,source.venueId,publicKey(),sourceInstallationId);
   await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
-  await store.movePreparationPlacement(client,{venueId:source.venueId,sourceInstallationId,installationId:id,peerPublicKey},cells);
+  await store.movePreparationPlacement(client,{venueId:source.venueId,sourceInstallationId,installationId:id,peerPublicKey,browserApproved},cells);
  });
  await assert.rejects(move(current),/move_in_progress/);
  await store.cancelMove(operationId,1);
  await assert.rejects(move(historicalKey),/placement_conflict/);
+ await assert.rejects(move(historicalKey,source.installationId,true),/placement_conflict/);
  await assert.rejects(move(foreign),/placement_conflict/);
  await assert.rejects(move(publicKey()),/placement_conflict/);
  const replacement=await transaction(db.pool,client=>insertVenueInstallation(client,source.venueId,publicKey(),source.installationId));

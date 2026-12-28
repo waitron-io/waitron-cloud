@@ -543,7 +543,7 @@ Check [the worker’s jobs](#check-that-it-works) before starting. The menu can
 close between the switch and the gateway loading the new installation. If the
 worker is stopped, that wait can last until it runs again.
 
-When the practice box signs the request, you can skip portal approval. Otherwise the venue owner approves the request in the portal. The same gateway keeps the tunnel key, address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
+When the practice box signs the request, you can skip portal approval and keep the tunnel key. For an import or Start again, the venue owner approves the request in the portal and the new box can use a fresh tunnel key. The same gateway keeps the address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 
