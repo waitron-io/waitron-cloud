@@ -887,10 +887,10 @@ export class PortalApp {
     const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;
     const choosing=kind==='address';
     if(!id||r.pending||r.waiting||this.actionProof.pending||(choosing?!hostname:!change))return;
-    r.error=undefined;
+    r.error=undefined;r.verificationError=undefined;
     await openAction(this,{
       name:'remote-'+kind,ask:false,proof:'enrolled',opener,
-      heading:()=>choosing?this.copy.verifyPublicAddress:this.copy.verifyDomain,
+      heading:()=>choosing?this.copy.verifyPublicAddress:change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
       confirm:()=>choosing?this.copy.addressChoose:this.copy.remoteConfirm,
       valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&(choosing?r.checkedAddress===hostname:r.confirmation===change),
       run:async()=>{
@@ -899,7 +899,7 @@ export class PortalApp {
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
         return 'done';
       },
-      failed:error=>{r.error=error;},
+      failed:error=>{r.verificationError={kind,error};focusRedLine(this.root);},
       after:()=>choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null,
     });
   }
@@ -1250,7 +1250,7 @@ export class PortalApp {
         if(await this.#changeFactor(action))return 'closed';
         if(passkeyRecovery&&f.error==='credentials')f.error='actionProofUnavailable';
         const refused=this.#refused(f);
-        if(passkeyRecovery&&f.error)this.#showFactorErrorInPasskeys();
+        f.error=undefined;
         return refused;
       }});
   }
@@ -1533,8 +1533,12 @@ export class PortalApp {
         this.passkeys.error=undefined;
         await this.passkeys.remove(id,'');
         // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
-        if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())return {error:'requestFailed'};
-        if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
+        if(this.passkeys.notice!=='passkeyRemoved'||listed()){
+          if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())this.passkeys.error='requestFailed';
+          const refused=this.#refused(this.passkeys);
+          this.passkeys.error=undefined;
+          return refused;
+        }
         await this.#afterRemoval(current);
         return 'done';
       }});

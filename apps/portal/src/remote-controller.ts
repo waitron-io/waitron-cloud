@@ -64,6 +64,7 @@ export class RemoteController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  addressLabel='';
  addressError:'addressTaken'|'requestFailed'|undefined;
+ verificationError:{kind:'address'|'domain';error:keyof Copy}|undefined;
  checkedAddress:string|undefined;
  addressTried=false;
  checkingAddress=false;
@@ -96,7 +97,7 @@ export class RemoteController {
    ?this.addressLabel+assigned.slice(assigned.indexOf('.')):undefined;
  }
  editAddress(value:string){
-  this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
+  this.verificationError=undefined;this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
  }
  async checkAddress(){
   const installationId=this.installationId,preview=this.addressPreview,choice=this.view?.venueName;
@@ -127,7 +128,7 @@ export class RemoteController {
   return this.checkedAddress;
  }
  close(){
-  this.addressUnknown=false;this.#unconfirmed=undefined;
+  this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
  async open(id:string,venueName=''){
@@ -137,7 +138,7 @@ export class RemoteController {
   this.installationId=id;this.kind='staff';await this.load();this.#changed();
  }
  choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.view?.names?.[kind].current??'');}
- edit(value:string){this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
+ edit(value:string){this.verificationError=undefined;this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>){
   this.#clearForward();
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
@@ -151,7 +152,7 @@ export class RemoteController {
  expireForward(now=Date.now()){if(this.view?.publicForward&&Date.parse(this.view.publicForward.expiresAt)<=now)this.view={...this.view,publicForward:null};}
  #clearForward(){if(this.view?.publicForward)this.view={...this.view,publicForward:null};}
  #accept(value:RemoteView){
-  this.addressUnknown=false;
+  this.verificationError=undefined;this.addressUnknown=false;
   this.checkedAddress=undefined;this.addressError=value.venueName?.hostname?undefined:this.#unconfirmed;
   this.#unconfirmed=undefined;
   if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}

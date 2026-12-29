@@ -429,13 +429,15 @@ test('an app code is checked, then the action runs once', async () => {
 });
 
 test('a refused change returns to its question and retry uses the successful check', async () => {
-  const app = await open(), {page, c, w, dialog, box, confirm, cancel} = app;
+  const app = await open({methods: ['passkey', 'app']}), {page, c, w, dialog, box, confirm, cancel} = app;
   try {
+    await app.cancelNext();
     await app.ask({proof: 'any', results: ['wait', 'done']});
-    await confirm.click(); await box.fill('123456'); await confirm.click();
+    await confirm.click(); await dialog.getByRole('button', {name: c.useProofCode}).click(); await box.fill('123456'); await confirm.click();
     await page.waitForFunction(() => (window as any).runs === 1);
     assert.equal(await cancel.isDisabled(), true);
     assert.equal(await dialog.getByText(c.verifyRemovePasskey, {exact: true}).count(), 1);
+    assert.equal(await dialog.getByRole('button', {name: c.factorVerify}).count(), 1);
     await app.finish({error: 'requestFailed'});
     await dialog.getByRole('alert').filter({hasText: c.requestFailed}).waitFor();
     assert.equal(await dialog.getByText(w.body).count(), 1);
@@ -962,4 +964,16 @@ test('Save new password shows the wait and keeps the submitted value while Cloud
     release(); await app.email.waitFor(); await app.cancel.click();
     assert.equal(await input.isEditable(), true);
   } finally { release(); await app.close(); }
+});
+
+test('losing both the verification reply and the methods returns the failure to the page', async () => {
+  const app = await open({methods: ['email']});
+  try {
+    await app.start({ask: false, proof: 'any'});
+    await app.email.click(); await app.box.fill('123456');
+    await app.page.route('**/action-proof/email/verify', route => route.abort());
+    await app.page.route('**/action-proof', route => route.abort());
+    await app.confirm.click(); await app.idle();
+    assert.deepEqual([await app.failures(), await app.dialog.count(), await app.runs()], [['requestFailed'], 0, 0]);
+  } finally { await app.close(); }
 });

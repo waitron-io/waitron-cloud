@@ -155,6 +155,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
       await panel.getByText(c.addressDomain,{exact:true}).click();
       await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
       await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+      await step.getByRole('dialog',{name:'Verify it’s you to stop using your domain'}).waitFor();
       await code.fill('123456');
       assert.deepEqual(applies,[]);
       await verify.click();
@@ -244,7 +245,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
         }
       }
       if(entry==='email only'){
-        await panel.getByRole('link',{name:c.accountSecurity}).waitFor();
+        await panel.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSecurity}).waitFor();
         assert.equal(await page.getByText(c.actionProofEmail).count(),0);
         await panel.getByRole('button',{name:c.billingBackupCancel}).click();
         await field.waitFor();

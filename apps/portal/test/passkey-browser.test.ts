@@ -543,7 +543,7 @@ test('a sender without an app or passkey sees both transfer warnings', () =>
     assert.equal(await page.getByText(c.factorTransferWarning).isVisible(),true);
   }));
 
-test('a forbidden removal gives the same short refusal in the window and on Account', () =>
+test('a forbidden removal leaves the refusal only in the window', () =>
   account({keys: [key(1,'Office')], app: true, offers: []}, async ({page,c,removeKey,removeApp,dialog,press}) => {
     for(const [button,label,endpoint,section] of [[removeKey('Office'),c.passkeyRemove,'passkeys','.passkeys'],[removeApp,c.factorRemove,'authenticator','.authenticator']] as const){
       await page.route('**/'+endpoint+'/remove',route=>route.fulfill({status:403,json:{error:'forbidden'}}));
@@ -551,7 +551,7 @@ test('a forbidden removal gives the same short refusal in the window and on Acco
       const error=dialog.getByRole('alert').filter({hasText:/\S/});await error.waitFor();
       assert.equal((await error.innerText()).trim(),c.staffHistoryUnverified);
       await press(c.billingBackupCancel);await dialog.waitFor({state:'detached'});
-      assert.equal(await page.locator(section).getByText(c.staffHistoryUnverified,{exact:true}).isVisible(),true);
+      assert.equal(await page.locator(section).getByText(c.staffHistoryUnverified,{exact:true}).count(),0);
     }
   }));
 

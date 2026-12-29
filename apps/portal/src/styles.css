@@ -383,4 +383,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .venue-group .venue-link span { grid-column: 1; text-align: start; }
 .venue-group time { white-space: nowrap; }
 .venue-group wt-icon { grid-column: 2; grid-row: 1 / 3; }
+.action-window > wt-input { margin-block: 0; }
+.action-window > p.help { margin: var(--wt-space-3) 0 0; text-align: center; }
+.action-window > wt-input + .verify-other { margin-block-start: var(--wt-space-2); }
 .action-window > .verify-other { display: flex; justify-content: center; }

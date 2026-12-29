@@ -237,6 +237,11 @@ export async function submitAction(app:PortalApp):Promise<void>{
    if(!proved&&asked.error==='limited')p.code=asked.checking.code;
    asked.checking=undefined;
    if(!proved){
+    if(!p.status){
+     asked.verifying=false;asked.hidden=!request.ask;
+     asked.error??='requestFailed';
+     break;
+    }
     if(automatic&&asked.error==='passkeyUnavailable'&&takesCode(app,asked))asked.error=undefined;
     if(automatic&&asked.notice==='passkeyCancelled')asked.notice=undefined;
     break;
@@ -289,10 +294,10 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const verifying=asked.verifying;
  const sendEmail=verifying&&emailOnly(app,asked)&&!p.challengeToken;
  const pageKey=verifying&&p.status?.methods.includes('passkey');
- const passkey=pageKey&&!takesCode(app,asked);
+ const passkey=pageKey&&!asked.useCode&&!takesCode(app,asked);
  const codeLabel=p.challengeToken?c.emailCode
   :p.status?.methods.includes('app')?p.status.methods.includes('recovery')?c.authOrRecovery:c.factorTotp:c.factorRecovery;
- const choice=pageKey&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
+ const choice=pageKey&&!asked.checked&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
  function switchMethod(){
   if(!asked||sending)return;
   guardPress(app,asked);asked.useCode=!!passkey;asked.codeMissing=false;p.code='';
