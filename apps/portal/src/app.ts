@@ -1461,11 +1461,21 @@ export class PortalApp {
     await this.passkeys.refresh();
     if (route === this.#route) { this.draw(); this.focusHeading(); }
   }
-  async addPasskey() {
+  async addPasskey(opener?:HTMLElement) {
     this.readFields();
     if (this.session.state.kind !== 'authenticated') return;
     if (this.connect.active) await this.connect.addPasskey();
-    else if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
+    else if (this.enrollmentPage) {
+      if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
+    } else await openAction(this, {
+      name:'passkey-add', ask:false, proof:'any', opener,
+      heading:()=>this.copy.actionProofTitle, confirm:()=>this.copy.passkeyAdd,
+      run:async checked=>{
+        await this.#enrollPasskey(checked);
+        return this.passkeys.error==='actionProofUnavailable'?this.#refused(this.passkeys):'done';
+      },
+      failed:error=>{this.passkeys.error=error;this.draw();void focusControl(this.root,'#passkey-feedback');},
+    });
   }
   async #enrollPasskey(continued = false) {
     const current = this.sameView();

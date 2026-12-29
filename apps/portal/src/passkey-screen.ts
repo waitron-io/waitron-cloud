@@ -78,9 +78,9 @@ export function passkeyAccountScreen(app: PortalApp) {
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
         @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
-    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions>
+    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place">
       <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
-        @click=${() => {void app.addPasskey();}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
+        @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
     </wt-form-actions>`}
   </section>`;
 }

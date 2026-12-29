@@ -28,7 +28,7 @@ interface ActionDetails {
  /** The recent identity check the server requires. 'enrolled': a passkey, app or recovery code; an emailed code is refused. */
  proof:false|'any'|'enrolled';
  /** Must not ask for an identity check of its own: the window has already made it. */
- run:()=>Promise<ActionResult>;
+ run:(checked:boolean)=>Promise<ActionResult>;
  /** False once what the window names is no longer offered: it closes and sends nothing. */
  valid?:()=>boolean;
  /** The window was closed without success. Not called when the page or account changes while the check or `run` is going, which may be its success, nor when `valid` turns false with no window open. */
@@ -49,6 +49,7 @@ export type ActionRequest=ActionDetails&({
  failed:(error:keyof Copy)=>void;
 });
 export interface OpenAction extends ProofPrompt {
+ checked?:boolean;
  request:ActionRequest;opener:HTMLElement|null;
  /** Under way with no window drawn. */
  hidden?:boolean;
@@ -185,13 +186,14 @@ export async function submitAction(app:PortalApp):Promise<void>{
   if(checks&&!p.status?.freshUntil){
    if(asked.hidden&&p.status)break;
    if(!await proveInWindow(app,asked))break;
+   asked.checked=true;
    if(app.action!==asked)return;
   }
   if(request.valid?.()===false){asked.sending=false;closeAction(app);return;}
   if(unready(asked))break;
   if(!request.ask&&!asked.hidden){asked.hidden=true;app.draw();asked.opener?.focus();}
   let result:ActionResult;
-  try{result=await request.run();}catch{result={error:'requestFailed'};}
+  try{result=await request.run(!!asked.checked);}catch{result={error:'requestFailed'};}
   if(app.action!==asked)return;
   if(result==='done'||result==='closed'){
    removeAction(app);
