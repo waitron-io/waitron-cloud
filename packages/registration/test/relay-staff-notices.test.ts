@@ -482,6 +482,10 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.match(text, english ? /from 01\/01\/2026 23:00 to 02\/01\/2026 04:05\./ : /de 01\/01\/2026 23:00 a 02\/01\/2026 04:05\./);
     assert.match(render({...clock, stepMs: 0}).text, english ? /moved forward 0 seconds/ : /adelantado 0 segundos/);
     const {person, device, ...anonymous} = clock;
+    const unnamed = render({...anonymous, device});
+    const confirmation = english ? 'confirmed by a staff member' : 'confirmada por un miembro del personal';
+    assert.ok(unnamed.text.includes(`Till <2>, ${confirmation}`), unnamed.text);
+    assert.ok(unnamed.html?.includes(`Till &lt;2&gt;, ${confirmation}`));
     assert.match(render({...anonymous, unverified: true}).text,
       english ? /could not confirm the change/ : /no ha podido confirmar que el cambio/);
     assert.match(render({...anonymous, source: 'setup'}).text, english ? /setup or restore/ : /configuración o restauración/);
