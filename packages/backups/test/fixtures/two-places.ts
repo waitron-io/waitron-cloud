@@ -5,7 +5,7 @@ import {createServer} from 'node:https';
 import type {AddressInfo} from 'node:net';
 import {setTimeout} from 'node:timers/promises';
 import {localhostCertificate} from './localhost-certificate.ts';
-interface Version {id:string;key:string;marker:boolean;size:number;state?:string}
+interface Version {id:string;key:string;marker:boolean;size:number;state?:string;digest?:string}
 /** Imitation Amazon storage in two regions, with versions kept and a copy rule. It listens on this machine only. */
 export async function twoPlaces(){
  const {directory,ca,key}=localhostCertificate();rmSync(directory,{recursive:true});
@@ -17,7 +17,7 @@ export async function twoPlaces(){
   /** Keeps a request waiting. It is carried out afterwards only if whoever sent it is still there. */
   hold:undefined as ((request:string)=>Promise<void>|undefined)|undefined,
   onHead:undefined as (()=>void)|undefined,
-  put(bucket:string,name:string,size:number,state?:string){const id=randomUUID();versions(bucket).unshift({id,key:name,marker:false,size,state});return id;},
+  put(bucket:string,name:string,size:number,state?:string,digest='ab'.repeat(32)){const id=randomUUID();versions(bucket).unshift({id,key:name,marker:false,size,state,digest});return id;},
   mark(bucket:string,name:string){versions(bucket).unshift({id:randomUUID(),key:name,marker:true,size:0});},
   setState(bucket:string,name:string,state?:string){for(const v of versions(bucket))if(v.key===name)v.state=state;},
   count:(bucket:string,name:string)=>versions(bucket).filter(v=>v.key===name).length,
@@ -39,18 +39,21 @@ export async function twoPlaces(){
   if(storage.hold){await storage.hold(request);if(req.socket.destroyed)return;}
   const all=versions(bucket);
   if(req.method==='PUT'&&req.headers['x-amz-copy-source']){
-   if(req.headers['x-amz-copy-source']!=='venue-spain/snapshots/one'||bucket!=='venue-paris'||
+   const [from='',...file]=String(req.headers['x-amz-copy-source']).split('/'),source=versions(from).find(v=>v.key===name);
+   if(file.join('/')!==name||!rules.get(from)?.includes(`:::${bucket}<`)||
       req.headers['if-none-match']!=='*'||req.headers['x-amz-storage-class']!=='GLACIER_IR'||
       req.headers['x-amz-checksum-algorithm']!=='SHA256'){res.writeHead(400).end();return;}
-   if(all.some(v=>v.key===name)){res.writeHead(412).end();return;}
-   storage.put(bucket,name,7);
+   if(!source||source.marker){res.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>');return;}
+   // As at Amazon, a file deleted without its version does not count as there.
+   if(all.find(v=>v.key===name)?.marker===false){res.writeHead(412).end();return;}
+   storage.put(bucket,name,source.size,undefined,source.digest);
    res.end('<CopyObjectResult><ETag>copy</ETag></CopyObjectResult>');return;
   }
   if(req.method==='HEAD'){
    storage.onHead?.();storage.onHead=undefined;
    const v=all.find(x=>x.key===name&&(!url.searchParams.has('versionId')||x.id===url.searchParams.get('versionId')));
-   if(req.headers['x-amz-checksum-mode']==='ENABLED')res.setHeader('x-amz-checksum-sha256',Buffer.alloc(32,0xab).toString('base64'));
-   if(!v){res.writeHead(404).end();return;}
+   if(req.headers['x-amz-checksum-mode']==='ENABLED'&&v?.digest)res.setHeader('x-amz-checksum-sha256',Buffer.from(v.digest,'hex').toString('base64'));
+   if(!v||v.marker){res.writeHead(404).end();return;}
    res.writeHead(200,{'content-length':v.size,...(v.state?{'x-amz-replication-status':v.state}:{})}).end();return;
   }
   if(req.method==='DELETE'){

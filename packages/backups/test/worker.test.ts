@@ -5,13 +5,14 @@ import {promisify} from 'node:util';
 import {test,before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
-import {SignupStore,RegistrationStore} from '@waitron-cloud/registration';
+import {SignupStore,RegistrationStore,transaction} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
-import {BackupCatalogue} from '../src/catalogue.ts';
+import {BackupCatalogue,venuePoints} from '../src/catalogue.ts';
 import {BackupKeyVault} from '../src/keys.ts';
 import {receipt} from '../src/storage.ts';
 import {BackupWorker} from '../src/worker.ts';
-import {configureVerification,verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
+import {bufferObject} from '../src/object-transfer.ts';
+import {configureRecoveryVerification,configureVerification,verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
 let db:Awaited<ReturnType<typeof database>>,catalogue:BackupCatalogue,worker:BackupWorker;
 let venue:{installationId:string;venueId:string};
 const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>();
@@ -253,7 +254,8 @@ test('a failed Paris transfer leaves the first checked weekly file available for
  const paris=new Map<string,Buffer>();
  let offline=true;
  const regional=()=>({...storage(),async look(key:string){
-  return {main:[{id:'1',marker:false,latest:true,size:objects.get(key)!.length}],second:[]};
+  const found=(bytes?:Buffer)=>bytes?[{id:'1',marker:false,latest:true,size:bytes.length}]:[];
+  return {main:found(objects.get(key)),second:found(paris.get(key))};
  },async copyMonthly(key:string){
   if(offline)throw Error('unavailable');
   const bytes=await storage().read(key);
@@ -646,6 +648,217 @@ for(const late of [false,true])test('an uncertain copy survives restart and '+(l
  }
  assert.equal(versions,0);assert(!objects.has(key));assert(!objects.has('incoming/'+file.id));
  assert.equal((await db.pool.query('SELECT paris_transfer FROM backup_points WHERE id=$1',[file.id])).rows[0].paris_transfer,null);
+});
+
+/** A checked month that stands in both places, a newer checked week, and storage that answers truthfully. */
+async function monthInBothPlaces(age=35){
+ await configureRecoveryVerification(db.pool);
+ const {paris,run,checked,weeklyStorage,look}=await weeklyStore(),month=await snapshot(age),bytes=objects.get(month.objectKey)!;
+ await verifyPointFixture(db.pool,catalogue,month.id);
+ await run();
+ await checked();
+ const fault={spain:false,paris:false,looks:Infinity,copy:undefined as 'refused'|'lost'|'lost on arrival'|'no source'|undefined};let sends=0;let fetched='';
+ await db.pool.query("UPDATE backup_locations SET endpoint='https://s3.eu-south-2.amazonaws.com',region='eu-south-2',bucket='waitron-es-snapshot-333333333333-eu-south-2' WHERE venue_id=$1",[venue.venueId]);
+ const truthful=(place:{region:string})=>({...weeklyStorage(),
+  async look(key:string){
+   if(key===month.objectKey&&(fault.paris||fault.looks--<=0))throw Error('Paris does not answer');
+   return look(Number(month.size))(key);
+  },
+  async copyMonthly(key:string){
+   if(key!==month.objectKey)return weeklyStorage().copyMonthly(key);
+   sends++;
+   if(fault.copy==='refused')throw Object.assign(Error('refused'),{copyRefused:true});
+   if(fault.copy==='lost')throw Error('lost reply');
+   if(fault.copy==='no source')objects.delete(key);
+   const copied=await weeklyStorage().copyMonthly(key);
+   if(fault.copy==='lost on arrival')throw Error('lost reply');
+   return copied;
+  },
+  // Paris goes first, as it does in CleanupObjects.
+  async remove(key:string,options?:{removeMonthly?:boolean}){
+   if(options?.removeMonthly)paris.delete(key);
+   if(fault.spain&&key===month.objectKey)throw Error('Spain refused');
+   objects.delete(key);
+  },
+  async stage(key:string){fetched=place.region;return bufferObject(objects.get(key)!);},
+  async putStaged(){throw Error('unused');},
+ });
+ const service=new BackupCatalogue(db.pool,vault,truthful);
+ const downloads=new BackupCatalogue(db.pool,vault,truthful,'test-free-paid',undefined,false,async(place,key)=>{assert(paris.has(key));fetched=place.region;return bufferObject(bytes);});
+ return {month,fault,sends:()=>sends,lose:()=>paris.delete(month.objectKey),clean:retentionPass(()=>service),
+  schedule:(weekly:boolean)=>db.pool.query(`UPDATE installation_services SET configuration=configuration-'schedule'||$2::jsonb
+   WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId,weekly?{schedule:'weekly'}:{}]),
+  point:async()=>(await db.pool.query('SELECT paris_month IS NOT NULL AS month,paris_only,paris_transfer,paris_seen,deleting,deleted_at IS NOT NULL AS deleted FROM backup_points WHERE id=$1',[month.id])).rows[0],
+  async uncheck(){
+   await verifyPointFixture(db.pool,catalogue,month.id,async()=>{throw Error('checker unavailable');});
+   assert.equal((await db.pool.query('SELECT verification FROM backup_points WHERE id=$1',[month.id])).rows[0].verification,'pending');
+   await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE target_id=$1",[month.id]);
+  },
+  async expired(){const file=await snapshot(20);await verifyPointFixture(db.pool,catalogue,file.id);return ()=>!objects.has(file.objectKey);},
+  stored:()=>(objects.has(month.objectKey)?'Spain ':'')+(paris.has(month.objectKey)?'Paris':''),
+  listed:async()=>transaction(db.pool,async client=>(await venuePoints(client,venue.venueId)).some(p=>p.id===month.id)),
+  async fetchedFrom(){
+   const file=await downloads.exitArchive(venue.venueId,month.id,async()=>{},new AbortController().signal);
+   try{const parts=[];for await(const part of file.open())parts.push(part);assert.deepEqual(Buffer.concat(parts),bytes);}finally{await file.dispose();}
+   return fetched;
+  }};
+}
+type MonthInBothPlaces=Awaited<ReturnType<typeof monthInBothPlaces>>;
+/** A removal from both places stops after Paris. A switch to daily lists the file again and its check starts over. */
+async function monthLostInParis({month,fault,clean,schedule,stored}:MonthInBothPlaces){
+ await verifyPointFixture(db.pool,catalogue,month.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
+ fault.spain=true;
+ assert.equal(await clean(),'operation_failed');
+ fault.spain=false;
+ assert.equal(stored(),'Spain ');
+ await schedule(false);
+ await clean();
+ await verifyPointFixture(db.pool,catalogue,month.id);
+ await schedule(true);
+}
+test('weekly clean-up keeps the Spanish file of a month that is no longer in Paris, then copies it there again',async()=>{
+ const f=await monthInBothPlaces();
+ await monthLostInParis(f);
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Spain Paris');
+ assert(await f.listed());
+ assert.equal(await f.fetchedFrom(),'eu-south-2');
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Paris');
+ assert(await f.listed());
+ assert.equal(await f.fetchedFrom(),'eu-west-3');
+});
+test('a month missing in Paris waits in Spain while its new check has no result, and other files still go',async()=>{
+ const f=await monthInBothPlaces();
+ await monthLostInParis(f);
+ await f.uncheck();
+ const gone=await f.expired();
+ for(let i=0;i<2;i++){
+  assert.equal(await f.clean(),null);
+  assert.equal(f.stored(),'Spain ');
+  assert(await f.listed());
+ }
+ assert(gone());
+ await verifyPointFixture(db.pool,catalogue,f.month.id);
+ await f.clean();await f.clean();
+ assert.equal(f.stored(),'Paris');
+ assert.equal(await f.fetchedFrom(),'eu-west-3');
+});
+for(const weekly of [true,false])test('a month that could not go to Paris again stays in Spain once its check is out of date on '+(weekly?'weekly':'daily')+' service',async()=>{
+ const f=await monthInBothPlaces();
+ f.lose();
+ f.fault.copy='refused';
+ for(let i=0;i<2;i++)await f.clean();
+ assert(f.sends()>0);
+ await f.uncheck();
+ await f.schedule(weekly);
+ for(let i=0;i<2;i++){
+  await f.clean();
+  assert.equal(f.stored(),'Spain ');
+  assert(await f.listed());
+ }
+});
+test('a failed second copy to Paris leaves the month in Spain while other files go, and a later pass finishes',async()=>{
+ const f=await monthInBothPlaces(),gone=await f.expired();
+ f.lose();
+ f.fault.copy='refused';
+ assert.equal(await f.clean(),'operation_failed');
+ assert.equal(f.sends(),1);
+ assert.equal(f.stored(),'Spain ');
+ assert(await f.listed());
+ assert(gone());
+ assert.equal((await f.point()).paris_transfer,null);
+ f.fault.copy=undefined;
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Spain Paris');
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Paris');
+});
+for(const arrived of [true,false])test('a lost reply to the second copy '+(arrived?'is settled by the next look in Paris':'leaves the month listed for a day, then sends it again'),async()=>{
+ const f=await monthInBothPlaces();
+ f.lose();
+ f.fault.copy=arrived?'lost on arrival':'lost';
+ assert.equal(await f.clean(),'operation_failed');
+ f.fault.copy=undefined;
+ if(!arrived){
+  for(let i=0;i<2;i++){
+   assert.equal(await f.clean(),'copy_on_its_way');
+   assert.equal(f.stored(),'Spain ');
+   assert(await f.listed());
+  }
+  assert.equal(f.sends(),1);
+  await db.pool.query("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[f.month.id]);
+  assert.equal(await f.clean(),null);
+ }
+ assert.equal(await f.clean(),null);
+ assert.equal(f.sends(),arrived?1:2);
+ assert.equal(f.stored(),'Paris');
+ assert.deepEqual(await f.point(),{month:true,paris_only:true,paris_transfer:null,paris_seen:false,deleting:false,deleted:false});
+});
+test('a month whose Spanish file goes just before the second copy is recorded as deleted',async()=>{
+ const f=await monthInBothPlaces(),gone=await f.expired();
+ f.lose();
+ f.fault.copy='no source';
+ assert.equal(await f.clean(),null);
+ assert.equal(f.sends(),1);
+ assert(gone());
+ assert.equal(await f.clean(),null);
+ assert.equal(f.sends(),1);
+ assert(!await f.listed());
+ assert.equal((await f.point()).deleted,true);
+});
+test('a month found in neither place is recorded as deleted',async()=>{
+ const f=await monthInBothPlaces();
+ f.lose();
+ objects.delete(f.month.objectKey);
+ assert.equal(await f.clean(),null);
+ assert(!await f.listed());
+ assert.equal((await f.point()).deleted,true);
+ assert.equal(f.sends(),0);
+});
+test('one look is enough to list an unchecked month whose Spanish file stands',async()=>{
+ const f=await monthInBothPlaces();
+ f.lose();
+ await f.uncheck();
+ f.fault.looks=1;
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Spain ');
+ assert(await f.listed());
+});
+test('an unchecked month missing in Paris is not sent there, and its stopped check starts again',async()=>{
+ const f=await monthInBothPlaces(),job=()=>db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[f.month.id]);
+ f.lose();
+ await f.uncheck();
+ await db.pool.query("UPDATE backup_jobs SET status='completed' WHERE kind='verify' AND target_id=$1",[f.month.id]);
+ assert.equal(await f.clean(),null);
+ assert.equal(f.sends(),0);
+ assert.equal((await job()).rows[0].status,'pending');
+});
+test('a month past its 12 months on daily service goes even when Paris has lost it',async()=>{
+ const f=await monthInBothPlaces(480);
+ f.lose();
+ await f.schedule(false);
+ assert.equal(await f.clean(),null);
+ assert.equal(f.sends(),0);
+ assert.equal(f.stored(),'');
+ assert.equal((await f.point()).deleted,true);
+});
+test('a month keeps its Spanish file and its record while Paris cannot be asked about it',async()=>{
+ const f=await monthInBothPlaces();
+ const record=async()=>(await db.pool.query('SELECT paris_month IS NOT NULL AS copied,paris_only,deleted_at FROM backup_points WHERE id=$1',[f.month.id])).rows[0];
+ f.fault.paris=true;
+ for(let i=0;i<2;i++){
+  const reason=await f.clean();
+  assert.equal(f.stored(),'Spain Paris');
+  assert.equal(reason,'operation_failed');
+  assert.deepEqual(await record(),{copied:true,paris_only:false,deleted_at:null});
+ }
+ f.fault.paris=false;
+ assert.equal(await f.clean(),null);
+ assert.equal(f.stored(),'Paris');
+ assert.deepEqual(await record(),{copied:true,paris_only:true,deleted_at:null});
+ assert(await f.listed());
+ assert.equal(await f.fetchedFrom(),'eu-west-3');
 });
 
 test('a lost monthly receipt reserves that month until the same file is checked without resending',async()=>{
