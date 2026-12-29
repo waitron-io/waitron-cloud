@@ -144,7 +144,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       const uncertain=controller.error==='removeUncertain'&&controller.confirming===id;
       if(uncertain)await controller.load();
       return controller.installations.some(row=>row.installationId===id&&row.portalRemovedAt)
-       ?'done':{error:uncertain?'removeUncertain':controller.error??'requestFailed'};
+       ?'done':{error:uncertain?'removeUncertain':controller.error==='permissionBusiness'?'removeDenied':controller.error??'requestFailed'};
      },
     });
    }}>${c.removeVenue}</wt-button>`:nothing;

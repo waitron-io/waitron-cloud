@@ -1218,7 +1218,7 @@ test('a removal permission refusal keeps Account and Sign out inside the questio
   await page.getByRole('button',{name:'Remove venue',exact:true}).click();
   const dialog=page.locator('.action-window');
   await dialog.getByRole('button',{name:'Remove',exact:true}).click();
-  await dialog.getByText('This account cannot use this action.',{exact:false}).waitFor();
+  await dialog.getByText('This account cannot remove this venue.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Sign out'}).click({trial:true});
   await dialog.getByRole('link',{name:'Account'}).click();
   await page.waitForURL(origin+'/account');
@@ -1251,7 +1251,7 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   const dialog=page.locator('.action-window');
   const confirm=dialog.getByRole('button',{name:'Remove',exact:true});
   await confirm.click();
-  await dialog.getByText('We could not confirm removal.',{exact:false}).waitFor();
+  await dialog.getByText('We could not confirm removal.',{exact:true}).waitFor();
   assert.equal(writes,1);
   await confirm.click();
   await dialog.waitFor({state:'detached'});
