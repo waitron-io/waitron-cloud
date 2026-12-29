@@ -701,7 +701,8 @@ credentials during recovery instead of assuming that secret is replicated.
 ### What the backup worker may do in storage
 
 These are the worker's requests to Amazon in `packages/backups/src/`, and the right that each one needs.
-They are declared, checked only as mocked plans, and in force nowhere.
+They are declared and checked as mocked plans, and in force nowhere. A throwaway role with the same rights for storage, but
+none for our own encryption keys, [worked at Amazon](#try-the-workers-deletion-once-on-real-storage) on 29 December 2026.
 
 | Request | Right | Where |
 | --- | --- | --- |
@@ -793,10 +794,19 @@ whoever signs in again afterwards.
 
 ### Try the worker's deletion once on real storage
 
-**Nobody has run this.** The commands were tried only against imitation storage on one computer. It is a
-live step: the owner approves it first, and runs it. It proves the worker's rights, the copy rule, the
-copying state and the deletion on Amazon, with a throwaway file. It uses Amazon's own encryption, so it does
-not try the regional KMS keys, and it does not start the worker or touch Cloud's database.
+**Tried on 29 December 2026 in Staging, with the owner's sign-in: passed, and nothing was left behind.** Two scripts did it,
+with made-up backups and throwaway buckets, roles and copy rule in Spain and Paris. They used Cloud's real page and worker
+at commit 4629e8958, with a database of their own.
+
+- Daily backups: one ordered on the page was destroyed in both places. Everything else stayed the same, byte for byte.
+- Weekly backups: Amazon accepted the worker's own copy of each month to Paris. The worker then deleted the files due in
+  Spain, the oldest month in Paris, and two months ordered on the page.
+- Not tried at Amazon: the regional KMS keys, the check seven days after a deletion, fetching or restoring a month from
+  Paris, a real box, and the roles of the cluster.
+
+The commands below are the way to repeat the daily part by hand. In this form they were tried only against imitation
+storage. Running them is a live step: the owner approves it first, and runs it. They use Amazon's own encryption, and do
+not start the worker or touch Cloud's database.
 
 **Cost:** under one US cent: about 60 requests, the dearest $0.0053 per 1,000
 ([prices](https://aws.amazon.com/s3/pricing/), read 25 December 2026), and a few bytes stored and copied.

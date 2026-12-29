@@ -242,7 +242,8 @@ SELECT venue_id, id, keep_until FROM backup_points WHERE keep_until IS NOT NULL 
 If they are from such a go-live, set `practice` to `true` on those rows. The worker then deletes them after `keep_until`.
 
 These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
-`cleanup.test.ts`), never on Amazon.
+`cleanup.test.ts`). At Amazon only [the deletion itself](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage)
+was tried, with made-up backups, not each rule.
 
 ## Delete the copies an owner orders
 
@@ -282,7 +283,9 @@ An order must not look like a box that stopped or a bad backup. So an ordered co
 counts for the checks while its own pass would. In the owner's alerts and in `pnpm operations:status` that pass ends
 when the checker changes. In the daily email it hides an older refused copy until a newer copy has a check result.
 
-These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`), never on Amazon.
+These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`). At Amazon only
+[an order given on the page and its deletion](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) were tried,
+with made-up backups, not each rule.
 
 ### Switch deletion on in a running Cloud
 

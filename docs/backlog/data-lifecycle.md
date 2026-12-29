@@ -24,11 +24,11 @@ activation.
 ## Open
 
 - **Expired copies destroyed in both places (D782).** The worker's step, guard and emails are
-  [built and proved locally](../authenticated-captures.md#delete-expired-copies-for-good), never on Amazon. Its
-  [rights](../aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) are declared, checked only as mocked plans.
-  Open, each with the owner's approval:
-  [one try on real storage](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage), then the
-  live step, with the settings of the worker and of the account server.
+  [built and proved locally](../authenticated-captures.md#delete-expired-copies-for-good), and the deletion
+  [passed one try at Amazon](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups.
+  Its [rights](../aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) with our own encryption keys are checked
+  only as mocked plans. Open, with the owner's approval: a try with those keys that also fetches a month back from Paris
+  and restores it, then the live step, with the settings of the worker and of the account server.
 - **Cloud takes in and gives back a copy on Amazon (D782).** The account server signs in under its own role and asks
   Amazon for a 15-minute key to one file for each restore. The code and
   [the declared rights](../aws-infrastructure.md#what-the-account-server-may-do-in-storage) are proved only against
@@ -41,8 +41,8 @@ activation.
   - A signed download link would replace the restore role, but a box reads a restore only with a key, so Waitron needs a
     release first.
 - **Backups an owner deletes (D780).** The server's part is
-  [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. The
-  page's Select, ticks, bar and Delete window are built and proved with invented answers; the page shows them only where
+  [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), and an order given on the page
+  [passed one try at Amazon](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups. The page shows Select only where
   the list offers deletion. Open: the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud), with the owner's approval and
   after D782's rights; and last, the [two settings](../../packages/account-http/README.md#browse-backups) that make the account
   server offer deletion. The window asks for the passkey or code, but not again within
