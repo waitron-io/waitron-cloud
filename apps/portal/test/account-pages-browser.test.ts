@@ -246,7 +246,10 @@ test('connected restaurants rank service faults before backup trouble even witho
   Object.assign(fine.services[1]!,{health:'failed',observedAt:old});
   const moved={...live('9','Grove'),environment:'test',monitoring:{enabled:true,fresh:false,checkedAt:null,
     incidents:[{kind:'public_record_moved',openedAt:old,changedAt:old}],remoteChecks:null}};
-  const {page}=await account(t,true,false,[fine,pending,unchecked,failed,late,copy,moved,remote,
+  const domain=live('b','Ivy');
+  Object.assign(domain.overview,{remoteTrouble:true});
+  domain.services[1]!.state='provisioning';
+  const {page}=await account(t,true,false,[domain,fine,pending,unchecked,failed,late,copy,moved,remote,
     {...live('a','Hill'),menuBlockedByWaitron:true,lastContactAt:null}]);
   await page.clock.install({time:new Date('2026-12-29T09:59:00Z')});
   await page.clock.pauseAt(new Date(now));
@@ -254,12 +257,12 @@ test('connected restaurants rank service faults before backup trouble even witho
   const links=page.locator('main .venue-link');
   await links.first().waitFor();
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.trim())),[
-    'Hill Guest menu blocked by Waitron','Fir Remote access not working','Grove Remote access not working',
+    'Hill Guest menu blocked by Waitron','Fir Remote access not working','Grove Remote access not working','Ivy Remote access not working',
     'Elm Live backup not working','Bay Last verified backup too old','Cedar Latest backup failed its check',
     'Dune No verified backup','Ash Checking','Alba No problems'
   ]);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot[tone=warning]'))),
-    [true,true,true,true,true,true,true,false,false]);
+    [true,true,true,true,true,true,true,true,false,false]);
 });
 
 test('venue links rank problems before names and open the selected box', async t => {

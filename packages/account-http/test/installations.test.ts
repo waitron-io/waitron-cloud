@@ -1,3 +1,4 @@
+import {checkGuestReadiness} from '@waitron-cloud/remote-access/guest-readiness';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {AccountRateLimiter} from '../src/rate-limit.ts';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
@@ -65,6 +66,27 @@ async function refused(action:MachineAction,body:unknown,expected:unknown){
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),expected);
 }
+test('a moved guest domain counts as trouble even before its first successful check',async()=>{
+ const venueId=await venue(),cellId=randomUUID(),remote=new RemoteAccessStore(db.pool);
+ await db.pool.query(goProduction,[venueId]);
+ const peer=()=>randomBytes(32).toString('base64');
+ await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'cell.example.test',subnet:7,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+ await remote.provision(id,cellId,peer());
+ const read=async()=> (await (await browser('')).json()).installations[0].overview.remoteTrouble;
+ const custom='menu.cafe.example',dns=await remote.hostnameInstructions(id,'public',custom);
+ await remote.setHostname(id,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
+ assert.equal(await read(),undefined);
+ await db.pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE kind='public' AND venue_id=$1",[venueId]);
+ const check=()=>checkGuestReadiness(db.pool,{venueId,cellId},new AbortController().signal,async()=>({
+  status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:1,
+  certificate:{notBefore:'2026-01-01T00:00:00Z',notAfter:'2027-01-01T00:00:00Z',fingerprint256:'fixture'}
+ }));
+ await check();
+ assert.equal(await read(),true);
+ await remote.recheckHostname(id,'public',async name=>[dns.find(r=>r.name===name)!.value]);
+ await check();
+ assert.equal(await read(),undefined);
+});
 test('only the authenticated replaced box learns that its venue went live',async()=>{
  const prior=proof('renew'),{lease}=await (await request('/api/installations/renew',prior)).json();
  const venueId=await venue();

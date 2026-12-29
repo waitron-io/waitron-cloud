@@ -16,6 +16,9 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
   const rows=await client.query(`SELECT v.id,v.organisation_id,v.display_name,v.venue_kind,v.environment,${waitronBlockedSql} AS menu_blocked,o.name AS organisation_name,b.name AS business_name,b.country_code,
    n.id AS installation_id,n.revoked_at,n.portal_removed_at,${weeklyServiceSql('n.id')} AS weekly,
    snapshots.*,
+   EXISTS(SELECT 1 FROM remote_placements p JOIN remote_hostnames h ON h.venue_id=p.venue_id
+    WHERE p.installation_id=n.id AND p.venue_id=v.id AND h.kind='public'
+     AND h.hostname<>h.assigned_hostname AND h.record_moved_at IS NOT NULL) AS moved,
    mon.checked_at,COALESCE(mon.checked_at>clock_timestamp()-interval '5 minutes',false) AS monitor_fresh,
    (v.environment='test' AND n.revoked_at IS NULL AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=n.id AND s.state<>'unconfigured' AND s.service<>'content_translation')) AS monitor_enabled,
    COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',x.kind,'openedAt',x.opened_at,'changedAt',x.changed_at) ORDER BY x.kind) FROM venue_incidents x WHERE x.venue_id=v.id AND x.status='open'
@@ -46,6 +49,7 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
     &&row.installation_id===i.installationId&&!row.revoked_at&&!row.portal_removed_at;
    return [{...i,...(canRevoke&&row.menu_blocked?{menuBlockedByWaitron:true as const}:{}),...(featureRequests?{countryFeatureRequestsAvailable:true as const}:{}),monitoring:{enabled:row.monitor_enabled,fresh:row.monitor_fresh,checkedAt:row.checked_at?.toISOString()??null,incidents:row.monitor_enabled?row.incidents:[],remoteChecks:row.monitor_enabled?remoteChecks(row.remote_checks):null},canRevoke,overview:{
     ...(canRevoke?{latestSnapshotVerification:row.latest_check,
+     ...(row.moved&&row.installation_id===i.installationId&&!row.revoked_at&&i.services.some(s=>s.service==='remote_access'&&s.state!=='unconfigured')?{remoteTrouble:true as const}:{}),
      ...(needsPlan?{needsPlan}:{}),
      ...(row.past_check_window&&!row.verified_snapshot_at?{verificationOverdue:true as const}:{})}:{}),
     ...(row.weekly?{weekly:true as const}:{}),

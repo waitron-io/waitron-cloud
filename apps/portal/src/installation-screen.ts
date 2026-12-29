@@ -35,7 +35,7 @@ function venueStatus(i:AccountInstallation){
   return s.state==='failed'||s.state==='ready'&&!!s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000
    &&(s.health==='failed'||s.health==='degraded');
  };
- if(failed('remote_access')||remoteFaults(i).size)return [4,'remoteTrouble'] as const;
+ if(o?.remoteTrouble||failed('remote_access')||remoteFaults(i).size)return [4,'remoteTrouble'] as const;
  if(failed('continuous_backup'))return [5,'liveTrouble'] as const;
  if(state==='accessStale')return [6,state] as const;
  const incidents=i.monitoring?.enabled?i.monitoring.incidents.map(x=>x.kind):[];
