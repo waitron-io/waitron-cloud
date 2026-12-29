@@ -437,8 +437,11 @@ implementation or production evidence.
   Local checks cover weekly warnings in the portal and operations and the signed file check in Cloud.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
 
-  See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep [weekly backups](waitron-integration-contract.md#weekly-backups-a2330-local-only) off
-  until you can approve recovery with only unchecked months left, even during a live storage outage, old versions and abandoned uploads are cleaned up and the timing agrees (A2330). The local recovery test checks a chosen month again after a checker change using synthetic verification results.
+  See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).
+  Deploy the worker first, then the server and portal. The replacement box needs a release with [Waitron #7752](https://github.com/clintongormley/waitron/pull/7752).
+  Before switching on either schedule, clean up old versions and abandoned uploads and agree the timing.
+  The [portal tests](../apps/portal/test/recovery-snapshot-approval-browser.test.ts) exercise approval with only unchecked months left, including a simulated live storage outage. The local recovery test checks a chosen month again after a checker change using synthetic verification results.
+  After a 503, the portal can omit the refusal when you first approve with only checked copies or when you approve again (apps/portal/src/recovery-controller.ts:88).
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
   unavailable and deployment enforcement off until its gates pass. [Requirements and limits](backlog/data-lifecycle.md)
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's

@@ -217,6 +217,11 @@ async function deferredMonths(client:PoolClient,venueId:string,box:BackupVerific
   ORDER BY p.captured_at DESC,p.id DESC LIMIT 50`,[venueId,policy.revision]);
  return rows;
 }
+async function scheduledAvailability(client:PoolClient,venueId:string,box:BackupVerificationTarget){
+ if((await offeredPoints(client,venueId,box)).length)return 'checked' as const;
+ if((await deferredMonths(client,venueId,box)).some(month=>month.status!=='damaged'))return 'months' as const;
+ return 'none' as const;
+}
 /** The recovery keeps the box's own target, which its proofs sign; the reply carries the checker's. */
 export async function snapshotBinding(client:PoolClient,row:Record<string,unknown>,refusal='unverified'):Promise<V2Response>{
  if(row.source_kind==='continuous')return {};
@@ -301,7 +306,7 @@ export class BackupRecovery {
       }
       await expireRecoveries(client,venueId);
       const approvalCopy=()=>this.#live(client,venueId,seen).catch(async error=>{
-        if(error.message!=='backup.temporarily_unavailable'||!(await offeredPoints(client,venueId,snapshotRecoveryTarget(request.verification_target))).length)throw error;
+        if(error.message!=='backup.temporarily_unavailable'||await scheduledAvailability(client,venueId,snapshotRecoveryTarget(request.verification_target))==='none')throw error;
         return undefined;
       });
       const attachLive=async (digest?:string)=>{
@@ -647,9 +652,9 @@ export class BackupRecovery {
         if(!(error instanceof Error)||error.message!=='backup.temporarily_unavailable')throw error;
         liveUnavailable=true;
       }
-      const points = await offeredPoints(client, venueId, snapshotRecoveryTarget(target));
-      if(liveUnavailable)return points.length?{venueId,status:'checked' as const,liveUnavailable:true as const}:unavailable;
-      return {venueId, status:points.length ? 'checked' as const : 'none' as const};
+      const status=await scheduledAvailability(client,venueId,snapshotRecoveryTarget(target));
+      if(liveUnavailable)return status==='none'?unavailable:{venueId,status,liveUnavailable:true as const};
+      return {venueId,status};
     });
   }
   async catalogue(token: string, venueId: string) {

@@ -207,8 +207,8 @@ export class PortalApp {
       if(page?.continuousRecovery&&accepted!=='snapshot'&&(accepted==='continuous'||selectedSource==='continuous'||!hasCheckedSnapshot))this.recovery.chooseContinuous(page.venueId);
       else {
         const check=this.recovery.snapshotCheck;
-        const live=check?.status==='live'&&check.venueId===page?.venueId;
-        this.recovery.choose((live||hasCheckedSnapshot)&&accepted!=='continuous'?page?.venueId:undefined);
+        const available=(check?.status==='live'||check?.status==='months')&&check.venueId===page?.venueId;
+        this.recovery.choose((available||hasCheckedSnapshot)&&accepted!=='continuous'?page?.venueId:undefined);
       }
       if(this.path==='/recover')void this.recovery.checkSnapshots(this.recoveryBackups.venueId);
       this.draw();

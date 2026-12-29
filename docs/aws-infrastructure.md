@@ -547,6 +547,7 @@ The [rule](../deploy/aws/modules/storage/replication.tf) selects files marked
 replication stays disabled.
 
 **Rollout order for monthly copies (A2330, local checks only).** Leave weekly service off.
+Before enabling either schedule, follow the [recovery deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only).
 A daily file without the mark would miss its Paris copy. With separate deployment
 approval, give the account server the tagging permission below and deploy the
 server that marks daily snapshots on creation. Keep the old copy rule until
