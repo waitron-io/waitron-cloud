@@ -338,7 +338,7 @@ async function weeklyStore(refuseRemoval?:Set<string>){
  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
   WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
  const paris=new Set<string>();
- const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
+ const weeklyStorage=()=>({...storage(),
   async copyMonthly(key:string){
    const bytes=objects.get(key);
    if(!bytes)throw Object.assign(Error('missing'),{name:'NoSuchKey'});
@@ -350,7 +350,8 @@ async function weeklyStore(refuseRemoval?:Set<string>){
    if(options?.removeMonthly)paris.delete(key);
    objects.delete(key);
   },
- }));
+ });
+ const service=new BackupCatalogue(db.pool,vault,weeklyStorage);
  const monthly=new BackupWorker(db.pool,service,async()=>assert.fail('unexpected verification'),'worker-fixture');
  await only('retention');
  const run=async()=>{
@@ -362,7 +363,11 @@ async function weeklyStore(refuseRemoval?:Set<string>){
   await verifyPointFixture(db.pool,catalogue,file.id);
   return file;
  };
- return {paris,run,checked};
+ const look=(size:number)=>async(key:string)=>{
+  const found=(stored:boolean)=>stored?[{id:'1',latest:true,marker:false,size}]:[];
+  return {main:found(objects.has(key)),second:found(paris.has(key))};
+ };
+ return {paris,run,checked,weeklyStorage,look};
 }
 test('a practice month expires in both places and never takes the live month',async()=>{
  const {paris,run,checked}=await weeklyStore();
@@ -411,6 +416,58 @@ test('daily service expires old Paris months but keeps the newest good file and 
  await run();
  assert.deepEqual([...paris],files.slice(2).map(p=>p.objectKey));
  assert.deepEqual([...objects.keys()],[files[3]!.objectKey]);
+});
+test('a month chosen under weekly rules survives a switch to daily before its removal',async()=>{
+ const {paris,run,weeklyStorage,look}=await weeklyStore(),files=[];
+ for(const days of [105,70,35,0]){
+  files.push(await snapshot(days));
+  await verifyPointFixture(db.pool,catalogue,files.at(-1)!.id);
+  if(days)await run();
+ }
+ const oldest=files[0]!,service=new BackupCatalogue(db.pool,vault,()=>({...weeklyStorage(),look:look(Number(oldest.size))}));
+ const mark=async()=>(await db.pool.query('SELECT deleting,deleted_at FROM backup_points WHERE id=$1',[oldest.id])).rows[0];
+ let switched=false;
+ const pass=async()=>{while(await service.cleanupOne(venue.venueId,new Date(),async()=>{
+  // The mark is committed before the removal's own transaction starts.
+  if(switched||!(await mark()).deleting)return;
+  switched=true;
+  await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ }));};
+ await pass();
+ assert(switched);
+ assert(paris.has(oldest.objectKey));
+ assert.deepEqual(await mark(),{deleting:true,deleted_at:null});
+ await pass();
+ assert(paris.has(oldest.objectKey));
+ assert.deepEqual(await mark(),{deleting:false,deleted_at:null});
+});
+test('a month left only in Paris by a lost record is kept after a switch to daily',async()=>{
+ const {paris,run,checked,weeklyStorage,look}=await weeklyStore();
+ const month=await snapshot(35);
+ await verifyPointFixture(db.pool,catalogue,month.id);
+ await run();
+ assert(objects.has(month.objectKey)&&paris.has(month.objectKey));
+ await checked();
+ let lost=false;
+ const service=new BackupCatalogue(db.pool,vault,()=>{
+  const store=weeklyStorage();
+  return {...store,look:look(Number(month.size)),async remove(key:string,options?:{removeMonthly?:boolean}){
+   await store.remove(key,options);
+   if(key===month.objectKey&&!lost){lost=true;throw Error('connection lost');}
+  }};
+ });
+ const mark=async()=>(await db.pool.query('SELECT paris_only,deleting,deleted_at FROM backup_points WHERE id=$1',[month.id])).rows[0];
+ const pass=async()=>{while(await service.cleanupOne(venue.venueId));};
+ await assert.rejects(pass(),/connection lost/);
+ assert(!objects.has(month.objectKey)&&paris.has(month.objectKey));
+ assert.deepEqual(await mark(),{paris_only:false,deleting:true,deleted_at:null});
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ for(let i=0;i<2;i++){
+  await pass();
+  assert(paris.has(month.objectKey));
+  assert.deepEqual(await mark(),{paris_only:true,deleting:false,deleted_at:null});
+  assert.equal((await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].status,'completed');
+ }
 });
 test('a later failed check lets the next good file replace the month in Paris',async()=>{
  const {paris,run,checked}=await weeklyStore();

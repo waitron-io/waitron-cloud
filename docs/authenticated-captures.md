@@ -126,9 +126,13 @@ Before you switch a restaurant to weekly:
 - The restaurant needs a working live backup. Without one, its box keeps sending a copy every night, and Cloud then keeps
   only the newest file and the monthly ones.
 - The backup worker needs `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`. Without them no monthly copy
-  reaches Paris and nothing is deleted.
+  reaches Paris and nothing is deleted. **With them the worker can delete expired copies of every restaurant for good**, so
+  follow [Switch deletion on](#switch-deletion-on-in-a-running-cloud) to set them.
+- Finish the [deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only), the move to the
+  [daily filter](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) in Amazon's copy
+  rule and the [listing check](aws-infrastructure.md#what-the-account-server-may-do-in-storage).
 
-The command checks neither of these. Run it from the Cloud checkout with the account server's environment and the venue ID:
+The command checks none of these. Run it from the Cloud checkout with the account server's environment and the venue ID:
 
 ```sh
 node packages/backups/src/snapshot-schedule-cli.ts "$venue_id" weekly
@@ -138,12 +142,17 @@ Use `daily` to go back. That needs only `DATABASE_URL`, so it works even when th
 fails, it says why and whether anything changed. If it says that the database did not confirm the switch, run it again: it
 says `Already on` when the first try worked.
 
-The box asks for its settings every minute, and the new schedule applies from its next nightly backup. An upload already
-started keeps the schedule it started with. Copies already held stay: daily ones for their 30 days, and monthly ones in Paris
-for their 12 months.
+The box asks for its settings every minute, and the new schedule applies from its next nightly backup. Cloud fixes a backup's
+schedule when it starts to save the file, so a backup that the box is still sending takes the new one.
 
-After a switch back to daily, the portal can warn at once if the last copy is over 48 hours old, and the operator can get an
-email if it is over three days old. Both last until the next copy arrives.
+Switching deletes nothing by itself. Daily copies keep their 30 days. On weekly, the oldest month in Paris can go once three
+newer months have passed their check. Back on daily, a month in Paris stays for its 12 months, and a weekly file left in Spain
+until its usual date. Going Live puts a restaurant back on daily.
+
+After a switch back to daily, the portal can warn at once if the last copy that passed its check is over 48 hours old, until a
+newer one passes. The operator can get one email if the last copy is over three days old, and another when the next one arrives.
+
+For local checks, run the account HTTP tests in `test/pairing.test.ts` with `--test-name-pattern='backup schedule'`.
 
 ## Delete expired copies for good
 

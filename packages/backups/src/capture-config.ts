@@ -2,10 +2,10 @@ import type {ManagedStreamAuthority} from './managed-streams.ts';
 import {createPrivateKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {BackupKeyVault} from './keys.ts';
-import {monthlyLocation,monthsLocation,BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
+import {monthlyLocation,monthlyLocationFor,BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
 import {secondPlace,workerObjects} from './worker-config.ts';
 import type {CaptureOptions} from './captures.ts';
-export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;fetchesMonths(place:StorageLocation):boolean;signIn():Promise<unknown>;close():void}|undefined{
+export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;amazon:boolean;fetchesMonths(place:StorageLocation):boolean;signIn():Promise<unknown>;close():void}|undefined{
  if(!Object.keys(env).some(k=>k.startsWith('CLOUD_BACKUP_')&&env[k]))return;
  if(!/^[0-9a-f]{64}$/.test(env.CLOUD_BACKUP_MASTER_KEY??''))throw Error('backup.key_unavailable');
  const config=JSON.parse(env.CLOUD_BACKUP_AUTHORITY??'null');
@@ -34,7 +34,7 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
   const {credentials}=await grant(place,{kind:'restore',bucket:place.bucket,scope:key});
   const reader=new BackupObjects(place,credentials,ca,env.CLOUD_BACKUP_STAGE_ROOT);
   try{return await reader.stage(key,undefined,options);}finally{reader.close();}
- },async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},grant},fetchesMonths(place){const months=monthsLocation(place);return !!months&&!!isParis(months);},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
+ },async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},grant},amazon:objects.amazon,fetchesMonths(place){const months=monthlyLocationFor(place);return months!==undefined&&isParis(months);},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }
 function roleAuthority(config:any,credentials:StorageSignIn){
  if(!config||!['restoreRole','restoreRole,streamRole'].includes(Object.keys(config).sort().join()))throw Error('backup.storage_configuration');
