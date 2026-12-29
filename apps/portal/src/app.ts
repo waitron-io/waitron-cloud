@@ -1503,23 +1503,27 @@ export class PortalApp {
     }
     const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
     const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
-    let listed=ids();
+    let listed:string|undefined;
+    void this.businesses.request('/businesses');
     void venues.load();
     const failure=()=>venues.error??this.businesses.error;
-    const ready=()=>!!listed&&!failure()&&venues.loaded&&!venues.pending&&!this.businesses.pending&&!t.pending;
+    const unmatched=()=>venues.installations.some(v=>v.organisationId===organisationId&&!businesses()?.some(b=>b.id===v.legalBusinessId));
+    const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
+    const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
-      confirm:()=>this.copy.transferConfirm,ready,
+      confirm:()=>this.copy.transferConfirm,ready:()=>complete()&&!t.pending,
       valid:()=>t.organisationId===organisationId&&t.data.organisations.some(o=>o.id===organisationId)&&(listed===undefined||listed===ids()),
       body:()=>{
         const c=this.copy,error=failure();
-        listed??=ids();
+        if(!this.businesses.pending&&!error)listed??=ids();
         if(error)return html`<p role="alert">${c[error]}</p>`;
-        if(!ready())return html`<p>${listed===''?c.transferUnavailable:c.wait}</p>`;
+        if(!complete())return html`<p>${loading()?c.wait:c.transferUnavailable}</p>`;
         return html`<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
-          ${venues.installations.filter(v=>v.legalBusinessId===b.id&&!v.portalRemovedAt).map(v=>html`<div>${this.venueTitle(v)}</div>`)}</li>`)}</ul>
+          ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
           <p>${c.transferLoss}</p><p>${c.transferSettings}</p>`;
       },
+      closed:()=>{if(venues.error)venues.loaded=false;},
       after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
       run:()=>this.#finishTransfer('create',{organisationId,email})});
   }
@@ -1542,7 +1546,9 @@ export class PortalApp {
       await this.session.check({fresh:true});
       return 'done';
     }
-    return this.#refused(this.transfers);
+    const refusal=this.#refused(this.transfers);
+    this.transfers.error=undefined;
+    return refusal;
   }
   get routeEntrySessionPending() { return this.#routeEntrySession === this.session; }
   async revokeSession(id: string) {

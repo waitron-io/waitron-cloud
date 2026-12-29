@@ -135,21 +135,24 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     void openAction(app,{
      name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
      heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
-     body:()=>html`<p>${app.copy.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${app.copy.removeBackupDates}</p>`:nothing}`,
+     body:()=>html`<p>${app.copy.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${app.copy.removeBackupDates}</p>`:nothing}${permissionActions(app,controller.error)}`,
      confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
      ready:()=>!controller.pending&&!controller.waiting,
      closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),
      run:async()=>{
       await controller.remove();
+      const uncertain=controller.error==='removeUncertain'&&controller.confirming===id;
+      if(uncertain)await controller.load();
       return controller.installations.some(row=>row.installationId===id&&row.portalRemovedAt)
-       ?'done':{error:controller.error??'requestFailed'};
+       ?'done':{error:controller.error??(uncertain?'removeUncertain':'requestFailed')};
      },
     });
    }}>${c.removeVenue}</wt-button>`:nothing;
   }
  };
+ const pageError=app.action?.request.name==='remove-venue'?undefined:controller.error;
  return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
-  ${app.action?.request.name==='remove-venue'?nothing:controller.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:controller.error?html`<wt-form-actions class="in-place" .error=${c[controller.error]}></wt-form-actions>`:nothing}${permissionActions(app,controller.error)}
+  ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
   ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}

@@ -178,8 +178,9 @@ If Cloud cannot take the menu down, you can retry removal from the same page.
 Local trading continues and Cloud keeps your saved backups. You can still
 select a removed restaurant in Recovery. The venue disappears from **Billing**
 when you remove it. Any charges continue and a Connected trial keeps its
-original end date. You can retry if you lose the removal reply. Replacement
-recovery issues a fresh installation identity.
+original end date. If you lose the removal reply, the window checks the venue list
+once. If the venue is still there, you can retry. Replacement recovery issues a
+fresh installation identity.
 
 Before public deployment, complete ingress controls and
 operation/pairing audit retention work in the backlog. This local proof does not establish an

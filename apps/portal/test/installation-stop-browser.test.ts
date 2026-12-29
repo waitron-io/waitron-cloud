@@ -111,9 +111,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),second);
    await page.getByRole('button',{name:remove,exact:true}).click();
    await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
-   await prompt.getByText(c.removeUncertain,{exact:true}).waitFor();
-   await prompt.getByRole('button',{name:c.billingBackupCancel}).click();
-   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+   await prompt.waitFor({state:'detached'});
+   assert.deepEqual(writes,[{installationId:first},{installationId:second}]);
    await page.getByRole('link',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
    await page.getByText(c.removedVenuesElsewhere,{exact:true}).waitFor();
    assert.equal(await page.locator('main .venue-link,main .help').count(),0);
