@@ -1245,7 +1245,8 @@ test('the signed status reply says the venue belongs to another business until i
   const approved=await (await box.call('status')).json();assert.equal(approved.state,'awaiting_local');assert.equal(Object.hasOwn(approved,'refusal'),false);
 });
 
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 const master=randomBytes(32);
 const storageEnv={
   DATABASE_URL:process.env.TEST_DATABASE_URL,CLOUD_BACKUP_MASTER_KEY:master.toString('hex'),
@@ -1292,6 +1293,140 @@ test('the operator assigns a snapshot place only to an active real venue and rep
   assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'},
     {installation_id:sharing.installationId,active_key_version:1,bucket:'venue-one'},
     {installation_id:alone.installationId,active_key_version:1,bucket:'venue-alone'}]);
+});
+
+const spainAddress='https://s3.eu-south-2.amazonaws.com',shared='waitron-es-snapshot-333333333333-eu-south-2';
+const amazonEnv={...storageEnv,CLOUD_BACKUP_ENDPOINT:spainAddress,CLOUD_BACKUP_REGION:'eu-south-2',
+  CLOUD_BACKUP_AUTHORITY:JSON.stringify({restoreRole:'arn:aws:iam::333333333333:role/waitron-es-a-restore'})};
+test('set-up at Amazon refuses a new snapshot place whose months Cloud could not fetch',async()=>{
+  const {venueId,installationId}=await connectBox();
+  for(const bucket of ['restaurant-one','waitron-es-snapshot-444444444444-eu-south-2']){
+    const refused=provision(venueId,bucket,true,amazonEnv);
+    assert.equal(refused.status,1);
+    assert.equal(refused.stderr,'Could not assign Cloud backup storage. Cloud could not fetch monthly backups from storage with this name\n');
+    assert.deepEqual(await place(),[]);
+  }
+  assert.equal(provision(venueId,shared,true,amazonEnv).status,0);
+  assert.deepEqual(await place(),[{installation_id:installationId,active_key_version:1,bucket:shared}]);
+  // After a failed move, only a repair restarts this restaurant's daily backups.
+  await db.pool.query("UPDATE backup_locations SET bucket='restaurant-one'");
+  const repaired=provision(venueId,'restaurant-one',true,amazonEnv);
+  assert.equal(repaired.status,0,repaired.stderr);
+});
+const scheduleCli=new URL('../../backups/src/snapshot-schedule-cli.ts',import.meta.url).pathname;
+function schedule(args:string[],env:Record<string,string|undefined>=amazonEnv){
+  const {status,stdout,stderr}=spawnSync(process.execPath,[scheduleCli,...args],
+    {encoding:'utf8',env:{PGOPTIONS:'-c search_path='+db.schema,...env}});
+  return {status,stdout,stderr};
+}
+const services=async()=>(await db.pool.query(`SELECT i.id,i.configuration_revision,s.state,s.configuration FROM installations i
+  JOIN installation_services s ON s.installation_id=i.id AND s.service='retained_snapshots' ORDER BY i.id`)).rows;
+async function storedBox(){
+  const box=await connectBox(),result=provision(box.venueId,shared,true,amazonEnv);
+  assert.equal(result.status,0,result.stderr);
+  return box;
+}
+test('the backup schedule of one restaurant goes weekly and back, and nothing else changes',async()=>{
+  const box=await storedBox();await storedBox();
+  const before=await services(),said=(stdout:string)=>({status:0,stdout:stdout+'\n',stderr:''});
+  const expected=(weekly:boolean)=>before.map(row=>weekly&&row.id===box.installationId
+    ?{...row,configuration:{version:1,provider:'local-s3',bucket:shared,schedule:'weekly'}}:row);
+  assert.deepEqual(before[0].configuration,{version:1,provider:'local-s3',bucket:shared});
+  assert.deepEqual(schedule([box.venueId,'daily']),said('Already on daily backups. Nothing changed.'));
+  for(const [name,weekly] of [['weekly',true],['daily',false]] as const){
+    assert.deepEqual(schedule([box.venueId.toUpperCase(),name]),said(`Switched to ${name} backups. Restaurant ${box.venueId}, box ${box.installationId}.`));
+    assert.deepEqual(await services(),expected(weekly));
+    assert.deepEqual(schedule([box.venueId,name]),said(`Already on ${name} backups. Nothing changed.`));
+    assert.deepEqual(await services(),expected(weekly));
+  }
+});
+test('a refused backup schedule switch says why and changes nothing',async()=>{
+  const box=await storedBox(),none=await connectBox(),ended=await storedBox(),moved=await storedBox(),removed=await storedBox(),odd=await storedBox();
+  await db.pool.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE installation_id=$1",[ended.installationId]);
+  const successor=await connectBox('production',moved.venueId,moved.installationId);
+  await db.pool.query("UPDATE installation_services SET state='provisioning' WHERE installation_id=$1",[successor.installationId]);
+  await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[removed.installationId]);
+  await db.pool.query("UPDATE backup_locations SET bucket='restaurant-one' WHERE venue_id=$1",[odd.venueId]);
+  const before=await services();
+  const bad='The restaurant ID, weekly or daily, or DATABASE_URL is missing or wrong.',settings='The backup settings are missing or wrong.';
+  const unknown='No restaurant has this ID.',empty='This restaurant’s box has no backup storage.';
+  const {DATABASE_URL}=amazonEnv;
+  for(const [args,reason,env] of [
+    [[],bad],[[box.venueId],bad],[['','weekly'],bad],[[box.venueId,'monthly'],bad],[[box.venueId,'weekly','now'],bad],
+    [[box.venueId,'weekly'],bad,{...amazonEnv,DATABASE_URL:undefined}],
+    [[box.venueId,'weekly'],settings,{DATABASE_URL}],
+    [[box.venueId,'weekly'],settings,{...amazonEnv,CLOUD_BACKUP_MASTER_KEY:'short'}],
+    [[randomUUID(),'weekly'],unknown],[['Café Sol','daily'],unknown],
+    [[removed.venueId,'weekly'],'This restaurant has no connected box.'],
+    [[none.venueId,'weekly'],empty],[[ended.venueId,'weekly'],empty],[[moved.venueId,'weekly'],empty],
+    [[odd.venueId,'weekly'],'Cloud could not fetch monthly backups from this restaurant’s storage.'],
+    [[box.venueId,'weekly'],'The database failed (ECONNREFUSED).',{...amazonEnv,DATABASE_URL:'postgres://someone:secret@127.0.0.1:1/cloud'}],
+  ] as [string[],string,Record<string,string|undefined>?][]){
+    const result=schedule(args,env);
+    assert.equal(result.stderr,reason+' Nothing changed.\n',args.join(' '));
+    assert.equal(result.status,1);
+    assert.equal(result.stdout,'');
+    assert.deepEqual(await services(),before);
+  }
+});
+test('a backup schedule switch whose saving fails does not claim that nothing changed',async()=>{
+  const box=await storedBox();
+  await db.pool.query(`CREATE FUNCTION lose_reply() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM pg_terminate_backend(pg_backend_pid());RETURN NULL;END$$;
+    CREATE CONSTRAINT TRIGGER lose_reply AFTER UPDATE ON installation_services DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION lose_reply()`);
+  const result=schedule([box.venueId,'weekly']);
+  assert.deepEqual(result,{status:1,stdout:'',stderr:'The database failed (57P01). The database did not confirm the switch.\n'});
+});
+test('the daily backup schedule needs no storage settings and no fetchable storage',async()=>{
+  const box=await storedBox();
+  // A restaurant in Preparation can be on weekly backups too.
+  await db.pool.query("UPDATE venues SET environment='test',venue_kind='preparation',went_live_at=NULL");
+  assert.equal(schedule([box.venueId,'weekly']).status,0);
+  await db.pool.query("UPDATE backup_locations SET bucket='restaurant-one'");
+  const result=schedule([box.venueId,'daily'],{DATABASE_URL:storageEnv.DATABASE_URL});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal((await services())[0].configuration.schedule,undefined);
+});
+async function whileLocked(sql:string,id:string,work:(blocked:(count:number)=>Promise<void>)=>Promise<void>){
+  const locker=await db.secondPool.connect();
+  try{
+    await locker.query('BEGIN');await locker.query(sql,[id]);
+    await work(async count=>{
+      const until=Date.now()+5000,waiting=async()=>(await locker.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+        AND cardinality(pg_blocking_pids(pid))>0`)).rowCount;
+      while(await waiting()!==count){assert.ok(Date.now()<until,'nothing waited for the lock');await locker.query('SELECT pg_sleep(0.02)');}
+    });
+    await locker.query('COMMIT');
+  }finally{await locker.query('ROLLBACK');locker.release();}
+}
+const startDaily=(venue:string)=>promisify(execFile)(process.execPath,[scheduleCli,venue,'daily'],
+  {env:{PGOPTIONS:'-c search_path='+db.schema,DATABASE_URL:amazonEnv.DATABASE_URL}});
+test('a backup schedule switch acts on the box that replaced the old one while it waited',async()=>{
+  const {first}=await withStorage();
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`,[first.installationId]);
+  const box=machine();Object.assign(box.c,{environment:'production',venueId:first.venueId});
+  assert.equal((await box.call('start')).status,200);
+  assert.equal((await browser('approve',{...choice(box),replacingInstallationId:first.installationId})).status,200);
+  let replacing!:ReturnType<typeof box.call>,switching!:ReturnType<typeof startDaily>;
+  await whileLocked('SELECT 1 FROM installations WHERE id=$1 FOR UPDATE',first.installationId,async blocked=>{
+    replacing=box.call('complete');await blocked(1);
+    switching=startDaily(first.venueId);switching.catch(()=>{});await blocked(2);
+  });
+  const {registration:{installationId}}=await (await replacing).json();
+  assert.notEqual(installationId,first.installationId);
+  assert.equal((await switching).stdout,`Switched to daily backups. Restaurant ${first.venueId}, box ${installationId}.\n`);
+  assert.deepEqual((await services()).find(row=>row.id===installationId).configuration,{version:1,provider:'local-s3',bucket:'venue-one'});
+});
+test('a backup schedule switch waits for a removal that has begun',async()=>{
+  const box=await storedBox();
+  assert.equal(schedule([box.venueId,'weekly']).status,0);
+  let switching!:ReturnType<typeof startDaily>;
+  await whileLocked('SELECT 1 FROM backup_locations WHERE venue_id=$1 FOR UPDATE',box.venueId,async blocked=>{
+    switching=startDaily(box.venueId);switching.catch(()=>{});await blocked(1);
+    assert.equal((await services())[0].configuration.schedule,'weekly');
+  });
+  await switching;
+  assert.equal((await services())[0].configuration.schedule,undefined);
 });
 
 import {accountMail} from '../../registration/src/account-mail.ts';

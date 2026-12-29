@@ -85,12 +85,13 @@ and each venue's files are locked with its own key.
 
 **A wrong setting on the shared pair hurts every venue at once.**
 
-The command also takes a bucket for one venue alone. Nothing here sets up such a bucket: it needs its own copy in Paris and
-all of the above, made by hand.
+At Amazon, the command refuses a venue's first assignment to any other name, because Cloud could not fetch monthly backups
+from it. The name must be `waitron-es-snapshot-<account>-eu-south-2`, with the account number in Cloud's restore role. You can
+still repair a location already assigned under another name.
 
 Check the first assignment carefully. Confirm the venue ID, check that the bucket
 exists, and verify the endpoint and region. The
-command cannot detect a mistyped bucket or a different master key on first use.
+command cannot tell that the bucket is missing or that the master key is different on first use.
 It cannot change the bucket later. Run this from the Cloud checkout with the
 venue ID and bucket name.
 
@@ -115,6 +116,43 @@ already has a location.
 
 Run the account HTTP tests in `test/pairing.test.ts` and `test/server.test.ts`
 with `--test-name-pattern='snapshot place'` for local checks of these paths.
+
+## Switch a restaurant between daily and weekly
+
+**Do not use this until the owner says that weekly backups may start.** Every restaurant is on daily backups until then.
+
+Before you switch a restaurant to weekly:
+
+- The restaurant needs a working live backup. Without one, its box keeps sending a copy every night, and Cloud then keeps
+  only the newest file and the monthly ones.
+- The backup worker needs `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`. Without them no monthly copy
+  reaches Paris and nothing is deleted. **With them the worker can delete expired copies of every restaurant for good**, so
+  follow [Switch deletion on](#switch-deletion-on-in-a-running-cloud) to set them.
+- Finish the [deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only), the move to the
+  [daily filter](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) in Amazon's copy
+  rule and the [listing check](aws-infrastructure.md#what-the-account-server-may-do-in-storage).
+
+The command checks none of these. Run it from the Cloud checkout with the account server's environment and the venue ID:
+
+```sh
+node packages/backups/src/snapshot-schedule-cli.ts "$venue_id" weekly
+```
+
+Use `daily` to go back. That needs only `DATABASE_URL`, so it works even when the storage settings are wrong. If the command
+fails, it says why and whether anything changed. If it says that the database did not confirm the switch, run it again: it
+says `Already on` when the first try worked.
+
+The box asks for its settings every minute, and the new schedule applies from its next nightly backup. Cloud fixes a backup's
+schedule when it starts to save the file, so a backup that the box is still sending takes the new one.
+
+Switching deletes nothing by itself. Daily copies keep their 30 days. On weekly, the oldest month in Paris can go once three
+newer months have passed their check. Back on daily, a month in Paris stays for its 12 months, and a weekly file left in Spain
+until its usual date. Going Live puts a restaurant back on daily.
+
+After a switch back to daily, the portal can warn at once if the last copy that passed its check is over 48 hours old, until a
+newer one passes. The operator can get one email if the last copy is over three days old, and another when the next one arrives.
+
+For local checks, run the account HTTP tests in `test/pairing.test.ts` with `--test-name-pattern='backup schedule'`.
 
 ## Delete expired copies for good
 

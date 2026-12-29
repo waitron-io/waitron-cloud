@@ -30,8 +30,11 @@ try {
       reason='check backup master key';
       await pointKeys(client,catalogueVault,box.venue_id,prior.active_key_version);
     }
-    reason='check storage assignment and box eligibility';
     const location={endpoint:prior?.endpoint??address,region,bucket};
+    reason='Cloud could not fetch monthly backups from storage with this name';
+    // After a failed move to a new box, only this repair restarts the restaurant's daily backups.
+    if(!prior&&runtime!.amazon&&!runtime!.fetchesMonths(location))throw Error();
+    reason='check storage assignment and box eligibility';
     await catalogue.provision(box.id,location,client);
     return {venue:box.venue_id,box:box.id,...location};
   });

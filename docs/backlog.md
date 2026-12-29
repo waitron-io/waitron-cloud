@@ -481,6 +481,7 @@ implementation or production evidence.
   The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.
 
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).
+  A [command](authenticated-captures.md#switch-a-restaurant-between-daily-and-weekly) switches one restaurant to weekly and back, checked locally only. Do not use it until the owner approves weekly backups.
   Deploy the worker first, then the server and portal. The replacement box needs a release with [Waitron #7752](https://github.com/clintongormley/waitron/pull/7752).
   Before switching on either schedule, clean up old versions and abandoned uploads and agree the timing.
   The [portal tests](../apps/portal/test/recovery-snapshot-approval-browser.test.ts) exercise approval with only unchecked months left, including a simulated live storage outage. The local recovery test checks a chosen month again after a checker change using synthetic verification results.

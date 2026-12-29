@@ -13,7 +13,7 @@ import { BackupKeyVault, type BackupKeys } from "./keys.ts";
 import {
   status as storageStatus,
   validateLocation,
-  monthlyLocation,
+  monthlyLocationFor,
   type ObjectReceipt,
   type StorageLocation,
 } from "./storage.ts";
@@ -219,9 +219,7 @@ export function location(row: {
 }
 export async function snapshotLocation(client:PoolClient,id:string,storage:StorageLocation){
   if(!(await client.query('SELECT paris_only FROM backup_points WHERE id=$1',[id])).rows[0].paris_only)return storage;
-  const account=/^waitron-es-snapshot-([0-9]{12})-eu-south-2$/.exec(storage.bucket)?.[1];
-  if(!account||storage.region!=='eu-south-2'||new URL(storage.endpoint).href!=='https://s3.eu-south-2.amazonaws.com/')backupFail('unavailable');
-  return monthlyLocation(account);
+  return monthlyLocationFor(storage)??backupFail('unavailable');
 }
 export type StageMonth=(place:StorageLocation,key:string,options:StageOptions)=>Promise<ReplayableObject>;
 async function snapshotServiceActive(client: PoolClient, venueId: string, mode: PlanMode) {
@@ -1023,8 +1021,8 @@ export class BackupCatalogue {
       const {rows:[file]}=await candidate(client);
       if(file)return {file,location:location(l)};
       // A mark or a past date alone passes nothing.
-      const {rows: due} = await client.query<{id: string; key: string; weekly: boolean; weeklyUpload:boolean; monthly:boolean; practice: boolean; day: string}>(
-        `SELECT p.id,p.object_key AS key,policy.weekly,p.weekly AS "weeklyUpload",
+      const {rows: due} = await client.query<{id: string; key: string; weekly: boolean; weeklyUpload:boolean; monthly:boolean; practice: boolean; weeklyService: boolean; day: string}>(
+        `SELECT p.id,p.object_key AS key,policy.weekly,${weeklyServiceSql('$3')} AS "weeklyService",p.weekly AS "weeklyUpload",
             p.paris_month IS NOT NULL AND p.verification<>'failed' AND p.keep_until IS NULL AND NOT p.paris_only AND NOT policy.rotate AS monthly,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
           FROM backup_points p CROSS JOIN LATERAL
             (SELECT p.weekly AND p.installation_id=$3 AND ${weeklyServiceSql('$3')} AND NOT p.paris_only AS weekly,
@@ -1119,7 +1117,9 @@ export class BackupCatalogue {
     }
     // One transaction holds the policy and venue locks through the second look, the removal and the record.
     const refused = await transaction(this.#pool, async client => {
-      if (!await admitted(client)) return 'stopped';
+      const l = await admitted(client);
+      // After a switch of schedule, the next pass must choose again.
+      if (!l || (await client.query(`SELECT ${weeklyServiceSql('$1')} AS weekly`, [l.installation_id])).rows[0].weekly !== selected.weeklyService) return 'stopped';
       if (!(await client.query(`SELECT 1 FROM backup_points p WHERE p.id=$1 AND p.deleting AND p.deleted_at IS NULL AND p.ordered_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')`, [selected.id])).rowCount) return 'stopped';
       if (selected.kept && !await this.#keptCopy(client, venueId, objects, selected.kept)) {
@@ -1129,10 +1129,7 @@ export class BackupCatalogue {
       if(await this.#pending(client,objects,selected.id,selected.key))return 'seen';
       await this.#destroy(client, objects, selected.id, [selected.key],selected.weeklyUpload,!selected.monthly);
       await fence?.(client);
-      if(selected.monthly){
-        await client.query("UPDATE backup_jobs SET status='completed',last_error=NULL,claim_id=NULL,lease_until=NULL WHERE kind='verify' AND target_id=$1",[selected.id]);
-        await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=$1',[selected.id]);
-      }
+      if(selected.monthly)await this.#recordParisOnly(client,[selected.id]);
       else await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });
     if(refused==='seen')return this.cleanupOne(venueId,now,fence,skip,transfers,claim,missing);
@@ -1153,18 +1150,24 @@ export class BackupCatalogue {
     await client.query('UPDATE backup_locations SET cleanup_allowed=CASE WHEN $2::integer>$3 THEN LEAST(cleanup_allowed,$2) END WHERE venue_id=$1 AND cleanup_allowed IS NOT NULL',
       [venueId, dueDays(due.filter(p => !ids.includes(p.id))), maxDueDays]);
   }
-  /** A marked copy whose file stands goes back on the owner's page, and its weekly check starts again. One found in neither place is recorded as deleted. */
+  async #recordParisOnly(client:PoolClient,ids:string[]){
+    await client.query("UPDATE backup_jobs SET status='completed',last_error=NULL,claim_id=NULL,lease_until=NULL WHERE kind='verify' AND target_id=ANY($1::uuid[])",[ids]);
+    await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=ANY($1::uuid[])',[ids]);
+  }
+  /** A marked copy whose file stands goes back on the owner's page; its weekly check starts again unless it is held only in Paris. A month found only in Paris is recorded as such, and a copy found in neither place as deleted. */
   async #unmark(client: PoolClient, venueId: string, objects: ObjectStore, ids: string[], due: DueCopy[]) {
-    const {rows} = await client.query<{id: string; key: string; size: string}>('SELECT id,object_key AS key,size FROM backup_points WHERE id=ANY($1::uuid[]) AND deleting AND deleted_at IS NULL ORDER BY captured_at DESC,id', [ids]);
-    const back: string[] = [], gone: string[] = [], end = Date.now() + searchLimitMs;
+    const {rows} = await client.query<{id: string; key: string; size: string; paris: boolean; month: boolean}>("SELECT id,object_key AS key,size,paris_only AS paris,weekly AND paris_month IS NOT NULL AND verification<>'failed' AS month FROM backup_points WHERE id=ANY($1::uuid[]) AND deleting AND deleted_at IS NULL ORDER BY captured_at DESC,id", [ids]);
+    const back: string[] = [], moved: string[] = [], gone: string[] = [], end = Date.now() + searchLimitMs;
     for (const p of rows) {
       // The next pass goes on with the rest, which stay marked.
       if (Date.now() > end) break;
       const found = await objects.look?.(p.key);
-      if (!found || stands(found.main, p.size)) back.push(p.id);
+      if (!found || stands((p.paris ? found.second : found.main) ?? [], p.size)) back.push(p.id);
+      else if (p.month && !found.main.length && stands(found.second ?? [], p.size)) moved.push(p.id);
       else if (!found.main.length && !found.second?.length && !await this.#pending(client,objects,p.id,p.key)) gone.push(p.id);
     }
     if (gone.length) await this.#recordDeleted(client, venueId, gone, due);
+    if (moved.length) await this.#recordParisOnly(client, moved);
     await client.query(`WITH back AS (UPDATE backup_points SET deleting=false WHERE id=ANY($1::uuid[]) AND deleting RETURNING id,paris_only)
       UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE kind='verify' AND status='completed' AND target_id IN(SELECT id FROM back WHERE NOT paris_only)`, [back]);
   }

@@ -185,3 +185,24 @@ test('Paris restore grants stay in the configured account and only allow the app
   });
  }finally{await fake.close();}
 });
+
+test('Cloud fetches months only from the shared storage in Spain of its own account',()=>{
+ const shared='waitron-es-snapshot-333333333333-eu-south-2',spain={endpoint:amazon.CLOUD_BACKUP_ENDPOINT,region:'eu-south-2',bucket:shared};
+ const check=(settings:Record<string,string>,authority:unknown,rows:(readonly [string,typeof spain,boolean])[])=>{
+  const runtime=captureRuntime({CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),...settings,CLOUD_BACKUP_AUTHORITY:JSON.stringify(authority)})!;
+  try{for(const [name,place,expected] of rows)assert.equal(runtime.fetchesMonths(place),expected,name);}finally{runtime.close();}
+ };
+ check(amazon,{restoreRole},[
+  ['the shared storage',spain,true],
+  ['the same address with a final slash',{...spain,endpoint:spain.endpoint+'/'},true],
+  ['a name of its own',{...spain,bucket:'restaurant-one'},false],
+  ['a suffix',{...spain,bucket:shared+'-one'},false],
+  ['11 digits',{...spain,bucket:'waitron-es-snapshot-33333333333-eu-south-2'},false],
+  ['another account',{...spain,bucket:'waitron-es-snapshot-444444444444-eu-south-2'},false],
+  ['the live backup storage',{...spain,bucket:'waitron-es-stream-333333333333-eu-south-2'},false],
+  ['the storage in Paris',{endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-333333333333-eu-west-3'},false],
+  ['another region',{...spain,region:'eu-west-3'},false],
+  ['another address',{...spain,endpoint:'https://store.test'},false],
+ ]);
+ check(imitation,tokens(),[['imitation storage',{endpoint:'https://store.test',region:'local',bucket:shared},false],['Amazon’s name while Cloud uses imitation storage',spain,false]]);
+});
