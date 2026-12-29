@@ -182,14 +182,18 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.getByRole('link',{name:c.login,exact:true}).click();
    const login=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();};
    await login();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro,{exact:true}).waitFor();
-   await page.getByRole('button',{name:c.actionProofEmail,exact:true}).click();await page.locator('input[name=actionProofCode]').waitFor();await f.drainMail();
-   const proofMail=await mailFor(email,locale==='en'?'Your Waitron Cloud verification code':'Tu código de verificación de Waitron Cloud',f.mailEvidence),code=proofMail.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);
-   await page.locator('input[name=actionProofCode]').fill(code);await page.locator('#action-proof-verify').click();await page.getByText(c.actionProofReady,{exact:true}).waitFor();
+   await page.locator('#owner-transfer-section').getByText(senderEmail,{exact:true}).waitFor();
+   await page.locator('#factor-enable').waitFor();
    await look('pending');
+   await page.locator('#factor-enable').click();
+   await page.locator('.action-window').getByRole('button',{name:c.actionProofEmail,exact:true}).click();await page.locator('input[name=actionProofCode]').waitFor();await f.drainMail();
+   await page.getByRole('dialog').screenshot({path:new URL(`../dist/setup-check-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
+   const proofMail=await mailFor(email,locale==='en'?'Your Waitron Cloud verification code':'Tu código de verificación de Waitron Cloud',f.mailEvidence),code=proofMail.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);
+   await page.locator('input[name=actionProofCode]').fill(code);await page.locator('.action-window [data-confirm] button').click();await page.locator('.action-window').waitFor({state:'detached'});
    // Keep the fixture codes outside the live window so their validation must use fixture time.
    const {now}=(await pool.query<{now:Date}>("SELECT clock_timestamp() - interval '2 minutes' AS now")).rows[0]!;
    const clock=factorClock={accountId:recipient,now,reads:0,sessionReads:0};
-   await page.locator('#factor-enable').click();await page.locator('.factor-secret').waitFor();const secret=(await page.locator('.factor-secret').textContent())!;
+   await page.locator('.factor-secret').waitFor();const secret=(await page.locator('.factor-secret').textContent())!;
    let reads=clock.reads,sessionReads=clock.sessionReads;
    await page.getByLabel(c.factorConfirmation,{exact:true}).fill(actionTestTotp(secret,-1,now.getTime()));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.locator('.factor-codes').waitFor();
    assert.ok(clock.reads>reads,'activation reads the controlled factor clock');
@@ -200,9 +204,10 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
    const incoming=page.locator('#owner-transfer-section'),accept=locale==='en'?'Accept':'Aceptar';await incoming.getByRole('button',{name:accept,exact:true}).waitFor();
    assert.ok(clock.reads>reads,'sign-in reads the controlled factor clock');
-   await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window input[name=actionProofCode]').fill(actionTestTotp(secret,1,now.getTime()));
+   await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();
+   await page.locator('.action-window input[name=actionProofCode]').fill(actionTestTotp(secret,1,now.getTime()));
    reads=clock.reads;sessionReads=clock.sessionReads;
-   await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();await incoming.getByText(locale==='en'?'Accepted':'Aceptado',{exact:true}).waitFor();
+   await page.locator('.action-window').getByRole('button',{name:c.factorVerify,exact:true}).click();await incoming.getByText(locale==='en'?'Accepted':'Aceptado',{exact:true}).waitFor();
    assert.ok(clock.reads>reads,'handover proof reads the controlled factor clock');
    assert.ok(clock.sessionReads>sessionReads,'handover proof checks session expiry against live time');
    factorClock=undefined;

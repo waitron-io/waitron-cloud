@@ -231,6 +231,12 @@ Show "You", "Another owner", "Waitron" or "The box" instead of part of an identi
 
 ## Asking for the code
 
+**Changed 29 December 2026.** The owner made verification a separate step at 14:13 and
+specified at 15:44 that “passkey opens at once”. Lane P’s `d812-verify` drawing, with
+that change, replaces points 2 and 3 below, the first sentence of point 4 and point 3
+of “What we want”. If you close the prompt you can try again or choose **Use a code**
+when you have an authenticator or recovery codes.
+
 The separate "Verify it's you" section goes from every page listed here. Every protected action follows
 the backup deletion window (`apps/portal/src/backup-delete-window.ts`):
 

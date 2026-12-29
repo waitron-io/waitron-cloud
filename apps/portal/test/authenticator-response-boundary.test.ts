@@ -112,7 +112,7 @@ for (const entry of badSetups) {
     await c.begin();
     assert.equal(c.enrolment, undefined);
     assert.deepEqual(c.status, status);
-    assert.equal(c.error, 'factorChangeUncertain'); cleared(c);
+    assert.equal(c.error, 'requestFailed'); cleared(c);
     assert.equal(calls.length, 2, 'uncertain setup must not automatically repeat its write');
     replies['/authenticator/begin'] = {body: enrolment}; authority(c);
     await c.begin();

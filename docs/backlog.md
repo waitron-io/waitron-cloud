@@ -224,6 +224,8 @@ use a local stand-in. The [box configuration test](../packages/account-http/test
 checks that the reminder link disappears when a preparation venue chooses a name
 or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-browser.test.ts)
 cover the choice, lost replies, verified links, blocked names and removing a custom domain.
+The [domain checks](../apps/portal/test/remote-action-proof-browser.test.ts) cover
+saving the reviewed name once verification succeeds, without a second press.
 Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
@@ -403,19 +405,45 @@ implementation or production evidence.
   implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
   cover removing a sign-in method and requesting new recovery codes. The
   [transfer tests](../apps/portal/test/owner-transfer-browser.test.ts) cover sending
-  and accepting an offer in the same window as the identity check. The
+  an offer and confirming acceptance before the identity check. The
   [removal tests](../apps/portal/test/installation-stop-browser.test.ts) check that
   the window names the venue and closes if you lose permission to remove it.
-  Adding sign-in methods and changing a password or email still need the
-  shared confirmation window (D812). Sign-in, sign-up,
+  The [account security tests](../apps/portal/test/account-security-browser.test.ts)
+  check that a password change finishes after the emailed code and that a refused
+  email change keeps the address you typed (D812). The
+  [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
+  passkey prompt, switching to a code, the address shown after sending one and
+  the 800 ms pause that prevents a second press from sending or verifying a code.
+  The [backup deletion tests](../apps/portal/test/backup-delete-browser.test.ts)
+  check that you confirm the selection before verification and that cancelling
+  verification keeps the selection.
+  The [account proof tests](../packages/account-http/test/account-action-proof.test.ts)
+  check the recipient on success and its absence from refusals and status replies.
+  Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
   languages at 390 pixels with doubled text. Production ingress, email and key qualification, password screening
   operations, retention, platform/support permissions and legacy-account recovery
   remain open. See [requirements, remaining work and deliberate limits](backlog/identity-and-organisations.md),
   including the email-region decision and the boundaries of local browser evidence.
+- **Cloud identity checks still on the page (D812).** Move these to the verification
+  step when each flow changes. Sign-in protection during enrolment keeps its own page.
+
+  | Where | Action |
+  | --- | --- |
+  | Test backups | Schedule the end date |
+  | Pairing | Connect or replace a box |
+  | Recovery | Approve a recovery |
+  | Backups | Download a backup |
+  | Operator | Propose or decide a change |
+  | Operator venues | Switch a venue, enable paid email or hide a request or comment |
+  | Enrolment | Add the first passkey or authenticator |
+
 - **Subscriptions and billing.** The Connected trial chooser and test-only saved cards work for configured
-  synthetic accounts. Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
+  synthetic accounts. The [payment method browser tests](../apps/portal/test/billing-methods-browser.test.ts)
+  check that verifying once opens the test card form and that cancelling direct debit
+  setup brings back the separate check for scheduling the end of test backups.
+  Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not

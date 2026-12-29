@@ -112,7 +112,9 @@ export class AuthenticatorController {
     const generation=this.#start();if(generation===undefined)return;
     this.#clearInput();const result=await this.#request<FactorEnrolment>('/authenticator/begin',body);
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;
-    if(result.ok)this.enrolment=result.value;else this.#managementFailure(result,true);this.#changed();}
+    if(result.ok)this.enrolment=result.value;
+    else if(result.status===0||result.status>=500){this.#retryUntil=performance.now()+result.retryAfterMs;this.error='requestFailed';}
+    else this.#managementFailure(result);this.#changed();}
   async #change(action:'activate'|'remove'|'regenerate',setupPairing?:SetupPairingLink):Promise<FactorChange|'reconcile'|false>{
     const code=normaliseCode(this.confirmation);
     if(!this.#account||!this.status||this.loadAttempted&&!this.loaded||action==='activate'&&!this.enrolment)return false;

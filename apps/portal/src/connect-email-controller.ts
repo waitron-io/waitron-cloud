@@ -5,7 +5,7 @@ import {changeSetupRecord, forgetEmailProof, setupRecord} from './links.ts';
 import {focusControl, focusRedLine} from './page-parts.ts';
 
 type SentCode = {token: string; expiresAt: string; resendInSeconds: number};
-const secondsTo = (deadline: number) => Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+export const secondsTo = (deadline: number) => Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
 
 /** `/connect-box`: the address that a waiting box's emailed code goes to, and the code itself. The password page keeps its address, and starts in its first empty field, through this too. */
 export class ConnectEmailController {

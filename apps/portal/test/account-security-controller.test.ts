@@ -23,11 +23,13 @@ test('credential changes fence replies after navigation and never replay an unce
   assert.equal(uncertain.error,'credentialChangeUncertain');assert.equal(uncertain.newEmail,'');
 });
 
-for(const [kind,status,code,want] of [['password',503,'password_screening_unavailable','unavailable'],['password',503,'temporarily_unavailable','credentialChangeUncertain'],['verify',403,'proof_required','emailChangeInvalid']] as const)
+for(const [kind,status,code,want] of [['password',503,'password_screening_unavailable','unavailable'],['password',503,'temporarily_unavailable','unavailable'],['email',503,'temporarily_unavailable','unavailable'],['verify',403,'proof_required','emailChangeInvalid']] as const)
   test(`credential ${kind} ${code} gives its own guidance`,async()=>{
     const controller=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status,code,retryAfterMs:1000}));
-    controller.account('owner');controller.newPassword='A synthetic replacement password';await controller.change(kind,'en','a'.repeat(43));
+    controller.account('owner');controller.newEmail='new@example.test';controller.newPassword='A synthetic replacement password';await controller.change(kind,'en','a'.repeat(43));
     assert.equal(controller.error,want);
+    if(kind==='email')assert.equal(controller.newEmail,'new@example.test');
+    if(kind==='password')assert.equal(controller.newPassword,'A synthetic replacement password');
   });
 
 const current = {id: '12345678-1234-4234-8234-123456789abc', createdAt: '2026-09-26T00:00:00.000Z',
@@ -132,4 +134,73 @@ for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as
  c.account('owner');c.sessions=[other];await c.revoke(other.id);
  assert.equal(c.error,`sessionRevokeRequest${cause}`);assert.equal(c.pending,false);assert.equal(c.notice,undefined);
  assert.deepEqual(calls,[{path:'/sessions/revoke',body:{id:other.id}},{path:'/sessions',body:undefined}]);
+});
+
+test('credential checks keep invalid entries local and send a 15-character password',async()=>{
+  const sent:unknown[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{},async<T>(_path:string,body?:Record<string,unknown>)=>{
+    sent.push(body);return {ok:true,value:undefined as T};
+  });
+  c.account('owner');
+  for(const [value,error] of [['1234567890123😀','passwordHelp'],['😀'.repeat(257),'passwordLong']] as const){
+    c.newPassword=value;
+    await c.change('password','en');
+    assert.equal(sent.length,0);
+    assert.equal(c.newPassword,value);
+    assert.equal(c.fieldError.password,error);
+  }
+  c.newEmail='broken@';
+  await c.change('email','en');
+  assert.equal(sent.length,0);
+  assert.equal(c.newEmail,'broken@');
+  assert.equal(c.fieldError.email,'emailError');
+  c.newPassword='12345678901234😀';
+  await c.change('password','en');
+  assert.deepEqual(sent,[{password:'12345678901234😀',locale:'en'}]);
+  assert.equal(c.fieldError.password,undefined);
+});
+
+test('a compromised password stays in its field with the refusal until edited',async()=>{
+  const c=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status:400,code:'password_compromised',retryAfterMs:0}));
+  c.account('owner');
+  c.newPassword='A synthetic compromised password';
+  await c.change('password','en');
+  assert.equal(c.newPassword,'A synthetic compromised password');
+  assert.equal(c.fieldError.password,'passwordCompromised');
+  c.fence();
+  assert.equal(c.fieldError.password,undefined);
+  assert.equal(c.newPassword,'');
+});
+
+for(const state of ['live','ended','unknown'] as const)test(`lost password reply when the session is ${state}`,async()=>{
+  const paths:string[]=[],ended:string[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{ended.push(c.notice??'');},async<T>(path:string):Promise<ApiResult<T>>=>{
+    paths.push(path);
+    if(path==='/session'&&state==='live')return {ok:true,value:{accountId:'owner'} as T};
+    return {ok:false,status:path==='/session'&&state==='ended'?401:0,code:'network_error',retryAfterMs:0};
+  });
+  c.account('owner');c.newPassword='A synthetic replacement password';
+  await c.change('password','en');
+  assert.deepEqual(paths,['/security/password','/session']);
+  assert.deepEqual(ended,state==='ended'?['credentialChangeUncertain']:[]);
+  assert.equal(c.error,state==='live'?'requestFailed':state==='unknown'?'credentialChangeUncertain':undefined);
+  assert.equal(c.newPassword,state==='live'?'A synthetic replacement password':'');
+});
+
+test('an unexplained refusal of a password that passed both length checks does not repeat the minimum',async()=>{
+  const c=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status:400,code:'invalid_input',retryAfterMs:0}));
+  c.account('owner');c.newPassword='A synthetic rejected password';
+  await c.change('password','en');
+  assert.deepEqual([c.fieldError.password,c.error,c.newPassword],[undefined,'requestFailed','A synthetic rejected password']);
+});
+
+for(const status of [502,503,504])test('an unreadable password reply checks the session once: '+status,async()=>{
+  const paths:string[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{},async path=>{
+    paths.push(path);return {ok:false,status,code:'unexpected_response',retryAfterMs:0};
+  });
+  c.account('owner');c.newPassword='A synthetic replacement password';
+  await c.change('password','en');
+  assert.deepEqual(paths,['/security/password','/session']);
+  assert.equal(c.error,'credentialChangeUncertain');
 });

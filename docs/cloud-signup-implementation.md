@@ -91,8 +91,9 @@ When someone else takes over your business, open **Account → Transfer ownershi
 Under **Businesses to transfer**, choose the shared name. Enter the recipient’s
 email and press **Send transfer**.
 Check the address, businesses and venues in the window. The transfer includes
-every business under that name. If Cloud asks you to verify your identity,
-do it in that window. Press **Send transfer** to send the offer.
+every business under that name. Press **Send transfer** to confirm.
+If Cloud asks you to verify your identity, the offer goes out when you finish
+that check.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
@@ -147,9 +148,9 @@ Open the invitation to see what the transfer includes and where to accept it.
 Choose **Account** if you are already signed in, or **Sign in** if you have an
 account. If you need an account, choose **Create an account** and verify the
 email address the invitation was sent to.
-Set your password and sign in. Open **Account**, enroll an app or passkey and
-verify it is you before accepting the transfer. Creating an account attaches
-live offers sent to your verified address. Accept an offer to get access.
+Set your password and sign in. Creating an account attaches live offers sent
+to your verified address. Open **Account**, enroll an app or passkey and
+choose **Accept**. Confirm the transfer, then verify your identity if asked.
 
 If the transfer is cancelled or expires, ask the sender for a new offer and
 accept it from your existing account. You can also register a business you

@@ -41,7 +41,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }else if(reason==='factor_not_active'){
 await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();
     }else await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
-    const message=reason==='408'?c.factorRequestInterrupted:reason==='413'?c.factorRequestSize:reason==='415'?c.factorRequestFormat:reason==='setup_unavailable'?(locale==='en'?'This setup is no longer available. Verify security and start again.':'Esta configuración ya no está disponible. Verifica tu seguridad y vuelve a empezar.')
+    const message=reason==='408'?c.factorRequestInterrupted:reason==='413'?c.factorRequestSize:reason==='415'?c.factorRequestFormat:reason==='setup_unavailable'?(locale==='en'?'This setup is no longer available.':'Esta configuración ya no está disponible.')
      :reason==='factor_not_active'?(locale==='en'?'Your authenticator is no longer active.':'Tu autenticador ya no está activo.')
      :c.factorRequestFormat;
     if(reason==='factor_not_active'){await page.locator('.action-window').getByRole('alert').getByText(message,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
@@ -77,4 +77,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-verify.png`});}
  }finally{await browser.close();}
+});
+
+test('an uncertain authenticator change gives the same short notice as an uncertain password change',()=>{
+ for(const c of Object.values(translations))assert.equal(c.factorChangeUncertain,c.credentialChangeUncertain);
 });

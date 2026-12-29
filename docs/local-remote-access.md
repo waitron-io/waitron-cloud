@@ -716,9 +716,11 @@ current status; it does not restore access. Plan changes and gateway provisionin
 still use the operator commands below. Account has no customer control for those
 changes or for restoring stopped access.
 
-Before saving a hostname in Remote access, enroll a passkey or authenticator app and use
-“Verify it’s you” to open the shared ten-minute proof window. Status and DNS
-instructions remain readable without that proof. The save rechecks your enrollment,
+To choose a public address or change your domain in Remote access, you need a
+passkey or authenticator app. Confirm the change first. If you haven’t verified
+your identity in the last ten minutes, a window opens for that check. The change
+continues as soon as you pass it. You can read the status and DNS instructions
+without verifying your identity. The save rechecks your enrollment,
 ownership and session authority after DNS finishes; a sign-out, security change or
 absolute session expiry refuses the write. An accepted save can finish after the
 ordinary browser-idle or proof window expires. Check this boundary with

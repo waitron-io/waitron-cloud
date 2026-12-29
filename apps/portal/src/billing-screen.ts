@@ -25,7 +25,7 @@ export function billingScreen(app:PortalApp){
    : html`${controller.loadAttempted ? html`<p role="status">${c.billingReadUnavailable}</p>` : nothing}
      <wt-button .disabled=${disabled} @click=${() => {void controller.load();}}>${c.retry}</wt-button>`;
  }
- const methodError=controller.error&&(controller.error.startsWith('billingMethod')||['pairEnrollment','actionProofUnavailable','billingProofRequired'].includes(controller.error));
+ const methodError=controller.error&&(controller.error.startsWith('billingMethod')||['pairEnrollment','actionProofUnavailable','billingProofRequired','requestFailed'].includes(controller.error));
  const draft=controller.taxDraft;
  const saveTax=async()=>{
   await controller.saveTax();
@@ -81,11 +81,12 @@ export function billingScreen(app:PortalApp){
    ${controller.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
   </form>`:nothing}
   ${venue?.paymentMethods?html`<section class="billing-methods" aria-label=${c.billingMethodsTitle}><h3>${c.billingMethodsTitle}</h3>
-   ${controller.error&&methodError?html`<p role=${controller.error==='billingProofRequired'?'status':'alert'}>${c[controller.error]}</p>`:nothing}
-   ${controller.error==='pairEnrollment'?html`<a href="/account" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:controller.error==='actionProofUnavailable'||controller.error==='billingProofRequired'?html`<a href="#action-proof-heading" @click=${(event:MouseEvent)=>{event.preventDefault();app.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}}>${c.actionProofTitle}</a>`:nothing}
    <p>${c.billingMethodsIntro}</p><p>${c.billingSelectedMethod} ${venue.paymentMethods.selected==='card'?c.billingMethodCard:venue.paymentMethods.selected==='direct_debit'?c.billingMethodDebit:c.billingMethodNone}</p>
-   <div class="factor-actions"><wt-button .disabled=${disabled} @click=${()=>{void app.startPaymentMethod('card');}}>${c.billingAddCard}</wt-button>
-   <wt-button .disabled=${disabled} @click=${()=>{void app.startPaymentMethod('direct_debit');}}>${c.billingAddDebit}</wt-button></div>
+   ${controller.error&&methodError?html`<p role="alert">${c[controller.error]}</p>`:nothing}
+   ${controller.error==='pairEnrollment'?html`<a href="/account" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
+   <div class="factor-actions">${(['card','direct_debit'] as const).map(kind=>html`
+    <wt-button .disabled=${disabled} .loading=${app.action?.request.name==='payment-'+kind&&app.action.hidden}
+     @click=${(event:Event)=>app.startPaymentMethod(kind,event.currentTarget as HTMLElement)}>${kind==='card'?c.billingAddCard:c.billingAddDebit}</wt-button>`)}</div>
    ${(controller.methodState??venue.paymentMethods.setup?.state)==='pending'?html`<p role="status">${c.billingMethodPending}</p>`:nothing}
    ${(controller.methodState??venue.paymentMethods.setup?.state)==='failed'?html`<p role="status">${c.billingMethodFailed}</p>`:nothing}
    ${(controller.methodState??venue.paymentMethods.setup?.state)==='verified'?html`<p role="status">${c.billingMethodVerified}</p>`:nothing}

@@ -85,9 +85,9 @@ async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: 
   await page.addScriptTag({content: script});
   await page.waitForFunction(() => !!(window as any).app.backups.page);
   // The window's words and buttons are slotted into its dialog, which a role locator does not follow.
-  const dialog = page.locator('wt-delete-dialog'), button = (name: string) => dialog.getByRole('button', {name, exact: true});
+  const dialog = page.locator('wt-delete-dialog, .action-window'), button = (name: string) => dialog.getByRole('button', {name, exact: true});
   const count = (path: string) => calls.filter(call => call.path === path).length;
-  return {page, c, cloud, calls, dialog, count, del: button(c.deleteFiles), cancel: button(c.billingBackupCancel), box: dialog.getByLabel(c.deleteCode),
+  return {page, c, cloud, calls, dialog, count, del: button(c.deleteFiles), cancel: button(c.billingBackupCancel), box: dialog.locator('wt-input[name=actionProofCode] input'),
     ask: async (...ticks: number[]) => { await page.evaluate(ids => (window as any).ask(ids), ticks.map(id)); await page.getByRole('dialog').waitFor(); await page.waitForFunction(() => !(window as any).app.actionProof.pending); },
     sent: () => calls.filter(call => call.path === '/backups/delete').map(call => call.body.pointIds),
     cancelNext: () => page.evaluate(() => { const get = navigator.credentials.get.bind(navigator.credentials);
@@ -217,7 +217,7 @@ test('a re-read that blocks the window while its order is being sent stops a pas
 
 test('a code half typed in the window is gone from the next identity check after selecting ended by itself', async () => {
   const answer: Record<string, unknown> = {}, app = await open({fresh: null, answer}), {page, box, dialog} = app, {select, remove, box: row} = parts(app);
-  await select.click(); await row(1).check(); await remove.click(); await box.fill('12');
+  await select.click(); await row(1).check(); await remove.click(); await app.del.click(); await box.fill('12');
   answer.deletionAvailable = undefined; await reread(app); assert.equal(await dialog.count(), 0);
   await page.locator(`[data-point="${id(1)}"] [data-download=download]`).click();
   assert.equal(await page.locator('.action-proof wt-input[name=actionProofCode] input').inputValue(), '');
@@ -435,31 +435,36 @@ test('with a passkey, Delete opens its prompt and then sends the order', async (
   await page.close();
 });
 
-test('a cancelled passkey is an ordinary line, nothing is ordered, and Delete asks again', async () => {
+test('only cancelling a manual retry shows a line, and nothing is ordered until verified', async () => {
   const {page, c, ask, del, box, dialog, sent, cancelNext, focused, never} = await open({fresh: null, methods: ['passkey']});
   await ask(1); await cancelNext();
   await del.click();
+  const retry = dialog.getByRole('button', {name: c.actionProofPasskey});
+  await page.waitForFunction(() => !(window as any).app.action.sending);
+  assert.equal(await dialog.getByText(c.passkeyCancelled).count(), 0);
+  assert.deepEqual(sent(), []);
+  await cancelNext(); await retry.click();
   const line = dialog.getByRole('status').filter({hasText: c.passkeyCancelled}); await line.waitFor();
   assert.equal(await line.evaluate(e => getComputedStyle(e).margin), '0px 0px 12px', 'like the window’s other sentences');
   assert.equal(await dialog.getByRole('alert').filter({hasText: /\S/}).count(), 0);
   assert.equal(await box.count(), 0, 'there is no app or recovery code to ask for');
   assert.deepEqual(sent(), []);
-  await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
-  assert.equal(await focused(), 'Delete');
+  await page.waitForFunction(() => !(window as any).app.action.sending);
+  assert.equal(await focused(), c.actionProofPasskey);
   await never();
-  await del.click(); await dialog.waitFor({state: 'detached'});
+  await retry.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual(sent(), [[id(1)]]);
   await page.close();
 });
 
 test('a passkey that fails says why, in red', async () => {
-  const {page, c, ask, del, dialog, sent, never} = await open({fresh: null, methods: ['passkey'],
+  const {page, c, ask, dialog, sent, never} = await open({fresh: null, methods: ['passkey'],
     passkeys: [no(403, 'proof_required'), 'lost', no(503, 'temporarily_unavailable'), {status: 429, json: {error: 'rate_limited'}}]});
   await ask(1);
   for (const words of [c.passkeyNotAccepted, c.requestFailed, c.requestFailed, c.limited]) {
-    await del.click();
+    await dialog.locator('[data-test=delete-confirm], [data-confirm] button').click();
     await dialog.getByRole('alert').filter({hasText: words}).waitFor();
-    await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
+    await page.waitForFunction(() => !(window as any).app.action.sending);
     assert.equal(await dialog.getByRole('status').filter({hasText: /\S/}).count(), 0);
   }
   await never();
@@ -467,35 +472,45 @@ test('a passkey that fails says why, in red', async () => {
   await page.close();
 });
 
-test('with a passkey and an app, the code box comes only after a passkey that failed', async () => {
+test('with a passkey and an app, the person switches to a code or retries the passkey', async () => {
   for (const [code, kind] of [['123 456', 'totp'], ['11111111-22222222-33333333-44444444', 'recovery']] as const) {
-    const {page, calls, ask, del, box, dialog, sent, cancelNext, count} = await open({fresh: null, methods: ['passkey', 'app', 'recovery']});
+    const {page, c, calls, ask, del, box, dialog, sent, cancelNext, count} = await open({fresh: null, methods: ['passkey', 'app', 'recovery']});
     await ask(1); assert.equal(await box.count(), 0);
-    await cancelNext(); await del.click(); await box.waitFor();
-    await box.fill(code); await del.click(); await dialog.waitFor({state: 'detached'});
+    await cancelNext(); await del.click();
+    await dialog.getByRole('button', {name: c.useProofCode}).click(); await box.waitFor();
+    await box.fill(code); await dialog.getByRole('button', {name: c.factorVerify}).click(); await dialog.waitFor({state: 'detached'});
     assert.deepEqual(calls.filter(call => call.path === '/action-proof/factor').map(call => call.body), [{kind, code: code.replaceAll(' ', '')}]);
     assert.equal(count('/action-proof/passkey/options'), 1);
     assert.deepEqual(sent(), [[id(1)]]);
     await page.close();
   }
-  const {page, ask, del, box, dialog, sent, cancelNext} = await open({fresh: null, methods: ['passkey', 'app']});
-  await ask(1); await cancelNext(); await del.click(); await box.waitFor();
-  await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
-  await del.click(); await dialog.waitFor({state: 'detached'});
-  assert.deepEqual(sent(), [[id(1)]], 'with the box left empty, Delete opens the passkey prompt again');
+  const {page, c, ask, del, box, dialog, sent, cancelNext} = await open({fresh: null, methods: ['passkey', 'app']});
+  await ask(1); await cancelNext(); await del.click();
+  await dialog.getByRole('button', {name: c.useProofCode}).click(); await box.waitFor();
+  await page.waitForFunction(() => !(window as any).app.action.sending);
+  await dialog.getByRole('button', {name: c.actionProofPasskey}).click();
+  await dialog.locator('[data-confirm] button').click(); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual(sent(), [[id(1)]], 'switching back allows a passkey retry');
   await page.close();
 });
 
-test('with an app only the code box is there from the start, and Enter presses Delete', async () => {
+test('with an app Delete comes before the code, then Enter finishes the order', async () => {
   const {page, c, ask, del, box, dialog, sent, calls, focused, never} = await open({fresh: null, factors: [no(403, 'proof_required'), 'lost', no(429, 'rate_limited'), done]});
-  await ask(1); await box.waitFor();
-  const idle = () => page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
+  await ask(1);
+  assert.equal(await dialog.locator('wt-input[name=actionProofCode]').count(), 0);
+  await del.click(); await box.waitFor();
+  assert.equal(await del.count(), 0);
+  assert.equal(await page.getByRole('dialog', {name: 'Verify it’s you to delete backups'}).count(), 1);
+  assert.deepEqual(sent(), []);
+  const verify = dialog.getByRole('button', {name: c.factorVerify});
+  const idle = () => page.waitForFunction(() => !(window as any).app.action.sending);
   const field = dialog.locator('wt-input[name=actionProofCode]');
-  await del.click(); await field.getByText(c.factorCodeRequired, {exact: true}).waitFor(); await idle();
-  await dialog.locator('[data-test=delete-confirm][disabled]').waitFor(); await page.waitForTimeout(100);
-  assert.equal(await focused(), 'actionProofCode', 'the cursor stays in the box when Delete goes off');
-  await box.press('Enter'); await box.press('1'); assert.equal(await del.isEnabled(), true);
-  await box.fill('12345'); await del.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
+  await verify.click(); await field.locator('input[aria-invalid=true]').waitFor();
+  assert.equal(await field.getByText(c.factorCodeRequired, {exact: true}).count(), 0); await idle();
+  await dialog.locator('[data-confirm] button:disabled').waitFor(); await page.waitForTimeout(100);
+  assert.equal(await focused(), 'actionProofCode', 'the cursor stays in the box when Verify goes off');
+  await box.press('Enter'); await box.press('1'); assert.equal(await verify.isEnabled(), true);
+  await box.fill('12345'); await verify.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
   assert.equal(calls.filter(call => call.path === '/action-proof/factor').length, 0);
   await box.fill('123456');
   assert.equal(await field.getByText(c.connectCodeWrong, {exact: true}).count(), 0, 'typing clears the old answer');
@@ -534,10 +549,11 @@ test('when the ten minutes ran out meanwhile, the window asks for the check agai
   await app.ask(1); assert.equal(await app.box.count(), 0);
   app.cloud.fresh = null;
   await app.del.click(); await app.box.waitFor();
-  await app.page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
+  await app.page.waitForFunction(() => !(window as any).app.action.sending);
   assert.equal(await app.dialog.getByRole('alert').filter({hasText: /\S/}).count(), 0);
   assert.equal(await app.focused(), 'actionProofCode');
-  await app.box.fill('123456'); await app.del.click(); await app.dialog.waitFor({state: 'detached'});
+  await app.page.clock.fastForward(800);
+  await app.box.fill('123456'); await app.box.press('Enter'); await app.dialog.waitFor({state: 'detached'});
   assert.deepEqual(app.sent(), [[id(1)], [id(1)]]);
   await app.page.close();
   const key = await open({methods: ['passkey', 'app'], orders: [no(403, 'proof_required'), done]});
@@ -558,7 +574,7 @@ test('each refusal of the order has its sentence, and Delete can be pressed agai
   for (const words of [c.deleteNotOwner, c.forbidden, c.pairSession, c.requestFailed, c.requestFailed, c.limited]) {
     await del.click();
     await dialog.getByRole('alert').filter({hasText: words}).waitFor();
-    await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
+    await page.waitForFunction(() => !(window as any).app.action.sending);
     assert.equal(await focused(), 'Delete');
   }
   assert.equal(sent().length, 6);
@@ -570,7 +586,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: a backup in use is 
     : {one: 'La copia del 25 dic 03:50 está protegida por una recuperación activa.', two: '2 copias están protegidas por una recuperación activa.', some: 'Una de las copias seleccionadas está protegida por una recuperación activa.'};
   const {page, c, cloud, ask, del, cancel, dialog, said, sent, focused} = await open({locale, orders: Array(3).fill(no(409, 'backup_in_use'))});
   const lines = async () => (await said()).split('\n').map(line => line.trim()).filter(Boolean);
-  const refused = async (sentence: string) => { await del.click(); await dialog.locator('.form-message').getByText(sentence, {exact: true}).waitFor(); await page.waitForFunction(() => !(window as any).app.backups.deletion.sending); };
+  const refused = async (sentence: string) => { await del.click(); await dialog.locator('.form-message').getByText(sentence, {exact: true}).waitFor(); await page.waitForFunction(() => !(window as any).app.action.sending); };
   const one = c.deleteAskOne.replace('{time}', locale === 'en' ? '25 Dec 03:50' : '25 dic 03:50');
   cloud.points = four.slice(0, 3); await page.evaluate(() => (window as any).app.backups.reread());
   await ask(0, 1, 2);
@@ -593,13 +609,14 @@ test('Escape closes the window and gives the keyboard back, but not while the or
   let finish!: (reply: {status: number}) => void;
   const {page, ask, del, box, dialog, sent} = await open({fresh: null, orders: [new Promise(resolve => {finish = resolve;})]});
   await page.evaluate(() => { const button = document.createElement('button'); button.id = 'opener'; document.body.append(button); button.focus(); });
-  await ask(1); await box.fill('12');
+  await ask(1); await del.click(); await box.fill('12');
   await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'opener');
   assert.deepEqual(await page.evaluate(() => [...(window as any).app.backups.ticked]), [id(1)]);
-  await page.evaluate(() => (window as any).ask([])); await box.waitFor();
+  await page.evaluate(() => (window as any).ask([])); await del.click(); await box.waitFor();
   assert.equal(await box.inputValue(), '', 'a code half typed does not come back');
-  await box.fill('123456'); await del.click();
+  await page.clock.fastForward(800);
+  await box.fill('123456'); await box.press('Enter');
   while (!sent().length) await page.waitForTimeout(20);
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   assert.equal(await dialog.count(), 1);
@@ -612,14 +629,17 @@ test('an earlier order leaves a newer window of the same venue alone', async () 
   const {page, cloud, count, ask, del, box, dialog, said, sent, focused} = await open({orders: [new Promise(resolve => {finish = resolve;}), done]});
   await ask(1); await Promise.all([page.waitForRequest('**/backups/delete'), del.click()]);
   await page.evaluate(path => { const {app} = window as any; app.navigate(path + '/details'); app.navigate(path); }, `/account/venues/${venue}`);
-  cloud.fresh = null; await ask(2); await box.fill('12');
+  cloud.fresh = null; await ask(2);
+  assert.match(await said(), /^Delete the backup from 23 Dec 03:50\?/);
+  await del.click(); await box.fill('12');
   cloud.points = [point(0), point(1, {deleting: true}), point(2), point(370)];
   const venues = count('/installations');
   finish({status: 204}); await page.waitForFunction(() => (window as any).app.backups.page.points[1].deleting);
   while (count('/installations') === venues) await page.waitForTimeout(20);
-  assert.match(await said(), /^Delete the backup from 23 Dec 03:50\?/);
+  assert.equal(await page.getByRole('dialog', {name: 'Verify it’s you to delete backups'}).count(), 1);
   assert.deepEqual([await focused(), await box.inputValue()], ['actionProofCode', '12'], 'its own identity check goes on');
-  await box.fill('123456'); await del.click(); await dialog.waitFor({state: 'detached'});
+  await page.clock.fastForward(800);
+  await box.fill('123456'); await box.press('Enter'); await dialog.waitFor({state: 'detached'});
   assert.deepEqual(sent(), [[id(1)], [id(2)]]);
   await page.close();
 });
@@ -695,9 +715,9 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: an identity check o
 });
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: the name of the code box is whole at 320 px and at twice the text size`, async () => {
-  const {page, ask, box, dialog} = await open({locale, fresh: null});
+  const {page, ask, del, box, dialog} = await open({locale, fresh: null});
   await page.setViewportSize({width: 320, height: 700});
-  await ask(1); await box.waitFor();
+  await ask(1); await del.click(); await box.waitFor();
   const label = dialog.locator('wt-input[name=actionProofCode] .field-label-text');
   for (const size of ['100%', '200%']) {
     await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
@@ -709,12 +729,44 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the name of the cod
 for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const) test(`${locale} ${colorScheme}: the window passes the accessibility check and fits a phone`, async () => {
   const {page, c, ask, del, box, dialog, cancelNext} = await open({locale, fresh: null, methods: ['passkey', 'app']});
   await page.emulateMedia({colorScheme}); await page.setViewportSize({width: 320, height: 700});
-  await ask(0, 1); await cancelNext(); await del.click(); await box.waitFor();
-  await page.waitForFunction(() => !(window as any).app.backups.deletion.sending);
+  await ask(0, 1); await cancelNext(); await del.click();
+  await dialog.getByRole('button', {name: c.useProofCode}).click(); await box.waitFor();
+  await page.waitForFunction(() => !(window as any).app.action.sending);
   await page.evaluate(axe.source);
   assert.deepEqual(await page.evaluate(async () => (await (window as any).axe.run(document)).violations), []);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await dialog.getByText(c.passkeyCancelled).waitFor();
+  assert.equal(await dialog.getByText(c.passkeyCancelled).count(), 0);
   if (process.env.BACKUP_DELETE_RECEIPT_DIR) await page.screenshot({path: `${process.env.BACKUP_DELETE_RECEIPT_DIR}/${locale}-${colorScheme}.png`});
   await page.close();
+});
+
+test('a failed identity read on retry replaces the earlier deletion refusal', async () => {
+  const {page, c, ask, del, dialog, sent} = await open({orders: [no(403, 'forbidden')]});
+  try {
+    await ask(1); await del.click();
+    await dialog.getByRole('alert').filter({hasText: c.forbidden}).waitFor();
+    await page.route('**/action-proof', route => route.abort());
+    await page.evaluate(() => (window as any).app.actionProof.load());
+    await del.click(); await page.waitForFunction(() => !(window as any).app.action.sending);
+    assert.equal(await dialog.getByRole('alert').innerText(), c.requestFailed);
+    assert.equal(sent().length, 1);
+  } finally { await page.close(); }
+});
+
+test('Cancel is available during lookup but disabled once deletion starts', async () => {
+  let release!: () => void, finish!: (value: {status:number}) => void;
+  const lookup = new Promise<void>(resolve => { release = resolve; });
+  const order = new Promise<{status:number}>(resolve => { finish = resolve; });
+  const {page, ask, del, cancel} = await open({orders: [order], fresh: inFiveMinutes});
+  try {
+    await ask(1);
+    await page.evaluate(() => (window as any).app.actionProof.fence());
+    await page.route('**/action-proof', async route => { await lookup; await route.fallback(); });
+    const reading = page.waitForRequest('**/action-proof');
+    await del.click(); await reading;
+    assert.equal(await cancel.isEnabled(), true);
+    const deleting = page.waitForRequest('**/backups/delete');
+    release(); await deleting;
+    assert.equal(await cancel.isDisabled(), true);
+  } finally { release(); finish({status:204}); await page.close(); }
 });

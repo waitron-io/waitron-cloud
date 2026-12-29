@@ -158,7 +158,6 @@ export class PortalApp {
     const entryLocale=this.path===operatorVenuesPath?history.state?.operatorVenueLocale:undefined;
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
-      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.remote?.error==='actionProofUnavailable'||this.remote?.error==='remoteProofRequired'))this.remote.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'||this.billing?.error==='billingBackupProof'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.recovery?.error==='pairEnrollment')this.recovery.error=undefined;
@@ -177,6 +176,13 @@ export class PortalApp {
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
       const credentialNotice=this.security.notice;
+      if(credentialNotice==='credentialChangeUncertain'){
+        this.session.dispose();this.session=this.#session();
+        // The password check has already read a 401 for this session.
+        this.session.state={kind:'anonymous'};
+        this.#sessionChanged(this.session.state);
+        this.notice=credentialNotice;this.draw();return;
+      }
       if (reason === 'signedOut') this.#signOutCheck = session;
       // Revocation needs a read started after the write, not an older session snapshot.
       try { await session.check({fresh: reason === 'signedOut'}); }
@@ -361,7 +367,7 @@ export class PortalApp {
       this.navigate('/account', false);
     }
     const page = this.accountPage;
-    const verificationPage = page === 'account' || page === 'remoteAccess' || page === 'billing';
+    const verificationPage = page === 'remoteAccess' || page === 'billing';
     this.actionProof.account(state.kind==='authenticated'?state.accountId:undefined);
     if(state.kind==='authenticated'&&(verificationPage || enrolling)&&!this.actionProof.loaded&&!this.actionProof.pending)void this.actionProof.load();
     // Without a waiting box, a password sign-in does not belong to the session this browser had before; settings already asked for do.
@@ -675,7 +681,6 @@ export class PortalApp {
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
-    this.remote.addressProof=undefined;
     this.actionProof.fence();this.#route++; this.path = path;
     const accountPage = this.accountPage;
     const session = this.session;
@@ -729,6 +734,7 @@ export class PortalApp {
     }
   }
   openAccountSecurity(event: MouseEvent) {
+    this.remote.verificationError=undefined;
     this.follow(event, '/account');
     if (event.defaultPrevented) this.root.querySelector<HTMLElement>('#account-security-heading')?.focus();
   }
@@ -741,7 +747,7 @@ export class PortalApp {
       const value=this.root.querySelector(`wt-input[name="${name}"]`)?.shadowRoot?.querySelector('input')?.value;
       if(value!==undefined)this.authenticator[key]=value;
     }
-    const codeField='wt-input[name=actionProofCode]',codeInput=this.root.querySelector(`:is(.action-window,wt-delete-dialog) ${codeField}`)??this.root.querySelector(codeField);
+    const codeField='wt-input[name=actionProofCode]',codeInput=this.root.querySelector(`.action-window ${codeField}`)??this.root.querySelector(codeField);
     const actionCode=codeInput?.shadowRoot?.querySelector('input')?.value;if(actionCode!==undefined)this.actionProof.code=actionCode;
     const emailedCode=this.root.querySelector('wt-input[name=emailedCode]')?.shadowRoot?.querySelector('input')?.value;if(emailedCode!==undefined)this.connectEmail.code=emailedCode;
     const passkeyPassword=this.root.querySelector('wt-input[name="passkeyPassword"]')?.shadowRoot?.querySelector('input')?.value;
@@ -850,15 +856,21 @@ export class PortalApp {
     }
     this.draw();
   }
-  async startPaymentMethod(kind:'card'|'direct_debit'){
+  async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
     if(!venue?.paymentMethods||billing.pending||billing.waiting)return;
-    const proved=await this.#requireActionProof();
-    if(billing.venue!==venue)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))billing.error='pairEnrollment';
-    else if(!proved)billing.error=this.actionProof.error?'actionProofUnavailable':'billingProofRequired';
-    else {await billing.startMethod(kind);return;}
-    this.draw();
+    billing.error=undefined;
+    await openAction(this,{
+      name:'payment-'+kind,ask:false,proof:'enrolled',opener,
+      heading:()=>this.copy.verifyPaymentMethod,confirm:()=>kind==='card'?this.copy.billingAddCard:this.copy.billingAddDebit,
+      valid:()=>billing.venue===venue&&!billing.pending&&!billing.waiting,
+      run:async()=>{
+        await billing.startMethod(kind);
+        if(billing.error==='billingProofRequired'){billing.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{billing.error=error;},
+    });
   }
   async prepareBackupEnd(){
     if(this.actionProof.pending)return;
@@ -869,33 +881,28 @@ export class PortalApp {
     });
     this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
   }
-  async chooseAddress(){
-    const r=this.remote,hostname=r.checkedAddress,current=this.sameView();
-    if(!hostname||r.pending||this.actionProof.pending)return;
-    const proof={hostname,checking:true};r.addressProof=proof;
-    const proved=await this.actionProof.ensure();
-    if(!current()||r.addressProof!==proof)return;
-    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
-    else {proof.checking=false;this.draw();this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}
-  }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
-  async #saveAddress(proof:{hostname:string}){
-    const current=this.sameView();
-    await this.remote.claimAddress(proof);
-    if(current())this.focusPublicAddress();
-  }
-  async applyRemote() {
-    const remote=this.remote,change=remote.confirmation,id=remote.installationId;
-    if(!change||remote.pending||remote.waiting)return;
-    remote.addressProof=undefined;
-    const proved=await this.#requireActionProof();
-    if(remote.installationId!==id||remote.confirmation!==change)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))remote.error='pairEnrollment';
-    else if(!proved)remote.error=this.actionProof.error?'actionProofUnavailable':'remoteProofRequired';
-    else {await remote.apply();return;}
-    this.draw();
+  async saveRemote(kind:'address'|'domain',opener:HTMLElement){
+    const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;
+    const choosing=kind==='address';
+    if(!id||r.pending||r.waiting||this.actionProof.pending||(choosing?!hostname:!change))return;
+    r.error=undefined;r.verificationError=undefined;
+    await openAction(this,{
+      name:'remote-'+kind,ask:false,proof:'enrolled',opener,
+      heading:()=>choosing?this.copy.verifyPublicAddress:change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
+      confirm:()=>choosing?this.copy.addressChoose:this.copy.remoteConfirm,
+      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&(choosing?r.checkedAddress===hostname:r.confirmation===change),
+      run:async()=>{
+        if(choosing)await r.claimAddress(hostname);
+        else await r.apply();
+        if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{r.verificationError={kind,error};focusRedLine(this.root);},
+      after:()=>choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null,
+    });
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
   async startEmailRecovery(){const route=this.#route;await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery(route);}
@@ -1217,10 +1224,24 @@ export class PortalApp {
     return true;
   }
   /** `passkeyRecovery`: pressed among the passkeys, by an account without an app. */
-  askFactor(action:'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
+  askFactor(action:'begin'|'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.manageFactor(action,passkeyRecovery);return;}
     const remove=action==='remove',f=this.authenticator;
+    if(action==='begin'){
+      void openAction(this,{name:'factor-begin',ask:false,proof:'any',opener,
+        heading:()=>f.status?.active?this.copy.verifyReplaceApp:this.copy.verifySetupApp,confirm:()=>f.status?.active?this.copy.factorReplace:this.copy.factorEnable,
+        run:async()=>{
+          if(f.waiting)return {error:'limited'};
+          await f.begin();
+          if(f.enrolment)return 'done';
+          return f.error==='actionProofUnavailable'?this.#refused(f):{error:f.error??'requestFailed'};
+        },
+        failed:error=>{f.error=error;this.draw();void focusControl(this.root,'.authenticator [role=alert]');},
+        after:()=>this.root.querySelector('wt-input[name=factorConfirmation]')});
+      return;
+    }
     this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
+      verifyHeading:()=>remove?this.copy.verifyRemoveApp:f.status?.recoveryCodesRemaining===0?this.copy.verifyAddCodes:this.copy.verifyReplaceCodes,
       heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
       confirm:()=>remove?this.copy.factorRemove:f.status?.recoveryCodesRemaining===0?this.copy.factorAddCodes:this.copy.factorReplaceCodes,
       valid:()=>!!f.status?.active||!remove&&!!this.passkeys.passkeys.length,
@@ -1230,12 +1251,12 @@ export class PortalApp {
         if(await this.#changeFactor(action))return 'closed';
         if(passkeyRecovery&&f.error==='credentials')f.error='actionProofUnavailable';
         const refused=this.#refused(f);
-        if(passkeyRecovery&&f.error)this.#showFactorErrorInPasskeys();
+        if(typeof refused==='object'&&refused.error==='staffHistoryUnverified')f.error=undefined;
         return refused;
       }});
   }
   /** Asks about a change to how the person signs in, once what the window says of it has been read again. */
-  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
+  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:{verifyHeading:()=>string}&Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
     if(this.action)return;
     let read:SecurityRead|undefined;
     void openAction(this,{...request,ask:true,proof:'any',body:()=>afterSecurityChange(this,change,read),ready:()=>!!read});
@@ -1247,6 +1268,7 @@ export class PortalApp {
   }
   /** What a change that did not happen came to. The caller clears earlier errors, so none means that nothing was sent. */
   #refused(from:{error:keyof Copy|undefined}):ActionResult{
+    if(from.error==='forbidden'&&(from===this.passkeys||from===this.authenticator))return {error:'staffHistoryUnverified'};
     if(from.error==='factorRequestInterrupted')return {error:'requestBodyInterrupted'};
     if(from.error==='factorRequestSize')return {error:'actionRequestSize'};
     if(from.error==='factorRequestFormat')return {error:'actionRequestFormat'};
@@ -1402,9 +1424,7 @@ export class PortalApp {
   }
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
-    const address=this.remote.addressProof;
     const proved = await this.actionProof.verify(method);
-    if(proved&&method!=='email'&&route===this.#route&&address)await this.#saveAddress(address);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
@@ -1412,19 +1432,18 @@ export class PortalApp {
     await this.#continuePasskeyAdd(add, proved);
   }
   async proveWithPasskey(): Promise<boolean> {
-    const current = this.sameView();
+    const current = this.sameView(), action = this.action;
     const add = this.#passkeyAddRequest;
-    const address=this.remote.addressProof;
     const result = await this.passkeys.signIn(false, true);
     if (!current()) return false;
     const {error, notice, waiting} = this.passkeys;
     this.passkeys.error = undefined;
     this.passkeys.notice = undefined;
+    if (action !== this.action) return false;
     await this.actionProof.load();
-    if (!current()) return false;
+    if (!current() || action !== this.action) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
-    if(proved&&address)await this.#saveAddress(address);
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.
@@ -1448,25 +1467,45 @@ export class PortalApp {
     await this.passkeys.refresh();
     if (route === this.#route) { this.draw(); this.focusHeading(); }
   }
-  async addPasskey() {
+  get enrollmentCancelsTransfer(){
+    return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||
+      this.transfers.data.offers.some(o=>!o.incoming&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()));
+  }
+  async addPasskey(opener?:HTMLElement) {
     this.readFields();
     if (this.session.state.kind !== 'authenticated') return;
     if (this.connect.active) await this.connect.addPasskey();
-    else if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
+    else if (this.enrollmentPage) {
+      if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
+    } else await openAction(this, {
+      name:'passkey-add', ask:false, proof:'any', opener,
+      heading:()=>this.copy.verifyAddPasskey, confirm:()=>this.copy.passkeyAdd,
+      run:async checked=>{
+        const result=await this.#enrollPasskey(checked);
+        return result==='proof'?this.#refused(this.passkeys):'done';
+      },
+      failed:error=>{this.passkeys.error=error;this.draw();void focusControl(this.root,'#passkey-feedback');},
+    });
   }
   async #enrollPasskey(continued = false) {
     const current = this.sameView();
-    await this.passkeys.enrollAfterList();
+    const result=await this.passkeys.enrollAfterList();
     if (!current()) return;
+    if(this.passkeys.notice==='passkeyAdded'&&!this.enrollmentPage){
+      this.authenticator.dropEnrolment();
+      void this.transfers.reread();
+    }
+    if(this.passkeys.error==='passkeyChangeUncertain'&&this.passkeys.listLoaded)this.passkeys.error='requestFailed';
     const retry = continued && this.passkeys.notice === 'passkeyCancelled';
     if (retry) { this.passkeys.notice = 'passkeyAddAgain'; this.draw(); }
     await this.actionProof.load();
     if (!current()) return;
     if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/connect-box'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
-    if (!continued || !current()) return;
+    if (!continued || !current()) return result;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();
     else if (this.passkeys.notice === 'passkeyAdded') this.root.querySelector<HTMLElement>('#passkey-feedback')?.focus();
+    return result;
   }
   async removePasskey(id: string) {
     this.readFields();
@@ -1486,6 +1525,7 @@ export class PortalApp {
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
     let lastName = name();
     this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
+      verifyHeading:()=>this.copy.verifyRemovePasskey,
       heading:()=>{lastName = name() || lastName; return this.copy.passkeyRemoveAsk.replace('{name}',()=>lastName);},
       confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
       run:async()=>{
@@ -1494,8 +1534,12 @@ export class PortalApp {
         this.passkeys.error=undefined;
         await this.passkeys.remove(id,'');
         // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
-        if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())return {error:'requestFailed'};
-        if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
+        if(this.passkeys.notice!=='passkeyRemoved'||listed()){
+          if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())this.passkeys.error='requestFailed';
+          const refused=this.#refused(this.passkeys);
+          if(typeof refused==='object'&&refused.error==='staffHistoryUnverified')this.passkeys.error=undefined;
+          return refused;
+        }
         await this.#afterRemoval(current);
         return 'done';
       }});
@@ -1517,6 +1561,7 @@ export class PortalApp {
     const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
     const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
+      verifyHeading:()=>this.copy.verifySendTransfer,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
       confirm:()=>this.copy.transferSend,ready:()=>complete()&&!t.pending,
       valid:()=>t.organisationId===organisationId&&t.data.organisations.some(o=>o.id===organisationId)&&(listed===undefined||listed===ids()),
@@ -1541,6 +1586,7 @@ export class PortalApp {
     const businesses=offer.businessNames?.join(', ')||offer.organisationName;
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
+      verifyHeading:()=>accept?this.copy.verifyAcceptTransfer:refuse?this.copy.verifyRefuseTransfer:this.copy.verifyCancelTransfer,
       heading:()=>(accept?this.copy.transferAcceptQuestion:refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion)
         .replace(/\{businesses\}|\{email\}/g,key=>key==='{businesses}'?businesses||this.copy.unnamedBusiness
           :offer.incoming?offer.senderEmail:offer.recipientEmail),
@@ -1567,9 +1613,26 @@ export class PortalApp {
     if (this.routeEntrySessionPending) return;
     await this.security.revoke(id);
   }
-  async changeCredentials(kind:'password'|'email'|'verify'){
-    this.readFields();if(kind!=='verify'&&!await this.#requireActionProof())return;
-    await this.security.change(kind,this.locale,this.link.emailChangeToken);
+  async changeCredentials(kind:'password'|'email'|'verify',opener?:HTMLElement|null){
+    this.readFields();
+    const security=this.security;
+    if(kind==='verify')return security.change(kind,this.locale,this.link.emailChangeToken);
+    const password=kind==='password',field=password?'newPassword':'newEmail';
+    const selector=password?'wt-input[name=newAccountPassword]':'wt-input[name=newAccountEmail]';
+    if(!security.check(kind)){this.draw();await focusControl(this.root,selector);return;}
+    const value=security[field];
+    await openAction(this,{
+      name:'change-'+kind,ask:false,proof:'any',opener,
+      heading:()=>password?this.copy.verifyPassword:this.copy.verifyEmail,confirm:()=>password?this.copy.savePassword:this.copy.saveEmail,
+      valid:()=>security[field]===value&&!security.waiting&&!security.pending,
+      run:async()=>{
+        await security.change(kind,this.locale);
+        if(security.error==='actionProofUnavailable'){security.error=undefined;return 'proof';}
+        return security.error?{error:security.error}:'done';
+      },
+      after:()=>this.root.querySelector(security.fieldError[kind]?selector:'.credential-settings [role=status]'),
+      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();void focusControl(this.root,'.credential-settings [role=alert]');},
+    });
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.

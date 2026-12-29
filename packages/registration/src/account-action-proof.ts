@@ -89,7 +89,7 @@ export class AccountActionProofStore {
       if(enrolled)throw new AccountActionProofError();
       const challenge=await issueSignInCheck(client,this.#outbox,this.#policy,{accountId:session.accountId,email:credential.email,passwordFingerprint:digest(credential.password_hash),locale});
       await client.query('UPDATE cloud_sign_in_checks SET action_session_token_hash=$2 WHERE token_hash=$1',[digest(challenge.challengeToken),digest(token)]);
-      await resolveSession(client,token,{csrfToken,touch:false});return challenge;
+      await resolveSession(client,token,{csrfToken,touch:false});return {...challenge,email:credential.email as string};
     });
   }
   async completeEmail(token:string,csrfToken:string,challengeToken:string,code:string){

@@ -27,7 +27,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const section=page.locator('.passkeys'),remove=section.getByRole('button',{name:`${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`,exact:true}),add=section.getByRole('button',{name:c.passkeyAdd,exact:true});
   const dialog=page.locator('.action-window'),confirm=windowButton(page,c.passkeyRemove),email=windowButton(page,c.actionProofEmail);
-  await remove.click();await email.waitFor();await page.waitForFunction(()=>document.querySelector('.action-window [data-email]')?.matches(':focus-within'));assert.equal(await confirm.isDisabled(),true);assert.deepEqual(writes,[]);
+  await remove.click();await confirm.waitFor();
+  assert.equal(await email.count(),0);
+  await confirm.click();await email.waitFor();
+  await dialog.getByText(locale==='en'?'Verify it’s you to remove a passkey':'Verifica que eres tú para quitar una llave de acceso',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.action-window [data-email]')?.matches(':focus-within'));assert.equal(await confirm.count(),0);assert.deepEqual(writes,[]);
   assert.equal(await page.locator('input[name=passkeyPassword]').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await windowButton(page,c.billingBackupCancel).click();fresh=true;await remove.click();await confirm.click();await dialog.getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
   // The window reads the check again and tries once more before it reports the refusal.

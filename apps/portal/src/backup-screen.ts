@@ -1,5 +1,4 @@
 import '@waitron-io/ui-core/components/wt-banner';
-import {deleteWindow} from './backup-delete-window.ts';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
 import {permissionActions} from './permission-actions.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
@@ -93,6 +92,5 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
   ${practice.length?html`<wt-disclosure class="preparation" .open=${b.selecting?live(true):practice.some(p=>p.id===b.selected)?true:noChange}
    @wt-toggle=${()=>app.draw()} @keydown=${escapeStops(app)}><span slot="heading">${c.practiceFiles}<span class="deadline">${c.snapshotKeptUntil} ${formatDateTime(practice[0]!.practiceUntil!,app.locale)}</span></span>${practice.map(row)}
   </wt-disclosure>`:nothing}
-  ${deleteWindow(app)}
  </section>`;
 }

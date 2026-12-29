@@ -4,6 +4,7 @@ import {tickBox,tickBoxStyles} from '@waitron-io/ui-core/tick-box';
 import {html,nothing,type TemplateResult} from 'lit';
 import {live} from 'lit/directives/live.js';
 import {canTick} from './backup-delete.ts';
+import {dropAction} from './action-window.ts';
 import {openDeleteWindow} from './backup-delete-window.ts';
 import {focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -25,8 +26,10 @@ async function start(app:PortalApp){
 }
 function stop(app:PortalApp,moveKeyboard=true){
  const b=app.backups,held=document.activeElement;
- if(b.deletion){b.deletion.sending=false;app.actionProof.fence();}
- b.stopSelecting();app.draw();
+ const deleting=!!b.deletion;
+ b.stopSelecting();
+ if(deleting)dropAction(app);
+ app.draw();
  const group=preparation(app);
  if(group)group.open=preparationWasOpen;
  if(moveKeyboard||!held?.isConnected)void focusControl(app.root,b.canSelect?'[data-select]':'.backup-list h2');

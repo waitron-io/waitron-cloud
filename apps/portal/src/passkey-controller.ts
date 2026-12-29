@@ -91,6 +91,7 @@ export class PasskeyController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
   // A press during the first list read can wait for it. Subsequent reads keep the controls busy.
+  get listRead() { return this.#listRead; }
   get actionPending() { return this.pending && (this.loaded || !this.#listRead || this.#enrollingAfter === this.#listRead); }
 
   fence() { this.#generation++; this.#unconfirmedRemoval = undefined; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
@@ -231,6 +232,12 @@ export class PasskeyController {
     this.#failure(result, false, 'signIn'); this.#changed(); return false;
   }
 
+  #registrationRefused(result: Extract<ApiResult<unknown>, {ok: false}>, options: boolean) {
+    this.#failure(result, options, 'passkeyRegistrationRefused');
+    this.#changed();
+    return result.code === 'proof_required' ? 'proof' as const : undefined;
+  }
+
   async enrollAfterList(setupPairing?: SetupPairingLink) {
     const generation = this.#generation, list = this.#listRead;
     // The list owns pending state until it finishes. Drop the click if the page or account changes while it waits.
@@ -240,7 +247,7 @@ export class PasskeyController {
       try { await list; }
       finally { if (this.#enrollingAfter === list) this.#enrollingAfter = undefined; }
     }
-    if (generation === this.#generation) await this.enroll(undefined, setupPairing);
+    if (generation === this.#generation) return this.enroll(undefined, setupPairing);
   }
 
   /** With a box's request, the new passkey also connects the box. */
@@ -252,7 +259,7 @@ export class PasskeyController {
     const request = setupPairing ? {setupPairing} : {};
     const options = await this.#request<RegistrationOptions>('/passkeys/registration/options', request);
     if (generation !== this.#generation) return;
-    if (!options.ok) { this.pending = false; this.#failure(options, true, 'passkeyRegistrationRefused'); this.#changed(); return; }
+    if (!options.ok) { this.pending = false; return this.#registrationRefused(options, true); }
     let response: RegistrationResponseJSON;
     try { response = await this.#browser.register(options.value.options); }
     catch (error) {
@@ -260,7 +267,7 @@ export class PasskeyController {
       this.pending = false;
       if (error instanceof Error && error.cause instanceof DOMException) error = error.cause;
       if (this.#cancelled(error)) this.notice = 'passkeyCancelled';
-      else this.error = error instanceof DOMException && error.name === 'InvalidStateError' ? 'passkeyRegistrationRefused' : 'passkeyUnavailable';
+      else this.error = error instanceof DOMException && error.name === 'InvalidStateError' ? 'passkeyDuplicate' : 'passkeyUnavailable';
       this.#changed(); return;
     }
     if (generation !== this.#generation) return;
@@ -273,7 +280,7 @@ export class PasskeyController {
     this.pending = false; this.password = '';
     if (listed && (result.ok || this.passkeys.some(passkey => !before.has(passkey.id)))) this.notice = 'passkeyAdded';
     else if (!result.ok && (result.status === 0 || result.status >= 500)) this.error = 'passkeyChangeUncertain';
-    else if (!result.ok) this.#failure(result, false, 'passkeyRegistrationRefused');
+    else if (!result.ok) return this.#registrationRefused(result, false);
     this.#changed();
   }
 

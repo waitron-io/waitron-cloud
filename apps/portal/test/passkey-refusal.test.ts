@@ -110,7 +110,7 @@ for (const wrapped of [false, true]) test(`an already-registered browser passkey
     calls.push(path); return {ok: true, value: options as T};
   }, {...browser, register: async () => {throw wrapped ? new Error('Browser refused', {cause}) : cause;}});
   c.account('owner'); await c.enroll('Current password');
-  assert.equal(c.error, 'passkeyRegistrationRefused'); assert.equal(c.notice, undefined); assert.equal(c.pending, false);
+  assert.equal(c.error, 'passkeyDuplicate'); assert.equal(c.notice, undefined); assert.equal(c.pending, false);
   assert.deepEqual(calls, ['/passkeys/registration/options'], 'a browser refusal never submits a verification');
 });
 test('a JavaScript error named InvalidStateError does not claim a browser duplicate', async () => {
@@ -141,4 +141,11 @@ for (const stage of ['verify', 'remove'] as const) for (const status of [408, 41
   const {c} = fixture(stage, {ok: false, status, code: 'invalid_input', retryAfterMs: 0}, listed);
   if (stage === 'remove') await c.remove(id, c.password); else await c.enroll(c.password);
   assert.equal(c.error, undefined); assert.equal(c.notice, stage === 'remove' ? 'passkeyRemoved' : 'passkeyAdded');
+});
+
+for(const stage of ['options','verify'] as const)test(stage+': adding a passkey requests another check only for expired proof',async()=>{
+  for(const code of ['proof_required','credentials_invalid']){
+    const {c}=fixture(stage,{ok:false,status:403,code,retryAfterMs:0});
+    assert.equal(await c.enrollAfterList(),code==='proof_required'?'proof':undefined);
+  }
 });

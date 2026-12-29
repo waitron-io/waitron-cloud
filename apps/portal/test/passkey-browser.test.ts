@@ -158,11 +158,12 @@ async function account(options: {locale?: 'en' | 'es'; keys?: Key[]; app?: boole
   try { await run(await accountPage(browser, options)); } finally { await browser.close(); }
 }
 async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>, {locale = 'en', keys, app, codes = 3, offers, remove = 'ok'}: Parameters<typeof account>[0]) {
-  const page = await browser.newPage({locale}), c = translations[locale], cloud = {keys, app, codes, offers, held: undefined as Promise<void> | undefined, refusal: 'invalid_input'}, writes: {path: string; body: unknown}[] = [];
+  const page = await browser.newPage({locale}), c = translations[locale], cloud = {keys, app, codes, offers, proofReads: 0, held: undefined as Promise<void> | undefined, refusal: 'invalid_input'}, writes: {path: string; body: unknown}[] = [];
   page.setDefaultTimeout(4000);
   await page.route('https://portal.test/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
     if (path === '/account') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
+    if (path === '/action-proof') cloud.proofReads++;
     if (path.startsWith('/passkeys/') || path.startsWith('/authenticator/')) writes.push({path, body: request.postDataJSON()});
     if (remove === 'refused' && request.method() === 'POST' && writes.at(-1)?.path === path) return route.fulfill({status: path === '/passkeys/remove' ? 503 : 400, headers: {'Retry-After': '60'}, json: {error: path === '/passkeys/remove' ? 'unavailable' : cloud.refusal}});
     if (path === '/passkeys/remove') { cloud.keys = cloud.keys?.filter(({id}) => id !== request.postDataJSON().id); return remove === 'lost' ? route.abort() : route.fulfill({status: 204}); }
@@ -174,6 +175,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
       : path === '/owner-transfers' ? cloud.offers && {organisations: [], offers: cloud.offers} : undefined;
     return route.fulfill(json ? {json} : {status: 503, json: {error: 'unavailable'}});
   });
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
   await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
@@ -238,12 +240,30 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window says how
   });
 });
 
+test('Account waits until a protected action to read identity status', () =>
+  account({keys: [key(1, 'Office')], app: false, offers: []}, async ({cloud, removeKey, page}) => {
+    assert.equal(cloud.proofReads, 0);
+    await Promise.all([page.waitForResponse('**/api/account/action-proof'), removeKey('Office').click()]);
+    assert.equal(cloud.proofReads, 1);
+  }));
+
+test('a recipient keeps the offer when adding the first sign-in method', () =>
+  account({keys: [], app: false, offers: [offer('pending', true)]}, async ({page}) => {
+    assert.equal(await page.getByText('Adding a passkey will cancel your pending transfer.').count(), 0);
+    assert.equal(await page.getByText('Changing your authenticator will cancel your pending transfer.').count(), 0);
+  }));
+
 for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns that a pending transfer will be cancelled, sent or received`, async () => {
   const w = signIn[locale];
   for (const {offers, warned} of [
     {offers: [offer('pending')], warned: true}, {offers: [offer('pending', true)], warned: true}, {offers: [offer('cancelled')], warned: false},
     {offers: [offer('pending', false, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: [offer('pending', true, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: undefined, warned: false},
-  ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({c, removeKey, removeApp, newCodes, press, says, dialog}) => {
+  ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({page, c, removeKey, removeApp, newCodes, press, says, dialog}) => {
+    await page.locator('.credential-settings > summary').click();
+    assert.equal(await page.locator('.credential-settings').getByText(locale === 'en' ? 'Changing either will cancel your pending transfer.' : 'Cambiar cualquiera de los dos cancelará tu traspaso pendiente.', {exact: true}).isVisible(), warned, JSON.stringify(offers));
+    assert.equal(await page.locator('#change-email').innerText().then(text => text.trim()), locale === 'en' ? 'Send verification link' : 'Enviar enlace de verificación');
+    assert.equal(await page.locator('.passkeys').getByText(locale === 'en' ? 'Adding a passkey will cancel your pending transfer.' : 'Añadir una llave de acceso cancelará tu traspaso pendiente.').isVisible(), warned);
+    assert.equal(await page.locator('.authenticator').getByText(locale === 'en' ? 'Changing your authenticator will cancel your pending transfer.' : 'Cambiar el autenticador cancelará tu traspaso pendiente.').isVisible(), warned);
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
       await open.click(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
       await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
@@ -515,4 +535,52 @@ test('a failed passkey refresh keeps the successful list that arrives later', ()
     await started; cloud.keys = undefined;
     try { await removeApp.click(); await says(); } finally { release(); await loading; }
     assert.ok((await page.locator('.passkey-list').textContent())?.includes('Office'));
+  }));
+
+test('a sender without an app or passkey sees both transfer warnings', () =>
+  account({keys: [], app: false, offers: [offer('pending')]}, async ({page,c}) => {
+    assert.equal(await page.getByText(c.passkeyTransferWarning).isVisible(),true);
+    assert.equal(await page.getByText(c.factorTransferWarning).isVisible(),true);
+  }));
+
+test('a forbidden removal leaves the refusal only in the window', () =>
+  account({keys: [key(1,'Office')], app: true, offers: []}, async ({page,c,removeKey,removeApp,dialog,press}) => {
+    for(const [button,label,endpoint,section] of [[removeKey('Office'),c.passkeyRemove,'passkeys','.passkeys'],[removeApp,c.factorRemove,'authenticator','.authenticator']] as const){
+      await page.route('**/'+endpoint+'/remove',route=>route.fulfill({status:403,json:{error:'forbidden'}}));
+      await button.click();await press(label);
+      const error=dialog.getByRole('alert').filter({hasText:/\S/});await error.waitFor();
+      assert.equal((await error.innerText()).trim(),c.staffHistoryUnverified);
+      await press(c.billingBackupCancel);await dialog.waitFor({state:'detached'});
+      assert.equal(await page.locator(section).getByText(c.staffHistoryUnverified,{exact:true}).count(),0);
+    }
+  }));
+
+test('a lost password leaves the new sign-in session anonymous after Cloud confirms sign-out', () =>
+  account({keys: [], app: false, offers: []}, async ({page,c}) => {
+    await page.route('**/api/account/security/password',route=>route.abort());
+    await page.route('**/api/account/session',route=>route.fulfill({status:401,json:{error:'unauthenticated'}}));
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+    await page.locator('#change-password').click();
+    await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>(window as any).app.session.state.kind),'anonymous');
+  }));
+
+for (const locale of ['en', 'es'] as const) test(locale + ': verification names the change on Account', () =>
+  account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
+    const en = locale === 'en';
+    await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+    for (const [button, name] of [
+      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña'],
+      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo'],
+      [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
+      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
+    ] as const) {
+      await button.click(); await page.getByRole('dialog').waitFor();
+      assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
+      await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
+    }
   }));

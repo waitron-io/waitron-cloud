@@ -29,7 +29,7 @@ async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: nu
   const request = route.request(), endpoint = new URL(request.url()).pathname.replace('/api/account', '');
   if(flow==='proof'&&endpoint==='/action-proof')return route.fulfill({json:{methods:['app','recovery'],freshUntil:null}});
   const actionProof=mockActionProof(route);if(actionProof)return actionProof;
-  if (endpoint === '/session' || endpoint === '/session/activity') return login ? route.fulfill({status: 401, json: {error: 'credentials_invalid'}}) : route.fulfill({json: {accountId: 'owner', expiresAt}});
+  if (endpoint === '/session' || endpoint === '/session/activity') return login ? route.fulfill({status: 401, json: {error: 'credentials_invalid'}}) : route.fulfill({json: {accountId: 'owner', expiresAt, enrollmentRequired: flow === 'proof' ? true : undefined}});
   if (endpoint === '/authenticator') return route.fulfill({json: {active: flow !== 'activate', version: flow === 'activate' ? 0 : 1, recoveryCodesRemaining: flow === 'activate' ? 0 : 10, available: true}});
   if (request.method() === 'POST') writes.push({path: endpoint, body: request.postDataJSON()});
   if (endpoint === '/login') return route.fulfill({status: 202, json: {factorRequired: true, challengeToken: token, expiresAt}});

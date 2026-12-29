@@ -362,7 +362,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .picking:has(:disabled) { cursor: not-allowed; }
 .picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
 .picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
-wt-delete-dialog > p, .action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
+.action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
 .backup-list dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
 .backup-list dd { margin: 0; text-align: end; font-weight: 700; }
 @media (max-width: 40rem) {
@@ -383,3 +383,7 @@ wt-delete-dialog > p, .action-window > p, .action-window > [role=status] > p { m
 .venue-group .venue-link span { grid-column: 1; text-align: start; }
 .venue-group time { white-space: nowrap; }
 .venue-group wt-icon { grid-column: 2; grid-row: 1 / 3; }
+.action-window > wt-input { margin-block: 0; }
+.action-window > p.help { margin: var(--wt-space-3) 0 0; text-align: center; }
+.action-window > wt-input + .verify-other { margin-block-start: var(--wt-space-2); }
+.action-window > .verify-other { display: flex; justify-content: center; }
