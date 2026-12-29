@@ -510,10 +510,10 @@ test('staff history appends older activity and drops an outdated reply on Back',
   });
   assert.equal((await page.goto(origin + '/account/staff-history'))?.status(), 200);
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
-  const unknown = activity.filter({hasText: 'Other activity: the organisation Unnamed organisation'});
+  const unknown = activity.filter({hasText: 'Other activity: Unnamed business'});
   await unknown.waitFor();
   const unknownText = await unknown.innerText();
-  assert.match(unknownText, /Unnamed organisation/);
+  assert.match(unknownText, /Unnamed business/);
   assert.ok(!unknownText.includes(event.type) && !unknownText.includes(event.actorId) && !unknownText.includes(event.subjectId));
 
   const older = page.getByRole('button', {name: 'Show more', exact: true});
@@ -523,8 +523,8 @@ test('staff history appends older activity and drops an outdated reply on Back',
   await page.getByRole('button', {name: 'Try again'}).press('Enter');
   await activity.nth(1).waitFor();
   assert.deepEqual(await activity.locator('p:first-child').allTextContents(), [
-    'Other activity: the organisation Unnamed organisation',
-    'A box of the organisation Unnamed organisation was allowed to connect to Waitron Cloud',
+    'Other activity: Unnamed business',
+    'A box of Unnamed business was allowed to connect to Waitron Cloud',
   ]);
   assert.ok(await activity.nth(1).evaluate(row => document.activeElement === row));
   assert.equal(olderReads, 2);
@@ -536,7 +536,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.getByRole('link', {name: 'Account', exact: true}).click();
   await page.goBack();
-  const empty = page.getByText('No activity yet.', {exact: true});
+  const empty = page.getByText('No recorded activity yet.', {exact: true});
   await empty.waitFor();
   assert.equal(firstReads, 3);
   const oldReply = page.waitForResponse(response => response.url().endsWith('/security-audit/read'));
@@ -555,7 +555,7 @@ test('staff history makes no audit request without an owned organisation', async
   }}));
   await page.goto(origin + '/account');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
-  await page.getByText('You own no organisations.', {exact: true}).waitFor();
+  await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
 });
 
@@ -574,7 +574,7 @@ async function singleHistory(t: TestContext) {
     }],
   }}));
   await page.goto(origin + '/account/staff-history');
-  const row = page.getByText('A box of the organisation Unnamed organisation was allowed to connect to Waitron Cloud', {exact: true});
+  const row = page.getByText('A box of Unnamed business was allowed to connect to Waitron Cloud', {exact: true});
   await row.waitFor();
   return {page, row};
 }
@@ -671,7 +671,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   await error.waitFor();
   assert.deepEqual(reads, [first]);
 
-  await page.getByRole('combobox', {name: 'Organisation', exact: true}).selectOption(second);
+  await page.getByRole('combobox', {name: 'Show activity for', exact: true}).selectOption(second);
   assert.equal(await error.isVisible(), true);
   assert.deepEqual(reads, [first]);
 
@@ -679,7 +679,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   assert.equal(await retry.count(), 0);
   await page.clock.fastForward(30_001);
   await retry.click();
-  await page.getByText('No activity yet.', {exact: true}).waitFor();
+  await page.getByText('No recorded activity yet.', {exact: true}).waitFor();
   assert.deepEqual(reads, [first, second]);
 });
 
@@ -714,7 +714,7 @@ test('activity history names the venue and actor without depending on billing or
   assert.match(await activity.first().locator('time').innerText(),/^Today /);
   assert.match(venue!, /Olive/);
   assert.match(venue!, /The box/);
-  assert.match(organisation!, /the organisation Café Group/);
+  assert.match(organisation!, /A box of Café Group was allowed to connect to Waitron Cloud/);
   assert.match(organisation!, /You/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
   assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));

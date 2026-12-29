@@ -55,8 +55,7 @@ function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: 
  const sentence = report ? c.historyStatus.replace('{status}', sentReportStatus(c, report.status, report.fixedVersion))
   : action ?? c.historyOther;
  const name = event.venueId === null ? organisationName : event.venueName === null ? c.historyUnknownVenue : event.venueName || c.historyUnnamed;
- const group = event.venueId === null && event.type !== 'pairing.cloud_approved';
- const [before, after] = (group ? sentence.replace('{name}', c.historyGroup) : sentence).split('{name}');
+ const [before, after] = sentence.split('{name}');
  return html`<li>
   <p>${before}<strong>${name}</strong>${after}</p>
   <p class="history-line"><time datetime=${event.occurredAt}>${formatRecentMinute(event.occurredAt, app.locale)}</time>${actor ? html` · <span>${actor}</span>` : nothing}</p>
@@ -73,10 +72,10 @@ export function historyRefresh(app: PortalApp) {
 export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
- const names = organisations?.map(org => org.name ?? c.unnamedOrganisation) ?? [];
+ const names = organisations?.map(org => org.name ?? c.unnamedBusiness) ?? [];
  const labels = names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name)
   ? name : `${name} · ${names.slice(0, i + 1).filter(n => n === name).length}`);
- const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedOrganisation;
+ const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedBusiness;
  const selectionPending = businesses.pending || app.routeEntrySessionPending;
  const events = history.page?.events ?? [];
  const failed = businesses.error || history.error;
@@ -114,7 +113,7 @@ export function staffHistoryScreen(app: PortalApp) {
   </wt-card>`);
  }
  return html`
-  ${organisations && organisations.length > 1 ? html`<div class="business-choice"><label for="staff-history-organisation">${c.chooseOrganisation}</label>
+  ${organisations && organisations.length > 1 ? html`<div class="business-choice"><label for="staff-history-organisation">${c.historyFor}</label>
    <select id="staff-history-organisation" ?disabled=${selectionPending || app.pending}
     @change=${(event: Event) => history.select((event.target as HTMLSelectElement).value)}>
     ${organisations.map((org, index) => html`<option value=${org.id} .selected=${org.id === history.organisationId}>${labels[index]}</option>`)}

@@ -6,7 +6,7 @@ import {signupVerification} from '../../../packages/account-http/test/fixtures.t
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const examples = [
- ['pairing.cloud_approved', 'account', 'pairing_request', 'A box of the organisation Café Group was allowed to connect to Waitron Cloud', 'Se permitió conectar un servidor de la organización Café Group a Waitron Cloud'],
+ ['pairing.cloud_approved', 'account', 'pairing_request', 'A box of Café Group was allowed to connect to Waitron Cloud', 'Se permitió conectar un servidor de Café Group a Waitron Cloud'],
  ['pairing.local_approved', 'local_authority', 'pairing_request', 'Harbour’s box connected to Waitron Cloud', 'El servidor de Harbour se conectó a Waitron Cloud'],
  ['installation.credentials_renewed', 'installation', 'installation', 'Box credentials renewed', 'Credenciales del servidor renovadas'],
  ['installation.revoked', 'account', 'installation', 'Cloud access was stopped for Harbour', 'Se detuvo el acceso de Harbour a Waitron Cloud'],
@@ -126,15 +126,15 @@ test('an owner reads staff history without a connected box', async () => {
 
   await page.goto(f.origin + '/account');
   await open('en');
-  const choice = page.getByLabel('Organisation', {exact: true});
+  const choice = page.getByLabel('Show activity for', {exact: true});
   await choice.selectOption(emptyOrg);
-  await page.getByText('No activity yet.', {exact: true}).waitFor();
+  await page.getByText('No recorded activity yet.', {exact: true}).waitFor();
   assert.equal(await rows.count(), 0);
   await choice.selectOption(owner.organisationId);
   await rows.first().waitFor();
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2', [owner.accountId, owner.organisationId]);
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  await page.getByRole('alert').getByText('Only the organisation owner can view this history.').waitFor();
+  await page.getByRole('alert').getByText('Only the owner can view this history.').waitFor();
   assert.equal(await rows.count(), 0);
   const actions = page.locator('.permission-actions');
   await actions.getByRole('link', {name: 'Account', exact: true}).waitFor();
