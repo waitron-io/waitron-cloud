@@ -137,7 +137,7 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/security/email/verify` | Original live session and CSRF, `{"token":"<email change token>"}` | 204; replaces the verified email, ends sessions and clears cookies |
 | POST `/password-reset/request` | `{"email":"owner@example.test"}` | 202 `{"status":"accepted"}` |
 | POST `/password-reset/complete` | `{"token":"<emailed token>","password":"a different long password"}` | 200 `{"status":"completed"}` |
-| POST `/security-audit/read` | `{"organisationId":"<uuid>","limit":50,"cursor":"<optional next cursor>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 security event page |
+| POST `/security-audit/read` | `{"organisationId":"<uuid>","limit":50,"cursor":"<optional next cursor>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 security event page. Activity history adds `"omitRenewals":true` to skip automatic renewals before paging. The default export includes them. |
 | POST `/usage/read` | `{"organisationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 decimal-string usage totals and measurement freshness |
 | POST `/diagnostics/read` | `{"installationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 redacted installation diagnostic |
 

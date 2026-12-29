@@ -495,7 +495,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   await page.route('**/api/account/security-audit/read', async route => {
     const {cursor} = route.request().postDataJSON();
     if (cursor === 'older_page') {
-      assert.deepEqual(route.request().postDataJSON(), {organisationId, limit: 50, cursor: 'older_page'});
+      assert.deepEqual(route.request().postDataJSON(), {organisationId, omitRenewals: true, limit: 50, cursor: 'older_page'});
       if (++olderReads === 1) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       return route.fulfill({json: {version: 1, events: [{...event, id: event.actorId, type: 'pairing.cloud_approved'}], nextCursor: null}});
     }
@@ -528,7 +528,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
 
   const refresh = page.waitForRequest(request => request.url().endsWith('/security-audit/read'));
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  assert.deepEqual((await refresh).postDataJSON(), {organisationId, limit: 50});
+  assert.deepEqual((await refresh).postDataJSON(), {organisationId, omitRenewals: true, limit: 50});
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.getByRole('link', {name: 'Account', exact: true}).click();
   await page.goBack();

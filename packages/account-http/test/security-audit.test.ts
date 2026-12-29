@@ -44,6 +44,11 @@ test('owner receives a passive tenant-scoped page with no request secrets',async
   assert.equal(row.venueName,'Harbour');
   assert.equal(row.isYou,row.id===auditEventId);
  }
+ const history=await call({organisationId:organisation,limit:1,omitRenewals:true});
+ assert.equal(history.status,200);
+ const page=await history.json() as typeof first;
+ assert.deepEqual(page.events.map(row=>row.id),[auditEventId]);
+ assert.equal(page.nextCursor,null);
  const encoded=JSON.stringify([first,last]);for(const value of [session.token,session.csrfToken,foreignOrganisation])assert.equal(encoded.includes(value),false);
  const sessionAfter=(await db.pool.query('SELECT created_at,last_seen_at FROM cloud_sessions WHERE account_id=$1',[owner])).rows[0];
  assert.equal(sessionAfter.last_seen_at.getTime(),sessionBefore.last_seen_at.getTime());
@@ -54,7 +59,7 @@ test('route requires exact method, origin, session, CSRF, input and current owne
  assert.equal((await call({organisationId:organisation},session,{origin:'https://wrong.example'})).status,403);
  assert.equal((await call({organisationId:organisation},session,{'x-csrf-token':'wrong'})).status,403);
  assert.equal((await call({organisationId:organisation},{token:'missing',csrfToken:session.csrfToken})).status,401);
- for(const body of [{organisationId:'bad'},{organisationId:organisation,limit:0},{organisationId:organisation,limit:101},{organisationId:organisation,cursor:'bad'},{organisationId:organisation,extra:true}])assert.equal((await call(body)).status,400);
+ for(const body of [{organisationId:'bad'},{organisationId:organisation,limit:0},{organisationId:organisation,limit:101},{organisationId:organisation,cursor:'bad'},{organisationId:organisation,omitRenewals:'true'},{organisationId:organisation,extra:true}])assert.equal((await call(body)).status,400);
  assert.equal((await call({organisationId:foreignOrganisation})).status,403);
  assert.equal((await call({organisationId:organisation},memberSession)).status,403);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[owner]);

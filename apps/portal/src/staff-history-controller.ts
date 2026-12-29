@@ -59,7 +59,7 @@ export class StaffHistoryController {
   this.error = undefined;
   this.#changed();
   const reply = await accountRequest<StaffHistoryPage>('/security-audit/read', {
-   organisationId, limit: staffHistoryLimit, ...(cursor ? {cursor} : {}),
+   organisationId, limit: staffHistoryLimit, omitRenewals: true, ...(cursor ? {cursor} : {}),
   });
   // Replies only belong to the account, organisation and visit that started the read.
   if (generation !== this.#generation) return;

@@ -106,8 +106,8 @@ function event(row:HistoryRow,accountId:string):SecurityAuditEvent{return {
  ...(row.during_ownership&&row.bug_report_version&&row.bug_status?{bugStatusChange:{reportVersion:row.bug_report_version,status:row.bug_status,fixedVersion:row.bug_fixed_version}}:{})};}
 export class SecurityAuditStore {
  readonly #pool:Pool;constructor(pool:Pool){this.#pool=pool;}
- async page(token:string,input:{organisationId:string;limit:number;cursor?:string}):Promise<SecurityAuditPage>{
-  if(!input||typeof input!=='object'||!uuid.test(input.organisationId)||!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>100||Object.keys(input).some(key=>!['organisationId','limit','cursor'].includes(key)))return invalid();
+ async page(token:string,input:{organisationId:string;limit:number;cursor?:string;omitRenewals?:boolean}):Promise<SecurityAuditPage>{
+  if(!input||typeof input!=='object'||!uuid.test(input.organisationId)||!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>100||(input.omitRenewals!==undefined&&typeof input.omitRenewals!=='boolean')||Object.keys(input).some(key=>!['organisationId','limit','cursor','omitRenewals'].includes(key)))return invalid();
   const cursor=decodeCursor(input.cursor);
   return transaction(this.#pool,async client=>{
    const session=await resolveSession(client,token,{touch:false});
@@ -115,6 +115,7 @@ export class SecurityAuditStore {
    if(!membership)throw new SecurityAuditError('permission_denied');
    // Keep PostgreSQL's timestamp precision when an event and a transfer share a millisecond.
    const values:unknown[]=[input.organisationId,input.limit+1,membership.owner_since];let where='organisation_id=$1';
+   if(input.omitRenewals)where+=" AND event_type<>'installation.credentials_renewed'";
    if(cursor){values.push(cursor[0],cursor[1]);where+=' AND (occurred_at,id)<($4::timestamptz,$5::uuid)';}
    const rows=(await client.query<HistoryRow>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor,
     (SELECT COALESCE(v.display_name,'') FROM venues v WHERE v.id=e.venue_id AND v.organisation_id=e.organisation_id) AS venue_name,

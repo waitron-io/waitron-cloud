@@ -70,7 +70,7 @@ test('an owner reads staff history without a connected box', async () => {
    const ordered = await client.query<{id: string}>(
     'SELECT id FROM security_audit_events WHERE organisation_id=$1 ORDER BY occurred_at DESC, id DESC', [owner.organisationId]);
    const byId = new Map(rows.map(row => [row.id, row]));
-   return ordered.rows.map(row => byId.get(row.id)!);
+   return ordered.rows.map(row => byId.get(row.id)!).filter(row => row.type !== 'installation.credentials_renewed');
   });
 
   const context = await f.browser.newContext({locale: 'en', viewport: {width: 390, height: 900}});
@@ -86,12 +86,13 @@ test('an owner reads staff history without a connected box', async () => {
    ]);
    assert.equal(document?.status(), 200);
    assert.equal(response.status(), 200, await response.text());
-   assert.deepEqual(response.request().postDataJSON(), {organisationId: owner.organisationId, limit: 50});
+   assert.deepEqual(response.request().postDataJSON(), {organisationId: owner.organisationId, limit: 50, omitRenewals: true});
    await page.getByRole('heading', {name: label, level: 1}).waitFor();
    await page.getByRole('listitem').filter({has: page.locator('time')}).last().waitFor();
   }
   await open('en');
   const rows = page.getByRole('listitem').filter({has: page.locator('time')});
+  assert.equal(await rows.filter({hasText: 'Box credentials renewed'}).count(), 0);
   assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.label));
   assert.deepEqual(await rows.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
    recorded.map(row => row.occurredAt));
@@ -99,7 +100,7 @@ test('an owner reads staff history without a connected box', async () => {
   assert.equal(await page.getByText('Who did what in your venues, newest first.', {exact: true}).count(), 1);
   for (const [action, label] of [['Venue viewed', 'Harbour'], ['Venue view refused', 'Harbour'],
    ['Venue view refused', 'Waitron'], ['Waitron support used its access', 'Waitron'],
-   ['Local pairing approved', 'The box'], ['Box credentials renewed', 'The box'],
+   ['Local pairing approved', 'The box'],
    ['Cloud pairing approved', 'You'], ['Box access revoked', 'Another owner']] as const) {
    assert.equal(await rows.filter({hasText: action}).getByText(label, {exact: true}).count(), 1, action);
   }

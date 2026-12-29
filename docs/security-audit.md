@@ -123,7 +123,9 @@ may use the same operation UUID safely.
 ## Read or export a page
 
 Open **Activity history** in your Cloud account and select an organisation you own.
-You see the newest actions first, including the refusals above. Each row
+You see the newest actions first, including the refusals above. Activity history
+asks Cloud to skip automatic box credential renewals before filling each page.
+The [default export includes those renewals](../packages/account-http/test/security-audit.test.ts). Each row
 shows the venue’s current name or the organisation for an action that covers
 the whole organisation. You can see whether you, another owner, Waitron or
 the box acted and what the action concerned. **Account email shown** records that an operator displayed a
@@ -174,7 +176,7 @@ For changes during your current ownership, an `installation.bug_status_changed`
 event also has `bugStatusChange` with `reportVersion`, `status` and
 `fixedVersion`. The fix version is `null` for `open` and `in_progress`.
 
-When `nextCursor` is not null, send it unchanged in the next request with the same organisation and limit. The cursor is an opaque position, not authority. Current ownership is checked on every page.
+When `nextCursor` is not null, send it unchanged in the next request with the same organisation, limit and filter. Leave out `omitRenewals` for the full export. Activity history sends `omitRenewals: true`. The cursor is an opaque position, not authority. Current ownership is checked on every page.
 
 The JSON response is the export. Cloud does not create a server-side file or email it. Save it only in a location appropriate for customer security records.
 
