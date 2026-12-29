@@ -176,34 +176,40 @@ export class BillingStore{
    if(venue.level==='registered'||venue.lapsedOn)return {status:'unchanged'};
    const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
    const occurredAt=now.toISOString(),today=occurredAt.slice(0,10);
-   const scheduled=venue.scheduledOn===renewal;
-   const bill=charges.find(({charge})=>charge.kind==='renewal'&&charge.renewalDate===renewal);
+   const scheduled=venue.scheduledOn!==null&&venue.scheduledOn<=renewal;
+   // A missed run must still check the payment for the month the owner cancelled.
+   const due=scheduled?venue.scheduledOn!:renewal;
+   if(venue.connectedFrom&&due<venue.connectedFrom)return {status:'unchanged'};
+   const bill=charges.find(({charge})=>charge.kind==='renewal'&&charge.renewalDate===due);
    const connected=bill?.charge.lines.some(line=>line.kind==='connected_month');
    const relevant=venue.level==='connected'?connected:bill?.hostedDays.length;
+   if(bill&&!relevant&&!scheduled)return {status:'level_changed',resolution:'reconcile_level'};
    const payments=bill&&relevant?await readChargePayments({client,scope},bill.charge.id):[];
-   if(payments.some(p=>p.state==='pending'))return {status:'pending'};
-   if(payments.some(p=>p.state==='refunded'))return {status:'refunded'};
+   if(payments.some(p=>p.state==='pending'))return {status:'pending',resolution:'confirm_payment'};
    const paid=payments.some(p=>p.state==='succeeded');
    const event:BillingEvent={key:randomUUID(),occurredAt,source:{kind:'internal'}};
+   if(!paid&&payments.some(p=>p.state==='refunded'))return {status:'refunded',resolution:'settle_refund'};
    if(paid){
     if(scheduled&&bill?.charge.connectedUntil&&today<bill.charge.connectedUntil){
      await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
       value:{level:venue.level,connectedFrom:venue.connectedFrom,lapsedOn:null,scheduledLevel:'registered',scheduledOn:bill.charge.connectedUntil}});
      return {status:'deferred'};
     }
-    return {status:'paid'};
+    if(!scheduled)return {status:'paid'};
    }
    if(scheduled){
-    if(today<renewal)return {status:'waiting'};
+    if(today<due)return {status:'waiting'};
    }else{
     const failures=payments.filter(p=>p.state==='failed').flatMap(p=>p.observations
      .filter(o=>o.state==='failed').map(o=>({at:o.occurredAt,method:p.method.kind}))).sort((a,b)=>a.at.localeCompare(b.at));
     const first=failures[0];
-    if(!first)return {status:'missing'};
+    if(!first)return {status:'missing',resolution:'record_payment_result'};
     const timeline=failureTimeline(venue.level,first.method,renewal,first.at.slice(0,10));
     const cutoff=new Date(timeline.servicesStop+'T00:00:00Z');
     if(venue.level==='hosted')cutoff.setUTCHours(quietHourUtc);
     if(now<cutoff)return {status:'waiting',...timeline};
+    if(trials.some(t=>t.state==='active'&&t.startedOn<=today&&today<t.endsOn))
+     return {status:'active_trial',resolution:'retry_after_trial'};
    }
    const receipt=await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
     value:{level:'registered',connectedFrom:null,lapsedOn:scheduled?null:today,scheduledLevel:null,scheduledOn:null}});
@@ -233,9 +239,9 @@ export class BillingStore{
   const scope=scopeInput(input),venueId=uuid(inputVenueId);
   return transaction(this.pool,async client=>{await lockScope(client,scope);return readVenueHistory({client,scope},venueId);});
  }
- async renewalViews(input:BillingScope,inputWindow:HostedWindow):Promise<VenueChargeView[]>{
+ async renewalViews(input:BillingScope,inputWindow:HostedWindow,date?:string):Promise<VenueChargeView[]>{
   const scope=scopeInput(input),window=hostedWindow(inputWindow);
-  return transaction(this.pool,async client=>{await lockScope(client,scope);return readRenewalViews({client,scope},window);});
+  return transaction(this.pool,async client=>{await lockScope(client,scope);return readRenewalViews({client,scope},window,date===undefined?undefined:billingDate(date));});
  }
  async charge(input:BillingScope,inputChargeId:string):Promise<FrozenCharge>{
   const scope=scopeInput(input),chargeId=uuid(inputChargeId);

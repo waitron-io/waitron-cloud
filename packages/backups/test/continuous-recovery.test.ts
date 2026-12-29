@@ -589,6 +589,7 @@ test('Billing stops live access at downgrade and Hosted lapse but keeps a paid M
   await clock('2027-03-01T00:00:00');
   await renew();
   assert.equal(await allowed(),scenario!=='downgrade');
+  if(scenario==='downgrade')assert.equal((await billing.venue(scope,venueId)).level,'registered');
   if(hosted){
    await clock('2027-03-31T03:00:00');
    await renew();

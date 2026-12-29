@@ -19,6 +19,14 @@ Test Cloud inbox in a local rehearsal. Open:
   Before rollout, automate the changes, settle pending debits and restore access after exit.
   On a shared bill, a Hosted retry must exclude the stopped Connected month. The restaurant
   owes nothing for that month (§6 of the design).
+  Before switching on automatic processing, show the operator which restaurant and renewal need attention.
+  Confirm pending payments, record missing results, settle refunds without a replacement payment,
+  reconcile changed levels against the bill and retry a blocked lapse when the trial ends.
+  Distinguish an empty bill from a duplicate before retrying.
+  - Give a returning restaurant its download time even when an earlier exit has expired.
+  - Recalculate the end of service if a trial starts or changes after exit.
+  - Keep unpaid Hosted days off a neighbour’s bill until the stopped restaurant returns.
+  - Agree how the box distinguishes a cancellation from a lapse while a trial survives.
 - Prices and allowance sizes wait for measurement (the design's §11), except the separately
   decided [SMS figures](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
   owner approved its per-venue design on 9 November 2026; sender/privacy/delivery
