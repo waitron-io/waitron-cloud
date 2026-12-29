@@ -30,6 +30,12 @@ import type { StoredCopy } from "./destroy.ts";
 export function monthlyLocation(account:string):StorageLocation {
   return {endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-'+account+'-eu-west-3'};
 }
+/** Where the months of a snapshot storage place are kept, or undefined when its name does not say. */
+export function monthsLocation(place:StorageLocation):StorageLocation|undefined {
+  const account=/^waitron-es-snapshot-([0-9]{12})-eu-south-2$/.exec(place.bucket)?.[1];
+  if(!account||place.region!=='eu-south-2'||new URL(place.endpoint).href!=='https://s3.eu-south-2.amazonaws.com/')return undefined;
+  return monthlyLocation(account);
+}
 
 export interface StorageLocation {
   endpoint: string;

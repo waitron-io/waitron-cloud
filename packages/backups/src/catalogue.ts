@@ -13,7 +13,7 @@ import { BackupKeyVault, type BackupKeys } from "./keys.ts";
 import {
   status as storageStatus,
   validateLocation,
-  monthlyLocation,
+  monthsLocation,
   type ObjectReceipt,
   type StorageLocation,
 } from "./storage.ts";
@@ -219,9 +219,7 @@ export function location(row: {
 }
 export async function snapshotLocation(client:PoolClient,id:string,storage:StorageLocation){
   if(!(await client.query('SELECT paris_only FROM backup_points WHERE id=$1',[id])).rows[0].paris_only)return storage;
-  const account=/^waitron-es-snapshot-([0-9]{12})-eu-south-2$/.exec(storage.bucket)?.[1];
-  if(!account||storage.region!=='eu-south-2'||new URL(storage.endpoint).href!=='https://s3.eu-south-2.amazonaws.com/')backupFail('unavailable');
-  return monthlyLocation(account);
+  return monthsLocation(storage)??backupFail('unavailable');
 }
 export type StageMonth=(place:StorageLocation,key:string,options:StageOptions)=>Promise<ReplayableObject>;
 async function snapshotServiceActive(client: PoolClient, venueId: string, mode: PlanMode) {

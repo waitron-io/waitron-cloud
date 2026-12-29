@@ -2,10 +2,10 @@ import type {ManagedStreamAuthority} from './managed-streams.ts';
 import {createPrivateKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {BackupKeyVault} from './keys.ts';
-import {monthlyLocation,BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
+import {monthlyLocation,monthsLocation,BackupObjects,StreamRole,type StorageLocation,RestoreRole,StorageAuthority,validateLocation,type StorageSignIn} from './storage.ts';
 import {secondPlace,workerObjects} from './worker-config.ts';
 import type {CaptureOptions} from './captures.ts';
-export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;signIn():Promise<unknown>;close():void}|undefined{
+export function captureRuntime(env:Record<string,string|undefined>):{options:CaptureOptions;fetchesMonths(place:StorageLocation):boolean;signIn():Promise<unknown>;close():void}|undefined{
  if(!Object.keys(env).some(k=>k.startsWith('CLOUD_BACKUP_')&&env[k]))return;
  if(!/^[0-9a-f]{64}$/.test(env.CLOUD_BACKUP_MASTER_KEY??''))throw Error('backup.key_unavailable');
  const config=JSON.parse(env.CLOUD_BACKUP_AUTHORITY??'null');
@@ -19,20 +19,22 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
   if(!client){client=objects.objects(location);clients.set(key,client);}
   return client;
  }
+ /** The one place outside the main storage that Cloud may read. */
+ function isParis(place:StorageLocation){
+  const monthly=objects.amazon&&env.CLOUD_BACKUP_REGION==='eu-south-2'&&monthlyLocation(config.restoreRole.split(':')[4]);
+  return monthly&&place.bucket===monthly.bucket&&place.endpoint===monthly.endpoint&&place.region===monthly.region;
+ }
  const grant:CaptureOptions['grant']=async(location,scope)=>{
   validateLocation(location);
   const primary=new URL(location.endpoint).href===new URL(env.CLOUD_BACKUP_ENDPOINT!).href&&location.region===env.CLOUD_BACKUP_REGION;
-  if(!primary){
-   const monthly=objects.amazon&&env.CLOUD_BACKUP_REGION==='eu-south-2'&&monthlyLocation(config.restoreRole.split(':')[4]);
-   if(!monthly||scope.kind!=='restore'||location.bucket!==monthly.bucket||location.endpoint!==monthly.endpoint||location.region!==monthly.region)throw Error('backup.storage_configuration');
-  }
+  if(!primary&&(scope.kind!=='restore'||!isParis(location)))throw Error('backup.storage_configuration');
   return authority.grant(location,scope,ca);
  };
  return {options:{...(streams?{managedStreams:streams}:{}),signedUploadsOnly:objects.amazon,customerSnapshotsOnly:env.NODE_ENV==='production',ownerDeletion:secondPlace(env)!==undefined,vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async stageMonth(place,key,options){
   const {credentials}=await grant(place,{kind:'restore',bucket:place.bucket,scope:key});
   const reader=new BackupObjects(place,credentials,ca,env.CLOUD_BACKUP_STAGE_ROOT);
   try{return await reader.stage(key,undefined,options);}finally{reader.close();}
- },async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},grant},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
+ },async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},grant},fetchesMonths(place){const months=monthsLocation(place);return !!months&&!!isParis(months);},async signIn(){if(typeof objects.credentials==='function')await objects.credentials();},close(){clients.clear();objects.close();}};
 }
 function roleAuthority(config:any,credentials:StorageSignIn){
  if(!config||!['restoreRole','restoreRole,streamRole'].includes(Object.keys(config).sort().join()))throw Error('backup.storage_configuration');
