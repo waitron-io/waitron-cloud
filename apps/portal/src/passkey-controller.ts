@@ -91,6 +91,7 @@ export class PasskeyController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
   // A press during the first list read can wait for it. Subsequent reads keep the controls busy.
+  get listRead() { return this.#listRead; }
   get actionPending() { return this.pending && (this.loaded || !this.#listRead || this.#enrollingAfter === this.#listRead); }
 
   fence() { this.#generation++; this.#unconfirmedRemoval = undefined; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }

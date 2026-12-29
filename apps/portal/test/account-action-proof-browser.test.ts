@@ -49,7 +49,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
   const replace=async(code:string)=>{
    await page.getByRole('button',{name:c.factorReplace,exact:true}).click();
-   await windowButton(page,c.factorReplace).click();
+   await windowButton(page,c.useProofCode).click();
    const field=dialog.locator('input[name=actionProofCode]');
    await field.fill(code);await field.press('Enter');
    await page.locator('.factor-secret').waitFor();
@@ -130,7 +130,6 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
         await route.fulfill({response, json: {...await response.json(), enrollmentRequired: true}});
       });
       await page.reload();
-      if (scenario !== 'standalone') await add.click();
       let enrollments = 0;
       const trace: string[] = [];
       page.on('response', response => {
@@ -173,8 +172,9 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
         });
         await route.fulfill({response});
       });
+      const navigated = scenario === 'navigation' ? page.waitForResponse('**/api/account' + verifyPath) : undefined;
       if (scenario === 'standalone') await page.getByRole('button', {name: 'Use a passkey', exact: true}).click();
-      else await windowButton(page, translations.en.passkeyAdd).click();
+      else await add.click();
       if (scenario === 'lost reply') {
         await added.waitFor().catch(async error => {
           console.error('Passkey continuation', {
@@ -189,7 +189,7 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
         assert.equal(enrollments, 1);
       } else {
         if (scenario === 'standalone') await page.getByText('Identity verified.', {exact: true}).waitFor();
-        if (scenario === 'navigation') await page.locator('.action-window').waitFor({state:'detached'});
+        if (navigated) { await navigated; await page.locator('.action-window').waitFor({state:'detached'}); }
         if (scenario === 'refused') {
           await page.locator('.action-window [role=alert]').waitFor();
           await windowButton(page, translations.en.billingBackupCancel).click();

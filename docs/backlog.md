@@ -408,13 +408,29 @@ implementation or production evidence.
   the window names the venue and closes if you lose permission to remove it.
   The [account security tests](../apps/portal/test/account-security-browser.test.ts)
   check that a password change finishes after the emailed code and that a refused
-  email change keeps the address you typed (D812). Sign-in, sign-up,
+  email change keeps the address you typed (D812). The
+  [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
+  passkey prompt and switching to a code.
+  Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
   languages at 390 pixels with doubled text. Production ingress, email and key qualification, password screening
   operations, retention, platform/support permissions and legacy-account recovery
   remain open. See [requirements, remaining work and deliberate limits](backlog/identity-and-organisations.md),
   including the email-region decision and the boundaries of local browser evidence.
+- **Cloud identity checks still on the page (D812).** Move these to the verification
+  step when each flow changes. Sign-in protection during enrolment keeps its own page.
+
+  | Where | Action |
+  | --- | --- |
+  | Test backups | Schedule the end date |
+  | Pairing | Connect or replace a box |
+  | Recovery | Approve a recovery |
+  | Backups | Download a backup |
+  | Operator | Propose or decide a change |
+  | Operator venues | Switch a venue, enable paid email or hide a request or comment |
+  | Enrolment | Add the first passkey or authenticator |
+
 - **Subscriptions and billing.** The Connected trial chooser and test-only saved cards work for configured
   synthetic accounts. Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)

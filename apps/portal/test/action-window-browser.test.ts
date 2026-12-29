@@ -138,9 +138,29 @@ test('an asking window that is not red opens on Cancel too, so a second Enter ne
   await close();
 });
 
-test('a window that does not ask opens with the keyboard on its button', async () => {
-  const app = await open({methods: ['passkey']}); await app.start({ask: false, proof: 'any', danger: false}); await app.page.getByRole('dialog').waitFor(); await app.idle();
-  await app.keyboard(app.w.confirm); await app.close();
+test('closing the automatic prompt leaves the keyboard on Use a passkey', async () => {
+  const app = await open({methods: ['passkey']}); await app.cancelNext(); await app.start({ask: false, proof: 'any', danger: false}); await app.page.getByRole('dialog').waitFor(); await app.idle();
+  await app.keyboard(app.c.actionProofPasskey, 'retry after cancellation');
+  assert.equal(await app.dialog.getByRole('status').count(), 0);
+  await app.cancelNext(); await app.dialog.getByRole('button', {name: app.c.actionProofPasskey}).click();
+  await app.dialog.getByRole('status').filter({hasText: app.c.passkeyCancelled}).waitFor();
+  await app.close();
+});
+
+test('after closing the prompt you can choose a code or return to the passkey', async () => {
+  const app = await open({methods: ['passkey', 'app', 'recovery']});
+  const {dialog, c, box, field, runs, sent, idle} = app;
+  await app.cancelNext(); await app.start({ask: false, proof: 'any'}); await idle();
+  assert.equal(await field.count(), 0);
+  const code = dialog.getByRole('button', {name: 'Use a code', exact: true});
+  await code.click();
+  assert.equal(await field.getByLabel('Authenticator code or recovery code').count(), 1);
+  await box.fill('123456');
+  await dialog.getByRole('button', {name: c.actionProofPasskey, exact: true}).click();
+  await code.click(); assert.equal(await box.inputValue(), '');
+  await box.fill('654321'); await box.press('Enter'); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual([sent('passkey/options').length, sent('factor'), await runs()], [1, [{kind: 'totp', code: '654321'}], 1]);
+  await app.close();
 });
 
 test('a window that is not ready sends nothing, and keeps the keyboard when that changes', async () => {
@@ -543,12 +563,29 @@ test('an action with ask false and a recent check shows no window, and opens one
   await app.close();
 });
 
-test('without a recent check, an action with ask false opens a window before any passkey prompt', async () => {
-  const {start, confirm, dialog, runs, sent, idle, page, close} = await open({methods: ['passkey']});
-  await start({ask: false, proof: 'any'}); await page.getByRole('dialog').waitFor(); await idle(); await page.waitForTimeout(100);
-  assert.deepEqual([sent('passkey/options').length, await runs()], [0, 0]);
-  await confirm.click(); await dialog.waitFor({state: 'detached'}); await idle();
-  assert.deepEqual([sent('passkey/options').length, await runs()], [1, 1]);
+test('a passkey can verify a page action while the list is still loading', async () => {
+  const app = await open({methods: ['passkey']});
+  let release!: () => void;
+  const list = new Promise<void>(resolve => { release = resolve; });
+  await app.page.route('**/api/account/passkeys', async route => {
+    await list; await route.fulfill({json: {passkeys: []}});
+  });
+  const loading = app.page.waitForRequest('**/api/account/passkeys');
+  await app.page.evaluate(() => { void (window as any).app.passkeys.load(); });
+  await loading;
+  const reading = app.page.waitForResponse('**/api/account/action-proof');
+  await app.start({ask: false, proof: 'any'});
+  await reading;
+  release();
+  await app.idle();
+  assert.deepEqual([app.sent('passkey/verify').length, await app.runs()], [1, 1]);
+  await app.close();
+});
+
+test('a page action opens the passkey prompt immediately and finishes once without another press', async () => {
+  const {start, dialog, runs, sent, idle, close} = await open({methods: ['passkey']});
+  await start({ask: false, proof: 'any'}); await idle();
+  assert.deepEqual([sent('passkey/options').length, sent('passkey/verify').length, await runs(), await dialog.count()], [1, 1, 1, 0]);
   await close();
 });
 

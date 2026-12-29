@@ -9,7 +9,7 @@ import type {Copy} from './locale.ts';
 
 /** What one identity check inside a window has come to. */
 export interface ProofPrompt {
- sending?:boolean;passkeyFailed?:boolean;codeMissing?:boolean;
+ sending?:boolean;useCode?:boolean;passkeyFailed?:boolean;codeMissing?:boolean;
  error?:keyof Copy;notice?:keyof Copy;codeError?:keyof Copy;
 }
 /** 'closed': the action has already left the page. */
@@ -60,9 +60,9 @@ export interface OpenAction extends ProofPrompt {
 const cancelButton='.action-window wt-button[slot=cancel]',confirmButton='.action-window [data-confirm]';
 const emailButton='.action-window [data-email]',codeField='.action-window wt-input[name=actionProofCode]';
 
-/** An emailed code once one was sent. Otherwise an app or recovery code: at once for an account without a passkey, or once the passkey has failed. */
+/** An emailed code once one was sent. Otherwise an app or recovery code: at once for an account without a passkey, or when the person switches from a passkey. */
 export function takesCode({actionProof:{status,challengeToken}}:PortalApp,asked:ProofPrompt):boolean{
- return !!status&&!status.freshUntil&&(!!challengeToken||status.methods.some(m=>m==='app'||m==='recovery')&&(!!asked.passkeyFailed||!status.methods.includes('passkey')));
+ return !!status&&!status.freshUntil&&(!!challengeToken||status.methods.some(m=>m==='app'||m==='recovery')&&((asked.useCode??asked.passkeyFailed)||!status.methods.includes('passkey')));
 }
 
 /** One try at the identity check. What it came to, if not proved, is left in `asked`. */
@@ -74,9 +74,12 @@ export async function proveInWindow(app:PortalApp,asked:ProofPrompt):Promise<boo
   if(await p.verify(p.challengeToken?'email':/^\d{6}$/.test(p.code.replace(/\s/g,''))?'app':'recovery'))return true;
   if(p.refused||p.error==='factorCodeInvalid')asked.codeError='connectCodeWrong';
   else asked.error=p.error==='limited'||p.error==='pairSession'?p.error:'requestFailed';
- }else if(p.status.methods.includes('passkey')){
+ }else if(asked.useCode&&takesCode(app,asked))asked.codeError='factorCodeRequired';
+ else if(p.status.methods.includes('passkey')){
   if(await app.proveWithPasskey())return true;
-  asked.passkeyFailed=true;asked.error=p.error;asked.notice=p.notice;
+  asked.passkeyFailed=true;
+  if(asked.useCode!==undefined)asked.useCode=app.passkeys.supported===false;
+  asked.error=p.error;asked.notice=p.notice;
  }else if(takesCode(app,asked))asked.codeError='factorCodeRequired';
  return false;
 }
@@ -184,8 +187,18 @@ export async function submitAction(app:PortalApp):Promise<void>{
  // Whatever changes the page or the account has taken this window away.
  while(app.action===asked&&!lacksMethod(app,asked)){
   if(checks&&!p.status?.freshUntil){
-   if(asked.hidden&&p.status)break;
-   if(!await proveInWindow(app,asked))break;
+   const automatic=asked.hidden&&!!p.status;
+   if(automatic&&p.status){
+    if(!p.status.methods.includes('passkey'))break;
+    asked.useCode=false;asked.hidden=false;app.draw();
+    // The initial list read holds the same busy flag as the device prompt.
+    if(app.passkeys.listRead)await app.passkeys.listRead;
+    if(app.action!==asked)return;
+   }
+   if(!await proveInWindow(app,asked)){
+    if(automatic&&asked.notice==='passkeyCancelled')asked.notice=undefined;
+    break;
+   }
    asked.checked=true;
    if(app.action!==asked)return;
   }
@@ -227,6 +240,17 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const asked=app.action;
  if(!asked||asked.hidden)return nothing;
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
+ const pageKey=!request.ask&&p.status?.methods.includes('passkey');
+ const passkey=pageKey&&!takesCode(app,asked);
+ const codeLabel=p.challengeToken?c.emailCode:!pageKey?c.deleteCode
+  :p.status?.methods.includes('app')?c.authOrRecovery:c.factorRecovery;
+ const choice=pageKey&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
+ function switchMethod(){
+  if(!asked||sending)return;
+  asked.useCode=!!passkey;asked.codeMissing=false;p.code='';
+  asked.error=asked.notice=asked.codeError=undefined;
+  app.draw();void focusControl(app.root,nextControl(app,asked));
+ }
  // While sending, the action itself may have taken away what it names.
  if(!sending&&request.valid?.()===false){
   queueMicrotask(()=>{if(app.action===asked)closeAction(app);});
@@ -235,17 +259,18 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
- return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
-  ${request.body?.()}
+ return html`<wt-modal size="compact" class="action-window" open .heading=${pageKey?c.actionProofTitle:request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
+  ${pageKey?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
-  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${p.challengeToken?c.emailCode:c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
+  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
   ${emailOnly(app,asked)?html`<wt-button data-email .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button>`:nothing}
+  ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
-   <wt-button data-confirm variant=${request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>
+   <wt-button data-confirm variant=${!passkey&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:pageKey?c.factorVerify:request.confirm()}</wt-button>
   </wt-form-actions>
  </wt-modal>`;
 }

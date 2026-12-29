@@ -34,8 +34,9 @@ Sign in again afterwards.
 On **Account**, you confirm before you remove a passkey or an authenticator app or
 request new recovery codes. If Cloud needs to check who you are, it asks in the same
 window. When you add a passkey, set up an app or save a password or email,
-Cloud asks for any check it needs as part of that action. Use an
-enrolled passkey, an app code or a saved recovery code. With no enrolled method,
+Cloud asks for any check it needs as part of that action. If you have a passkey,
+the prompt opens automatically. Close it to try again or choose **Use a code**
+if you have an authenticator or saved recovery codes. With no enrolled method,
 use the emailed code. If it doesn’t arrive, choose **Send a new code**.
 
 The proof covers security changes for ten minutes in that
