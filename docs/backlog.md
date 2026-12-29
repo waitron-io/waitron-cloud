@@ -477,7 +477,6 @@ implementation or production evidence.
 
   | Where | Action |
   | --- | --- |
-  | Pairing | Connect or replace a box |
   | Recovery | Approve a recovery |
   | Backups | Download a backup |
   | Operator | Propose or decide a change |

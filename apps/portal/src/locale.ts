@@ -508,6 +508,7 @@ const enBase = {
 
   connect:'Connect your venue', pairCode:'Code shown in Waitron', pairCodeError:'Enter the eight-digit code shown in Waitron.',
   pairIntro:'Enter the code from Cloud services in your Waitron dashboard.', pairInspect:'Check code',
+  pairApproveProof:'Verify it’s you to approve this venue', pairReplaceProof:'Verify it’s you to replace the box',
   pairBusiness:'Legal business', pairChoice:'Choose a business for this venue.', pairApprove:'Approve this venue', pairEnrollment:'Your account has no passkey or authenticator app.',
   pairConfirm:'Check that this is the venue you want to connect.', pairVenue:'Venue identifier', pairVenueName:'Venue name', pairInstallation:'Installation', pairBackToAccount:'Back to your account', pairNewVenue:'New venue', pairTest:'Test installation', pairProduction:'Production installation',
   pairReplacingAddress:'Printed menu address', pairReplacing:'Box being replaced', pairReplaceTitle:'Replace the box?', pairReplace:'Replace the box',
@@ -1102,6 +1103,7 @@ const esBase: typeof enBase = {
 
   connect:'Conecta tu local', pairCode:'Código que aparece en Waitron', pairCodeError:'Introduce el código de ocho dígitos que aparece en Waitron.',
   pairIntro:'Introduce el código de Servicios Cloud en tu panel de Waitron.', pairInspect:'Comprobar código',
+  pairApproveProof:'Verifica que eres tú para aprobar este local', pairReplaceProof:'Verifica que eres tú para sustituir el servidor',
   pairBusiness:'Negocio legal', pairChoice:'Elige un negocio para este local.', pairApprove:'Aprobar este local', pairEnrollment:'Tu cuenta no tiene ninguna llave de acceso ni app de autenticación.',
   pairConfirm:'Comprueba que este es el local que quieres conectar.', pairVenue:'Identificador del local', pairVenueName:'Nombre del local', pairInstallation:'Instalación', pairBackToAccount:'Volver a tu cuenta', pairNewVenue:'Nuevo local', pairTest:'Instalación de prueba', pairProduction:'Instalación de producción',
   pairReplacingAddress:'Dirección impresa de la carta', pairReplacing:'Servidor que se sustituye', pairReplaceTitle:'¿Sustituir el servidor?', pairReplace:'Sustituir el servidor',

@@ -817,10 +817,23 @@ export class PortalApp {
     const route = this.#route;
     this.readFields();
     this.#clearRefusal();
-    if(this.pairing.view?.state==='awaiting_cloud'&&this.pairing.businesses.some(b=>b.legalBusinessId===this.pairing.selected)){
-      const proved=await this.#requireActionProof();
-      if(this.actionProof.status?.methods.every(m=>m==='email')){this.pairing.error='pairEnrollment';this.draw();this.#focusRefusal();return;}
-      if(!proved)return;
+    const p=this.pairing,view=p.view,business=p.businesses.find(b=>b.legalBusinessId===p.selected);
+    if(view?.state==='awaiting_cloud'&&business){
+      const replacing=p.replacing?.installationId,code=p.code;
+      return openAction(this,{
+        name:'approve-venue',ask:false,proof:'enrolled',opener:this.root.querySelector<HTMLElement>('#submit'),
+        heading:()=>replacing?this.copy.pairReplaceProof:this.copy.pairApproveProof,
+        confirm:()=>replacing?this.copy.pairReplace:this.copy.pairApprove,
+        valid:()=>p.view===view&&p.requestId===view.requestId&&p.code===code&&p.replacing?.installationId===replacing
+          &&p.selected===business.legalBusinessId&&p.businesses.includes(business),
+        run:async()=>{
+          await p.approve();
+          if(p.error==='actionProofUnavailable'){p.error=undefined;return 'proof';}
+          return 'done';
+        },
+        failed:error=>{p.error=error;this.#focusErrors();},
+        after:()=>p.error?redLineTarget(this.root.querySelector('#submit')?.closest('wt-form-actions'))??null:this.root.querySelector('h1'),
+      });
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
     if (route !== this.#route) return;

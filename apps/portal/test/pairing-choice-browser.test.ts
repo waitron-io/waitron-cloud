@@ -45,7 +45,7 @@ async function start(page: Page, single = false, pairing: typeof view & {venueNa
   await page.goto(`https://portal.test/connect#request=${requestId}`);
   await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
   await page.locator('wt-input[name=pairingCode] input').waitFor();
-  return {writes, approvals:()=>writes.filter(w=>w.path==='/pairing/approve').length, proof:(fresh:string|null,enrolled=true)=>{freshUntil=fresh;methods=enrolled?['passkey','recovery']:['email'];}, fail: (value: typeof failure) => {failure = value;}};
+  return {writes, approvals:()=>writes.filter(w=>w.path==='/pairing/approve').length, proof:(fresh:string|null,enrolled=true)=>{freshUntil=fresh;methods=enrolled?['app','recovery']:['email'];}, fail: (value: typeof failure) => {failure = value;}};
 }
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
@@ -83,28 +83,37 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.screenshot({path: `${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
       }
       api.proof(null,false);await approve.click();
-      await page.locator('p').filter({hasText:c.pairEnrollment}).waitFor();
+      await page.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
       assert.equal(api.approvals(),0);
       if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-enroll.png`,fullPage:true});
       await page.getByRole('link',{name:c.accountSecurity,exact:true}).click();
       await page.getByRole('heading',{name:c.account,exact:true}).waitFor();
-      await page.goBack();await page.locator('p').filter({hasText:c.pairEnrollment}).waitFor();
+      await page.goBack();await page.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
       api.proof(null);await approve.click();
-      await page.getByRole('heading',{name:c.actionProofTitle}).waitFor();
+      const dialog=page.locator('.action-window');
+      await dialog.getByRole('dialog',{name:locale==='en'?'Verify it’s you to approve this venue':'Verifica que eres tú para aprobar este local'}).waitFor();
       await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);
       assert.equal(api.approvals(),0,'fresh proof precedes Cloud approval');
       if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-proof.png`,fullPage:true});
-      await page.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
-      await page.getByRole('button',{name:c.factorRecovery,exact:true}).click();
-      await page.getByText(c.actionProofReady,{exact:true}).waitFor();
-      if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-ready.png`,fullPage:true});
-      assert.equal(api.approvals(),0,'verification does not approve the box');
+      const field=dialog.locator('wt-input[name=actionProofCode] input');
+      await field.fill('123456');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+      assert.equal(api.approvals(),0);
       for (const [status, error, expected] of [
         [403, 'permission_denied', c.pairPermission],
         [404, 'pairing_unavailable', c.pairUnavailable],
         [503, 'unavailable', c.pairUncertain],
       ] as const) {
-        api.fail({status, error}); await approve.click(); await page.getByRole('alert').filter({hasText: expected}).waitFor();
+        api.fail({status, error}); await approve.click();
+        if(status===403){
+          await field.waitFor();
+          assert.equal(await field.inputValue(),'');
+          await field.fill('11111111222222223333333344444444');
+          await dialog.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+        }
+        await page.getByRole('alert').filter({hasText: expected}).waitFor();
+        assert.equal(api.approvals(),status===403?1:status===404?2:3);
         const before: number = api.writes.length;
         await choice.selectOption(await choice.inputValue() === businesses[0]!.legalBusinessId ? businesses[1]!.legalBusinessId : businesses[0]!.legalBusinessId);
         assert.equal(await page.getByRole('alert').filter({hasText: expected}).count(), 1, 'business edits preserve server refusals and uncertainty');
@@ -122,7 +131,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.getByRole('alert').count(), 0);
       assert.equal(await page.locator('#business-error').textContent(), '');
       assert.equal(api.writes.length, before);
-      api.fail(undefined); await approve.click(); await page.getByText(c.pairApproved, {exact: true}).waitFor();
+      api.fail(undefined); api.proof(null); await approve.click();
+      await field.fill('123456');
+      await dialog.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+      await page.getByText(c.pairApproved, {exact: true}).waitFor();
+      assert.equal(api.approvals(),4);
       assert.deepEqual(api.writes.at(-1), {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[1]!.organisationId, legalBusinessId: businesses[1]!.legalBusinessId}});
       assert.deepEqual(await page.locator('dt, dd').allTextContents(), locale === 'en'
         ? ['Venue identifier', 'New venue', 'Installation', 'Test installation', 'Businesses', 'Bar Luna', 'Legal business', 'Luna SL']
