@@ -5,6 +5,7 @@ import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import axe from 'axe-core';
 import {translations} from '../src/locale.ts';
+import {addVirtualAuthenticator} from './fixtures.ts';
 const id='12345678-1234-4234-8234-123456789abc',pointId='22345678-1234-4234-8234-123456789abc',venueId='32345678-1234-4234-8234-123456789abc',expiresAt='2099-01-01T00:00:00.000Z';
 const pending={requestId:id,state:'awaiting_owner',expiresAt,operationId:null,operation:null};
 const approved={...pending,state:'approved',operationId:id,operation:{id,pointId,venueId,source:{kind:'snapshot',pointId},mode:'failure',status:'pending',expiresAt}};
@@ -13,6 +14,7 @@ const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8')
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: recovery asks for enrollment and proof before authorising data`,async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  await addVirtualAuthenticator(page.context(),page);
   page.on('pageerror',error=>console.error(error));
   const c=translations[locale];let enrolled=false,freshUntil:string|null=null,approvals=0;let view:typeof pending|typeof approved=pending;
   await page.route('https://portal.test/recover',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));

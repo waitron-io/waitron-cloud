@@ -214,7 +214,7 @@ test('a window that is not ready sends nothing, and keeps the keyboard when that
 });
 
 test('a double click on the red button runs the action once', async () => {
-  const {page, ask, confirm, cancel, dialog, runs, finish, closes, close} = await open();
+  const {page, ask, confirm, cancel, dialog, runs, finish, closes, close} = await open({section: '/remove', from: 'own'});
   await ask({results: ['wait', 'done']}); await confirm.dblclick();
   assert.deepEqual([await confirm.isDisabled(), await cancel.isDisabled(), await runs()], [true, true, 1]);
   await finish('done'); await dialog.waitFor({state: 'detached'}); assert.deepEqual([await runs(), await closes()], [1, 0]);
@@ -222,7 +222,6 @@ test('a double click on the red button runs the action once', async () => {
   await ask({results: ['wait', 'done']}); await page.evaluate(() => { const {app, submitAction} = window as any; void submitAction(app); void submitAction(app); });
   assert.equal(await runs(), 1);
   await finish('done'); await dialog.waitFor({state: 'detached'});
-  // Run the instant close last. The second click can land on Download underneath and open its own window.
   await ask({results: ['done', 'done']}); await confirm.dblclick(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await close();
 });

@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import {translations} from '../src/locale.ts';
+import {addVirtualAuthenticator} from './fixtures.ts';
 import {validRecoveryView, type RecoveryView} from '../src/recovery-types.ts';
 
 const stamp='2026-11-10T09:05:09.000Z', expiry='2026-12-10T09:05:09.000Z';
@@ -26,6 +27,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({locale,colorScheme:theme,timezoneId:'Europe/Madrid',viewport:{width,height:900}});page.setDefaultTimeout(3000);
+  await addVirtualAuthenticator(page.context(),page);
   await page.clock.install({time:new Date('2026-11-11T12:00:00Z')});
   await page.route('https://portal.test/**',route=>{
    const path=new URL(route.request().url()).pathname;
