@@ -418,3 +418,55 @@ test('after losing both replies the next removal check clears the cancelled app 
   await page.locator('#passkey-feedback').getByText(c.passkeyRemoved, {exact: true}).waitFor();
   assert.equal(writes, 1);
 }));
+
+test('an older passkey list cannot change how the window says you will sign in', () => account({keys: [key(1)], app: true, offers: []}, async ({page, cloud, removeApp, says}) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/account/passkeys', async route => {
+    await held;
+    await route.fulfill({json: {passkeys: [key(1)]}});
+  }, {times: 1});
+  const started = page.waitForRequest('**/passkeys');
+  const loading = page.evaluate(() => (window as any).app.passkeys.load());
+  await started;
+  cloud.keys = [];
+  try {
+    await removeApp.click();
+    assert.ok((await says()).join(' ').includes(signIn.en.codesEnd));
+  } finally { release(); await loading; }
+  assert.ok((await says()).join(' ').includes(signIn.en.codesEnd));
+}));
+
+test('two keys from the same provider show the date added in the question', () =>
+  account({keys: [key(1, 'Office'), {...key(2, 'Office'), createdAt: '2026-10-25T12:00:00Z'}], app: true}, async ({page, removeKey, says}) => {
+    await removeKey('Office').nth(1).click(); await says();
+    assert.equal(await page.getByRole('dialog', {name: /Office.*25 Oct 2026/}).count(), 1);
+  }));
+
+test('an unnamed key uses its current number after the list changes', () =>
+  account({keys: [key(1), key(2)], app: true}, async ({page, cloud, removeKey, says}) => {
+    cloud.keys = [key(2)];
+    await removeKey('Passkey 2').click(); await says();
+    assert.equal(await page.getByRole('dialog', {name: 'Remove Passkey 1?'}).count(), 1);
+  }));
+
+test('the removal window announces the consequences after reading the account', () =>
+  account({keys: [key(1, 'Office')], app: true, offers: [offer('pending')]}, async ({dialog, removeKey, says}) => {
+    await removeKey('Office').click(); await says();
+    assert.ok((await dialog.getByRole('status').allTextContents()).some(text => text.includes(signIn.en.transfer)));
+  }));
+
+test('Try again shows the cancelled transfer after a lost removal and list reply', () =>
+  account({keys: [key(1, 'Office')], app: true, offers: [offer('pending')], remove: 'lost'}, async ({page, cloud, c, writes, dialog, removeKey, says, press}) => {
+    await removeKey('Office').click(); await says();
+    await page.route('**/api/account/passkeys', route => route.abort(), {times: 1});
+    await press(c.passkeyRemove);
+    await dialog.getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
+    await press(c.billingBackupCancel);
+    await dialog.waitFor({state: 'detached'});
+    cloud.offers = [offer('cancelled')];
+    await page.locator('.passkeys').getByRole('button', {name: c.retry}).click();
+    await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
+    await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
+    assert.equal(writes.length, 1);
+  }));

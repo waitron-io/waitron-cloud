@@ -170,7 +170,13 @@ export class PortalApp {
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
-    this.passkeys.onRemovalConfirmed = () => this.authenticator.dropEnrolment();
+    this.passkeys.onRemovalConfirmed = () => {
+      this.authenticator.dropEnrolment();
+      if (!this.action) {
+        void this.authenticator.reread();
+        void this.transfers.reread();
+      }
+    };
     this.passkeyFirst = this.passkeys.preferred;
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
@@ -1464,11 +1470,11 @@ export class PortalApp {
     await this.passkeys.remove(id, '');await this.actionProof.load();
     if (this.passkeys.notice === 'passkeyRemoved') await this.session.check({fresh: true});
   }
-  askRemovePasskey(id:string,name:string,opener?:HTMLElement|null){
+  askRemovePasskey(id:string,name:()=>string,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.removePasskey(id);return;}
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
     this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
-      heading:()=>this.copy.passkeyRemoveAsk.replace('{name}',()=>name),
+      heading:()=>this.copy.passkeyRemoveAsk.replace('{name}',name),
       confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
       run:async()=>{
         if(this.passkeys.waiting)return {error:'limited'};

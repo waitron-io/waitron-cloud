@@ -5,7 +5,7 @@ import type {OwnerTransferList} from './owner-transfer-types.ts';
 export class OwnerTransferController {
  data:OwnerTransferList={organisations:[],offers:[]};organisationId='';email='';loadAttempted=false;error:keyof Copy|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;#operation:'load'|'transfer'|undefined;
- #refreshAfterTransfer=false;#reads=0;
+ #refreshAfterTransfer=false;#reads=0;#lastRefresh=0;
  readonly changed:()=>void;readonly request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.changed=changed;this.request=request;}
  get pending(){return this.#operation!==undefined;}
@@ -15,7 +15,7 @@ export class OwnerTransferController {
  get offerPending(){return this.data.offers.some(({state,expiresAt})=>state==='pending'&&Date.parse(expiresAt)>Date.now());}
  account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
  async #read(generation:number,reportError=true){
-  const read=++this.#reads,result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation||read!==this.#reads)return false;
+  const read=++this.#reads,result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation||read<this.#lastRefresh)return false;
   if(result.ok){this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';return true;}
   this.#failure(result,reportError);if(result.status===401||result.status===403)this.data={organisations:[],offers:[]};return false;
  }
@@ -31,7 +31,7 @@ export class OwnerTransferController {
   // A transfer that began meanwhile reads the list itself.
   if(generation!==this.#generation||read!==this.#reads||this.transferring)return false;
   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-  else{this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';}
+  else{this.#lastRefresh=read;this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';}
   this.changed();return result.ok;
  }
  async load(){

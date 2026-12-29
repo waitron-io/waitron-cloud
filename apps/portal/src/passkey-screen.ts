@@ -34,10 +34,19 @@ function signInAfter({copy: c, passkeys, authenticator}: PortalApp, removed: {pa
 /** What is true after removing one passkey, removing the app or replacing the recovery codes. */
 export function afterSecurityChange(app: PortalApp, change: {passkey: string} | 'remove' | 'regenerate', read: SecurityRead | undefined) {
   const c = app.copy;
-  if (!read) return html`<p role="status">${c.wait}</p>`;
-  return [change !== 'regenerate' ? signInAfter(app, change === 'remove' ? 'app' : change, read) : read.app && app.authenticator.status?.recoveryCodesRemaining ? c.factorOldCodes : undefined,
+  return html`<div role="status">${!read ? html`<p>${c.wait}</p>` : [change !== 'regenerate' ? signInAfter(app, change === 'remove' ? 'app' : change, read) : read.app && app.authenticator.status?.recoveryCodesRemaining ? c.factorOldCodes : undefined,
     typeof change === 'string' ? c.factorSessions : undefined, read.transfers && app.transfers.offerPending ? c.transferWillCancel : undefined]
-    .map(sentence => sentence ? html`<p>${sentence}</p>` : nothing);
+    .map(sentence => sentence ? html`<p>${sentence}</p>` : nothing)}</div>`;
+}
+
+function removalName(app: PortalApp, id: string) {
+  const keys = app.passkeys.passkeys, index = keys.findIndex(key => key.id === id);
+  const key = keys[index];
+  if (!key) return '';
+  if (!key.providerName) return app.copy.passkeyUnnamed.replace('{number}', String(index + 1));
+  return keys.some(other => other.id !== id && other.providerName === key.providerName)
+    ? key.providerName + ' · ' + app.copy.passkeyCreated + ' ' + formatDate(key.createdAt, app.locale)
+    : key.providerName;
 }
 
 export function passkeyAccountScreen(app: PortalApp) {
@@ -60,7 +69,7 @@ export function passkeyAccountScreen(app: PortalApp) {
         <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
           <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
         <wt-button aria-label=${`${c.passkeyRemove} · ${name}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, name, event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
+          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id), event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
       </li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}

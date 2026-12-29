@@ -55,6 +55,7 @@ export class PasskeyController {
   #listRead?: Promise<void>;
   #enrollingAfter?: Promise<void>;
   #reads = 0;
+  #lastRefresh = 0;
   #unconfirmedRemoval?: string;
   onRemovalConfirmed?: () => void;
 
@@ -137,9 +138,10 @@ export class PasskeyController {
   }
 
   async #list(generation: number): Promise<boolean> {
-    this.#reads++;
+    const read = ++this.#reads;
     const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
     if (generation !== this.#generation) return false;
+    if (read < this.#lastRefresh) return false;
     this.loaded = true;
     this.listLoaded = result.ok;
     if (result.ok) { this.#acceptList(result.value.passkeys); return true; }
@@ -171,6 +173,7 @@ export class PasskeyController {
     if (generation !== this.#generation || read !== this.#reads) return false;
     if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
     else {
+      this.#lastRefresh = read;
       if (!this.listLoaded) this.error = undefined;
       this.#acceptList(result.value.passkeys); this.loaded = this.listLoaded = true;
     }
