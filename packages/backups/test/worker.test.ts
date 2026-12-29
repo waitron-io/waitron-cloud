@@ -320,7 +320,6 @@ test('only a matching fourth Paris receipt retires the oldest confirmed month',a
  const pending=await db.pool.query(`SELECT p.object_key FROM backup_jobs j JOIN backup_points p ON p.id=j.target_id
   WHERE j.kind='verify' AND j.status='pending'`);
  assert.deepEqual(pending.rows,[{object_key:keys[3]}]);
-
 });
 
 test('cleanup refuses to retire a checked week without a monthly transfer adapter',async()=>{
@@ -495,10 +494,8 @@ test('the only good monthly file survives its own expiry on daily service',async
  assert(paris.has(file.objectKey)&&objects.has(file.objectKey));
 });
 
-test('retention claim defaults give the worker three renewal intervals',()=>{
- assert.deepEqual(BackupWorker.retentionTiming,{leaseSeconds:120,renewMs:40000});
-});
-
+test('retention claim defaults give the worker three renewal intervals',()=>
+ assert.deepEqual(BackupWorker.retentionTiming,{leaseSeconds:120,renewMs:40000}));
 for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer without a failed attempt':'a monthly transfer beyond its first lease keeps the claim against a second worker',async()=>{
  const controller=new AbortController();
  const {checked}=await weeklyStore();

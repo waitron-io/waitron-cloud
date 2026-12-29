@@ -195,6 +195,7 @@ test('restoring an older copy preserves the weekly schedule and the previous box
   return point;
  }
  await schedule(f.installed.installationId);
+ const month=await send(f.installed.installationId);
  const newer=await send(f.installed.installationId);
  const r=await ready(false,f);
  await r.store.machine('prepare',r.envelope('prepare'));
@@ -203,12 +204,16 @@ test('restoring an older copy preserves the weekly schedule and the previous box
  const id=result.registration.installationId;
  const settings=(await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0];
  await send(id);
- assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),null);
+ const today=new Date(),day=(n:number)=>new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-2,n));
+ for(const [point,date] of [[month,day(1)],[newer,day(8)]] as const){
+  await db.pool.query('UPDATE backup_points SET captured_at=$2 WHERE id=$1',[point.id,date]);
+  await db.pool.query('UPDATE backup_captures SET created_at=$2 WHERE id=$1',[point.id,date]);
+ }
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId,day(8+29)),null);
  assert(f.objects.has(newer.objectKey));
  assert.equal(settings.configuration.schedule,'weekly');
- await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
- await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
- assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),newer.id);
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId,day(8+31)),newer.id);
+ assert(f.objects.has('paris/'+month.objectKey));
 });
 test('restored replacement preserves venue and history, retires old authority, and replays one result',async()=>{
  const f=await ready();
