@@ -115,6 +115,9 @@ including slow creep, with the first measurement saved silently.
 The [table of local checks and limits](backlog/deployment-qualification.md) has the commands.
 
 Start with the isolated restart and refresh check, then rehearse a full live restore in Test Cloud (A2330).
+Before you enable continuous recovery, give practice and Live separate backup
+folders and check that restoring Live cannot replay practice writes. Go live keeps
+the venue ID, which Waitron uses for the folder (`apps/server/src/cloud-stream.ts:50`).
 Continuous recovery stays unavailable until the
 [full pairing journey](backlog/deployment-qualification.md#pairing-and-continuous-recovery) passes.
 
@@ -157,6 +160,12 @@ its own sale. The rehearsal read storage directly. The menu app returned
 the same dish and the original code opened the same table through the local
 HTTPS gate in both environments. Check the deployed gateway and a restore
 on a released box before enabling connected Go live.
+Also cover a switch that Cloud never accepts after Live opens. Make sure the
+owner can finish the switch after practice and its key are gone. Check that
+Cloud retires the old registration and shows the Live box. An offline label
+alone leaves the owner looking at the practice registration
+(`packages/registration/src/pairing.ts:241–247`,
+`apps/portal/src/installation-screen.ts:18–23`).
 Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
