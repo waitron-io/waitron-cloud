@@ -129,8 +129,8 @@ compose --profile email up -d --wait --wait-timeout 90 email-worker
 
 This also applies the database migrations, so update the account service straight afterwards.
 
-A worker still running the previous version cannot read these emails. It gives up on each after eight
-tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts, or
+A worker from before 23 December 2026 cannot read all of these emails.
+It gives up on each one it cannot read after eight tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts, or
 opens a new database connection, after the migrations, it stops with `schema_incompatible`, and email
 waits until you update it.
 

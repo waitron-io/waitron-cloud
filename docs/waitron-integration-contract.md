@@ -161,7 +161,9 @@ Spanish file. After a lost reply, the worker checks for arrival before it
 [finishes deletion](authenticated-captures.md#delete-expired-copies-for-good).
 A fourth confirmed
 month lets the oldest month go. This exercise uses local storage and does
-not establish that a box can restore from Paris.
+not establish that a box can restore from Paris. The copy to Paris and this
+rotation also [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage)
+with made-up backups.
 
 The [recovery test](../packages/backups/test/recovery-v2.test.ts) selects three
 months whose Spanish files are gone, then a week stored only in Spain. The

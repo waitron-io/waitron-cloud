@@ -242,7 +242,8 @@ SELECT venue_id, id, keep_until FROM backup_points WHERE keep_until IS NOT NULL 
 If they are from such a go-live, set `practice` to `true` on those rows. The worker then deletes them after `keep_until`.
 
 These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
-`cleanup.test.ts`), never on Amazon.
+`cleanup.test.ts`). At Amazon, [one try](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up
+backups covered the deletion itself, the monthly copy to Paris and the replacement of weekly and monthly files, not each rule.
 
 ## Delete the copies an owner orders
 
@@ -282,7 +283,9 @@ An order must not look like a box that stopped or a bad backup. So an ordered co
 counts for the checks while its own pass would. In the owner's alerts and in `pnpm operations:status` that pass ends
 when the checker changes. In the daily email it hides an older refused copy until a newer copy has a check result.
 
-These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`), never on Amazon.
+These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`). At Amazon,
+[one try](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups covered orders given
+on the page and their deletion, not each rule.
 
 ### Switch deletion on in a running Cloud
 
@@ -320,7 +323,12 @@ has a backup location, a box that has not been removed and any of these problems
   or a routine recheck fell due, and no newer copy has passed;
 - the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
 - the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
-  256 MB too.
+  256 MB too;
+- a monthly backup has not reached the second storage place 23 hours after it passed its check. This one is
+  also named for a venue whose box was removed.
+
+If the month's file is gone from Spain, that last warning can stop after the next weekly backup passes its check. If that
+backup belongs to a later month, the missing month is still not in the second place.
 
 The same email says when copies due for deletion are not being deleted, also for a venue whose box was removed:
 
@@ -351,7 +359,14 @@ Removing backups only on the box can still trigger a warning
 if Cloud still has the service configured. Each email goes only to the address the operator's account had when Cloud
 queued it. If that address changes first, the email is not sent and does not come again.
 
-Only `packages/account-http/src/server-cli.ts` queues these emails, not the test Cloud's own account worker.
+The account server (`packages/account-http/src/server-cli.ts`) starts both checks. The test Cloud's own account
+worker starts only the daily one. It has the operator's account only with the action demo on, and then the email
+goes to the local test inbox; without it, the worker only writes the log line.
+
+When an update adds a new reason, update every email worker, and check that no old one still runs, before you update
+the account server. An older email worker
+cannot open an email that names a reason it does not know: it tries again for up to seven days, and every other venue
+in that day's email waits with it.
 
 **Nothing emails you when a box loses contact with Cloud**, because a closed restaurant looks the same.
 Run [`pnpm operations:status`](operations-status.md) and read the `missing` and `stale` counts under
