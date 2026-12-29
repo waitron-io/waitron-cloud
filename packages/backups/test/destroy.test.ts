@@ -178,3 +178,12 @@ test('a refused copy stays refused when looking for its source also fails',async
   request.includes('versions')?{status:503,code:'SlowDown'}:undefined;
  await assert.rejects(open().copyMonthly(copy),{copyRefused:true});
 });
+
+test('only the selected snapshot is staged from the second place',async()=>{
+ both();storage.put(paris,'snapshots/one-more',11);
+ const worker=open();
+ await assert.rejects(worker.stageMonth('incoming/one'),/second_place_unknown/);
+ const source=await worker.stageMonth(copy);
+ try{assert.equal(source.receipt.size,7);}finally{await source.dispose();}
+ assert.deepEqual(storage.log.filter(r=>r.includes('/snapshots/')).map(r=>r.split('?')[0]),['GET /venue-paris/snapshots/one']);
+});

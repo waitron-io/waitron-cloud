@@ -25,7 +25,7 @@ export class BackupWorker {
   await this.#pool.query("UPDATE backup_jobs SET status='pending',attempts=0,available_at=clock_timestamp() WHERE kind<>'verify' AND status='failed'");
   const points=await this.#pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id)
    SELECT 'verify',p.venue_id,p.id FROM backup_points p JOIN venues v ON v.id=p.venue_id
-   WHERE ${snapshotVenueSql('$1')} AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL
+   WHERE ${snapshotVenueSql('$1')} AND p.kind='snapshot' AND NOT p.paris_only AND NOT p.deleting AND p.deleted_at IS NULL
    AND NOT EXISTS(SELECT 1 FROM backup_jobs j WHERE j.kind='verify' AND j.target_id=p.id)
    ORDER BY p.captured_at,p.id LIMIT 100 ON CONFLICT(kind,target_id) DO NOTHING`,[this.#customerSnapshotsOnly]);count+=points.rowCount??0;
   for(const kind of ['retention','incoming']){
@@ -42,7 +42,8 @@ export class BackupWorker {
    const policy=await lockVerificationPolicy(client);
    const row=(await client.query(`SELECT j.* FROM backup_jobs j JOIN venues v ON v.id=j.venue_id
     WHERE ${snapshotVenueSql('$2')} AND (j.kind<>'verify' OR $1::boolean) AND ((j.status='pending' AND j.available_at<=clock_timestamp()) OR(j.status='running' AND j.lease_until<=clock_timestamp()))
-    ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#customerSnapshotsOnly])).rows[0] as Job|undefined;
+    ORDER BY (j.kind='verify' AND EXISTS(SELECT 1 FROM backup_points p WHERE p.id=j.target_id AND p.paris_only)) DESC,
+     j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#customerSnapshotsOnly])).rows[0] as Job|undefined;
    if(!row)return undefined;
    if(row.kind==='verify'&&row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
    const leaseSeconds=row.kind==='retention'?this.#retentionTiming.leaseSeconds:row.kind==='verify'&&this.#diskBackedVerification?360:120;
@@ -50,7 +51,7 @@ export class BackupWorker {
   });
   if(job===undefined)return false;if(job===null)return true;
   if(job.kind==='verify'){
-   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT paris_only AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
+   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
    if(!available.rowCount){try{await this.#finish(job,true);}catch(error){if(!(error instanceof Error&&error.message==='backup.claim_expired'))throw error;}return true;}
    // Admission owns the entire verification transition; stale work has no worker fallback.
    await this.#catalogue.verifyClaim({id:job.id,venueId:job.venue_id,pointId:job.target_id,claimId:job.claim_id,number:job.attempts,controllerScope:this.#scope,diskBackedVerification:this.#diskBackedVerification,customerSnapshotsOnly:this.#customerSnapshotsOnly},this.#restore,signal);
@@ -139,6 +140,6 @@ export async function backupWorkerStatus(pool:Pool){
 }
 
 export async function retryFailedBackupJobs(pool:Pool){
- const result=await pool.query(`WITH selected AS(SELECT id FROM backup_jobs WHERE status='failed' ORDER BY available_at,id LIMIT 100 FOR UPDATE SKIP LOCKED)
+ const result=await pool.query(`WITH selected AS(SELECT id FROM backup_jobs WHERE status='failed' AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.paris_only) ORDER BY available_at,id LIMIT 100 FOR UPDATE SKIP LOCKED)
   UPDATE backup_jobs SET status='pending',attempts=0,last_error=NULL,available_at=clock_timestamp() WHERE id IN(SELECT id FROM selected)`);return result.rowCount??0;
 }
