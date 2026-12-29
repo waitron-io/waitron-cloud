@@ -2,28 +2,28 @@
 
 ## Reuse search
 
-- `rg 'maskPlan|venueOverview|current_verification' packages` — extend the installation read. Follow `catalogue.ts:281,320` for check results and ties. Monitoring excludes production (`venue-overview.ts:20`).
-- `rg 'venueChoiceLabels|SecurityAuditStore|backupOverdue|remoteFaults' apps/portal packages` — extend the owner’s history query. Skip the chooser formatter because it adds ID fragments. Share both alert checks.
-- `rg -i 'continuous copy|copia continua' apps packages docs` — reuse recovery’s wording. Shared email comes from Waitron’s `boxEmailMessage` (`relay-staff-notices.ts:38–40`). Coordinate with H, never fork it.
+- `rg 'maskPlan|venueOverview|current_verification' packages` — extend existing reads. Use catalogue.ts:281,320 for pending checks and ties.
+- `rg 'venueChoiceLabels|SecurityAuditStore|backupOverdue|remoteFaults' apps/portal packages` — extend history and reuse alerts. Skip chooser labels with IDs.
+- `rg -i 'continuous copy|copia continua' apps packages docs` — reuse recovery wording. Email keeps older names until Cloud adopts H’s A2596 ui-core release and updates relay-staff-notices.test.ts separately (relay-staff-notices.ts:3–5).
 
 ## Current design
 
-The owner approved the [design](../specs/2026-12-28-portal-layout-design.md) on 28 December 2026 at 18:06 (“y”). This plan awaits clearance. Use Venues, One venue, Backups and Activity history over round seven’s `home`, `venue-ok`, `venue-off`, `venue-none` and `backups` frames (28 December board, `mock.ts:53–102`). Discard earlier rounds. History keeps its existing layout.
+Owner approved the [design](../specs/2026-12-28-portal-layout-design.md) on 28 December 2026 at 18:06 (“y”). Venues, One venue, Backups and Activity history override round seven’s home, venue-ok/off/none and backups drawings. Use the 28 December board (mock.ts:53–102). Keep history layout. Ledger F3/6/11/28/35/53–56/62.
 
 ## Pieces used
 
-`installation-screen.ts` supplies venueRow, dashboard-status-dot, wt-card, refresh and Preparation. Keep `backup-screen.ts` times (formatRecentMinute), `staff-history-screen.ts` rows, empty states and paging, and `dates.ts` timestamps. Share `page-parts.ts` footer links, `remote-screen.ts` trial link and `billing-screen.ts` price.
+Keep installation-screen.ts venueRow, dashboard-status-dot, wt-card, refresh and Preparation, backup-screen.ts formatRecentMinute, staff-history-screen.ts rows, empty states and paging, dates.ts timestamps. Share page-parts.ts contact, remote-screen.ts trial link and billing-screen.ts price.
 
-## One pull request after D812 PR 1 reaches Cloud main
+## One PR after D812 PR 1 lands
 
-Based on `952bdd312`. For each task see the named tests fail first, implement and rerun. Use disposable PostgreSQL and `pnpm --dir apps/portal build` before browser runs.
+Based on 952bdd312. Run named tests red then green with disposable PostgreSQL. Rebuild portal before browser tests.
 
-1. **installations.test.ts** — derive needsPlan alongside maskPlan in listWithSession. In venueOverview recheck ownership before returning needsPlan and latestSnapshotVerification for the newest remaining snapshot, excluding deletions in progress. Test failed over older verified, pending, absent and non-owner. Validate both fields.
-2. **account-pages-browser, recovery-select-browser** — group all unremoved venues by legalBusinessId, headings only for multiple businesses. Remove only the list chooser. Preserve Recovery selection. Rank once by stopped, blocked, disconnected/never, remote, live, stale lease, failed/overdue, absent, then “No problems”. Sort ties by name. Test competing faults, five minutes and two/eight days. Show amber beside trouble and one matching instruction from “One venue” above existing cards. Test block/remote destinations, verified time and local-box reassurance. Offer Contact where served except on the plan offer. With no backups, distinguish Dashboard setup from needing Connected. Load Billing only for eligible owners there. Require matching canStartTrial for price and trial. Hide access expiry.
-3. **security-audit, staff-history-browser** — in SecurityAuditStore.page match venues within organisation, compare account actors with session, validate replies in staff-history-types.ts. Test older pages without Billing or installations, “Unknown venue” only for missing venues, “Venue” for unnamed, no ID fragments, approved introduction and You/Another owner/Waitron/The box.
-4. **backup-list-browser, installation-browser** — match A2596 “Live backup” / “Copia en directo”. Show recoverable time or unknown, Checking, Checked and Failed its check. Preserve downloads.
+1. **installations** — derive needsPlan alongside maskPlan in listWithSession. In venueOverview return it and latestSnapshotVerification only after rechecking ownership. Validate both. Test newest remaining snapshot failing over older verified, pending, absent and deleting. Nonowners retain current summaries without advice.
+2. **account-pages-browser, recovery-select-browser** — group unremoved venues by legalBusinessId, headings for multiple businesses. Remove list chooser only. Preserve Recovery. Rank once per design lines 110–117, worst then name. Test competing faults, five minutes, production without monitoring (venue-overview.ts:21), remoteFaults and both services’ failed state or fresh failed/degraded health. Unknown, off and provisioning alone aren’t faults. Share backupOverdue with verified then latest date. Test old pending alone at two/eight days.
+3. **installation-browser, backup-list-browser** — Show the worst problem with an amber dot or “No problems” in each owner’s row. Above the venue cards show one matching step per design lines 132–149. Test remote/block links, verified time, local reassurance, Contact availability and setup versus Connected. Load Billing for eligible owners only. Match venue canStartTrial before price/trial. Suppress duplicate warnings only, retaining details and secondary faults. Hide access expiry. Use Live backup / Copia en directo including recovery, recoverable time or unknown, Checking, Checked and Failed its check. Preserve downloads.
+4. **security-audit, api-transport, staff-history-browser** — SecurityAuditStore.page matches venues within organisation and compares account actors with session. Validate exact keys in staff-history-types.ts. Test paging without Billing/installations, Unknown venue only when missing, Venue when unnamed, approved introduction and You/Another owner/Waitron/The box. Keep subject labels, number duplicate organisations, hide IDs.
 
-Inspect English/Spanish, light/dark, 390/1280. Update guides and backlog. List changed checks. Leave routing and permissions alone. Request landing through the watcher with lane P’s picture report.
+J checks Spanish and English, light/dark, 390/1280. Update guides/backlog. Preserve routes and permissions. Seek lane P review.
 
 ```
 Land-check:
@@ -32,6 +32,7 @@ tests: 180-360
 files:
 - packages/registration/src/installations.ts
 - packages/registration/src/security-audit.ts
+- packages/registration/test/security-audit.test.ts
 - packages/account-http/src/venue-overview.ts
 - packages/account-http/test/installations.test.ts
 - packages/account-http/test/security-audit.test.ts
@@ -46,6 +47,7 @@ files:
 - apps/portal/src/locale.ts
 - apps/portal/src/styles.css
 - apps/portal/test/account-pages-browser.test.ts
+- apps/portal/test/api-transport.test.ts
 - apps/portal/test/installation-*.test.ts
 - apps/portal/test/recovery-select-browser.test.ts
 - apps/portal/test/staff-history-browser.test.ts
