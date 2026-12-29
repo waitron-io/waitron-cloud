@@ -170,13 +170,7 @@ export class PortalApp {
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
-    this.passkeys.onRemovalConfirmed = () => {
-      this.authenticator.dropEnrolment();
-      if (!this.action) {
-        void this.authenticator.reread();
-        void this.transfers.reread();
-      }
-    };
+    this.passkeys.onRemovalConfirmed = () => { void this.#afterRemoval(this.sameView()); };
     this.passkeyFirst = this.passkeys.preferred;
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
@@ -1470,6 +1464,13 @@ export class PortalApp {
     await this.passkeys.remove(id, '');await this.actionProof.load();
     if (this.passkeys.notice === 'passkeyRemoved') await this.session.check({fresh: true});
   }
+  async #afterRemoval(current: () => boolean) {
+    if (!current()) return;
+    this.authenticator.dropEnrolment();
+    await this.session.check({fresh:true});
+    // The removal may have ended recovery codes and a pending transfer.
+    if(current()&&!this.enrollmentPage){void this.authenticator.reread();void this.transfers.reread();}
+  }
   askRemovePasskey(id:string,name:()=>string,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.removePasskey(id);return;}
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
@@ -1483,10 +1484,7 @@ export class PortalApp {
         await this.passkeys.remove(id,'');
         // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
         if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
-        this.authenticator.dropEnrolment();
-        await this.session.check({fresh:true});
-        // The removal may have ended recovery codes and a pending transfer.
-        if(current()&&!this.enrollmentPage){void this.authenticator.reread();void this.transfers.reread();}
+        await this.#afterRemoval(current);
         return 'done';
       }});
   }

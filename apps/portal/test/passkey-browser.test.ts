@@ -465,8 +465,11 @@ test('Try again shows the cancelled transfer after a lost removal and list reply
     await press(c.billingBackupCancel);
     await dialog.waitFor({state: 'detached'});
     cloud.offers = [offer('cancelled')];
+    const reads: string[] = [];
+    page.on("request", request => reads.push(new URL(request.url()).pathname));
     await page.locator('.passkeys').getByRole('button', {name: c.retry}).click();
     await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
     await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
+    assert.ok(reads.includes("/api/account/session"));
     assert.equal(writes.length, 1);
   }));
