@@ -1524,3 +1524,26 @@ test('an ended plan with failed files still explains how to restore service',asy
   await page.locator('.backup-list').waitFor();
   assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
 });
+
+test('service setup ends with the first backup and distinguishes a switched-off guest menu',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Harbour');
+  const venue={...base,environment:'production',lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z'};
+  const {page}=await account(t,true,false,[venue]);
+  const url=origin+'/account/venues/'+venue.venueId;
+  const details=async()=>{
+    await page.goto(url+'/details');
+    const value=(label:string)=>page.locator('.venue-details dt:text-is("'+label+'") + dd').innerText();
+    return [await value('Scheduled backups'),await value('Remote access')];
+  };
+  venue.services[1]!.state=venue.services[2]!.state='provisioning';
+  assert.deepEqual(await details(),['Setting up','Setting up']);
+  Object.assign(venue.overview,{latestSnapshotAt:now,guestMenuOff:true});
+  assert.deepEqual(await details(),['Configured','Guest menu off']);
+  await page.goto(url);
+  const remote=page.locator('.restaurant-cards .venue-link').first();
+  assert.match(await remote.innerText(),/Guest menu off/);
+  assert.equal(await remote.locator('dashboard-status-dot[tone=warning]').count(),0);
+  venue.services[2]!.state='unconfigured';
+  Object.assign(venue,{menuBlockedByWaitron:true});
+  assert.deepEqual(await details(),['Off','Blocked by Waitron']);
+});

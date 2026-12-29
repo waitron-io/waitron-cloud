@@ -97,10 +97,14 @@ test('a moved guest domain counts as trouble even before its first successful ch
  };
  const ready=await service();
  assert.equal(ready.state,'ready');
+ const menuOff=async()=> (await (await browser('')).json()).installations[0].overview.guestMenuOff;
+ assert.equal(await menuOff(),undefined);
  await check('http');
+ assert.equal(await menuOff(),true);
  assert.equal(await read(),undefined);
  assert.deepEqual(await service(),{...ready,state:'provisioning'});
  await check('timeout');
+ assert.equal(await menuOff(),undefined);
  assert.equal(await read(),true);
  assert.deepEqual(await service(),{...ready,state:'provisioning'});
  await check();

@@ -16,12 +16,15 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
   const rows=await client.query(`SELECT v.id,v.organisation_id,v.display_name,v.venue_kind,v.environment,${waitronBlockedSql} AS menu_blocked,o.name AS organisation_name,b.name AS business_name,b.country_code,
    n.id AS installation_id,n.revoked_at,n.portal_removed_at,${weeklyServiceSql('n.id')} AS weekly,
    snapshots.*,
-   EXISTS(SELECT 1 FROM remote_placements p JOIN remote_hostnames h ON h.venue_id=p.venue_id
+   (SELECT CASE
+     WHEN h.hostname<>h.assigned_hostname AND h.record_moved_at IS NOT NULL THEN 'trouble'
+     WHEN s.state='provisioning' AND s.configuration->>'publicHostname'=h.hostname
+      AND s.configuration->'guestRoot404'='true'::jsonb THEN 'off'
+     WHEN s.state='provisioning' AND s.configuration->'guestRoot404'='false'::jsonb
+      AND s.configuration->>'publicHostname'=ANY(h.opened_names) THEN 'trouble'
+    END FROM remote_placements p JOIN remote_hostnames h ON h.venue_id=p.venue_id
     JOIN installation_services s ON s.installation_id=p.installation_id AND s.service='remote_access'
-    WHERE p.installation_id=n.id AND p.venue_id=v.id AND h.kind='public'
-     AND ((h.hostname<>h.assigned_hostname AND h.record_moved_at IS NOT NULL)
-      OR (s.state='provisioning' AND s.configuration->'guestRoot404'='false'::jsonb
-       AND s.configuration->>'publicHostname'=ANY(h.opened_names)))) AS remote_trouble,
+    WHERE p.installation_id=n.id AND p.venue_id=v.id AND h.kind='public') AS guest_state,
    mon.checked_at,COALESCE(mon.checked_at>clock_timestamp()-interval '5 minutes',false) AS monitor_fresh,
    (v.environment='test' AND n.revoked_at IS NULL AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=n.id AND s.state<>'unconfigured' AND s.service<>'content_translation')) AS monitor_enabled,
    COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',x.kind,'openedAt',x.opened_at,'changedAt',x.changed_at) ORDER BY x.kind) FROM venue_incidents x WHERE x.venue_id=v.id AND x.status='open'
@@ -52,7 +55,8 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
     &&row.installation_id===i.installationId&&!row.revoked_at&&!row.portal_removed_at;
    return [{...i,...(canRevoke&&row.menu_blocked?{menuBlockedByWaitron:true as const}:{}),...(featureRequests?{countryFeatureRequestsAvailable:true as const}:{}),monitoring:{enabled:row.monitor_enabled,fresh:row.monitor_fresh,checkedAt:row.checked_at?.toISOString()??null,incidents:row.monitor_enabled?row.incidents:[],remoteChecks:row.monitor_enabled?remoteChecks(row.remote_checks):null},canRevoke,overview:{
     ...(canRevoke?{latestSnapshotVerification:row.latest_check,
-     ...(row.remote_trouble&&row.installation_id===i.installationId&&!row.revoked_at&&i.services.some(s=>s.service==='remote_access'&&s.state!=='unconfigured')?{remoteTrouble:true as const}:{}),
+     ...(row.guest_state&&row.installation_id===i.installationId&&!row.revoked_at&&i.services.some(s=>s.service==='remote_access'&&s.state!=='unconfigured')
+      ?row.guest_state==='off'?{guestMenuOff:true as const}:{remoteTrouble:true as const}:{}),
      ...(needsPlan?{needsPlan}:{}),
      ...(row.past_check_window&&!row.verified_snapshot_at?{verificationOverdue:true as const}:{})}:{}),
     ...(row.weekly?{weekly:true as const}:{}),

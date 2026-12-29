@@ -449,6 +449,7 @@ const enBase = {
   removeUncertain:'We could not confirm removal.',
   removeDenied:'This account cannot remove this venue.',
   remoteAccess:'Remote access', retainedSnapshots:'Scheduled backups',
+  guestMenuOff:'Guest menu off', snapshotsConfigured:'Configured',
   serviceUnconfigured:'Off', serviceProvisioning:'Setting up', serviceReady:'Configured', serviceFailed:'Setup failed',
   healthHealthy:'Working', healthDegraded:'Needs attention', healthFailed:'Not working',
 
@@ -987,6 +988,7 @@ const esBase: typeof enBase = {
   removeUncertain:'No hemos podido confirmar la retirada.',
   removeDenied:'Esta cuenta no puede quitar este local.',
   remoteAccess:'Acceso remoto', retainedSnapshots:'Copias programadas',
+  guestMenuOff:'Carta para clientes desactivada', snapshotsConfigured:'Configuradas',
   serviceUnconfigured:'Desactivado', serviceProvisioning:'Configurando', serviceReady:'Configurado', serviceFailed:'Error de configuración',
   healthHealthy:'Funcionando', healthDegraded:'Necesita atención', healthFailed:'No funciona',
 

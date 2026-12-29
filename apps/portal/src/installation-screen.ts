@@ -102,6 +102,7 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
  if(state!=='accessActive')return 'remoteUnknown';
  if(service.state==='unconfigured')return 'serviceUnconfigured';
  if(faults.size)return [...faults.values()].includes('failed')?'healthFailed':'healthDegraded';
+ if(service.state==='provisioning'&&i.overview?.guestMenuOff)return 'guestMenuOff';
  if(service.state!=='ready')return service.state==='failed'?'serviceFailed':'serviceProvisioning';
  if(service.observedAt!==null||!i.canRevoke){
   if(!fresh(service.observedAt))return 'remoteUnknown';
@@ -215,9 +216,14 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
       ${i.services.map(s=>{
-        if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt&&serviceProblems(i).remote)
-          return html`<dt>${c.remoteAccess}</dt><dd>${c[remoteStatus(i,remoteFaults(i),true)]}</dd>`;
-        const state=s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state];
+        if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){
+          const warning=serviceProblems(i).remote;
+          if(warning||i.overview?.guestMenuOff)
+            return html`<dt>${c.remoteAccess}</dt><dd>${c[remoteStatus(i,remoteFaults(i),warning)]}</dd>`;
+        }
+        const state=s.service==='retained_snapshots'&&(s.state==='ready'||s.state==='provisioning'&&i.overview?.latestSnapshotAt)
+          ?c.snapshotsConfigured
+          :s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state];
         const current=!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000;
         return html`<dt>${labels[s.service]}</dt><dd>${state}${current&&s.health!=='unknown'?' · '+health[s.health]:nothing}</dd>`;
       })}</dl>

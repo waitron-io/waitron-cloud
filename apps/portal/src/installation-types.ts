@@ -4,7 +4,7 @@ export interface AccountInstallation {
  installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;revision:number;
  revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;
  countryFeatureRequestsAvailable?:true;menuBlockedByWaitron?:true;
- overview?:{remoteTrouble?:true;needsPlan?:true;verificationOverdue?:true;latestSnapshotVerification?:'pending'|'verified'|'failed'|null;
+ overview?:{guestMenuOff?:true;remoteTrouble?:true;needsPlan?:true;verificationOverdue?:true;latestSnapshotVerification?:'pending'|'verified'|'failed'|null;
   weekly?:true;preparation?:true;venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
  monitoring?:{enabled:boolean;fresh:boolean;checkedAt:string|null;incidents:{kind:MonitoringIncidentKind;openedAt:string;changedAt:string}[];remoteChecks?:{public:RemoteCheck|null;staff:RemoteCheck|null}|null};
  services:{service:'continuous_backup'|'remote_access'|'retained_snapshots';state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';failure:string|null;observedAt:string|null}[];
@@ -26,6 +26,7 @@ function validOverview(value:unknown):boolean{
  const date=(s:unknown)=>s===null||(typeof s==='string'&&Number.isFinite(Date.parse(s)));
  const {venueName,latestSnapshotVerification:check}=v;
  return (v.weekly===undefined||v.weekly===true)&&(v.preparation===undefined||v.preparation===true)
+  &&(v.guestMenuOff===undefined||v.guestMenuOff===true)
   &&(v.remoteTrouble===undefined||v.remoteTrouble===true)
   &&(v.needsPlan===undefined||v.needsPlan===true)&&(v.verificationOverdue===undefined||v.verificationOverdue===true)
   &&(check===undefined||check===null||check==='verified'||check==='pending'||check==='failed')

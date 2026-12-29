@@ -139,7 +139,10 @@ shows a named venue and who acted without a connected box. The local
 [restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
 [guest address check](../packages/account-http/test/installations.test.ts)
-distinguishes a timeout after opening from a switched-off menu. The local
+distinguishes a timeout after opening from a switched-off menu. The restaurant
+page shows **Guest menu off** for a front-page 404 at the current address.
+Venue details show **Configured** once a scheduled backup exists during setup.
+The local
 [backup list](../apps/portal/test/backup-list-browser.test.ts) shows check results in
 English and Spanish and says when the recovery time is unknown. Live backup is still
 off for real venues (D779). Check its failure warning there when the service

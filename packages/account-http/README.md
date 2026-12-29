@@ -848,7 +848,9 @@ capture is over 24 hours old. `needsPlan` appears when the plan excludes backups
 and remote access. When the current guest domain points away from Cloud,
 `remoteTrouble` flags the problem even during setup. Once the guest address
 has opened, a failed check also raises this warning unless the front page
-returned 404, as it does when you switch off the last menu. These flags appear only
+returned 404, as it does when you switch off the last menu. For that response
+at the current address, the owner sees `guestMenuOff` during setup. A moved
+domain still takes precedence. These flags appear only
 when true. See the [installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
