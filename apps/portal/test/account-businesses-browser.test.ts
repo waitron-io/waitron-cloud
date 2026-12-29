@@ -48,6 +48,10 @@ test('Account owners can register a business and rename the group', async t => {
             await countryError.waitFor();
             assert.equal(await countryError.count(), 1);
             await panel.getByLabel(c.country, {exact: true}).selectOption('ES');
+            await panel.getByLabel(c.tax, {exact: true}).fill('ES-0123');
+            await panel.getByRole('button', {name: c.register, exact: true}).click();
+            await panel.getByText('These details conflict with an existing registration.', {exact: true}).waitFor();
+            await panel.getByLabel(c.tax, {exact: true}).fill('ES-0456');
             await panel.getByRole('button', {name: c.register, exact: true}).click();
             await panel.getByText('Third SL', {exact: true}).waitFor();
             await panel.getByLabel(c.rename, {exact: true}).fill('Renamed Group');
