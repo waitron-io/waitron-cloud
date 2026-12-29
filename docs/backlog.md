@@ -148,8 +148,10 @@ outside staff access. The limit warnings must work there too; today only the gue
 **Box tunnel (A951, A2581).** The two-venue path works in test. In local tests a full gateway
 can admit another restaurant after cleanup removes an expired demo. Pairing and backup restore tests keep the printed name
 when another venue takes the removed box’s address. Local guest menu checks cover demo,
-practice and live venues on one gateway. Before enabling connected Go live, pair a real box
-and verify the printed link and a snapshot upload and restore across the switch. Joint reboot, renewal, revocation, offline
+practice and live venues on one gateway. In the local connected Go live rehearsal,
+Live started without the practice sale and sold while Cloud was unavailable.
+Before enabling it, verify the printed menu and table links and a snapshot upload
+and restore across the same switch. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 

@@ -732,15 +732,22 @@ paired Waitron check has passed for setup import, fresh sales history, the menu
 at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
-Fresh sales history was not checked against a preparation box with sales. The
+That run did not check fresh sales history against a preparation box with sales. The
 paired snapshot upload and restore check remains open.
 
 Set `WAITRON_CHECKOUT` to an installed Waitron checkout with connected Go live.
 Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
-with the local gateway image. The rehearsal uses Waitron’s Cloud client and a
-local account server. It checks which installation holds the backup location
-after a refusal and after a switch, then checks that a fresh client recovers
-the same Live installation when the completion reply is lost.
+with the local gateway image. Use a disposable Waitron checkout. The command
+temporarily puts a Vitest file under `apps/server/src` to run Waitron’s Go live
+fixture with a local account server and a simulated tax agency, clock service
+and disk host.
+
+On 29 December 2026 the fixture recorded one practice sale. Waitron restarted
+with no Live sales and recorded its first Live sale while the account server
+returned HTTP 503. The rehearsal copied the pending connection to a fresh
+Waitron client for the lost completion reply check. That client recovered the
+same Live installation. The rehearsal also checked which installation held
+the backup location after a refusal and after the switch.
 
 The gateway serves two synthetic responses through local DNS and HTTPS.
 One changes after the new route is applied. The rehearsal checks that the

@@ -153,7 +153,7 @@ async function rehearseGoLive(){
   const owner=await signup.complete(mail.token,{password,organisationName:'Go-live proof',legalBusinessName:'Go-live proof SL',countryCode:'ES'});
   const session=await transaction(db.pool,client=>login(client,{email,password}));await prepareConnectionProof(db.pool,owner.accountId,session.token);
   const {tsImport}=require('tsx/esm/api');
-  const {createCloudConnection,writeCloudConnection}=await tsImport(join(waitron,'apps/server/src/cloud-client.ts'),import.meta.url);
+  const {createCloudConnection}=await tsImport(join(waitron,'apps/server/src/cloud-client.ts'),import.meta.url);
   const {getRequestListener}=createRequire(new URL('../packages/account-http/package.json',import.meta.url))('@hono/node-server');
   let drop=false,lost,listener;
   const localKey=join(root,'local.key'),localCert=join(root,'local.crt');
@@ -176,7 +176,7 @@ async function rehearseGoLive(){
    leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
   let app=accountApp(),offline=false;
   listener=getRequestListener(async(request,env)=>{
-   if(offline)return new Response(null,{status:503});
+   if(offline||await access(join(root,'switching')).then(()=>true,()=>false))return new Response(null,{status:503});
    const response=await app.fetch(request,env);
    if(!response.ok)console.error(new URL(request.url).pathname,response.status,(await response.clone().json()).error);
    if(response.ok&&request.url.endsWith('/v1/installations/email/submit'))await mailWorker.runOnce();
@@ -186,7 +186,8 @@ async function rehearseGoLive(){
    }
    return response;
   });
-  const sourceKey=wgKey(),tunnelDir=join(root,'tunnel'),nodeId=randomUUID(),confirmedBy=randomUUID();
+  const sourceKey=wgKey(),tunnelDir=join(root,'tunnel');
+  let nodeId=randomUUID(),confirmedBy=randomUUID();
   await mkdir(tunnelDir);await secret(join(tunnelDir,'public-key'),sourceKey.publicKey);
   let held=null;
   const common={origin,managementOrigin:'https://waitron.local',tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
@@ -278,9 +279,72 @@ async function rehearseGoLive(){
   assert.equal(await poll(),'preparation');
   checks.push('Cloud outage and missing backup settings kept the practice installation and backup location');
   app=accountApp(captures);
-  const live=await start();
+  const stateDir=join(root,'live');
+  const serverRoot=join(waitron,'apps/server');
+  const scratch=await mkdtemp(join(serverRoot,'src/paired-'));
+  const testFile=join(scratch,'switch.test.ts');
+  try{
+   await secret(testFile,`
+import {cp,readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {expect,it,vi} from 'vitest';
+import {sales} from '@waitron/db';
+import * as box from '../testing/go-live-box.js';
+import {sell} from '../testing/go-live.js';
+import {startServer} from '../boot.js';
+import {synchronisedBoxHost} from '../testing/synchronised-box-host.js';
+import {createCloudConnection} from '../cloud-client.js';
+import {Socket} from 'node:net';
+vi.mock('@waitron/composition',async original=>
+ (await import('../testing/go-live-agency.js')).withAgency(await original()));
+const connect=Socket.prototype.connect;
+Socket.prototype.connect=function(...args){
+ const [to,name]=args.flat();
+ const host=String((typeof to==='object'?to.host:name)??'localhost');
+ if(!['127.0.0.1','localhost','::1'].includes(host))throw Error('Non-local connection: '+host);
+ return Reflect.apply(connect,this,args);
+};
+vi.mock('@waitron/fiscal-verifactu/src/hour-release.js',()=>({
+ readHourRelease:()=>({instantMs:Date.parse('2026-10-15T00:00:00Z')})
+}));
+it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
+ const root=process.env.PAIR_ROOT!,origin=process.env.PAIR_ORIGIN!,tunnelDir=join(root,'tunnel');
+ await cp(join(box.root,'practice'),box.stateDir,{recursive:true});
+ const practice=await box.openBox();
+ try{
+  await sell(practice.venue,'preproduction');
+  expect(await practice.venue.select().from(sales)).toHaveLength(1);
+ }finally{await practice.close();}
+ await cp(join(root,'cloud'),join(box.stateDir,'cloud'),{recursive:true});
+ const client=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'test',
+  managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
+  readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ const {live}=await box.goLive([box.slot],undefined,undefined,client);
+ const connection=join(box.stateDir,'cloud/connection.json');
+ await writeFile(join(root,'switching'),'');
+ Object.assign(box.env,{WAITRON_CLOUD_ORIGIN:origin,WAITRON_TUNNEL_CONTROL_DIR:tunnelDir});
+ await box.entry({startServer:async(merged,base,stop)=>{
+  const server=await startServer(merged,base,{boxHost:synchronisedBoxHost(),...stop});
+  try{expect(await box.ask()).toBe(200);}finally{await server.close();}
+  return server;
+ }});
+ const opened=await box.openBox();
+ try{expect(await opened.venue.select().from(sales)).toHaveLength(0);}finally{await opened.close();}
+ expect((await box.sale()).fiscalRecords).toBe(1);
+ const pending=JSON.parse(await readFile(connection,'utf8'));
+ expect(pending.goLive.nodeId).toBe(live!.nodeId);
+ await cp(connection,join(root,'live/cloud/connection.json'));
+});
+`);
+   const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
+    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
+   assert.equal(await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);}),0,'Waitron restart');
+  }finally{await rm(scratch,{recursive:true});}
+  const live=JSON.parse(await readFile(join(stateDir,'cloud/connection.json'),'utf8'));
   assert.equal(live.view.state,'awaiting_local');
-  const stateDir=join(root,'live');await mkdir(stateDir);await writeCloudConnection(stateDir,live);
+  ({nodeId,confirmedBy}=live.goLive);
+  checks.push('Practice sold once, Live opened empty and sold once before Cloud completion');
+  await rm(join(root,'switching'));
   held=null;
   const restart=()=>createCloudConnection({...common,stateDir,environment:'production',nodeId,preparation:{nodeId,
    read:async()=>({...source,nodeId,origin,remoteAccess:true}),
