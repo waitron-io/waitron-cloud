@@ -320,7 +320,12 @@ has a backup location, a box that has not been removed and any of these problems
   or a routine recheck fell due, and no newer copy has passed;
 - the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
 - the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
-  256 MB too.
+  256 MB too;
+- a monthly backup has not reached the second storage place 23 hours after it passed its check. This one is
+  also named for a venue whose box was removed.
+
+If the month's file is gone from Spain, that last warning stops once the next weekly backup passes its check,
+although the month is still not in the second place.
 
 The same email says when copies due for deletion are not being deleted, also for a venue whose box was removed:
 
@@ -351,7 +356,13 @@ Removing backups only on the box can still trigger a warning
 if Cloud still has the service configured. Each email goes only to the address the operator's account had when Cloud
 queued it. If that address changes first, the email is not sent and does not come again.
 
-Only `packages/account-http/src/server-cli.ts` queues these emails, not the test Cloud's own account worker.
+The account server (`packages/account-http/src/server-cli.ts`) starts both checks. The test Cloud's own account
+worker starts only the daily one. It has the operator's account only with the action demo on, and then the email
+goes to the local test inbox; without it, the worker only writes the log line.
+
+When an update adds a new reason, update the email worker before the account server. An older email worker
+cannot open an email that names a reason it does not know: it tries again for up to seven days, and every other venue
+in that day's email waits with it.
 
 **Nothing emails you when a box loses contact with Cloud**, because a closed restaurant looks the same.
 Run [`pnpm operations:status`](operations-status.md) and read the `missing` and `stale` counts under

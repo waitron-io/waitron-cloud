@@ -6,6 +6,11 @@ export const passedCheckSql = (alias: string, purpose: 'retention' | 'alarm' = '
   WHERE j.kind='verify' AND j.target_id=${alias}.id AND j.status<>'completed' AND j.available_at<clock_timestamp()-interval '24 hours')
   AND EXISTS(SELECT 1 FROM backup_verifications c WHERE c.point_id=${alias}.id AND c.outcome='verified' AND (
     ${purpose === 'alarm' ? alias + '.weekly OR ' : ''}c.checked_at>clock_timestamp()-interval '8 days')))`;
+/** A checked weekly file p, uploaded as c, whose month has no copy in the second place. */
+export const monthNotCopiedSql = `p.weekly AND p.kind='snapshot' AND NOT p.practice
+          AND NOT p.deleting AND p.deleted_at IS NULL AND p.verification='verified'
+          AND NOT EXISTS(SELECT 1 FROM backup_points m WHERE m.venue_id=p.venue_id
+            AND NOT m.practice AND m.verification<>'failed' AND m.paris_month=date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date)`;
 /** The copy to keep comes first. The clean-up and the owner's page must use the same order. */
 export const keepOrderSql = (alias: string) => `${passedCheckSql(alias)} DESC,${alias}.captured_at DESC,${alias}.id DESC`;
 // Daily service can have nine days due after a week without cleanup.

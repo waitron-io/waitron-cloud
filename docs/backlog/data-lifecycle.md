@@ -62,7 +62,8 @@ activation.
   restaurant downloads them meanwhile is not settled.
 - **Backup problems emails (D760, D767).** Built and tested locally: the account server
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
-  unchecked and large copies, and once when a connected box with scheduled backups configured
+  unchecked and large copies, about a monthly backup that has not reached the second place
+  23 hours after its check, and once when a connected box with scheduled backups configured
   stops sending copies or never sends one.
   Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
   email service, the backup settings in the one-host Compose file, which today passes only the folder, the checker's private disk space and a

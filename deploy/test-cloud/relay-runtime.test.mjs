@@ -15,6 +15,7 @@ import {tlsSmtp,smtpConfig} from '../../packages/registration/test/fixtures/ses-
 import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
 import {seedRelayProviderHistory} from '../../packages/registration/test/fixtures/paid-history.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
+import {admitPointFixture} from '../../packages/backups/test/fixtures/verification.ts';
 import {fakeVenueMailProviders} from '../../packages/remote-access/test/fixtures/venue-mail-signing.ts';
 import {runVenueMailSigning} from '../../packages/remote-access/src/venue-mail-signing.ts';
 import {bootstrapTestCloudIdentity} from './bootstrap.mjs';
@@ -135,6 +136,32 @@ test('the test Cloud account worker lets an allowlisted owner start Connected be
   assert.equal(response.status,200,JSON.stringify(response.body));
   assert.equal(response.body.services.find(service=>service.service==='remote_access').configuration.cellId,config.gateway.cellId);
  }finally{await running.close();}
+});
+
+test('the test Cloud account worker logs a late monthly backup without an operator and queues one email with one',async t=>{
+ const {db,context}=await setup(t),box=await connectedVenue(db,context.issuer,origin),id=randomUUID();
+ await prepareAccount(t,context);
+ await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','late-month','local')",[box.venueId,box.installationId]);
+ await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'synthetic')",[box.venueId]);
+ await db.pool.query("INSERT INTO backup_captures(id,venue_id,installation_id,key_version,created_at) VALUES($1,$2,$3,1,clock_timestamp()-interval '25 hours')",[id,box.venueId,box.installationId]);
+ await db.pool.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,weekly)
+  VALUES($1,$2,$3,1,'snapshot','snapshots/'||$1::uuid::text,repeat('a',64),100,clock_timestamp()-interval '25 hours','daily',gen_random_uuid(),'{"core":1}',true)`,[id,box.venueId,box.installationId]);
+ await admitPointFixture(db.pool,id);
+ await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '24 hours' WHERE point_id=$1",[id]);
+ const fastTimer='const interval=globalThis.setInterval;globalThis.setInterval=(callback,ms,...args)=>interval(callback,ms===60000?20:ms,...args);';
+ const NODE_OPTIONS='--import=data:text/javascript;base64,'+Buffer.from(fastTimer).toString('base64');
+ const notices=async()=>(await db.pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE kind='operator_notice'")).rows[0].n;
+ const line=`Cloud backup problems ${box.venueId} month_not_copied`;
+ for(const [CLOUD_OPERATOR_ACCOUNT_ID,queued] of [['',0],[box.accountId,1]]){
+  const running=await startAccount(db,context,{NODE_OPTIONS,CLOUD_OPERATOR_ACCOUNT_ID});
+  try{
+   const end=Date.now()+5000;
+   while(!running.stderr.includes(line)&&Date.now()<end)await delay(20);
+   await delay(200);
+   assert.equal(running.stderr.split(line).length-1,1,running.stderr);
+   assert.equal(await notices(),queued);
+  }finally{await running.close();}
+ }
 });
 
 test('the test Cloud account worker presents enabled payment methods',async t=>{

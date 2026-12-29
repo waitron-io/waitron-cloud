@@ -8,6 +8,7 @@ const {Pool}=createRequire(new URL('../../packages/registration/package.json',im
 import { EmailOutbox, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '../../packages/registration/src/index.ts';
 import { accountHttpConfig, billingAccountOptionsFromEnv, passwordScreeningFromEnv, factorConfigFromEnv } from '../../packages/account-http/src/config.ts';
 import { billingMethodsOptionsFromEnv } from '../../packages/account-http/src/billing-methods.ts';
+import { warnAboutBackups } from '../../packages/account-http/src/backup-alarm.ts';
 import { AccountRateLimiter } from '../../packages/account-http/src/rate-limit.ts';
 import { addressLookupOptionsFromEnv } from '../../packages/account-http/src/address-lookup.ts';
 import { loadPortalAssets } from '../../packages/account-http/src/portal.ts';
@@ -90,6 +91,7 @@ try {
       try {
         await Promise.all([
           limiter.prune().catch(()=>console.error('Account server rate cleanup failed')),
+          warnAboutBackups(pool,limiter,outbox,process.env.CLOUD_OPERATOR_ACCOUNT_ID).catch(()=>console.error('Backup warning failed')),
           pruneAddressLookupCalls(pool).catch(()=>console.error('Address lookup cleanup failed')),
         ]);
       }

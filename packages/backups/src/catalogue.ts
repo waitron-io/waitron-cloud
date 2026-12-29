@@ -1,4 +1,4 @@
-import {keepOrderSql,maxDueDays,passedCheckSql,retentionExpirySql} from './retention.ts';
+import {keepOrderSql,maxDueDays,monthNotCopiedSql,passedCheckSql,retentionExpirySql} from './retention.ts';
 import type {RemovalOptions,StoredCopy,StoredVersion} from './destroy.ts';
 import {randomUUID} from 'node:crypto';
 import {exportBackup} from './backup-export.ts';
@@ -1008,12 +1008,10 @@ export class BackupCatalogue {
         p.paris_transfer+interval '24 hours'<=clock_timestamp() AS elapsed,
         date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date::text AS month
         FROM backup_points p JOIN backup_captures c ON c.id=p.id
-        WHERE p.venue_id=$1 AND p.weekly AND p.kind='snapshot' AND NOT p.practice AND p.id<>ALL($2::uuid[]) AND p.id<>ALL($3::uuid[])
-          AND NOT p.deleting AND p.deleted_at IS NULL AND p.verification='verified'
+        WHERE p.venue_id=$1 AND p.id<>ALL($2::uuid[]) AND p.id<>ALL($3::uuid[])
           AND NOT EXISTS(SELECT 1 FROM backup_captures pending WHERE pending.id=ANY($4::uuid[])
             AND date_trunc('month',pending.created_at AT TIME ZONE 'UTC')=date_trunc('month',c.created_at AT TIME ZONE 'UTC'))
-          AND NOT EXISTS(SELECT 1 FROM backup_points m WHERE m.venue_id=p.venue_id
-            AND NOT m.practice AND m.verification<>'failed' AND m.paris_month=date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date)
+          AND ${monthNotCopiedSql}
         ORDER BY c.created_at,p.id LIMIT 1`,[venueId,skip,missing,transfers]);
     const selected = await transaction(this.#pool, async client => {
       const l = await admitted(client);

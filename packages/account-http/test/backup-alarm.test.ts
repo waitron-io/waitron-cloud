@@ -281,10 +281,81 @@ test('a missed weekly delivery does not repeat as unchecked, but an unchecked fi
   const passed = await copy(late, {hours: 217, result: 'verified'});
   const pending = await copy(waiting, {hours: 25});
   await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[passed, pending]]);
+  await monthCopied(passed, passed);
   await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '9 days' WHERE point_id=$1", [passed]);
   await db.pool.query("UPDATE backup_jobs SET status='completed',available_at=clock_timestamp()-interval '2 days' WHERE target_id=$1", [passed]);
   await pass();
   assert.deepEqual(await emails(), [[{venueId: waiting.venueId, reasons: ['unchecked']}]]);
+});
+
+/** A weekly file that passed its check, whose month has no second copy. */
+async function weeklyPassed(venue: Venue, passedHours: number) {
+  const id = await copy(venue, {hours: passedHours + 1, result: 'verified'});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=$1', [id]);
+  await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-$2*interval '1 hour' WHERE point_id=$1", [id, passedHours]);
+  return id;
+}
+const monthCopied = (id: string, month: string) => db.pool.query(
+  "UPDATE backup_points SET paris_month=(SELECT date_trunc('month',created_at AT TIME ZONE 'UTC') FROM backup_captures WHERE id=$2) WHERE id=$1", [id, month]);
+
+test('a month that has not reached the second place is named while the clean-up reports success, also after the box was removed', async () => {
+  const venue = await venueWithPlace(), removed = await venueWithPlace();
+  for (const late of [venue, removed]) {
+    await weeklyPassed(late, 23.1);
+    await cleanupJob(late, 0, null);
+  }
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [removed.installationId]);
+  await pass();
+  assert.deepEqual(new Map((await emails())[0]?.map(({venueId, reasons}) => [venueId, reasons])),
+    new Map([venue, removed].map(({venueId}) => [venueId, ['month_not_copied']])));
+});
+
+const settledMonths: [string, (id: string, venue: Venue) => Promise<unknown>][] = [
+  ['a daily backup', id => db.pool.query('UPDATE backup_points SET weekly=false WHERE id=$1', [id])],
+  ['a practice file', id => db.pool.query('UPDATE backup_points SET practice=true WHERE id=$1', [id])],
+  ['a pass under 23 hours old', id => db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-interval '22 hours 54 minutes' WHERE point_id=$1", [id])],
+  ['a month already copied', id => monthCopied(id, id)],
+  ['a month whose second copy was since deleted', async (id, venue) => {
+    const gone = await copy(venue, {result: 'verified'});
+    await monthCopied(gone, id);
+    await ordered(gone, true);
+  }],
+  ['a file being deleted', id => db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1', [id])],
+  ['a file ordered deleted', id => ordered(id, false)],
+  ['a deleted file', id => ordered(id, true)],
+  ['a file that a later check refused', async (id, venue) => {
+    await admitPointFixture(db.pool, id, 'invalid', 'archive_invalid');
+    // A newer daily pass keeps the refusal itself out of the email.
+    await copy(venue, {result: 'verified'});
+  }],
+];
+for (const [name, settle] of settledMonths) test(`no late month is reported for ${name}`, async () => {
+  const venue = await venueWithPlace();
+  await settle(await weeklyPassed(venue, 30), venue);
+  await pass();
+  assert.deepEqual(await emails(), []);
+});
+
+test('the first email about a stuck month names the month, and there is one email a day', async () => {
+  const venue = await venueWithPlace(), id = await weeklyPassed(venue, 22.9);
+  // The clean-up last succeeded two minutes before the file passed its check.
+  const age = async (hours: number) => {
+    await db.pool.query("UPDATE backup_verifications SET checked_at=clock_timestamp()-$2*interval '1 hour' WHERE point_id=$1", [id, hours]);
+    await cleanupJob(venue, hours + 2 / 60, 'copy_on_its_way');
+    await cleanupJob(venue, 0, null, 'incoming');
+    await pass();
+  };
+  await age(22.9);
+  assert.deepEqual(await emails(), []);
+  await age(23.1);
+  const first = [{venueId: venue.venueId, reasons: ['month_not_copied']}];
+  assert.deepEqual(await emails(), [first]);
+  await age(24.1);
+  assert.deepEqual(await emails(), [first]);
+  await hoursPass(24);
+  await age(47.1);
+  await age(47.2);
+  assert.deepEqual(await emails(), [first, [{venueId: venue.venueId, reasons: ['month_not_copied', 'copy_on_its_way']}]]);
 });
 
 test('a six-day-old copy triggers no stopped email after the plan ends but does on daily service', async () => {
