@@ -1,3 +1,4 @@
+import {enrollmentError,focusRedLine} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
@@ -33,7 +34,7 @@ export function continuousCopyCard(app:PortalApp,i:AccountInstallation,warning:b
   ${warning?html`${dot}${c.healthFailed}`:b.pending?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
 }
 
-export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string){
+export function backupScreen(app:PortalApp,warning?:string){
  const c=app.copy,b=app.backups,page=b.page,exit=page?.exitRecovery;
  const points=page?.points??[],ordinary=points.filter(p=>!p.practiceUntil),practice=points.filter(p=>p.practiceUntil);
  const latest=ordinary[0];
@@ -52,34 +53,37 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
   const failure=selected&&b.downloadError;
   const start=(event:Event,kind:BackupDownload|'continue')=>{
    const {listing,venueId}=b;
-   b.downloadError=undefined;
-   b.select(p.id);
+   const ask=p.verification==='failed'&&kind!=='continue';
+   if(!ask){b.downloadError=undefined;b.select(p.id);}
+   const selectedAtPress=b.selected;
+   const file=()=>app.root.querySelector<HTMLElement>(`[data-point="${p.id}"]`);
    const heading=()=>kind==='continue'?app.copy.verifyContinue:kind==='download'?app.copy.verifyBackup:
     kind==='download-database'?app.copy.verifyDatabase:app.copy.verifyManifest;
    const refreshedOpener=()=>app.root.querySelector<HTMLElement>(`[data-point="${p.id}"] [data-download="${kind}"]`);
    const check={
     refreshedOpener,
+    after:()=>kind==='download-database'||kind==='continue'?file():null,
     name:kind,proof:'enrolled' as const,opener:event.currentTarget as HTMLElement,
-    verifyBody:()=>p.practiceUntil||i.overview?.preparation?nothing:html`<p>${app.copy.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`,
-    valid:()=>listing===b.listing&&venueId===b.venueId&&p.id===b.selected&&!b.page?.exitRecovery?.expired&&
-     (kind==='continue'?b.downloadProof:!b.pending&&!b.downloading&&b.canDownload(kind,p.id)),
+    valid:()=>listing===b.listing&&venueId===b.venueId&&selectedAtPress===b.selected&&!b.page?.exitRecovery?.expired&&
+     (kind==='continue'?b.downloadProof:!b.pending&&(!b.downloading||b.downloadProof)&&b.canDownload(kind,p.id)),
     confirm:()=>app.copy.saveFile,
     run:async()=>{
      if(kind==='continue')b.continueDownload();
      else {
+      if(ask)b.select(p.id);
       const current=app.sameView();
       void b.download(kind).then(()=>{
-       if(current()&&listing===b.listing&&p.id===b.selected&&document.activeElement===document.body)
+       if(current()&&listing===b.listing&&p.id===b.selected&&(document.activeElement===document.body||document.activeElement===file()))
         refreshedOpener()?.focus({preventScroll:true});
       });
      }
      return 'done' as const;
     }
    };
-   if(p.verification==='failed'&&kind!=='continue'){
+   if(ask){
     void openAction(app,{...check,name:'download-failed',ask:true,heading:()=>app.copy.downloadFailedQuestion,
      body:()=>html`<p>${app.copy.mayNotRestore}</p>`,verifyHeading:heading});
-   }else void openAction(app,{...check,ask:false,heading,failed:error=>{b.downloadError=error;}});
+   }else void openAction(app,{...check,ask:false,heading,failed:error=>{b.downloadError=error;focusRedLine(app.root);}});
   };
   const action=(kind:BackupDownload,label:string)=>{
    if(proof||exit?.expired||!b.canDownload(kind,p.id))return nothing;
@@ -94,16 +98,15 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
     <time datetime=${p.capturedAt}>${formatRecentMinute(p.capturedAt,app.locale)}${capture.slice(formatDateTime(p.capturedAt,app.locale).length)}</time>
     ${p.deleting?html`<wt-lozenge id=${why} tone="neutral">${c.fileDeleting}</wt-lozenge>`:p.practiceUntil&&p.verification!=='failed'?nothing:html`<wt-lozenge tone=${p.verification==='failed'?'danger':p.verification==='verified'?'success':'neutral'}>${p.verification==='failed'?c.fileFailed:p.verification==='verified'?c.snapshotVerified:c.filePending}</wt-lozenge>`}
    </div>`;
-  return html`<div class="backup-file" data-point=${p.id}>
+  return html`<div class="backup-file" tabindex="-1" data-point=${p.id}>
    ${b.selecting?tickRow(app,p,capture,why,words):html`<div class="file-line">${words}${action('download',c.saveFile)}</div>`}
    ${held?html`<p id=${p.deleting?nothing:why}>${c.snapshotRecoveryHold}</p>`:nothing}
-   ${!b.selecting&&b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
-   ${failure?html`<wt-form-actions class="in-place" .error=${c[failure]}>
-    ${failure==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}</wt-form-actions>`:nothing}
+   ${!proof&&!b.selecting&&b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
+   ${failure?html`<wt-form-actions class="in-place" .error=${failure==='pairEnrollment'?enrollmentError(app):c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
-   ${proof?html`<p role="status">${c.downloadPaused}</p><div class="snapshot-actions">
-    <wt-button @click=${cancel}>${c.cancelDownload}</wt-button>
-    <wt-button variant="primary" @click=${(event:Event)=>start(event,'continue')}>${c.continue}</wt-button></div>`:nothing}
+   ${proof?html`<p role="status">${c.downloadPaused}</p><wt-form-actions class="in-place">
+    <wt-button slot="cancel" @click=${cancel}>${c.cancelDownload}</wt-button>
+    <wt-button variant="primary" @click=${(event:Event)=>start(event,'continue')}>${c.continue}</wt-button></wt-form-actions>`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };

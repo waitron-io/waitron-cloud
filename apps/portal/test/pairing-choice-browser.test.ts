@@ -83,12 +83,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.screenshot({path: `${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
       }
       api.proof(null,false);await approve.click();
-      await page.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
+      await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
       assert.equal(api.approvals(),0);
       if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-enroll.png`,fullPage:true});
       await page.getByRole('link',{name:c.accountSecurity,exact:true}).click();
       await page.getByRole('heading',{name:c.account,exact:true}).waitFor();
-      await page.goBack();await page.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
+      await page.goBack();await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
       api.proof(null);await approve.click();
       const dialog=page.locator('.action-window');
       await dialog.getByRole('dialog',{name:locale==='en'?'Verify it’s you to approve this venue':'Verifica que eres tú para aprobar este local'}).waitFor();
@@ -166,6 +166,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByText(reason,{exact:true}).waitFor();
       assert.equal(await page.locator('#business-error').textContent(),reason);
       assert.equal(await choice.getAttribute('aria-invalid'),'true');
+      assert.ok(await choice.evaluate(el=>el.matches(':focus')));
       if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-wrong.png`,fullPage:true});
       await choice.selectOption(businesses[1]!.legalBusinessId);
       assert.equal(await page.locator('#business-error').textContent(),'');
@@ -281,4 +282,22 @@ test('space out later checks so two waiting pages can share the pairing allowanc
     await page.getByText(c.pairComplete, {exact: true}).waitFor();
     assert.equal(checks, 2);
   } finally { await browser.close(); }
+});
+
+test('a refused approval asks again and changing business closes that check',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(4000);
+    const api=await start(page,false),c=translations.en;
+    await page.locator('wt-input[name=pairingCode] input').fill('12345678');
+    await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
+    await page.locator('select[name=legalBusinessId]').selectOption(businesses[0]!.legalBusinessId);
+    api.fail({status:403,error:'proof_required'});
+    await page.route('**/api/account/pairing/approve',route=>{api.proof(null);return route.fallback();});
+    await page.getByRole('button',{name:c.pairApprove,exact:true}).click();
+    await page.locator('.action-window wt-input[name=actionProofCode] input').waitFor();
+    await page.evaluate(other=>{const app=(window as any).app;app.pairing.selected=other;app.draw();},businesses[1]!.legalBusinessId);
+    await page.locator('.action-window').waitFor({state:'detached'});
+    assert.equal(api.approvals(),1);
+  }finally{await browser.close();}
 });

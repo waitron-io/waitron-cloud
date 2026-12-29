@@ -96,6 +96,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const dialog=page.locator('.action-window');
   const confirm=dialog.getByRole('button',{name:locale==='en'?'Confirm schedule':'Confirmar fechas',exact:true});
   await confirm.waitFor();assert.equal(schedules,0);
+  assert.equal(await dialog.locator('dd').first().evaluate(el=>getComputedStyle(el).fontWeight),'700');
   await dialog.getByText(c.billingBackupFixed,{exact:true}).waitFor();
   await dialog.getByText('Juniper Café · 22222222',{exact:true}).waitFor();
   for(const value of Object.values(dates))assert.match((await dialog.locator(`time[datetime="${value}"]`).textContent())??'',/\b0{1,2}:00 UTC$/);

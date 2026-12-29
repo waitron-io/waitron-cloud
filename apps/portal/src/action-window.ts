@@ -22,7 +22,6 @@ interface ActionDetails {
  /** Functions, so that a change of language redraws them. */
  heading:()=>string;
  body?:()=>unknown;
- verifyBody?:()=>unknown;
  /** The button names the action. */
  confirm:()=>string;
  cancel?:()=>string;
@@ -321,7 +320,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
  return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
-  ${verifying?request.verifyBody?.():request.body?.()}
+  ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
   ${verifying&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${asked.checking?.code??p.code}

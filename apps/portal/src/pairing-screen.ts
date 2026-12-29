@@ -1,3 +1,4 @@
+import {enrollmentError} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {formatDateTime} from './dates.ts';
 import type {PortalApp} from './app.ts';
@@ -46,8 +47,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
         html`<label class="business-choice">${c.pairBusiness} *<select name="legalBusinessId" aria-invalid=${p.businessError?'true':'false'} aria-describedby="business-error" ?disabled=${p.pending}
           @change=${(event:Event)=>{p.selected=(event.target as HTMLSelectElement).value;if(p.error==='pairOtherBusiness'||p.selected&&p.error==='pairChoice')p.error=undefined;app.draw();}}>
           <option value="" .selected=${!p.selected}>${c.pairChoice}</option>${p.businesses.map(b=>html`<option value=${b.legalBusinessId} .selected=${b.legalBusinessId===p.selected}>${b.organisationName} · ${b.legalBusinessName} (${b.countryCode})</option>`)}</select></label><p id="business-error">${p.businessError?c[p.businessError]:''}</p>`}`:nothing}
-    ${p.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:nothing}
-    <wt-form-actions .error=${redLine()}>${logout}<wt-button id="submit" variant="primary" .disabled=${p.pending||!!p.waiting} .loading=${p.pending}
+    <wt-form-actions .error=${p.error==='pairEnrollment'?enrollmentError(app):redLine()}>${logout}<wt-button id="submit" variant="primary" .disabled=${p.pending||!!p.waiting} .loading=${p.pending}
       @click=${()=>{void app.submitPairing();}}>${replacing?c.pairReplace:p.view?c.pairApprove:c.pairInspect}</wt-button></wt-form-actions>
     ${p.error==='pairSession'?html`<a href="/login" @click=${(event:MouseEvent)=>app.follow(event,'/login')}>${c.login}</a>`:nothing}`;
 }

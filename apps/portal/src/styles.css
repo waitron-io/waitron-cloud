@@ -364,11 +364,8 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
 .picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
 .action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
-.backup-list dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
-.backup-list dd { margin: 0; text-align: end; font-weight: 700; }
-@media (max-width: 40rem) {
- .backup-list .action-proof:lang(es) wt-button { --wt-button-padding-inline: .5rem; }
-}
+.backup-list dl, .action-window dl, #connected-trial dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
+.backup-list dd, .action-window dd, #connected-trial dd { margin: 0; text-align: end; font-weight: 700; }
 .public-addresses dt { color: var(--wt-color-text-muted); margin-block-start: .75rem; }
 .public-addresses dd { margin-block-end: .25rem; }
 .own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }

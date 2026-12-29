@@ -1,3 +1,4 @@
+import {enrollmentError} from './page-parts.ts';
 import {formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
@@ -29,12 +30,12 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
   :r.error?c[r.error] as string:'';
  // Without a found request, checking the code is the only step left.
  const checkRow=!r.view||r.action==='inspect',checkRefusal=checkRow&&r.error!=='pairCodeError'?errorMessage:'';
- const approvalError=r.error==='recoveryNotAuthorised'||r.action==='approve'&&['pairEnrollment','actionProofUnavailable','requestFailed'].includes(r.error??'');
+ const approvalVisible=!expired&&(op?op.status==='pending':!!r.view&&ready);
+ const approvalError=approvalVisible&&!checkRow&&r.action==='approve'&&r.error;
  const approvalDisabled=op?disabled:sourceDisabled,approval=html`
       <label class="disclosure"><input type="checkbox" .checked=${r.stopped} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.stopped=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryStopped}</label>
       <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:selectedLive?c.recoveryAcceptLiveLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
-      <wt-form-actions class="in-place" .error=${approvalError?errorMessage:''}><wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${(event:Event)=>{void app.approveRecovery(event.currentTarget as HTMLElement);}}>${c.recoveryApprove}</wt-button>
-       ${r.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:nothing}
+      <wt-form-actions class="in-place" .error=${approvalError==='pairEnrollment'?enrollmentError(app):approvalError?errorMessage:''}><wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${(event:Event)=>{void app.approveRecovery(event.currentTarget as HTMLElement);}}>${c.recoveryApprove}</wt-button>
       </wt-form-actions>`;
  return html`<p>${c.recoveryIntro}</p>
   ${!checkRow&&r.error&&!approvalError&&r.error!=='pairCodeError'?html`<p role="alert">${errorMessage}</p>`:nothing}

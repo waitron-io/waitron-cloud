@@ -31,7 +31,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('textbox',{name:c.pairCode,exact:true}).fill('12345678');await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venueId);await page.getByLabel(c.recoveryStopped,{exact:true}).check();await page.getByLabel(c.recoveryAcceptSnapshotLoss,{exact:true}).check();
   const approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});await approve.click();await page.waitForLoadState('networkidle');
-  assert.equal(approvals,0,'an unenrolled session never queues recovery approval');await page.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
+  assert.equal(approvals,0,'an unenrolled session never queues recovery approval');await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
   const security=page.getByRole('link',{name:c.accountSecurity,exact:true});
   assert.equal(await security.getAttribute('href'),'/account');
   await security.evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -53,6 +53,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(()=>{const app=(window as any).app;app.recovery.acceptLoss=false;app.draw();});
   await dialog.waitFor({state:'detached'});assert.equal(approvals,0,'withdrawing consent cancels the approval');
   await page.getByLabel(c.recoveryAcceptSnapshotLoss,{exact:true}).check();
+  if(locale==='en'&&theme==='light'&&width===390){
+   freshUntil=expiresAt;
+   await page.route('**/api/account/recovery/approve',route=>{freshUntil=null;return route.fulfill({status:403,json:{error:'proof_required'}});},{times:1});
+   await approve.click();await chooseCode();
+   await page.evaluate(()=>{const app=(window as any).app;app.recovery.code='87654321';app.draw();});
+   await dialog.waitFor({state:'detached'});assert.equal(approvals,0);
+   await page.evaluate(()=>{const app=(window as any).app;app.recovery.code='12345678';app.draw();});
+  }
   await approve.click();await chooseCode();await verify();
   await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();assert.equal(approvals,1);
   const reauthoriseHelp=locale==='en'?'If the box asks, authorise this recovery again.':'Si el servidor lo pide, vuelve a autorizar esta recuperación.';

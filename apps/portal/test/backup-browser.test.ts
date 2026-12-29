@@ -88,9 +88,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const captureWindow=async(state:string)=>{
    for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
     await page.emulateMedia({colorScheme});await page.setViewportSize({width,height:900});
-    await (state==='proof'?page.locator('.action-window input').first():state==='paused'?verified:choices).evaluate(element=>element.scrollIntoView({block:'start'}));
+    await (['proof','continue'].includes(state)?page.locator('.action-window input').first():['paused','expired','enroll'].includes(state)?verified:choices).evaluate(element=>element.scrollIntoView({block:'start'}));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await page.screenshot({path:new URL(`../dist/backup-exit-${locale}-${colorScheme}-${width}-${state}.png`,import.meta.url).pathname,fullPage:state!=='proof'});
+    await page.screenshot({path:new URL(`../dist/backup-exit-${locale}-${colorScheme}-${width}-${state}.png`,import.meta.url).pathname,fullPage:!['paused','expired','enroll','proof','continue'].includes(state)});
    }
    await page.emulateMedia({colorScheme:'light'});await page.setViewportSize(viewport);
   };
@@ -155,7 +155,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.locator('.action-window wt-input[name=actionProofCode]').getByText(c.connectCodeWrong,{exact:true}).waitFor();
   await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
   assert.equal(exportsStarted,0);
-  await proofPrompt.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
+  assert.equal(await proofPrompt.locator(':scope > p').count(),0);
   await proofPrompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await proofPrompt.waitFor({state:'detached'});
   assert.ok(await saveArchive.evaluate(el=>el.matches(':focus')));
@@ -200,7 +200,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await saveArchive.click();
    await verified.getByText(words,{exact:true}).waitFor();
    assert.equal(await saveArchive.isEnabled(),true);
-   if(error==='enrollment_required')await verified.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+   if(error==='enrollment_required'){await verified.getByRole('alert').getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();await captureWindow('enroll');}
   }
   proof=false;
   await saveArchive.click();
@@ -315,6 +315,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await captureWindow('paused');
    await resume.click();
    await proofPrompt.getByText(c.verifyContinue,{exact:true}).waitFor();
+   await captureWindow('continue');
    await proofPrompt.locator('[slot=cancel]').click();
    await openVenueSection(page,'details');await page.goBack();
    await resume.click();
@@ -337,6 +338,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await page.route('**/api/account/backups/download-range/read',route=>route.fulfill({status:410,json:{error:'unavailable'}}),{times:1});
    await resume.click();await code.fill('1'.repeat(32));await confirm.click();
    await verified.getByText(c.continueFailed,{exact:true}).waitFor();
+   await captureWindow('expired');
    const [retry]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveDatabase.click()]);
    assert.deepEqual(await readFile((await retry.path())!),largeDatabase);
   }

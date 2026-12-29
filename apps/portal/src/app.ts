@@ -825,7 +825,7 @@ export class PortalApp {
           return 'done';
         },
         failed:error=>{p.error=error;this.#focusErrors();},
-        after:()=>p.error?redLineTarget(this.root.querySelector('#submit')?.closest('wt-form-actions'))??null:this.root.querySelector('h1'),
+        after:()=>p.businessError?this.root.querySelector<HTMLSelectElement>('select[name=legalBusinessId]'):p.error?redLineTarget(this.root.querySelector('#submit')?.closest('wt-form-actions'))??null:this.root.querySelector('h1'),
       });
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
@@ -888,7 +888,7 @@ export class PortalApp {
         if(billing.error==='billingBackupProof'){billing.error=undefined;return 'proof';}
         return 'done';
       },
-      after:()=>billing.error?redLineTarget(this.root.querySelector('#billing-backup-open')?.closest('wt-form-actions'))??null:
+      after:()=>billing.error?redLineTarget(this.root.querySelector('#billing-backup-open')?.closest('wt-form-actions'))??redLineTarget(this.root.querySelector('#connected-trial wt-form-actions'))??null:
         this.root.querySelector<HTMLElement>('#billing-backup-confirm'),
     });
   }

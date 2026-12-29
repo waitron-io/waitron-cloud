@@ -131,6 +131,7 @@ export class BackupController {
   if(result.ok){
    if(result.value.venueId!==venueId)return false;
    this.page=result.value;this.downloadsEnded=!!result.value.exitRecovery?.expired;
+   if(this.downloadsEnded&&this.downloadProof)this.cancelDownload();
    if(this.page.deletionAvailable===true&&(this.page.nextCursor===null||this.deletion)){this.#dropTicks();this.#changed();}else this.#endSelecting();
    return true;
   }
@@ -187,7 +188,7 @@ export class BackupController {
      result.code==='download_too_large'?'snapshotDownloadTooLarge':
      result.code==='restore_key_unavailable'?'snapshotRestoreKeyUnavailable':
      result.code==='database_storage_unavailable'?(action==='download'?'snapshotBackupStorageUnavailable':'snapshotDatabaseStorageUnavailable'):
-     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?(continued?'continueFailed':'snapshotDownloadUnavailable'):'requestFailed';
+     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?(continued?'continueFailed':'snapshotDownloadUnavailable'):continued?'continueFailed':'requestFailed';
     if(result.code==='enrollment_required')document.dispatchEvent(new Event(enrollmentRequiredEvent));
    }
   }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}

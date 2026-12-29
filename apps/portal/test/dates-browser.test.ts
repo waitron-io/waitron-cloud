@@ -68,12 +68,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await passkey.waitFor();
   const left=await cancel.boundingBox(),right=await passkey.boundingBox();
   assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
-  await page.getByText(/10:05:09/, {exact:false}).filter({hasText:/Sales|ventas/}).first().waitFor();
+  assert.equal(await page.locator('.action-window p').filter({hasText:/Sales and changes|Las ventas y los cambios/}).count(),0);
   await cancel.click();
   await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['email'],freshUntil:null}}));
   await newest.click();
   await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
-  assert.deepEqual(await page.locator('.backup-list [role=alert]').allInnerTexts(),[c.pairEnrollment]);
+  await page.locator('.backup-list [role=alert]').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity}).waitFor();
   assert.equal(await newest.isEnabled(),true);
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';
