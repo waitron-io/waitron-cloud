@@ -327,8 +327,9 @@ test('leaving by the logo is a full load, and a page the browser brings back rea
   await page.locator('a.brand').click();
   await heading(page, c.login);
   assert.equal(await page.evaluate(() => 'same' in window), false);
+  await mark(page);
   await page.goBack();
-  await page.goBack();
+  await page.waitForFunction(() => !('same' in window));
   await heading(page, c.login);
   assert.equal(page.url(), f.origin + '/login', 'the box is forgotten, so its page is not shown again');
 });

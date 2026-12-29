@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280])
         if (path.endsWith('/login') && scenario === 'factor') return route.fulfill({status: 202, json: {factorRequired: true, challengeToken: 'A'.repeat(43), expiresAt: expiry}});
         unexpected.push(path); return route.fulfill({status: 500, json: {error: 'unplanned_request'}});
       });
-      const path = scenario === 'reset' ? '/forgot-password' : ['signup', 'email'].includes(scenario) ? '/signup' : anonymous ? '/login' : '/account';
+      const path = scenario === 'reset' ? '/forgot-password' : ['signup', 'email'].includes(scenario) ? '/signup' : anonymous ? '/login' : '/account/settings';
       await page.goto('https://portal.test' + path);
       await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.waitForFunction(() => (window as any).app.session.state.kind !== 'checking');

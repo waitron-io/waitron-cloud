@@ -231,6 +231,11 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     const decision = await limiter.consume(rules);
     if (!decision.allowed) throw new AccountHttpError(429, 'rate_limited', decision.retryAfterSeconds);
   };
+  const readSession = (token: string, options: Parameters<typeof resolveSession>[2]) => transaction(pool, async client => {
+    const session = await resolveSession(client, token, options);
+    const {email} = (await client.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [session.accountId])).rows[0] ?? {};
+    return {...session, email, ...(billingAccount?.accountIds.includes(session.accountId) && {billingTrialAvailable: true})};
+  });
   const passwordLimits = loginLimits(limiter, consume, factor.policy);
   app.use('*', async (c, next) => {
     const read = c.req.method === 'GET' && ['/api/account/action-proof','/api/account/session', '/api/account/passkeys', '/api/account/authenticator'].includes(c.req.path);
@@ -322,8 +327,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if (c.req.method !== (path === '/session' ? 'GET' : 'POST')) throw new AccountHttpError(405, 'method_not_allowed');
     if (c.req.method === 'POST' && c.req.header('origin') !== config.portalOrigin) throw new AccountHttpError(403, 'forbidden');
     if (path === '/session') {
-      const session = await transaction(pool, client => resolveSession(client, readSessionCookie(c, secure) ?? '', {touch: false}));
-      return c.json({...session,...(billingAccount?.accountIds.includes(session.accountId)?{billingTrialAvailable:true}:{})});
+      return c.json(await readSession(readSessionCookie(c, secure) ?? '', {touch: false}));
     }
     const action = turnstileAction(c.req.path);
     const optional = ['/login', '/signup/request', '/password-reset/request', '/password-reset/complete'].includes(path) ? ['locale'] : [];
@@ -376,8 +380,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       const token = readSessionCookie(c, secure) ?? '';
       const csrfToken = c.req.header('x-csrf-token') ?? '';
       if (path === '/session/activity') {
-        const session=await transaction(pool, client => resolveSession(client, token, {csrfToken}));
-        return c.json({...session,...(billingAccount?.accountIds.includes(session.accountId)?{billingTrialAvailable:true}:{})});
+        return c.json(await readSession(token, {csrfToken}));
       }
       try {
         await transaction(pool, async client => {

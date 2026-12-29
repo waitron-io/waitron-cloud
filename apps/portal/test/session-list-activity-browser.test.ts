@@ -36,7 +36,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.clock.pauseAt(new Date(at));
       const c = translations[locale]; let reads = 0;
       const writes: string[] = [];
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
         if (request.method() === 'POST') writes.push(path);
@@ -52,7 +52,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/installations') return route.fulfill({json: {installations: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.sessions'), alert = section.getByRole('alert');
       const retry = section.getByRole('button', {name: c.retry, exact: true});
       await alert.getByText(c.unavailable, {exact: true}).waitFor();
@@ -119,7 +119,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
       if (setupDelay) await delay(setupDelay);
       await page.clock.pauseAt(new Date(at));
       const c = translations.en; let reads = 0, sessionReads = 0;
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
         if (path === '/session') return route.fulfill({json: {accountId: 'owner', expiresAt: ++sessionReads === 1 ? expiresAt : '2030-01-03T00:00:00.000Z'}});
@@ -131,7 +131,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         if (path === '/installations') return route.fulfill({json: {installations: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.goto('https://portal.test/account/settings'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.sessions'), retry = section.getByRole('button', {name: c.retry, exact: true});
       await section.getByRole('alert').getByText(scenario === 'new account' ? c.unavailable : c.limited, {exact: true}).waitFor();
       if (scenario !== 'new account') {
@@ -139,7 +139,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         await retry.evaluate(button => (button as HTMLElement).click());
         assert.equal(reads, 1, 'a programmatic retry cannot bypass the server wait');
         if (scenario === 'blocked startup') {
-          await page.evaluate(() => (window as unknown as {sessionListApp: {navigate(path: string): void}}).sessionListApp.navigate('/account'));
+          await page.evaluate(() => (window as unknown as {sessionListApp: {navigate(path: string): void}}).sessionListApp.navigate('/account/settings'));
           await page.waitForFunction(() => (window as unknown as {sessionListApp: {session: {state: {expiresAt?: string}}}}).sessionListApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
           assert.equal(reads, 1, 'navigation cannot bypass the server wait');
         }
@@ -175,7 +175,7 @@ test(`session activity preserves an uncertain revoke when its follow-up list fai
     await page.clock.pauseAt(new Date(at));
     const c = translations.en; let reads = 0, revokes = 0;
     const other = {...current, id: '22345678-1234-4234-8234-123456789abc', current: false};
-    await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
+    await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**', async route => {
       const path = new URL(route.request().url()).pathname.replace('/api/account', '');
       if (path === '/session') return route.fulfill({json: {accountId: 'owner', expiresAt}});
@@ -191,7 +191,7 @@ test(`session activity preserves an uncertain revoke when its follow-up list fai
       if (path === '/installations') return route.fulfill({json: {installations: []}});
       return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
     });
-    await page.goto('https://portal.test/account'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    await page.goto('https://portal.test/account/settings'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     const section = page.locator('.sessions'), alert = section.getByRole('alert');
     const activityRequest = page.waitForRequest('**/api/account/session/activity');
     await section.locator('summary').click();

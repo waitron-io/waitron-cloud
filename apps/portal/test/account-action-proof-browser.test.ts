@@ -45,7 +45,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
    ON CONFLICT(account_id) DO UPDATE SET version=1,secret_generation=excluded.secret_generation,secret_envelope=excluded.secret_envelope`,[id,generation,encryptFactorSecret(secret,keys,{accountId:id,version:1,purpose:'active'})]);
   const actor=await transaction(f.db.pool,client=>createSession(client,id));
   await context.addCookies([{name:'cloud_session',value:actor.token,url:f.origin,httpOnly:true},{name:'cloud_csrf',value:actor.csrfToken,url:f.origin}]);
-  await page.goto(f.origin+`/account#lang=${locale}`);
+  await page.goto(f.origin+`/account/settings#lang=${locale}`);
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
   const replace=async(code:string)=>{
    await page.getByRole('button',{name:c.factorReplace,exact:true}).click();
@@ -76,7 +76,7 @@ test('email verification continues the Add request once', async () => {
       [id, email, await hashSecret('Synthetic password for Add')]);
     const actor = await transaction(f.db.pool, client => createSession(client, id));
     await context.addCookies([{name: 'cloud_session', value: actor.token, url: f.origin}, {name: 'cloud_csrf', value: actor.csrfToken, url: f.origin}]);
-    await page.goto(f.origin + '/account');
+    await page.goto(f.origin + '/account/settings');
     await page.getByRole('button', {name: 'Add a passkey', exact: true}).click();
     const dialog = page.locator('.action-window');
     await page.getByRole('dialog', {name: translations.en.actionProofTitle}).waitFor();
@@ -121,7 +121,7 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
       const added = page.getByText('Your passkey was added.', {exact: true});
       const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
       await fresh();
-      await page.goto(f.origin + '/account');
+      await page.goto(f.origin + '/account/settings');
       await add.click();
       await added.waitFor();
       await expire();
@@ -161,7 +161,7 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
       });
       if (scenario === 'navigation') await page.route(`**/api/account${verifyPath}`, async route => {
         const response = await route.fetch();
-        await page.evaluate(() => { void history.pushState(null, '', '/account'); dispatchEvent(new PopStateEvent('popstate')); });
+        await page.evaluate(() => { void history.pushState(null, '', '/account/settings'); dispatchEvent(new PopStateEvent('popstate')); });
         await route.fulfill({response});
       });
       if (scenario === 'retry') await page.route('**/api/account/passkeys/registration/options', async route => {

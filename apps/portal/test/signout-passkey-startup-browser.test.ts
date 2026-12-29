@@ -27,7 +27,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
     });
     const authenticator = await addVirtualAuthenticator(page.context(), page);
     try {
-      const entry = delayed === '/installations' ? '/account/venues' : '/account';
+      const entry = delayed === '/installations' ? '/account/venues' : '/account/settings';
       await page.route('https://portal.test' + entry, route => route.fulfill({contentType: 'text/html', body: '<div id="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;

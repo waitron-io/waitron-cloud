@@ -114,7 +114,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
           const code=mail.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);
           assert.equal((await unsupportedContext.request.post(`${f.origin}/api/account/login/email`,{headers:{origin:f.origin},data:{challengeToken:challenge.challengeToken,code}})).status(),200);
           const unsupportedPage = await unsupportedContext.newPage(); unsupportedPage.setDefaultTimeout(5000);
-          await unsupportedPage.goto(`${f.origin}/account#lang=${locale}`);
+          await unsupportedPage.goto(`${f.origin}/account/settings#lang=${locale}`);
           await unsupportedPage.getByText(c.passkeyUnsupported, {exact: true}).waitFor();
           await unsupportedPage.locator('.passkeys h3').waitFor();
           await unsupportedPage.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).waitFor();
@@ -162,7 +162,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   page.setDefaultTimeout(4000);
   await page.route('https://portal.test/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
-    if (path === '/account') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
+    if (path === '/account/settings') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
     if (path === '/action-proof') cloud.proofReads++;
     if (path.startsWith('/passkeys/') || path.startsWith('/authenticator/')) writes.push({path, body: request.postDataJSON()});
     if (remove === 'refused' && request.method() === 'POST' && writes.at(-1)?.path === path) return route.fulfill({status: path === '/passkeys/remove' ? 503 : 400, headers: {'Retry-After': '60'}, json: {error: path === '/passkeys/remove' ? 'unavailable' : cloud.refusal}});
@@ -176,7 +176,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
     return route.fulfill(json ? {json} : {status: 503, json: {error: 'unavailable'}});
   });
   await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
-  await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+  await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
@@ -378,7 +378,7 @@ async function realPage(f: Awaited<ReturnType<typeof startPortalFixture>>) {
   const count = async (sql: string) => Number((await f.db.pool.query(`SELECT count(*) FROM ${sql}`, [id])).rows[0].count);
   const dialog = page.locator('.action-window');
   return {f, c, id, owner, person, context, page, dialog, passkeys, app, recoveryCodes, count,
-    go: async () => { await prepareBrowserActionWindow(f, context); await page.goto(`${f.origin}/account#lang=en`); await page.locator('.passkey-list li').first().waitFor(); await page.locator('.authenticator').getByRole('button').first().waitFor(); await prepareBrowserActionWindow(f, context); },
+    go: async () => { await prepareBrowserActionWindow(f, context); await page.goto(`${f.origin}/account/settings#lang=en`); await page.locator('.passkey-list li').first().waitFor(); await page.locator('.authenticator').getByRole('button').first().waitFor(); await prepareBrowserActionWindow(f, context); },
     ask: async (n: number) => { await page.getByRole('button', {name: `${c.passkeyRemove} · Passkey ${n}`, exact: true}).click(); await windowButton(page, c.passkeyRemove).waitFor(); await page.waitForFunction(() => !document.querySelector('.action-window')?.textContent?.includes('Please wait')); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); },
     confirm: async () => { await windowButton(page, c.passkeyRemove).click(); await page.locator('#passkey-feedback').getByText(c.passkeyRemoved, {exact: true}).waitFor(); await dialog.waitFor({state: 'detached'}); }};
 }

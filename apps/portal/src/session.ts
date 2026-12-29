@@ -1,6 +1,6 @@
 import {bodyRefusal} from './body-refusal.ts';
 import { accountRequest, enrollmentRequiredEvent, type ApiResult } from './api.ts';
-type Session = {accountId: string; expiresAt: string; billingTrialAvailable?: true; enrollmentRequired?: true};
+type Session = {accountId: string; expiresAt: string; email?: string; billingTrialAvailable?: true; enrollmentRequired?: true};
 export type SessionState = {kind: 'checking' | 'unavailable'} | {kind: 'anonymous'; expired?: true} | ({kind: 'authenticated'} & Session);
 const sessionCheckMs = 15_000;
 export class PortalSession {

@@ -146,7 +146,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/installations') return Array.isArray(data.installations)&&data.installations.every(v=>validInstallation(v)&&typeof v.canRevoke==='boolean');
   if(path==='/installations/remove') return status===200&&validInstallation(data)&&typeof data.portalRemovedAt==='string';
   const account = typeof data.accountId === 'string' && data.accountId.length > 0;
-  if (path === '/session' || path === '/session/activity') return account && typeof data.expiresAt === 'string' && Number.isFinite(Date.parse(data.expiresAt)) && (data.billingTrialAvailable === undefined || data.billingTrialAvailable === true) && (data.enrollmentRequired === undefined || data.enrollmentRequired === true);
+  if (path === '/session' || path === '/session/activity') return account && typeof data.expiresAt === 'string' && Number.isFinite(Date.parse(data.expiresAt)) && (data.email === undefined || typeof data.email === 'string' && data.email.length > 0) && (data.billingTrialAvailable === undefined || data.billingTrialAvailable === true) && (data.enrollmentRequired === undefined || data.enrollmentRequired === true);
   if (path === '/signup/complete') return status === 201 && typeof data.accountId === 'string' && data.accountId.trim().length > 0;
   if (path === '/signup/request' || path === '/password-reset/request') return status === 202 && data.status === 'accepted';
   return path === '/password-reset/complete' && status === 200 && data.status === 'completed';

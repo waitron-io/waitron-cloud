@@ -105,6 +105,21 @@ test('an enrollment refusal refreshes stale passkey settings into setup',async()
  }finally{await virtual.close();await context.close();await f.close();}
 });
 
+test('a page opened from a link is shown once the required passkey is added',async()=>{
+ const f=await startPortalFixture(undefined,undefined,undefined,undefined,true),context=await f.browser.newContext({locale:'en'}),page=await context.newPage();page.setDefaultTimeout(5000);
+ const virtual=await addVirtualAuthenticator(context,page),id=randomUUID(),email=`kept-enrollment-${id}@example.test`,password='A synthetic kept enrollment password',c=translations.en;
+ try{
+  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[id]);
+  await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash) VALUES($1,$2,$3)',[id,email,await hashSecret(password)]);
+  await page.goto(`${f.origin}/account/staff-history`);await page.waitForURL(f.origin+'/login');
+  await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
+  await completeBrowserEmail(f,page,email,'en');await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
+  await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();
+  await page.getByRole('heading',{level:1,name:c.staffHistory,exact:true}).waitFor();
+  assert.equal(page.url(),f.origin+'/account/staff-history');
+ }finally{await virtual.close();await context.close();await f.close();}
+});
+
 function currentCode(secret:string){
  const bits=[...secret].map(ch=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch).toString(2).padStart(5,'0')).join(''),counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
  const mac=createHmac('sha1',Buffer.from(bits.match(/.{8}/g)!.map(b=>parseInt(b,2)))).update(counter).digest();

@@ -53,6 +53,8 @@ const malformed: Array<[string, Reply]> = [
   ['missing expiry', {body: {accountId: owner.accountId}}],
   ['invalid expiry', {body: {...owner, expiresAt: 'later'}}],
   ['numeric expiry', {body: {...owner, expiresAt: now + 1_800_000}}],
+  ['numeric email', {body: {...owner, email: 42}}],
+  ['empty email', {body: {...owner, email: ''}}],
   ['invalid JSON', {raw: '{unfinished'}],
   ['empty body', {raw: ''}],
   ['empty 204', {status: 204}],

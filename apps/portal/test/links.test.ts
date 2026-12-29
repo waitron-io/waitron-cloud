@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captureLink } from '../src/links.ts';
+import { captureLink, signInReturn } from '../src/links.ts';
 
 test('email-change links are captured only on account and scrubbed immediately',()=>{
   const value='b'.repeat(43);let clean='';
@@ -76,4 +76,16 @@ test('a malformed pairing code invalidates the entire link after scrubbing', () 
     assert.deepEqual(captureLink(new URL('https://cloud.example' + path), value => clean.push(value)), {invalid: true}, path);
     assert.deepEqual(clean, [new URL('https://cloud.example' + path).pathname], path);
   }
+});
+
+test('the pages kept for after sign-in are the account pages this portal serves, and nothing else', () => {
+  const id = '12345678-1234-4234-8234-123456789abc', venue = '/account/venues/' + id;
+  for (const path of ['/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history',
+    '/account/remote-access/' + id, venue, ...['details', 'translation', 'reports', 'requests', 'diagnostics', 'remove'].map(section => `${venue}/${section}`)])
+    assert.equal(signInReturn(path), path);
+  for (const path of ['', '/', '/account', '/account/', '/login', '/signup', '/connect', '/recover', '/operator/actions', '/operator/venues',
+    '/account/settings/', '/account/settings/x', '/account/Venues', '/account/constructor', '//evil.example/account/venues', '/account/venues#change=' + token,
+    '/account/venues?next=/account', '/account/venues/', '/account/venues/bad', venue + '/', venue + '/other', venue + '\n', venue.toUpperCase(),
+    `/account/remote-access/${id}/details`, 'https://evil.example' + venue])
+    assert.equal(signInReturn(path), undefined, path);
 });

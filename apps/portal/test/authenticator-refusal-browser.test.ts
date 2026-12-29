@@ -20,7 +20,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(4000);
    const c=translations[locale],writes:string[]=[];let statusReads=0;
    try{
-    await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+    await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**',route=>{
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
      const endpoint=new URL(route.request().url()).pathname.replace('/api/account','');
@@ -33,7 +33,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      }
      return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
     });
-    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+    await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
 
     if(reason==='setup_unavailable'){
      await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').fill('123456');

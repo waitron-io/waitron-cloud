@@ -39,7 +39,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
    const c=translations[locale]; let reads=0,ended=false;
    if(scenario==='rate')await page.clock.install({time:new Date('2030-01-01T12:00:00Z')});
    const writes:{path:string;body:unknown}[]=[];
-   await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+   await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
    await page.route('**/api/account/**',async route=>{
     const path=new URL(route.request().url()).pathname.replace('/api/account','');
     if(path==='/session'){
@@ -62,7 +62,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     if(path==='/translation-consent')return route.fulfill({json:{consents:[]}});
     return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
    });
-   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+   await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    await page.locator('.sessions summary').click();
    const signout=page.locator('.sessions').getByRole('button',{name:c.sessionSignOut,exact:true});await signout.waitFor();
    const waitForOldHandler=()=>t.waitFor(()=>{assert.equal(oldHandlerEntered,true,'the old session route handler must enter');},{timeout:4000});
@@ -85,7 +85,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.equal(reads,2,'ordinary checks still share their pending read');
     const response=page.waitForResponse('**/api/account/session');releaseOld();await response;
-    assert.equal(new URL(page.url()).pathname,'/account');assert.deepEqual(writes,[]);return;
+    assert.equal(new URL(page.url()).pathname,'/account/settings');assert.deepEqual(writes,[]);return;
    }
    if(scenario==='older-first')await page.evaluate(id=>{void(window as unknown as {pendingSignoutApp:App}).pendingSignoutApp.revokeSession(id);},current.id);
    else await signout.click();
@@ -97,7 +97,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
    if(scenario==='older-first'){
     const response=page.waitForResponse('**/api/account/session');releaseOld();await response;
     await page.waitForFunction(()=>(window as unknown as {pendingSignoutApp:App}).pendingSignoutApp.session.state.expiresAt==='2099-01-02T00:00:00Z');
-    assert.equal(new URL(page.url()).pathname,'/account');
+    assert.equal(new URL(page.url()).pathname,'/account/settings');
     assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0,'the old authenticated snapshot cannot confirm sign-out');
    }
    if(scenario==='navigate')await page.evaluate(()=>(window as unknown as {pendingSignoutApp:App}).pendingSignoutApp.navigate('/signup'));

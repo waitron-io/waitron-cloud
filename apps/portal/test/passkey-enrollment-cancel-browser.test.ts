@@ -29,7 +29,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addInitScript(() => {
         navigator.credentials.create = async () => {throw new DOMException('Prompt cancelled', 'NotAllowedError');};
       });
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
         const endpoint = new URL(route.request().url()).pathname;
@@ -47,7 +47,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (endpoint.endsWith('/passkeys')) return route.fulfill({json: {passkeys: []}});
         return route.fulfill({status: 503, json: {error: 'unavailable'}});
       });
-      await page.goto('https://portal.test/account');
+      await page.goto('https://portal.test/account/settings');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys');
@@ -63,7 +63,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await button.isEnabled(), true);
         assert.equal(calls.some(path => path.endsWith('/passkeys/registration/verify')), false);
       }
-      assert.equal(new URL(page.url()).pathname, '/account');
+      assert.equal(new URL(page.url()).pathname, '/account/settings');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR) {
         await mkdir(process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR, {recursive: true});

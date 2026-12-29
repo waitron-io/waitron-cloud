@@ -44,7 +44,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             return create(options);
           };
         });
-        await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+        await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
         await page.route('**/api/account/**', async route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
           const req = route.request(), path = new URL(req.url()).pathname.replace('/api/account', '');
@@ -63,7 +63,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           if (path === '/installations') return route.fulfill({json: {installations: []}});
           return route.fulfill({status: 503, json: {error: 'unavailable'}});
         });
-        await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const section = page.locator('.passkeys'), password = section.locator('input[name=passkeyPassword]');
         const action = section.getByRole('button', {name: flow === 'remove' ? `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}` : c.passkeyAdd, exact: true}).first();
         await section.locator('.passkey-list li').waitFor();

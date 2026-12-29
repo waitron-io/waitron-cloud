@@ -95,7 +95,7 @@ test('the account navigation opens distinct pages and restores the selection on 
 
 test('secondary account controls start collapsed and remain available', async t => {
   const {page} = await account(t);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
@@ -113,6 +113,24 @@ test('secondary account controls start collapsed and remain available', async t 
   await credentials.waitFor();
   await security.locator('summary').filter({hasText: 'Active sessions'}).click();
   await sessions.waitFor();
+});
+
+test('the Account page answers at both of its addresses under one menu link', async t => {
+  const {page} = await account(t);
+  const drawn = async (address: string) => {
+    await page.goto(origin + address);
+    await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
+    assert.equal(new URL(page.url()).pathname, address);
+    return {
+      title: await page.getByRole('heading', {level: 1}).textContent(),
+      sections: await page.locator('main').getByRole('region').evaluateAll(all => all.map(one => one.getAttribute('aria-labelledby'))),
+      menu: await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
+        .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])),
+    };
+  };
+  const settings = await drawn('/account/settings');
+  assert.deepEqual(settings, await drawn('/account'));
+  assert.deepEqual(settings.menu.filter(link => link[2]), [['Account', '/account', 'page']]);
 });
 
 const first='11111111-1111-4111-8111-111111111111';
@@ -771,7 +789,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
 test('the service alert action stays below its language selector while scrolling', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 900});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const language = page.locator('#alert-language');
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
@@ -1281,7 +1299,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
     organisations, canStartOrganisation:false,
     businesses,
   }}));
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const address = page.getByLabel('Recipient email', {exact:true});
   await address.fill('invalid');
   await page.locator('#owner-transfer-create').click();
@@ -1338,7 +1356,7 @@ test('incoming transfers precede the send form and only open or expired offers s
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{
     organisations:[{id:first,name:'Own Co'}], offers,
   }}));
-  await page.goto(origin+'/account');
+  await page.goto(origin+'/account/settings');
   const section=page.locator('#owner-transfer-section');
   await section.getByText('New Co',{exact:true}).waitFor();
   assert.deepEqual(await section.locator('strong,select').allTextContents(),['New Co','Own Co','Accepted Co','Cancelled Co','Old Co']);
@@ -1359,7 +1377,7 @@ test('a recipient without a business sees no warning about losing access', async
     id:first, organisationId:first, organisationName:'Gift Co', incoming:true, state:'pending',
     senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', expiresAt:'2099-01-01T00:00:00Z',
   }]}}));
-  await page.goto(origin+'/account');
+  await page.goto(origin+'/account/settings');
   const section=page.locator('#owner-transfer-section');
   await section.getByText('Gift Co',{exact:true}).waitFor();
   assert.doesNotMatch(await section.innerText(),/lose access/);
@@ -1392,7 +1410,7 @@ async function transferQuestion(t:TestContext,venues:unknown[]=[]){
   await page.route('**/api/account/owner-transfers',route=>route.fulfill({json:{organisations,offers:[]}}));
   await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false,
     businesses:[{id:first,organisationId:first,legalName:'Market SL',countryCode:'ES',taxNumber:null}]}}));
-  await page.goto(origin+'/account');
+  await page.goto(origin+'/account/settings');
   await page.getByLabel('Recipient email',{exact:true}).fill('new@example.test');
   await page.locator('#owner-transfer-create').click();
   const dialog=page.locator('.action-window');
@@ -1491,7 +1509,7 @@ test('cancelling an already accepted transfer tells the sender what happened', a
     offer.state='accepted';
     return route.fulfill({json:offer});
   });
-  await page.goto(origin+'/account');
+  await page.goto(origin+'/account/settings');
   const section=page.locator('#owner-transfer-section');
   await section.getByRole('button',{name:'Cancel transfer'}).click();
   await page.locator('.action-window').getByRole('button',{name:'Cancel transfer'}).click();

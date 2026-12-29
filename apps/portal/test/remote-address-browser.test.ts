@@ -8,13 +8,14 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
     const page=await browser.newPage({locale:'en',viewport:{width:390,height:900}});
     page.setDefaultTimeout(3000);
-    let signedIn=entry!=='login';
+    const login=entry.startsWith('login');
+    let signedIn=!login;
     const passkey=entry==='passkey'||entry==='no passkey support';
     const save=passkey||['verify','leave','email only','lost','taken','unsaved'].includes(entry);
     const domain=entry.startsWith('domain');
@@ -101,7 +102,12 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
         response:{clientDataJSON:bytes,authenticatorData:bytes,signature:bytes}} as unknown as Credential);
     },entry==='passkey');
     await page.goto('https://portal.test'+remote+(entry==='ordinary link'?'':'#public-address'));
-    if(entry==='login'){
+    if(login){
+      if(entry==='login after the logo'){
+        await page.waitForURL('https://portal.test/login');
+        await page.locator('header .brand').click();
+        await page.waitForURL('https://portal.test/login');
+      }
       await page.locator('input[name=email]').fill('owner@example.com');
       await page.locator('input[name=password]').fill('Correct account password');
       await page.getByRole('button',{name:c.login,exact:true}).click();
@@ -116,7 +122,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
     }
     await page.waitForLoadState('networkidle');
     assert.equal(new URL(page.url()).pathname,remote);
-    const opens=check||entry==='login'||entry==='signed in';
+    const opens=check||login||entry==='signed in';
     assert.deepEqual(reads,opens?[{installationId}]:[]);
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});

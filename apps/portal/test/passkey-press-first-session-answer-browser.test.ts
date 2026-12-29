@@ -202,7 +202,7 @@ test('a press before the first session answer asks for no passkey once the box h
 test('a passkey saved while the page is brought back again is listed', async t => {
   const {f, context, page, email, c} = await knownAccount(t);
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
-  await page.goto(f.origin + '/account');
+  await page.goto(f.origin + '/account/settings');
   await page.getByText(c.passkeyNone, {exact: true}).waitFor();
   await hearSession(page, () => restore(page));
   await prepareBrowserActionWindow(f, page);

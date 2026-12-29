@@ -17,7 +17,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}: passkey failures have one alert in the relevant section`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      for (const path of ['/account', '/', '/login']) await t.test(path, async () => {
+      for (const path of ['/account/settings', '/', '/login']) await t.test(path, async () => {
         const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
         page.setDefaultTimeout(4000);
         try {

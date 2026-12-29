@@ -406,6 +406,26 @@ test('CSRF belongs to a live session; duplicate cookies cannot choose a differen
   await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at = clock_timestamp() - interval '1 second'");
   assert.equal((await request('/session/activity', {}, {headers: {cookie: second.header, 'x-csrf-token': second.csrf}})).status, 401);
 });
+test('session replies carry only the signed-in account\'s own email, and a refusal carries none', async () => {
+  const [first, second] = [await account(), await account()];
+  const live = cookies(await signIn(first.email));
+  for (const owner of [first, second]) {
+    const session = cookies(await signIn(owner.email));
+    const headers = {cookie: session.header, 'x-csrf-token': session.csrf};
+    for (const reply of [await request('/session', undefined, {headers}), await request('/session/activity', {}, {headers})]) {
+      const {expiresAt, ...identity} = await reply.json() as {expiresAt: string};
+      assert.deepEqual(identity, {accountId: owner.accountId, email: owner.email});
+      assert.ok(Date.parse(expiresAt) > Date.now());
+    }
+  }
+  const crossed = await request('/session/activity', {}, {headers: {cookie: live.header, 'x-csrf-token': 'x'.repeat(43)}});
+  assert.equal(crossed.status, 403); assert.deepEqual(await crossed.json(), {error: 'forbidden'});
+  await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at = clock_timestamp() - interval '1 second'");
+  const headers = {cookie: live.header, 'x-csrf-token': live.csrf};
+  for (const reply of [await request('/session', undefined, {headers}), await request('/session/activity', {}, {headers})]) {
+    assert.equal(reply.status, 401); assert.deepEqual(await reply.json(), {error: 'session_expired'});
+  }
+});
 test('unknown/wrong logins and eligible/ineligible/cooldown email requests have generic responses and a timing floor', async () => {
   const owner = await account();
   for (const email of [owner.email, 'missing@example.test']) {

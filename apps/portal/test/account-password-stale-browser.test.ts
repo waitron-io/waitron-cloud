@@ -28,7 +28,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const writes: {path: string; body: unknown}[] = [];
         let status = 403;
         try {
-          await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+          await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
           await page.route('**/api/account/**', route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
             const request = route.request(), endpoint = new URL(request.url()).pathname.replace('/api/account', '');
@@ -40,7 +40,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             if (flow === 'confirmation' && endpoint === '/authenticator/begin') return route.fulfill({json: {pendingToken: token, secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Cloud?secret=JBSWY3DPEHPK3PXP', expiresAt: '2030-01-01T00:00:00Z'}});
             return route.fulfill({status, json: {error: status === 403 ? 'credentials_invalid' : 'temporarily_unavailable'}});
           });
-          await page.goto('https://portal.test/account');
+          await page.goto('https://portal.test/account/settings');
           await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
           await page.locator('.authenticator h3').waitFor();
           const section = page.locator(flow === 'passkey' ? '.passkeys' : '.authenticator');

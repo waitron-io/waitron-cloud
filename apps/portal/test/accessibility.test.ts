@@ -26,7 +26,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       await page.route('**/api/account/billing/read', route => route.fulfill({json: {venues: []}}));
       const c = translations[locale];
       const headings: Record<string, string> = {
-        '/account': c.account, '/account/venues': c.venueTitle+' · '+id.slice(0,8), '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
+        '/account/settings': c.account, '/account/venues': c.venueTitle+' · '+id.slice(0,8), '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);await page.locator('wt-card').first().waitFor();
@@ -44,7 +44,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           await page.keyboard.press('Escape');
         }
-        if (route === '/account') {
+        if (route === '/account/settings') {
           await page.getByText(c.accountIntro, {exact: true}).waitFor();
           await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
           await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();

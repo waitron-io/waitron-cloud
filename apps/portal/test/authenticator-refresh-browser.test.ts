@@ -21,7 +21,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const c=translations[locale],page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
    const writes:{path:string;body:unknown}[]=[],windowReads=flow.action==='remove'?1:0;let reads=0,responseWait=0,active=flow.active as boolean;
    try{
-    await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+    await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**',route=>{
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
      const request=route.request(),path=new URL(request.url()).pathname.replace('/api/account','');
@@ -32,7 +32,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(path==='/authenticator/activate'||path==='/authenticator/remove')return route.fulfill({status:400,headers:{'Retry-After':String(responseWait)},json:{error:'invalid_input'}});
      return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
     });
-    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+    await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
     const factor=page.locator('.authenticator'),password=page.locator('input[name=factorPassword]');await factor.locator('h3').waitFor();
 
     if(flow.action==='activate'){

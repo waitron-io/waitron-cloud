@@ -34,7 +34,7 @@ test('Account owners can register a business and rename the group', async t => {
           await prepareConnectionProof(f.db.pool, owner.accountId, cookies.find(cookie => cookie.name === 'cloud_session')!.value);
           const page = await context.newPage();
           page.setDefaultTimeout(3000);
-          await page.goto(f.origin + '/account#lang=' + locale);
+          await page.goto(f.origin + '/account/settings#lang=' + locale);
           const panel = page.getByRole('region', {name: c.section});
           await panel.getByText('First SL', {exact: true}).waitFor();
           await panel.getByText('Second SL', {exact: true}).waitFor();
