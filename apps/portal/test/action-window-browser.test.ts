@@ -484,6 +484,20 @@ test('a cancelled passkey prompt says so and can be tried again', async () => {
   await app.close();
 });
 
+test('only a Cloud refusal says the email code could not be sent', async () => {
+  const app = await open({locale: 'es', methods: ['email']}), {page, c, dialog, email, idle} = app;
+  await app.ask({ask: false, proof: 'any'});
+  for (const reply of ['lost', 'gateway', 'limited'] as const) {
+    await page.route('**/action-proof/email', route => reply === 'lost' ? route.abort()
+      : reply === 'gateway' ? route.fulfill({status: 429, body: '<html>Unavailable</html>'})
+      : route.fulfill({status: 429, json: {error: 'rate_limited'}}), {times: 1});
+    await email.click(); await idle();
+    assert.equal(await dialog.getByRole('alert').innerText(), reply === 'limited'
+      ? `No se ha podido enviar el código. ${c.limited}` : c.requestFailed, reply);
+  }
+  await app.close();
+});
+
 test('a failed resend leaves the first emailed code usable', async () => {
   const app = await open({methods: ['email']}), {page, c, ask, email, box, dialog, confirm, sent, idle} = app;
   await ask({proof: 'any'}); await email.click(); await box.fill('123456');
@@ -494,7 +508,7 @@ test('a failed resend leaves the first emailed code usable', async () => {
   assert.equal(await box.isVisible(), true);
   assert.equal(await box.inputValue(), '123456');
   assert.equal(await dialog.getByText(/ana@example/).count(), 0);
-  await dialog.getByText(c.requestFailed, {exact: true}).waitFor();
+  assert.equal(await dialog.getByRole('alert').innerText(), `The new code could not be sent. ${c.requestFailed}`);
   assert.equal(await resend.isEnabled(), true);
   await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual(sent('email/verify'), [{challengeToken: challenge, code: '123456'}]);

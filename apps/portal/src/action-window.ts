@@ -51,6 +51,7 @@ export type ActionRequest=ActionDetails&({
  failed:(error:keyof Copy)=>void;
 });
 export interface OpenAction extends ProofPrompt {
+ sendFailure?:'codeNotSent'|'newCodeNotSent';
  sent?:{email:string;again:boolean;resendAt:number};
  checking?:{code:string};
  checked?:boolean;
@@ -173,13 +174,19 @@ async function emailCode(app:PortalApp){
  if(!asked||asked.sending||p.pending||asked.sent&&secondsTo(asked.sent.resendAt))return;
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
  const again=!!p.challengeToken;
- asked.sent=undefined;
- const email=await p.email(app.locale);
+ asked.sent=undefined;asked.sendFailure=undefined;
+ const result=await p.email(app.locale);
  if(app.action!==asked)return;
- if(email)asked.sent={email,again,resendAt:performance.now()+60_000};
+ if(result?.ok&&typeof result.value.email==='string'&&result.value.email)asked.sent={email:result.value.email,again,resendAt:performance.now()+60_000};
  // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
  if(p.refused){await p.load();if(app.action!==asked)return;}
- if((p.error||!p.challengeToken)&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
+ if((p.error||!p.challengeToken)&&(!p.status||emailOnly(app,asked))){
+  asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
+  if(result&&!result.ok){
+   if(result.code==='unexpected_response'||result.code==='network_error')asked.error='requestFailed';
+   else if(!p.refused&&asked.error!=='pairSession')asked.sendFailure=again?'newCodeNotSent':'codeNotSent';
+  }
+ }
  app.draw();
  await focusControl(app.root,nextControl(app,asked));
 }
@@ -190,7 +197,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
  const {request}=asked,checks=request.proof!==false;
  if(request.valid?.()===false){closeAction(app);return;}
  if(checks&&!asked.hidden)app.readFields();
- asked.sending=true;asked.error=asked.notice=asked.codeError=undefined;app.draw();
+ asked.sending=true;asked.sendFailure=undefined;asked.error=asked.notice=asked.codeError=undefined;app.draw();
  if(checks&&(p.pending||!p.status))await p.ensure();
  // Whatever changes the page or the account has taken this window away.
  while(app.action===asked&&!lacksMethod(app,asked)){
@@ -276,7 +283,8 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  }
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
- const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
+ const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
+ const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
  return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
   ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}

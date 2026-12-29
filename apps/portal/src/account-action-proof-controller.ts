@@ -33,7 +33,7 @@ export class AccountActionProofController{
     if(result.ok){this.code='';this.challengeToken=result.value.challengeToken;}
     else{this.#failure(result);if(this.refused){this.code='';this.challengeToken=undefined;}}
     this.#changed();
-    if(result.ok&&typeof result.value.email==='string')return result.value.email;
+    return result;
   }
   async verify(method: 'email' | 'app' | 'recovery'): Promise<boolean> {
     if (!this.#account || this.pending || this.waiting || !this.code) return false;
