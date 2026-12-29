@@ -360,7 +360,7 @@ with the venue-local expiry day and calendar days left. Send an expired
 certificate as `expired` with the same date.
 
 The backup places are `folder`, `off_box`, `cloud`, `spare` (the copy on the spare
-box) and `stream` (the continuous copy). A place can appear once in the whole message. `lastGood`
+box) and `stream` (the live backup). A place can appear once in the whole message. `lastGood`
 is the day of the last good backup. Send `failingSince`, the day of the first
 failure, when no good backup is known. `day` is the day of the backup that worked
 again. All three are days in the venue's time zone.

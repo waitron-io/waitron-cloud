@@ -223,7 +223,7 @@ It does not need your personal credential.
 
 ## Verify the consumer
 
-Cloud pins `@waitron-io/ui-core@0.2.195` and Lit `3.3.3` in `apps/portal`,
+Cloud pins `@waitron-io/ui-core@0.2.197` and Lit `3.3.3` in `apps/portal`,
 `packages/ui-smoke` and the workspace lockfile. The registration package pins the same UI release for email. Install from that lockfile,
 then run:
 
@@ -240,9 +240,9 @@ autocomplete, button interaction and light/dark tokens. Its declaration check ke
 `skipLibCheck` disabled. A local file dependency fails the version check. The normal
 `pnpm test` includes this fixture; it is test infrastructure, not an account screen.
 
-Version `0.2.195` records Waitron source
-`ad60fe649e3274ff45c9cc07baedafb673e27cff`, matching
-[publication run 52376227856](https://github.com/clintongormley/waitron/actions/runs/52376227856). Its installed `dist/LICENSE` and
+Version `0.2.197` records Waitron source
+`9f73839e69d118fc2b680d6bbbcc4dc77274712f`, matching
+[publication run 52500847286](https://github.com/clintongormley/waitron/actions/runs/52500847286). Its installed `dist/LICENSE` and
 `dist/LICENSE-GRANTS.md` match that source commit byte for byte. The source
 package's own version remains `0.1.0`; publication assigns the registry version
 without changing the source manifest. The earlier `0.2.1` local qualification used the GitHub CLI
