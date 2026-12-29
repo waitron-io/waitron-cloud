@@ -46,6 +46,8 @@ Land-check:
 product: 160-320
 tests: 260-480
 files:
+- apps/portal/src/account-action-proof-screen.ts
+- apps/portal/src/installation-screen.ts
 - apps/portal/src/action-window.ts
 - apps/portal/src/app.ts
 - apps/portal/src/backup-controller.ts
@@ -68,6 +70,7 @@ files:
 - apps/portal/test/dates-browser.test.ts
 - apps/portal/test/pairing-choice-browser.test.ts
 - apps/portal/test/pairing-replacement-browser.test.ts
+- apps/portal/test/recovery-guidance-browser.test.ts
 - apps/portal/test/recovery-action-proof-browser.test.ts
 - apps/portal/test/red-line-browser.test.ts
 - docs/backlog.md

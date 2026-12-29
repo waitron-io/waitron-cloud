@@ -111,6 +111,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(schedules,0);
    await schedule.click();
   }
+  if(locale==='en'&&theme==='dark'&&width===390){
+   await page.route('**/api/account/billing/schedule-test-backup-end',route=>route.abort(),{times:1});
+   await page.route('**/api/account/billing/read',route=>route.abort(),{times:1});
+   await confirm.click();
+   await section.getByRole('alert').waitFor();
+   await page.waitForFunction(()=>document.querySelector('#connected-trial wt-form-actions')?.shadowRoot?.activeElement?.hasAttribute('data-error'));
+   assert.equal(await schedule.count(),0);
+   await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();
+   await schedule.click();await confirm.waitFor();
+  }
   if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}-confirm.png`,fullPage:true});}
   await confirm.click();
   if(needsProof)for(const attempts of [0,1]){

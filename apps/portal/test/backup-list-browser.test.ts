@@ -413,6 +413,8 @@ test('a failed download check focuses the refusal and a new list closes an open 
   const {page,row,c}=await open(list(2));
   try{
     const download=row(point(0)).locator('[data-download=download]');
+    await page.evaluate(()=>{const app=(window as any).app;app.installations.error='requestFailed';app.draw();});
+    await page.getByRole('alert').getByText(c.requestFailed).first().waitFor();
     await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
     await download.click();
     const error=row(point(0)).getByRole('alert');

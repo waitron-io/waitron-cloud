@@ -312,6 +312,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
     saveDatabase.click()]);
    const resume=verified.getByRole('button',{name:c.continue,exact:true});
    await verified.getByText(c.downloadPaused,{exact:true}).waitFor();
+   assert.equal(await verified.locator('.snapshot-actions').count(),0);
    await captureWindow('paused');
    await resume.click();
    await proofPrompt.getByText(c.verifyContinue,{exact:true}).waitFor();
@@ -324,6 +325,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    const [resumed]=await Promise.all([page.waitForEvent('download',{timeout:15000}),
     proofPrompt.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click()]);
    assert.deepEqual(await readFile((await resumed.path())!),largeDatabase);
+   assert.ok(await verified.evaluate(e=>e.matches(':focus-within')));
    const [encrypted]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);
    assert.deepEqual(await readFile((await encrypted.path())!),bytes);
    assert.deepEqual(offsets,[0,piece,piece]);assert.equal(releases,2);
@@ -333,6 +335,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await resume.click();await code.fill('1'.repeat(32));await confirm.click();
    await verified.getByText(c.actionProofUnavailable,{exact:true}).waitFor();
    assert.deepEqual(offsets.slice(-2),[0,piece]);
+   expireOnSecondRead=true;
+   await saveDatabase.click();await resume.waitFor();
+   await page.route('**/api/account/backups/download-range/read',route=>route.abort(),{times:1});
+   await resume.click();await code.fill('1'.repeat(32));await confirm.click();
+   await verified.getByText(c.continueFailed,{exact:true}).waitFor();
    expireOnSecondRead=true;
    await saveDatabase.click();await resume.waitFor();
    await page.route('**/api/account/backups/download-range/read',route=>route.fulfill({status:410,json:{error:'unavailable'}}),{times:1});

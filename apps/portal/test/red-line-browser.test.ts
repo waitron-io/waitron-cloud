@@ -295,7 +295,7 @@ for (const locale of ['en', 'es'] as const) {
       await page.locator('input[name=pairingCode]').fill('12345678');
       await press(page, c.pairInspect);
       await press(page, c.pairApprove);
-      await assertRedLine(page, c.pairEnrollment, c.pairApprove);
+      await assertRedLine(page, c.pairEnrollment + ' ' + c.accountSecurity, c.pairApprove);
     } finally { await page.close(); }
   });
 
@@ -479,7 +479,7 @@ for (const locale of ['en', 'es'] as const) {
       await assertRedLine(page, c.pairUnavailable, c.pairApprove);
       replies['/action-proof'] = ok({methods: ['app'], freshUntil: null});
       await press(page, c.pairApprove);
-      await page.getByRole('heading', {name: c.actionProofTitle, exact: true}).waitFor();
+      await page.getByRole('dialog', {name: c.pairApproveProof, exact: true}).waitFor();
       assert.equal(await page.locator('.form-message').count(), 0);
     } finally { await page.close(); }
   });

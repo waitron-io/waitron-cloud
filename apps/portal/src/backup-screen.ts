@@ -1,4 +1,4 @@
-import {enrollmentError,focusRedLine} from './page-parts.ts';
+import {enrollmentError,redLineTarget} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
@@ -83,7 +83,14 @@ export function backupScreen(app:PortalApp,warning?:string){
    if(ask){
     void openAction(app,{...check,name:'download-failed',ask:true,heading:()=>app.copy.downloadFailedQuestion,
      body:()=>html`<p>${app.copy.mayNotRestore}</p>`,verifyHeading:heading});
-   }else void openAction(app,{...check,ask:false,heading,failed:error=>{b.downloadError=error;focusRedLine(app.root);}});
+   }else void openAction(app,{...check,ask:false,heading,failed:error=>{
+    b.downloadError=error;
+    queueMicrotask(async()=>{
+     const row=file()?.querySelector('wt-form-actions');
+     await row?.updateComplete;
+     redLineTarget(row)?.focus();
+    });
+   }});
   };
   const action=(kind:BackupDownload,label:string)=>{
    if(proof||exit?.expired||!b.canDownload(kind,p.id))return nothing;
