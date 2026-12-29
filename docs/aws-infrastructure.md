@@ -804,8 +804,9 @@ The scripts and records are not in this repository.
 - Daily backups: one ordered on the page was destroyed in both places. Everything else stayed the same, byte for byte.
 - Weekly backups: Amazon accepted the worker's own copy of each month to Paris. The worker then deleted the files due in
   Spain, the oldest month in Paris, and two months ordered on the page.
-- Not tried at Amazon: the regional KMS keys, the check seven days after a deletion, downloading a month that is only in
-  Paris through Cloud and restoring it, a backup of real size, the backup checker, a real box, and the roles of the cluster.
+- Not tried at Amazon: the account server storing, marking or giving back a backup (the scripts stored the files and set
+  the daily mark), the regional KMS keys, the check seven days after a deletion, restoring a month that is only in Paris,
+  a backup of real size, the backup checker, a real box, and the roles of the cluster.
 
 The commands below try only the deletion, by hand, with a copy rule for every file under `snapshots/` instead of the daily
 filter. They were tried only against imitation storage. Running them is a live step: the owner approves it first, and runs it. They use Amazon's own encryption, and do
@@ -876,7 +877,8 @@ anything else than what is written here, stop, keep the output, and clean up.**
    make "$paris" eu-west-3
    ```
 
-3. Make two roles: one that Amazon uses to copy, and one with the worker's rights for this pair, except those for the monthly copy.
+3. Make two roles: one that Amazon uses to copy, and one with the worker's storage rights for this pair,
+   except those for the monthly copy and for our own encryption keys.
 
    ```sh
    aws iam create-role --role-name "$run-copier" --assume-role-policy-document \

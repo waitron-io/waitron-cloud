@@ -283,9 +283,9 @@ An order must not look like a box that stopped or a bad backup. So an ordered co
 counts for the checks while its own pass would. In the owner's alerts and in `pnpm operations:status` that pass ends
 when the checker changes. In the daily email it hides an older refused copy until a newer copy has a check result.
 
-These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`). At Amazon only
-[an order given on the page and its deletion](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) were tried,
-with made-up backups, not each rule.
+These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`). At Amazon,
+[one try](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups covered orders given
+on the page and their deletion, not each rule.
 
 ### Switch deletion on in a running Cloud
 
