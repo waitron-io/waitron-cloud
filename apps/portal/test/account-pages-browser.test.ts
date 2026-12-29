@@ -252,7 +252,9 @@ test('connected restaurants rank service faults before backup trouble even witho
   const domain=live('b','Ivy');
   Object.assign(domain.overview,{remoteTrouble:true});
   domain.services[1]!.state='provisioning';
-  const {page}=await account(t,true,false,[live('c','Zest'),domain,fine,pending,unchecked,failed,late,copy,moved,remote,
+  const quiet=live('d','Willow');
+  Object.assign(quiet.services[0]!,{health:'unknown',observedAt:null});
+  const {page}=await account(t,true,false,[quiet,live('c','Zest'),domain,fine,pending,unchecked,failed,late,copy,moved,remote,
     {...live('a','Hill'),menuBlockedByWaitron:true,lastContactAt:null}]);
   await page.clock.install({time:new Date('2026-12-29T09:59:00Z')});
   await page.clock.pauseAt(new Date(now));
@@ -262,20 +264,33 @@ test('connected restaurants rank service faults before backup trouble even witho
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.trim())),[
     'Hill Guest menu blocked by Waitron','Fir Remote access not working','Grove Remote access not working','Ivy Remote access not working',
     'Elm Live backup not working','Bay Last checked backup too old','Cedar Latest backup failed its check',
-    'Dune No checked backup','Ash Checking first backup','Alba Remote access status not known','Zest No problems'
+    'Dune No checked backup','Ash Checking first backup','Alba Remote access status not known','Willow Live backup status not known','Zest No problems'
   ]);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot[tone=warning]'))),
-    [true,true,true,true,true,true,true,true,false,false,false]);
+    [true,true,true,true,true,true,true,true,false,false,false,false]);
   await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
     installationId:domain.installationId,revision:1,revoked:false,
     names:{staff:{assigned:'staff.example.test',current:'staff.example.test',recordMoved:false,certificateNotAfter:null},
       public:{assigned:'menu.example.test',current:'menu.example.test',recordMoved:false,certificateNotAfter:null}},
     service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}
   }}));
+  await page.getByRole('link',{name:/Hill/}).click();
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Blocked by Waitron/);
+  await page.goBack();
   await page.getByRole('link',{name:/Ivy/}).click();
   assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
   await page.locator('.venue-step a').click();
-  await page.locator('.remote-setup').getByText('Remote access not working',{exact:true}).waitFor();
+  const panel=page.locator('.remote-setup');
+  await panel.getByText('Remote access not working',{exact:true}).waitFor();
+  await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
+    installationId:domain.installationId,revision:1,revoked:false,names:null,
+    service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
+  }}));
+  delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
+  await panel.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
+  await page.goBack();
+  await page.locator('.venue-step').waitFor({state:'detached'});
 });
 
 test('venue links rank problems before names and open the selected box', async t => {
@@ -1055,8 +1070,10 @@ test('a blocked menu changes the status of an otherwise working service',async t
   await block.click();
   await page.getByText('The notice facts.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'guest-menu-status-'+venue.installationId);
+  await page.goto('about:blank');
   await page.goto(origin+href);
   await page.getByText('The notice facts.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guest-menu-status-'+venue.installationId);
 });
 
 test('leaving removal keeps the server wait without showing a stale refusal',async t=>{
@@ -1111,7 +1128,7 @@ test('trading restaurants show overdue backups without monitoring and hide healt
   await remote.waitFor();
   assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
   assert.match(await page.locator('.contact time').innerText(),/21 Dec/);
-  assert.equal(await page.getByRole('heading',{name:'Backups · Last checked backup too old'}).count(),1);
+  assert.equal(await page.getByRole('heading',{name:'Backups',exact:true}).getAttribute('aria-description'),'Last checked backup too old');
   assert.match(await remote.innerText(),/Not known/);
   assert.match(await page.locator('.venue-step').innerText(),/Selling doesn't need Cloud/);
   assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);

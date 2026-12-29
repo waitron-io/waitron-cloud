@@ -733,7 +733,7 @@ adapters must supply actual measurements and separately scoped authority.
 ## Browse backups
 
 If you own the organisation, open the restaurant to see its backups, newest first. The page shows seven,
-or more if it takes more to reach the newest verified one. Choose **Show more** for the rest.
+or more if it takes more to reach the newest checked one. Choose **Show more** for the rest.
 The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
 Choose **Download** on the row with the time you need. **Live backup**

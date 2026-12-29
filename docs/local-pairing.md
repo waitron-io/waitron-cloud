@@ -24,7 +24,7 @@ local confirmation. Keep
 the same account’s permission and an enrolled method; the browser’s idle timeout and the
 ten-minute verification window do not cancel an already authorised local confirmation. Once connected, the box can retry its
 completed reply independently of the old browser session. Connecting registers
-the installation; remote access and backups still show **Not configured**. You can
+the installation; remote access and backups still show **Off**. You can
 retry a failed check or confirmation. If Cloud reports the request unavailable,
 choose **Start again** in Waitron to obtain another code. This keeps the installation
 key and replaces the unavailable request.

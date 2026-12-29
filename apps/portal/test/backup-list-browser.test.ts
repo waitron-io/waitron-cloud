@@ -201,8 +201,8 @@ test('the list goes on as far as the newest checked backup', async () => {
 });
 
 test('a checked backup in the list is enough, whatever the older venue summary says', async () => {
-  for (const verifiedSnapshotAt of [null, at(3)]) {
-    const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt, latestSnapshotAt: at(3)}});
+  for (const [latestSnapshotAt,verifiedSnapshotAt] of [[null,null],[at(3),null],[at(3),at(3)]] as const) {
+    const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt,latestSnapshotAt,latestSnapshotVerification:verifiedSnapshotAt?'verified':latestSnapshotAt?'failed':null}});
     await row(point(0)).getByText(c.snapshotVerified, {exact: true}).waitFor();
     assert.equal(await page.getByText(c.noVerifiedSnapshot, {exact: true}).count(), 0);
     assert.equal(await page.locator('.venue-step, .backup-list dashboard-status-dot').count(),0);

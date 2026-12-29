@@ -55,3 +55,13 @@ export function monitoringScreen(app:PortalApp,installation:AccountInstallation)
   ${m.remoteChecks?remote:nothing}
  </section>`;
 }
+
+export function serviceProblems(i:AccountInstallation){
+ const failed=(service:AccountInstallation['services'][number]['service'])=>{
+  const s=i.services.find(s=>s.service===service)!;
+  return s.state==='failed'||s.state==='ready'&&!!s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000
+   &&(s.health==='failed'||s.health==='degraded');
+ };
+ return {remote:!!(i.menuBlockedByWaitron||i.overview?.remoteTrouble||failed('remote_access')||remoteFaults(i).size),
+  live:failed('continuous_backup')};
+}

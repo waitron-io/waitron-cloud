@@ -9,7 +9,7 @@ import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {monthlyPriceText} from './billing-screen.ts';
 import {remoteScreen,trialLink} from './remote-screen.ts';
-import {backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
+import {serviceProblems,backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen,continuousCopyCard} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -25,21 +25,12 @@ function boxState(i:AccountInstallation){
   :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
 }
 
-function serviceProblems(i:AccountInstallation){
- const failed=(service:AccountInstallation['services'][number]['service'])=>{
-  const s=i.services.find(s=>s.service===service)!;
-  return s.state==='failed'||s.state==='ready'&&!!s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000
-   &&(s.health==='failed'||s.health==='degraded');
- };
- return {remote:!!(i.menuBlockedByWaitron||i.overview?.remoteTrouble||failed('remote_access')||remoteFaults(i).size),
-  live:failed('continuous_backup')};
-}
-
 function backupStatus(i:AccountInstallation,verified=i.overview?.verifiedSnapshotAt){
  const o=i.overview;
- if(!o?.latestSnapshotAt)return [8,'noSnapshot'] as const;
+ if(!o?.latestSnapshotAt&&!verified)return [8,'noSnapshot'] as const;
+ const newer=verified&&o?.latestSnapshotAt&&Date.parse(verified)>Date.parse(o.latestSnapshotAt);
  const incidents=i.monitoring?.enabled?i.monitoring.incidents.map(x=>x.kind):[];
- if(o?.latestSnapshotVerification==='failed'||incidents.includes('verification_failed'))return [7,'failedBackup'] as const;
+ if(!newer&&(o?.latestSnapshotVerification==='failed'||incidents.includes('verification_failed')))return [7,'failedBackup'] as const;
  if(backupOverdue(i,verified))return [7,'oldBackup'] as const;
  if(!verified&&(o?.verificationOverdue||incidents.includes('snapshot_stale')))return [7,'noVerifiedSnapshot'] as const;
  if(i.services.some(s=>s.service==='retained_snapshots'&&s.state==='unconfigured'))return [8,'backupsOff'] as const;
@@ -58,7 +49,10 @@ export function venueStatus(i:AccountInstallation,verified=i.overview?.verifiedS
  if(service.live)return [5,'liveTrouble'] as const;
  if(state==='accessStale')return [6,state] as const;
  const backup=backupStatus(i,verified);
- if(backup[1]==='noProblems'&&remoteStatus(i,remoteFaults(i))==='remoteUnknown')return [10,'remoteUnclear'] as const;
+ if(backup[1]!=='noProblems')return backup;
+ if(remoteStatus(i,remoteFaults(i))==='remoteUnknown')return [10,'remoteUnclear'] as const;
+ const live=i.services.find(s=>s.service==='continuous_backup')!;
+ if(live.state==='ready'&&(!live.observedAt||Date.parse(live.observedAt)<=Date.now()-300000||live.health==='unknown'))return [10,'liveUnclear'] as const;
  return backup;
 }
 
@@ -84,7 +78,7 @@ function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
    ${rank===5||rank===7||key==='notSince'?html`<p>${key==='notSince'?c.sellingAdvice:advice}</p>`:nothing}`}
   ${rank===7&&verified?html`<p>${c.verifiedSnapshot} · <time datetime=${verified}>${formatRecentMinute(verified,app.locale)}</time></p>`:nothing}
   ${offer?html`${monthlyPriceText(app,offer.connectedPrice)}${trialLink(app,i.venueId)}`:nothing}
-  ${!plan&&document.querySelector('meta[name="contact-page"]')?html`<a class="tap-link" href=${'/contact#lang='+app.locale}>${c.contactTitle}</a>`:nothing}
+  ${!(plan&&rank===8)&&document.querySelector('meta[name="contact-page"]')?html`<a class="tap-link" href=${'/contact#lang='+app.locale}>${c.contactTitle}</a>`:nothing}
  </wt-card>`;
 }
 
@@ -102,10 +96,10 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
  const fresh=(time:string|null)=>!!time&&Date.parse(time)>cutoff;
  if(i.revokedAt)return 'remoteStopped';
  const state=boxState(i);
- if(state==='accessPending'&&service.state==='unconfigured')return 'serviceUnconfigured';
- if(state!=='accessActive')return 'remoteUnknown';
  if(i.canRevoke&&i.menuBlockedByWaitron)return 'menuBlockState';
  if(i.overview?.remoteTrouble)return 'healthFailed';
+ if(state==='accessPending'&&service.state==='unconfigured')return 'serviceUnconfigured';
+ if(state!=='accessActive')return 'remoteUnknown';
  if(service.state==='unconfigured')return 'serviceUnconfigured';
  if(faults.size)return [...faults.values()].includes('failed')?'healthFailed':'healthDegraded';
  if(service.state!=='ready')return service.state==='failed'?'serviceFailed':'serviceProvisioning';
@@ -196,7 +190,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const summary=(i:AccountInstallation)=>{
   const page=app.backups.page;
   const listed=page?.venueId===i.venueId?page.points.find(p=>!p.practiceUntil&&!p.deleting&&p.verification==='verified')?.capturedAt:undefined;
-  const verified=listed??i.overview?.verifiedSnapshotAt;
+  const known=i.overview?.verifiedSnapshotAt;
+  const verified=listed&&(!known||Date.parse(listed)>Date.parse(known))?listed:known;
   const service=serviceProblems(i);
   const [backupRank,problem]=backupStatus(i,verified);
   return html`
@@ -217,7 +212,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
-      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
+      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
     ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
       ${backupOverdue(i,i.overview.verifiedSnapshotAt)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
     ${monitoringScreen(app,i)}</div>`;
