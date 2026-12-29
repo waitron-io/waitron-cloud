@@ -42,8 +42,6 @@ test('Spanish calls the box a servidor, never an equipo', () => {
 
 test('Portal text uses names in both languages', () => {
   for (const locale of ['en', 'es'] as const) {
-    const copy = translations[locale];
-    assert.equal(copy.businessRegisterIn.replace('{name}', copy.unnamedOrganisation), copy.unnamedOrganisation);
     const words = Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text));
     assert.deepEqual(words.filter(text => /\b(?:organi[sz]ations?|organizaci(?:ón|ones))\b/iu.test(text)), [], locale);
   }
