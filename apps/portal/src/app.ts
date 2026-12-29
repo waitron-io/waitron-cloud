@@ -1534,6 +1534,7 @@ export class PortalApp {
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
       heading:()=>accept?this.copy.transferAcceptQuestion.replace(/\{businesses\}|\{email\}/g,
         key=>key==='{email}'?offer.senderEmail:businesses):refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion,
+      body:()=>accept?html`<p>${this.copy.transferOwnership}</p><p>${this.copy.transferSettings}</p>`:undefined,
       confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
       cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
       valid:()=>this.transfers.data.offers.some(o=>o.id===offer.id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()),

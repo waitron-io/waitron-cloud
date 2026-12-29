@@ -1155,6 +1155,10 @@ test('a recipient without a business sees no warning about losing access', async
   await buttons.first().click();
   const accept=page.locator('.action-window');
   await page.getByRole('dialog',{name:'Accept Gift Co from sender@example.test?',exact:true}).waitFor();
+  const consequences=await accept.innerText();
+  assert.match(consequences,/own every business and venue/);
+  assert.match(consequences,/sender will lose access/);
+  assert.match(consequences,/email settings will be cleared/);
   await accept.getByText('Your account has no passkey or authenticator app.',{exact:false}).waitFor();
   assert.equal(await accept.getByRole('button',{name:'Accept',exact:true}).isDisabled(),true);
   await accept.getByRole('button',{name:'Cancel'}).click();
@@ -1238,7 +1242,7 @@ test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
   assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
 });
 
-for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no list':'the venue still listed'} keeps the result uncertain`,async t=>{
+for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no list':'the venue still listed'} reports the read result before retrying`,async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
@@ -1251,7 +1255,7 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   const dialog=page.locator('.action-window');
   const confirm=dialog.getByRole('button',{name:'Remove',exact:true});
   await confirm.click();
-  await dialog.getByText('We could not confirm removal.',{exact:true}).waitFor();
+  await dialog.getByText(lostRead?'We could not confirm removal.':'Request unsuccessful, please try again.',{exact:true}).waitFor({timeout:3000});
   assert.equal(writes,1);
   await confirm.click();
   await dialog.waitFor({state:'detached'});
