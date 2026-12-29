@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
@@ -28,6 +29,28 @@ test('password and verified email changes work in both languages, themes and wid
       await page.locator('.credential-settings > summary').click();
       await page.locator('wt-input[name=newAccountEmail]').waitFor();
       await prepareBrowserActionWindow(f,page);
+      if(locale==='en'&&colorScheme==='light'&&width===390){
+        const field=page.locator('wt-input[name=newAccountPassword]'),input=field.locator('input');
+        await input.fill('Too short');
+        await page.locator('#change-password').click();
+        await field.getByText(c.passwordHelp,{exact:true}).waitFor();
+        assert.equal(await input.evaluate(el=>el.matches(':focus')),true);
+        assert.equal(await input.inputValue(),'Too short');
+        assert.equal(await page.locator('.action-window').count(),0);
+        await page.route('**/api/account/security/password',route=>route.fulfill({status:400,json:{error:'password_compromised'}}),{times:1});
+        await input.fill('Synthetic compromised password');
+        await page.locator('#change-password').click();
+        await field.getByText(c.passwordCompromised,{exact:true}).waitFor();
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='newAccountPassword');
+        assert.equal(await input.inputValue(),'Synthetic compromised password');
+        await input.fill('');
+        assert.equal(await input.getAttribute('aria-invalid'),'false');
+        await page.route('**/api/account/security/email',route=>route.fulfill({status:403,json:{error:'forbidden'}}),{times:1});
+        await page.getByLabel(c.newEmail,{exact:true}).fill(next);
+        await page.locator('#change-email').click();
+        await page.locator('wt-input[name=newAccountEmail] + [role=alert]').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
+      }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');
       await page.getByText(c.emailChangeSent,{exact:true}).waitFor();await f.drainMail();
       const mail=await mailFor(next,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud',f.mailEvidence);
@@ -65,10 +88,23 @@ test('password and verified email changes work in both languages, themes and wid
         releaseSession();
         releaseList();
       }
-      assert.equal((await contextSignIn(f,context,next,password)).status(),200);await page.goto(`${f.origin}/account#lang=${locale}`);await prepareBrowserActionWindow(f,page);
+      assert.equal((await contextSignIn(f,context,next,password)).status(),200);await page.goto(`${f.origin}/account#lang=${locale}`);
+      const checkCode=locale==='en'&&colorScheme==='light'&&width===390;
+      if(!checkCode)await prepareBrowserActionWindow(f,page);
       await page.locator('.credential-settings > summary').click();
       await page.getByLabel(c.newPassword,{exact:true}).fill('A changed synthetic password');
-      await page.getByLabel(c.newPassword,{exact:true}).press('Enter');await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
+      await page.getByLabel(c.newPassword,{exact:true}).press('Enter');
+      if(checkCode){
+        await windowButton(page,c.actionProofEmail).click();
+        const codeField=page.locator('.action-window input[name=actionProofCode]');
+        await codeField.waitFor();await f.drainMail();
+        const code=(await mailFor(next,'Your Waitron Cloud verification code',f.mailEvidence)).match(/^([0-9]{6})$/m)?.[1];
+        assert.ok(code);await codeField.fill(code);await codeField.press('Enter');
+        await page.getByText(c.passwordChanged,{exact:true}).waitFor();
+        const old=await context.request.post(f.origin+'/api/account/login',{headers:{origin:f.origin},data:{email:next,password,locale}});
+        assert.equal(old.status(),401);
+      }
+      await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
       assert.equal((await contextSignIn(f,context,next,'A changed synthetic password')).status(),200);
     }finally{await context.close();}
   }}finally{await f.close();}

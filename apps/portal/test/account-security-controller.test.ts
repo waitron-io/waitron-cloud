@@ -133,3 +133,39 @@ for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as
  assert.equal(c.error,`sessionRevokeRequest${cause}`);assert.equal(c.pending,false);assert.equal(c.notice,undefined);
  assert.deepEqual(calls,[{path:'/sessions/revoke',body:{id:other.id}},{path:'/sessions',body:undefined}]);
 });
+
+test('credential checks keep invalid entries local and send a 15-character password',async()=>{
+  const sent:unknown[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{},async<T>(_path:string,body?:Record<string,unknown>)=>{
+    sent.push(body);return {ok:true,value:undefined as T};
+  });
+  c.account('owner');
+  for(const [value,error] of [['1234567890123😀','passwordHelp'],['😀'.repeat(257),'passwordLong']] as const){
+    c.newPassword=value;
+    await c.change('password','en');
+    assert.equal(sent.length,0);
+    assert.equal(c.newPassword,value);
+    assert.equal(c.fieldError.password,error);
+  }
+  c.newEmail='broken@';
+  await c.change('email','en');
+  assert.equal(sent.length,0);
+  assert.equal(c.newEmail,'broken@');
+  assert.equal(c.fieldError.email,'emailError');
+  c.newPassword='12345678901234😀';
+  await c.change('password','en');
+  assert.deepEqual(sent,[{password:'12345678901234😀',locale:'en'}]);
+  assert.equal(c.fieldError.password,undefined);
+});
+
+test('a compromised password stays in its field with the refusal until edited',async()=>{
+  const c=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status:400,code:'password_compromised',retryAfterMs:0}));
+  c.account('owner');
+  c.newPassword='A synthetic compromised password';
+  await c.change('password','en');
+  assert.equal(c.newPassword,'A synthetic compromised password');
+  assert.equal(c.fieldError.password,'passwordCompromised');
+  c.fence();
+  assert.equal(c.fieldError.password,undefined);
+  assert.equal(c.newPassword,'');
+});

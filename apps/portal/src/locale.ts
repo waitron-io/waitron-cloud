@@ -93,7 +93,7 @@ const enBase = {
   cloudAction_release_expand:'Widen a release',cloudAction_release_pause:'Pause a release',cloudAction_release_resume:'Resume a release',
   cloudAction_certificate_rotate:'Rotate a certificate',cloudAction_key_rotate:'Rotate a key',cloudAction_permission_change:'Change permissions',cloudAction_security_change:'Change security settings',
 
-  credentialChanges:'Password and email',credentialChangesHelp:'Verify security before changing either. Changes sign you out everywhere and forget recognised browsers. Your enrolled methods and recovery codes stay.',
+  credentialChanges:'Password and email',credentialChangesHelp:'Changes sign you out everywhere and forget recognised browsers. Your enrolled methods and recovery codes stay.',
   newEmail:'New email',saveEmail:'Change email',emailChangeVerify:'Confirm new email',emailChangeConfirm:'Confirm the new address in this browser. This signs you out everywhere.',
   emailChangeSent:'If the new address is available, a verification link will arrive there. Open it in this browser within 30 minutes.',emailChangeInvalid:'This email change is unavailable. Request another link from your account.',
   passwordChanged:'Your password changed. Sign in again.',emailChanged:'Your email changed. Sign in with the new address.',credentialChangeUncertain:'We could not confirm the change. Check your email and try signing in before requesting it again.',
@@ -661,7 +661,7 @@ const esBase: typeof enBase = {
   cloudAction_release_expand:'Ampliar una versión',cloudAction_release_pause:'Pausar una versión',cloudAction_release_resume:'Reanudar una versión',
   cloudAction_certificate_rotate:'Rotar un certificado',cloudAction_key_rotate:'Rotar una clave',cloudAction_permission_change:'Cambiar permisos',cloudAction_security_change:'Cambiar ajustes de seguridad',
 
-  credentialChanges:'Contraseña y correo',credentialChangesHelp:'Verifica tu seguridad antes de cambiar. Los cambios cierran todas tus sesiones y olvidan los navegadores reconocidos. Se conservan tus métodos y códigos de recuperación.',
+  credentialChanges:'Contraseña y correo',credentialChangesHelp:'Los cambios cierran todas tus sesiones y olvidan los navegadores reconocidos. Se conservan tus métodos y códigos de recuperación.',
   newEmail:'Nuevo correo',saveEmail:'Cambiar correo',emailChangeVerify:'Confirmar nuevo correo',emailChangeConfirm:'Confirma el nuevo correo en este navegador. Se cerrarán todas tus sesiones.',
   emailChangeSent:'Si el nuevo correo está disponible, recibirá un enlace. Ábrelo en este navegador en los próximos 30 minutos.',emailChangeInvalid:'Este cambio de correo no está disponible. Solicita otro enlace desde tu cuenta.',
   passwordChanged:'Tu contraseña ha cambiado. Vuelve a iniciar sesión.',emailChanged:'Tu correo ha cambiado. Inicia sesión con el nuevo correo.',credentialChangeUncertain:'No hemos podido confirmar el cambio. Revisa tu correo e intenta iniciar sesión antes de solicitarlo de nuevo.',

@@ -1590,9 +1590,26 @@ export class PortalApp {
     if (this.routeEntrySessionPending) return;
     await this.security.revoke(id);
   }
-  async changeCredentials(kind:'password'|'email'|'verify'){
-    this.readFields();if(kind!=='verify'&&!await this.#requireActionProof())return;
-    await this.security.change(kind,this.locale,this.link.emailChangeToken);
+  async changeCredentials(kind:'password'|'email'|'verify',opener?:HTMLElement|null){
+    this.readFields();
+    const security=this.security;
+    if(kind==='verify')return security.change(kind,this.locale,this.link.emailChangeToken);
+    const password=kind==='password',field=password?'newPassword':'newEmail';
+    const selector=password?'wt-input[name=newAccountPassword]':'wt-input[name=newAccountEmail]';
+    if(!security.check(kind)){this.draw();await focusControl(this.root,selector);return;}
+    const value=security[field];
+    await openAction(this,{
+      name:'change-'+kind,ask:false,proof:'any',opener,
+      heading:()=>this.copy.actionProofTitle,confirm:()=>password?this.copy.savePassword:this.copy.saveEmail,
+      valid:()=>security[field]===value&&!security.waiting&&!security.pending,
+      run:async()=>{
+        await security.change(kind,this.locale);
+        if(security.error==='actionProofUnavailable'){security.error=undefined;return 'proof';}
+        return security.error?{error:security.error}:'done';
+      },
+      after:()=>this.root.querySelector(security.fieldError[kind]?selector:'.credential-settings [role=status]'),
+      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();void focusControl(this.root,'.credential-settings [role=alert]');},
+    });
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.

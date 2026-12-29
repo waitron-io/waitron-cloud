@@ -33,7 +33,8 @@ Sign in again afterwards.
 
 On **Account**, you confirm before you remove a passkey or an authenticator app or
 request new recovery codes. If Cloud needs to check who you are, it asks in the same
-window. For other security changes, use **Verify it’s you** first. Use an
+window. When you add a passkey, set up an app or save a password or email,
+Cloud asks for any check it needs as part of that action. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
 use the emailed code. The proof covers security changes for ten minutes in that
 signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other
@@ -61,8 +62,12 @@ if you need another set.
 
 ## Change your password or email
 
-Open **Account**, verify under **Verify it’s you**, then use **Password and
-email**. A password change ends every session and forgets recognised browsers, so
+Open **Account** and expand **Password and email**. Enter a password of at least
+15 characters or your new email address and save it. If Cloud asks you to verify
+your identity, complete the check in the window that opens. You only need to
+press Save once.
+
+A password change ends every session and forgets recognised browsers, so
 your next password-only sign-in needs its normal email check. Your enrolled methods
 and unused recovery codes stay.
 

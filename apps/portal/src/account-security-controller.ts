@@ -1,3 +1,4 @@
+import {validEmail} from './email.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import {accountRequest, type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
@@ -7,6 +8,8 @@ type Request = <T>(path: string, body?: Record<string, unknown>) => Promise<ApiR
 
 export class AccountSecurityController {
   newPassword='';newEmail='';
+  credentialFeedback:'password'|'email'|'verify'|undefined;
+  fieldError: {password?:keyof Copy;email?:keyof Copy}={};
   sessions: AccountSessionSummary[] = [];
   loaded = false;
   loadAttempted = false;
@@ -30,7 +33,7 @@ export class AccountSecurityController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
 
-  fence() { this.#generation++; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
+  fence() { this.#generation++; this.fieldError={}; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
 
   account(id: string | undefined) {
     if (id === this.#account) return;
@@ -54,7 +57,7 @@ export class AccountSecurityController {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
     this.loadAttempted = true;
-    this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const result = await this.#list(generation);
     if (generation !== this.#generation) return;
     this.pending = false;
@@ -69,7 +72,7 @@ export class AccountSecurityController {
     const target = this.sessions.find(session => session.id === id);
     if (!this.#account || this.pending || this.waiting || !target) return;
     const generation = this.#generation;
-    this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const result = await this.#request<void>('/sessions/revoke', {id});
     if (generation !== this.#generation) return;
     if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
@@ -88,10 +91,20 @@ export class AccountSecurityController {
     this.#changed();
   }
 
+  check(kind:'password'|'email'){
+    delete this.fieldError[kind];
+    if(kind==='email'){
+      if(!validEmail(this.newEmail))this.fieldError.email='emailError';
+    }else if([...this.newPassword].length<15)this.fieldError.password='passwordHelp';
+    else if(new TextEncoder().encode(this.newPassword).length>1024)this.fieldError.password='passwordLong';
+    return !this.fieldError[kind];
+  }
+
   async change(kind:'password'|'email'|'verify',locale:'en'|'es',token?:string){
     if(!this.#account||this.pending||this.waiting)return;
+    if(kind!=='verify'&&!this.check(kind)){this.#changed();return;}
     const generation=this.#generation,body=kind==='verify'?{token}:kind==='password'?{password:this.newPassword,locale}:{email:this.newEmail,locale};
-    this.newPassword='';this.newEmail='';this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
+    this.credentialFeedback=kind;this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
     const result=await this.#request<void>(`/security/${kind==='verify'?'email/verify':kind}`,body);
     if(generation!==this.#generation)return;
     this.pending=false;
@@ -101,7 +114,12 @@ export class AccountSecurityController {
     }else{
       this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
       if(result.status===401)this.#sessionEnded();
-      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_compromised'?'passwordCompromised':result.code==='password_screening_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'passwordHelp':'emailError'):result.status===403?'forbidden':'credentialChangeUncertain';
+      else if(result.code==='password_compromised')this.fieldError.password='passwordCompromised';
+      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_screening_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'passwordHelp':'emailError'):result.status===403?'staffHistoryUnverified':'credentialChangeUncertain';
+    }
+    if(result.ok||this.error==='credentialChangeUncertain'){
+      if(kind==='password')this.newPassword='';
+      if(kind==='email')this.newEmail='';
     }
     this.#changed();
   }

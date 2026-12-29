@@ -406,8 +406,9 @@ implementation or production evidence.
   and accepting an offer in the same window as the identity check. The
   [removal tests](../apps/portal/test/installation-stop-browser.test.ts) check that
   the window names the venue and closes if you lose permission to remove it.
-  Adding sign-in methods and changing a password or email still need the
-  shared confirmation window (D812). Sign-in, sign-up,
+  The [account security tests](../apps/portal/test/account-security-browser.test.ts)
+  check that a password change finishes after the emailed code and that a refused
+  email change keeps the address you typed (D812). Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
   languages at 390 pixels with doubled text. Production ingress, email and key qualification, password screening
