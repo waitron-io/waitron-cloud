@@ -7,14 +7,17 @@ import type {DataRestoreVerifier} from './container-verifier.ts';
 import {lockVerificationPolicy} from './verification-admission.ts';
 interface Job {id:string;kind:'verify'|'retention'|'incoming';venue_id:string;target_id:string;claim_id:string;attempts:number;}
 export class BackupWorker {
+ static readonly retentionTiming:Readonly<{leaseSeconds:number;renewMs:number}>=Object.freeze({leaseSeconds:120,renewMs:40000});
+ readonly #retentionTiming:typeof BackupWorker.retentionTiming;
  readonly #pool:Pool;readonly #catalogue:BackupCatalogue;readonly #restore:DataRestoreVerifier;readonly #scope:string;
  readonly #diskBackedVerification:boolean;
  readonly #customerSnapshotsOnly:boolean;
- constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false,customerSnapshotsOnly=false}={}){
+ constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false,customerSnapshotsOnly=false,retentionTiming=BackupWorker.retentionTiming}={}){
   if(typeof controllerScope!=='string'||!controllerScope||controllerScope.length>128)throw Error('backup.verifier_configuration');
   this.#pool=pool;this.#catalogue=catalogue;this.#restore=restore;this.#scope=controllerScope;
   this.#diskBackedVerification=diskBackedVerification;
   this.#customerSnapshotsOnly=customerSnapshotsOnly;
+  this.#retentionTiming=retentionTiming;
  }
  async schedule(){
   let count=0;
@@ -42,7 +45,7 @@ export class BackupWorker {
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#customerSnapshotsOnly])).rows[0] as Job|undefined;
    if(!row)return undefined;
    if(row.kind==='verify'&&row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
-   const leaseSeconds=row.kind==='verify'&&this.#diskBackedVerification?360:120;
+   const leaseSeconds=row.kind==='retention'?this.#retentionTiming.leaseSeconds:row.kind==='verify'&&this.#diskBackedVerification?360:120;
    return (await client.query("UPDATE backup_jobs SET status='running',claim_id=$2,lease_until=clock_timestamp()+$3*interval '1 second',attempts=LEAST(8,attempts+1),runs=runs+1 WHERE id=$1 RETURNING *",[row.id,randomUUID(),leaseSeconds])).rows[0] as Job;
   });
   if(job===undefined)return false;if(job===null)return true;
@@ -76,12 +79,12 @@ export class BackupWorker {
   const fence=(client:PoolClient)=>this.#fence(client,job);
   const renew=()=>transaction(this.#pool,async client=>{
    await fence(client);
-   await client.query("UPDATE backup_jobs SET lease_until=clock_timestamp()+interval '120 seconds' WHERE id=$1",[job.id]);
+   await client.query("UPDATE backup_jobs SET lease_until=clock_timestamp()+$2*interval '1 second' WHERE id=$1",[job.id,this.#retentionTiming.leaseSeconds]);
   });
   while(!signal.aborted&&Date.now()<end){
    try{
     if(orders){if(!await this.#catalogue.destroyOrdered(job.venue_id,fence,skip))orders=false;continue;}
-    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip,transfers,{renew,signal}):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
+    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip,transfers,{renew,signal,renewMs:this.#retentionTiming.renewMs}):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
    }
    catch(error){
     failed??=error;

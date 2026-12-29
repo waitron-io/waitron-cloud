@@ -495,7 +495,11 @@ test('the only good monthly file survives its own expiry on daily service',async
  assert(paris.has(file.objectKey)&&objects.has(file.objectKey));
 });
 
-for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer without a failed attempt':'a monthly transfer beyond 120 seconds keeps the claim against a second worker',{timeout:150000},async()=>{
+test('retention claim defaults give the worker three renewal intervals',()=>{
+ assert.deepEqual(BackupWorker.retentionTiming,{leaseSeconds:120,renewMs:40000});
+});
+
+for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer without a failed attempt':'a monthly transfer beyond its first lease keeps the claim against a second worker',async()=>{
  const controller=new AbortController();
  const {checked}=await weeklyStore();
  await checked();
@@ -505,12 +509,17 @@ for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer w
   if(++copies===1){entered();await gate;signal?.throwIfAborted();}
   return receipt(objects.get(key)!);
  }}));
- const pass=()=>new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce(controller.signal);
+ const pass=()=>new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture',{retentionTiming:{leaseSeconds:2,renewMs:500}}).runOnce(controller.signal);
  const first=pass();
  await started;
  try{
   if(stop)controller.abort();
-  else{await new Promise(resolve=>setTimeout(resolve,121000));assert.equal(await pass(),false);}
+  else{
+   const lease=await db.pool.query("SELECT lease_until<=clock_timestamp()+interval '2 seconds' AS short FROM backup_jobs WHERE kind='retention'");
+   assert.equal(lease.rows[0].short,true);
+   await new Promise(resolve=>setTimeout(resolve,2500));
+   assert.equal(await pass(),false);
+  }
  }finally{resume();await first;}
  assert.equal(copies,1);
  if(stop)assert.deepEqual((await db.pool.query("SELECT attempts,failures,status,last_success_at FROM backup_jobs WHERE kind='retention'")).rows[0],{attempts:0,failures:'0',status:'pending',last_success_at:null});

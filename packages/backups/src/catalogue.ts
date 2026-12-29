@@ -998,7 +998,7 @@ export class BackupCatalogue {
     finally { client.removeListener('error', onError); }
   }
   /** Destroys one copy that is due, for good. Copies in skip have already refused in this pass. */
-  async cleanupOne(venueId: string, now = new Date(), fence?: MutationFence, skip: string[] = [], transfers:string[]=[], claim?:{renew:()=>Promise<void>;signal:AbortSignal}, missing:string[]=[]): Promise<string | null> {
+  async cleanupOne(venueId: string, now = new Date(), fence?: MutationFence, skip: string[] = [], transfers:string[]=[], claim?:{renewMs:number;renew:()=>Promise<void>;signal:AbortSignal}, missing:string[]=[]): Promise<string | null> {
     if (!uuid(venueId) || !Number.isFinite(now.getTime())) backupFail("unavailable");
     const admitted = async (client: PoolClient) => {
       if (!await snapshotsAllowed(client, venueId, this.#planMode)) return null;
@@ -1076,7 +1076,7 @@ export class BackupCatalogue {
       // Keep the venue available for reservations and owner orders during storage I/O.
       await claim?.renew();
       const lost=new AbortController();
-      const timer=claim?setInterval(()=>{void claim.renew().catch(error=>lost.abort(error));},40000):undefined;
+      const timer=claim?setInterval(()=>{void claim.renew().catch(error=>lost.abort(error));},claim.renewMs):undefined;
       try{
         const result=await objects.copyMonthly(file.object_key,claim?AbortSignal.any([lost.signal,claim.signal]):lost.signal);
         if(result.digest!==file.digest||result.size!==Number(file.size))backupFail('object_conflict');
