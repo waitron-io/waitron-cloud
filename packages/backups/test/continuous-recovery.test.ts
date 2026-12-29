@@ -139,7 +139,7 @@ test('one approval lists only the authorised live copy when no scheduled copy fi
 });
 
 test('the replacement can read only the approved live copy and can switch back to a checked snapshot',async()=>{
- const {requests,box,session,venueId,body,recovery,advance}=await liveFixture();
+ const {requests,box,session,venueId,body,recovery,advance,authority}=await liveFixture();
  const approve=()=>requests.approve(box.id,box.code,session.token,session.csrfToken,
   {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
  await approve();
@@ -166,7 +166,11 @@ test('the replacement can read only the approved live copy and can switch back t
  await assert.rejects(read(),/backup.unavailable/);
  await assert.rejects(select(),/backup.invalid_input/);
  const point=points[0]!;
+ let liveReads=0;
+ const readLive=authority.read.bind(authority);
+ authority.read=async(...args)=>{liveReads++;return readLive(...args);};
  await recovery.select(box.id,box.envelope('select',point.id));
+ assert.equal(liveReads,0);
  const snapshot=await recovery.target(box.id,'read',box.envelope('read',point.digest));
  assert('keys' in snapshot);
  assert.equal(snapshot.point.id,point.id);

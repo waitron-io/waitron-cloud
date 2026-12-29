@@ -384,11 +384,18 @@ test('box listing and new selections share the entry and whole-response size lim
   await Promise.all(points.map(p=>admitPointFixture(db.pool,p.id)));
   return points.reverse().map(p=>p.id);
  };
+ await db.pool.query("UPDATE backup_points SET weekly=true,paris_only=true,paris_month='2026-07-01' WHERE id=$1",[f.point.id]);
+ await db.pool.query("UPDATE backup_jobs SET status='completed' WHERE target_id=$1",[f.point.id]);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
  const ids=await copies(50,1,{core:1});
  await f.requests.machine('start',t.envelope('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,{source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:true,acceptDataLoss:true});
  const list=await f.recovery.points(t.id,t.envelope('points'));
  assert.deepEqual(list.points.map(p=>p.id),ids);
+ assert.equal(list.monthsToCheck,undefined);
+ await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/invalid_input/);
+ await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1',[ids[49]]);
+ assert.equal((await f.recovery.points(t.id,t.envelope('points'))).monthsToCheck?.[0]?.id,f.point.id);
  const modules=Object.fromEntries(Array.from({length:64},(_,i)=>['owner-'+String(i).padStart(3,'0')+'a'.repeat(54),1]));
  const large=await copies(16,51,modules);
  const bounded=await f.recovery.points(t.id,t.envelope('points'));
@@ -477,6 +484,11 @@ test('after a checker change the oldest chosen month runs once before queued Spa
  const venueId=f.installed.venueId,reads:string[]=[];
  const list=()=>f.recovery.points(t.id,t.envelope('points'));
  const {operationExpiresAt}=await list();
+ const never=await anotherCopy(db.pool,f,{checked:false});
+ await db.pool.query("UPDATE backup_points SET weekly=true,paris_only=true,paris_month='2026-06-01' WHERE id=$1",[never.id]);
+ await db.pool.query("INSERT INTO backup_jobs(kind,venue_id,target_id,status) VALUES('verify',$1,$2,'completed')",[venueId,never.id]);
+ await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,'local.waitron-verifier@sha256:'+'5'.repeat(64),false));
+ assert.equal((await list()).monthsToCheck,undefined);
  await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,'local.waitron-verifier@sha256:'+'5'.repeat(64),true));
  const menu=await list();
  assert.deepEqual(menu.points,[]);
@@ -506,6 +518,7 @@ test('after a checker change the oldest chosen month runs once before queued Spa
 
 test('a failed month can be retried explicitly but a damaged one stays refused under the same checker',async()=>{
  const {f,t,months,retained}=await retainedMonths(),month=months[0]!;
+ await f.recovery.select(t.id,t.envelope('select',month.id));
  await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,'local.waitron-verifier@sha256:'+'5'.repeat(64),true));
  const select=()=>f.recovery.select(t.id,t.envelope('select',month.id));
  const state=async()=>(await f.recovery.points(t.id,t.envelope('points'))).monthsToCheck?.at(-1)?.status;

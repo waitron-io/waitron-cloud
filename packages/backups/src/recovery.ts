@@ -202,7 +202,7 @@ interface MonthToCheck {id:string;venueId:string;capturedAt:string;status:'unche
 async function deferredMonths(client:PoolClient,venueId:string,box:BackupVerificationTarget){
  const policy=await lockVerificationPolicy(client);
  if(!policy?.release_ready||!policy.target||!takesCopyCheckedBy(box,policy.target))return [];
- const {rows}=await client.query<MonthToCheck>(`SELECT p.id,p.venue_id AS "venueId",to_char(p.captured_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "capturedAt" ,
+ const {rows}=await client.query<MonthToCheck>(`SELECT p.id,p.venue_id AS "venueId",to_char(p.captured_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "capturedAt",
   CASE WHEN a.status='invalid' AND a.policy_revision=$2 THEN 'damaged'
        WHEN j.status IN ('pending','running') THEN 'checking'
        WHEN j.status='failed' THEN 'failed' ELSE 'unchecked' END AS status
@@ -496,10 +496,12 @@ export class BackupRecovery {
         await check();
         return {version:2 as const,source:live.source,operationExpiresAt};
       }
-      const menu=sameChoice?undefined:await this.#pointList(client,row.venue_id,operationExpiresAt,target,row.live_digest,seen);
-      const checked=sameChoice?(await offeredPoints(client,row.venue_id,target,value))[0]:menu?.choices.find(choice=>choice.point.id===value);
+      const checked=sameChoice
+        ?(await offeredPoints(client,row.venue_id,target,value))[0]
+        :(await this.#pointList(client,row.venue_id,operationExpiresAt,target)).choices.find(choice=>choice.point.id===value);
       if(!checked){
-        const month=menu?.reply.monthsToCheck?.find(m=>m.id===value);
+        const {reply}=await this.#pointList(client,row.venue_id,operationExpiresAt,target,row.live_digest,seen);
+        const month=reply.monthsToCheck?.find(m=>m.id===value);
         if(!month||month.status==='damaged')backupFail('invalid_input');
         await client.query(`UPDATE backup_jobs SET status='pending',attempts=0,last_error=NULL,available_at=clock_timestamp()
           WHERE kind='verify' AND venue_id=$1 AND target_id=$2 AND status IN ('completed','failed')`,[row.venue_id,value]);

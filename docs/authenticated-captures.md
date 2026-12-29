@@ -161,7 +161,7 @@ When the Spanish file retires, its verification job closes. In the
 [local recovery test](../packages/backups/test/recovery-v2.test.ts), selecting
 an older month that needs a fresh check puts that job ahead of queued Spanish
 checks. The [worker storage test](../packages/backups/test/destroy.test.ts)
-reads one encrypted snapshot from the second location on a local server.
+reads one synthetic file from the second location on a local server.
 For an approved download or export of a Paris-only month, the account server
 uses the restore role for that file. See the [download check](../packages/backups/test/catalogue.test.ts).
 See the [weekly replacement test](../packages/backups/test/catalogue.test.ts)
