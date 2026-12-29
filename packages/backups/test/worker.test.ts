@@ -391,8 +391,9 @@ test('a check queued before the Spanish file retires skips the Paris-only month'
  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind='verify'");
  await run();
  assert(!objects.has(month.objectKey));
+ assert.equal((await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].status,'completed');
  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='verify'");
- assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),false);
  assert.equal((await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].status,'completed');
 });
 test('daily service expires old Paris months but keeps the newest good file and an eleven-month copy',async()=>{

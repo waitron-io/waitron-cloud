@@ -1125,7 +1125,10 @@ export class BackupCatalogue {
       if(await this.#pending(client,objects,selected.id,selected.key))return 'seen';
       await this.#destroy(client, objects, selected.id, [selected.key],selected.weeklyUpload,!selected.monthly);
       await fence?.(client);
-      if(selected.monthly)await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=$1',[selected.id]);
+      if(selected.monthly){
+        await client.query("UPDATE backup_jobs SET status='completed',claim_id=NULL,lease_until=NULL WHERE kind='verify' AND target_id=$1",[selected.id]);
+        await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=$1',[selected.id]);
+      }
       else await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });
     if(refused==='seen')return this.cleanupOne(venueId,now,fence,skip,transfers,claim,missing);
