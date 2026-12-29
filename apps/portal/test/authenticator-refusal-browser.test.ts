@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
@@ -24,7 +25,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
      const endpoint=new URL(route.request().url()).pathname.replace('/api/account','');
      if(endpoint==='/session'||endpoint==='/session/activity')return route.fulfill({json:{accountId:'owner',expiresAt}});
-     if(endpoint==='/authenticator'){statusReads++;return route.fulfill({json:{active:reason==='factor_not_active'&&statusReads===1,version:1,recoveryCodesRemaining:0,available:true}});}
+     if(endpoint==='/authenticator'){statusReads++;return route.fulfill({json:{active:reason==='factor_not_active'&&statusReads<=2,version:1,recoveryCodesRemaining:0,available:true}});}
      if(endpoint.startsWith('/authenticator/')){
       writes.push(endpoint);
       if(endpoint==='/authenticator/begin'&&reason==='setup_unavailable')return route.fulfill({json:{pendingToken:token,secret:'JBSWY3DPEHPK3PXP',uri:'otpauth://totp/Cloud?secret=JBSWY3DPEHPK3PXP',expiresAt}});
@@ -38,11 +39,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').fill('123456');
      await page.getByRole('button',{name:c.factorActivate,exact:true}).click();
     }else if(reason==='factor_not_active'){
-await page.getByRole('button',{name:c.factorRemove,exact:true}).click();
+await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();
     }else await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
     const message=reason==='408'?c.factorRequestInterrupted:reason==='413'?c.factorRequestSize:reason==='415'?c.factorRequestFormat:reason==='setup_unavailable'?(locale==='en'?'This setup is no longer available. Verify security and start again.':'Esta configuración ya no está disponible. Verifica tu seguridad y vuelve a empezar.')
-     :reason==='factor_not_active'?(locale==='en'?'Your authenticator is no longer active. Check your settings before starting again.':'Tu autenticador ya no está activo. Comprueba la configuración antes de empezar de nuevo.')
+     :reason==='factor_not_active'?(locale==='en'?'Your authenticator is no longer active.':'Tu autenticador ya no está activo.')
      :c.factorRequestFormat;
+    if(reason==='factor_not_active'){await page.locator('.action-window').getByRole('alert').getByText(message,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     await page.locator('.authenticator > p[role=alert]').getByText(message,{exact:true}).waitFor();
     assert.equal(await page.locator('input[name=factorPassword]').count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -50,7 +52,7 @@ await page.getByRole('button',{name:c.factorRemove,exact:true}).click();
     if(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR,{recursive:true});await page.locator('.authenticator').scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-${reason}.png`});}
     if(reason==='factor_not_active'||['408','413','415'].includes(reason)){
      await page.getByRole('button',{name:c.factorRefresh,exact:true}).click();await page.getByRole('button',{name:c.factorEnable,exact:true}).waitFor();
-     assert.equal(await page.locator('input[name=factorProof]').count(),0);assert.equal(statusReads,2);
+     assert.equal(await page.locator('input[name=factorProof]').count(),0);assert.equal(statusReads,reason==='factor_not_active'?3:2,'the window reads the status once as it opens');
     }
     assert.deepEqual(writes,reason==='setup_unavailable'?['/authenticator/begin','/authenticator/activate']:reason==='factor_not_active'?['/authenticator/remove']:['/authenticator/begin']);
    }finally{await page.close();}

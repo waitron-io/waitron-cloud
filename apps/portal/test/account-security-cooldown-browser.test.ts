@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -50,18 +51,22 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             if (endpoint === '/installations') return route.fulfill({json: {installations: []}});
             return route.fulfill({status: 503, json: {error: 'unavailable'}});
           });
+          let open = 0; page.on('request', () => { open++; }); page.on('requestfinished', () => { open--; }); page.on('requestfailed', () => { open--; });
           await page.goto('https://portal.test' + path); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
           if (action === 'passkey-add' || action === 'passkey-remove') {  await page.clock.runFor(1000); }
           if (action === 'session-revoke') await page.locator('.sessions summary').click();
           const target = action === 'session-list' ? page.locator('.sessions').getByRole('button', {name: c.retry, exact: true})
             : page.getByRole('button', {name: action === 'session-revoke' ? c.sessionRevoke : login ? c.passkeySignIn : action === 'passkey-remove' ? `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}` : c.passkeyAdd, exact: true});
           if (!action.endsWith('-list')) await target.click();
+          if (action === 'passkey-remove') { await windowButton(page, c.passkeyRemove).click(); await page.locator('.action-window').getByRole('alert').filter({hasText: c.limited}).waitFor(); await windowButton(page, c.billingBackupCancel).click(); }
           const section = page.locator(login ? 'wt-form-actions' : action.startsWith('session') ? '.sessions' : '.passkeys');
           await section.getByRole('alert').filter({hasText: c.limited}).waitFor();
           assert.equal(attempts, 1);
           const buttons = page.locator(login ? '.passkey-signin wt-button' : action.startsWith('session') ? '.sessions wt-button' : '.passkeys wt-button');
           assert.ok(await buttons.count() > 0);
           assert.equal(await buttons.evaluateAll(elements => elements.every(element => (element as HTMLElement & {disabled: boolean}).disabled)), true, 'affected controls are disabled during the wait');
+          // A reply that lands while the clock is moving redraws the page and starts its one-second timer again.
+          await t.waitFor(() => assert.equal(open, 0), {timeout: 4000}); await page.evaluate(() => new Promise<void>(resolve => { const {port1, port2} = new MessageChannel(); port1.onmessage = () => resolve(); port2.postMessage(0); }));
           const countdown = page.getByRole('status').filter({hasText: c.cooldown});
           assert.equal(await countdown.textContent(), `${c.cooldown} 2 ${c.seconds}`);
           await page.clock.runFor(1000);
@@ -77,6 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           if (action.startsWith('passkey-') && !login) {  await page.clock.runFor(1000); }
           assert.equal(await target.isEnabled(), true);
           await target.click();
+          if (action === 'passkey-remove') { await windowButton(page, c.passkeyRemove).click(); await page.locator('.action-window').getByRole('alert').filter({hasText: c.limited}).waitFor(); await windowButton(page, c.billingBackupCancel).click(); }
           await section.getByRole('alert').filter({hasText: c.limited}).waitFor();
           await t.waitFor(()=>assert.equal(attempts,2,'retry is possible when the wait ends'),{timeout:4000});
         } finally { await page.close(); }

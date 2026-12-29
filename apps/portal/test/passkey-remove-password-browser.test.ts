@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {addVirtualAuthenticator} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -25,13 +26,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const section=page.locator('.passkeys'),remove=section.getByRole('button',{name:`${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`,exact:true}),add=section.getByRole('button',{name:c.passkeyAdd,exact:true});
-  await remove.click();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');assert.deepEqual(writes,[]);
+  const dialog=page.locator('.action-window'),confirm=windowButton(page,c.passkeyRemove),email=windowButton(page,c.actionProofEmail);
+  await remove.click();await email.waitFor();await page.waitForFunction(()=>document.querySelector('.action-window [data-email]')?.matches(':focus-within'));assert.equal(await confirm.isDisabled(),true);assert.deepEqual(writes,[]);
   assert.equal(await page.locator('input[name=passkeyPassword]').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  fresh=true;await remove.click();await section.getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();assert.deepEqual(writes,[{path:'/passkeys/remove',body:{id}}]);
-  limited=true;await remove.click();await section.getByRole('alert').getByText(c.limited,{exact:true}).waitFor();assert.equal(writes.length,2);assert.equal(await remove.isDisabled(),true);assert.equal(await add.isDisabled(),true);
+  await windowButton(page,c.billingBackupCancel).click();fresh=true;await remove.click();await confirm.click();await dialog.getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
+  // The window reads the check again and tries once more before it reports the refusal.
+  assert.deepEqual(writes,[{path:'/passkeys/remove',body:{id}},{path:'/passkeys/remove',body:{id}}]);
+  limited=true;await confirm.click();await dialog.getByRole('alert').getByText(c.limited,{exact:true}).waitFor();assert.equal(writes.length,3);assert.equal(await remove.isDisabled(),true);assert.equal(await add.isDisabled(),true);
  }finally{await browser.close();}
 });
-for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes refused for a passkey account says in Passkeys that the identity was not verified`,async()=>{
+for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes refused for a passkey account says in the window that the identity was not verified`,async()=>{
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({locale}),c=translations[locale];page.setDefaultTimeout(4000);
@@ -44,7 +48,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes ref
    return route.fulfill(json?{json}:{status:503,json:{error:'temporarily_unavailable'}});
   });
   await page.goto('https://portal.test/account');await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  await page.locator('.passkeys').getByRole('button',{name:c.factorRegenerate,exact:true}).click();
-  await page.locator('.passkeys [role=alert]').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
+  await page.locator('.passkeys').getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorAddCodes).click();
+  await page.locator('.action-window').getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
  }finally{await browser.close();}
 });

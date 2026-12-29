@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
@@ -18,7 +19,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    {name:'absent factor',active:true,nowActive:false,action:'remove'},
   ] as const)await t.test(flow.name,async()=>{
    const c=translations[locale],page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
-   const writes:{path:string;body:unknown}[]=[];let reads=0,responseWait=0,active=flow.active as boolean;
+   const writes:{path:string;body:unknown}[]=[],windowReads=flow.action==='remove'?1:0;let reads=0,responseWait=0,active=flow.active as boolean;
    try{
     await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**',route=>{
@@ -39,17 +40,18 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      await page.locator('input[name=factorConfirmation]').fill('654321');
     }
     await factor.getByRole('button',{name:flow.action==='activate'?c.factorActivate:c.factorRemove,exact:true}).click();
-    const guidance=locale==='en'?'Check your authenticator settings, then verify security and start again.':'Comprueba la configuración del autenticador, verifica tu seguridad y vuelve a empezar.';
+    const guidance=locale==='en'?'Request unsuccessful, please try again.':'No se ha podido completar la solicitud. Vuelve a intentarlo.';
+    if(flow.action==='remove'){await windowButton(page,c.factorRemove).click();await page.locator('.action-window').getByRole('alert').getByText(guidance,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     await factor.getByRole('alert').getByText(guidance,{exact:true}).waitFor();
     assert.equal(await factor.getByText(c.factorUnavailable,{exact:true}).count(),0);
-    assert.equal(await password.count(),0);assert.equal(reads,1);
+    assert.equal(await password.count(),0);assert.equal(reads,1+windowReads);
     const before=writes.length;active=flow.nowActive;
     const receipt=process.env.AUTHENTICATOR_REFRESH_RECEIPT_DIR;
     if(receipt){await mkdir(receipt,{recursive:true});await factor.scrollIntoViewIfNeeded();await factor.screenshot({path:`${receipt}/${locale}-${theme}-${width}-${flow.name.replaceAll(' ','-')}-refused.png`});}
     await factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar configuración del autenticador',exact:true}).click();
     await factor.getByText(flow.nowActive?c.factorOn:c.factorOff,{exact:true}).waitFor();
     assert.equal(await page.locator('h1').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
-    assert.equal(reads,2);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
+    assert.equal(reads,2+windowReads);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
     assert.equal(await page.locator('input[name=factorProof]').count(),0);
     const begin=factor.getByRole('button',{name:flow.nowActive?c.factorReplace:c.factorEnable,exact:true});
     await begin.click();await page.locator('input[name=factorConfirmation]').waitFor();
@@ -60,7 +62,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await factor.getByRole('button',{name:c.factorActivate,exact:true}).click();await factor.getByRole('alert').getByText(guidance,{exact:true}).waitFor();
     const refresh=factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar configuración del autenticador',exact:true});
     assert.equal(await refresh.isDisabled(),true,'status checks respect the response retry delay');
-    const after=writes.length;await refresh.evaluate(el=>(el as HTMLButtonElement).click());assert.equal(reads,2);assert.equal(writes.length,after);
+    const after=writes.length;await refresh.evaluate(el=>(el as HTMLButtonElement).click());assert.equal(reads,2+windowReads);assert.equal(writes.length,after);
 
    }finally{await page.close();}
   });}finally{await browser.close();}

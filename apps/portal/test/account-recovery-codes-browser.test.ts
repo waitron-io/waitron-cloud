@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -24,7 +25,7 @@ test(`passkey recovery ${locale} ${colorScheme} ${width}`,async()=>{
    VALUES($1,$2,'c3ludGhldGlj',$3,0,'multiDevice',true)`,[randomUUID(),id,Buffer.from([1,2,3])]);
   await login();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
 
-  await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();
+  await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorAddCodes).click();
 await page.getByRole('heading',{name:c.factorCodesTitle,exact:true}).waitFor();
   const codes=await page.locator('.factor-codes code').allTextContents();assert.equal(codes.length,10);assert.equal(new Set(codes).size,10);await look('codes');
   await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();await login();

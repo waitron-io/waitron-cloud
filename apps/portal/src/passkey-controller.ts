@@ -54,6 +54,21 @@ export class PasskeyController {
   #asking?: Promise<void>;
   #listRead?: Promise<void>;
   #enrollingAfter?: Promise<void>;
+  #reads = 0;
+  #lastRefresh = 0;
+  #unconfirmedRemoval?: string;
+  onRemovalConfirmed?: () => void;
+
+  #acceptList(keys: ListedPasskey[]) {
+    this.passkeys = keys;
+    const id = this.#unconfirmedRemoval;
+    this.#unconfirmedRemoval = undefined;
+    if (id && !keys.some(key => key.id === id)) {
+      this.error = undefined;
+      this.notice = 'passkeyRemoved';
+      this.onRemovalConfirmed?.();
+    }
+  }
   #changed: () => void;
   #request: Request;
   #browser: PasskeyBrowser;
@@ -78,7 +93,7 @@ export class PasskeyController {
   // A press during the first list read can wait for it. Subsequent reads keep the controls busy.
   get actionPending() { return this.pending && (this.loaded || !this.#listRead || this.#enrollingAfter === this.#listRead); }
 
-  fence() { this.#generation++; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
+  fence() { this.#generation++; this.#unconfirmedRemoval = undefined; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
 
   account(id: string | undefined) {
     if (id === this.#account) return;
@@ -123,11 +138,13 @@ export class PasskeyController {
   }
 
   async #list(generation: number): Promise<boolean> {
+    const read = ++this.#reads;
     const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
     if (generation !== this.#generation) return false;
+    if (read < this.#lastRefresh) return false;
     this.loaded = true;
     this.listLoaded = result.ok;
-    if (result.ok) { this.passkeys = result.value.passkeys; return true; }
+    if (result.ok) { this.#acceptList(result.value.passkeys); return true; }
     this.#failure(result);
     return false;
   }
@@ -145,6 +162,23 @@ export class PasskeyController {
     this.#listRead = read;
     this.#changed();
     await read;
+  }
+
+  /** Reads the list again without holding up the page. False if that failed, which leaves the page as it was. */
+  async reread(): Promise<boolean> {
+    if (!this.#account || this.waiting) return false;
+    const generation = this.#generation, read = ++this.#reads;
+    const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
+    // A change that began meanwhile reads the list itself.
+    if (generation !== this.#generation || read !== this.#reads) return false;
+    if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
+    else {
+      this.#lastRefresh = read;
+      if (!this.listLoaded) this.error = undefined;
+      this.#acceptList(result.value.passkeys); this.loaded = this.listLoaded = true;
+    }
+    this.#changed();
+    return result.ok;
   }
 
   async refresh() {
@@ -253,6 +287,7 @@ export class PasskeyController {
     const listed = await this.#list(generation);
     if (generation !== this.#generation) return;
     this.pending = false; this.password = '';
+    if (!listed && (result.ok || result.status === 0 || result.status >= 500)) this.#unconfirmedRemoval = id;
     if (listed && !this.passkeys.some(passkey => passkey.id === id)) this.notice = 'passkeyRemoved';
     else if (!result.ok && (result.status === 0 || result.status >= 500)) this.error = 'passkeyChangeUncertain';
     else if (!result.ok) this.#failure(result, true, 'passkeyRemovalRefused');

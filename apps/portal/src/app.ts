@@ -34,6 +34,8 @@ import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusControl, focusRedLine } from './page-parts.ts';
+import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
+import {afterSecurityChange, type SecurityRead} from './passkey-screen.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -88,6 +90,9 @@ export class PortalApp {
   authenticator: AuthenticatorController;
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
+  /** The action whose window is open. */
+  action: OpenAction | undefined;
+  #actionAccount: string | undefined;
   readonly connect = new ConnectController(this, (...args) => this.#request(...args));
   readonly connectEmail = new ConnectEmailController(this, (...args) => this.#request(...args));
   billing: BillingController;
@@ -165,6 +170,7 @@ export class PortalApp {
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
+    this.passkeys.onRemovalConfirmed = () => { void this.#afterRemoval(this.sameView()); };
     this.passkeyFirst = this.passkeys.preferred;
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
@@ -216,6 +222,7 @@ export class PortalApp {
     this.sentReports = new SentReportsController(() => this.draw());
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
+      const asked = this.action;
       this.#resolveVenue();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
@@ -227,9 +234,11 @@ export class PortalApp {
       if (this.countryFeatureRequests.venueId && !this.installations.visible.some(i => i.venueId === this.countryFeatureRequests.venueId
         && i.countryFeatureRequestsAvailable)) this.countryFeatureRequests.close();
       this.draw();
+      if (asked && !this.action) this.#focusTitleIfLost();
     });
     this.session = this.#session();
     window.addEventListener('popstate', () => this.navigate(location.pathname, false));
+    window.addEventListener('pagehide', () => { if (this.action) { dropAction(this); this.draw(); } });
     window.addEventListener('pagehide', () => {
       if(this.path!==operatorVenuesPath)return;
       this.#route++;
@@ -333,6 +342,10 @@ export class PortalApp {
       this.#passkeyAddRequest = undefined;
     }
     const restricted = state.kind === 'authenticated' && state.enrollmentRequired === true;
+    const account = state.kind === 'authenticated' ? state.accountId : undefined;
+    const windowLost = !!this.action && (account !== this.#actionAccount || restricted && !this.#enrollmentRestricted);
+    this.#actionAccount = account;
+    if (windowLost) dropAction(this);
     // A restriction can follow a method change on the same account; reload its setup controls.
     if (restricted && !this.#enrollmentRestricted) { this.passkeys.account(undefined); this.authenticator.account(undefined); }
     this.#enrollmentRestricted = restricted;
@@ -394,6 +407,7 @@ export class PortalApp {
     }
     else this.draw();
     if (signInAgain) this.focusHeading();
+    if (windowLost) this.#focusTitleIfLost();
     this.#offerPasskeys();
   }
   /** Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step. */
@@ -524,6 +538,7 @@ export class PortalApp {
     const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === route?.[2]);
     if (target) {
       if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
+        dropAction(this);
         this.path = '/account/' + route[1] + '/' + target.venueId;
         history.replaceState(null, '', this.path);
       }
@@ -545,6 +560,7 @@ export class PortalApp {
     const sole = !route && this.#soleVenue;
     const next = sole ? list + '/' + sole.venueId : list;
     if (next !== this.path) {
+      dropAction(this);
       this.path = next;
       history.replaceState(null, '', next);
       if (sole) this.#openRestaurantBackups(sole);
@@ -615,6 +631,7 @@ export class PortalApp {
     location.assign(path);
   }
   navigate(path: string, push = true) {
+    dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
       if (push) this.cross(path); else location.reload();
@@ -717,7 +734,8 @@ export class PortalApp {
       const value=this.root.querySelector(`wt-input[name="${name}"]`)?.shadowRoot?.querySelector('input')?.value;
       if(value!==undefined)this.authenticator[key]=value;
     }
-    const actionCode=this.root.querySelector('wt-input[name=actionProofCode]')?.shadowRoot?.querySelector('input')?.value;if(actionCode!==undefined)this.actionProof.code=actionCode;
+    const codeField='wt-input[name=actionProofCode]',codeInput=this.root.querySelector(`:is(.action-window,wt-delete-dialog) ${codeField}`)??this.root.querySelector(codeField);
+    const actionCode=codeInput?.shadowRoot?.querySelector('input')?.value;if(actionCode!==undefined)this.actionProof.code=actionCode;
     const emailedCode=this.root.querySelector('wt-input[name=emailedCode]')?.shadowRoot?.querySelector('input')?.value;if(emailedCode!==undefined)this.connectEmail.code=emailedCode;
     const passkeyPassword=this.root.querySelector('wt-input[name="passkeyPassword"]')?.shadowRoot?.querySelector('input')?.value;
     if(passkeyPassword!==undefined)this.passkeys.password=passkeyPassword;
@@ -742,6 +760,8 @@ export class PortalApp {
     try { localStorage.setItem('cloud.locale', locale); } catch { /* The current tab still changes language. */ }
     this.draw();
   }
+  /** After a window went with its page. A new card shows its title only after its first update. */
+  #focusTitleIfLost() { queueMicrotask(() => { if (document.activeElement === document.body) this.focusHeading(); }); }
   focusHeading() { this.root.querySelector<HTMLElement>('h1')?.focus(); }
   /** Starting another attempt clears the last refusal. A field that is still wrong keeps its message. */
   #clearRefusal() {
@@ -1169,14 +1189,17 @@ export class PortalApp {
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
-    const run=()=>this.authenticator[action](),result=await(action==='remove'?run():this.changeFactor(run));if(route!==this.#route)return;
-    if(!result){
-      if(passkeyRecovery&&this.authenticator.error){
-        this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;this.draw();
-        const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
-      }
-      return;
-    }
+    if(await this.#changeFactor(action)||route!==this.#route||!passkeyRecovery||!this.authenticator.error)return;
+    this.#showFactorErrorInPasskeys();this.draw();
+    const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
+  }
+  #showFactorErrorInPasskeys(){
+    this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;
+  }
+  /** True once the change has signed the person out and left for the sign-in page. */
+  async #changeFactor(action:'activate'|'regenerate'|'remove'):Promise<boolean>{
+    const route=this.#route,run=()=>this.authenticator[action]();
+    const result=await(action==='remove'?run():this.changeFactor(run));if(route!==this.#route||!result)return false;
     const codes=typeof result==='object'&&result.recoveryCodes?[...result.recoveryCodes]:[];
     this.session.dispose();this.session=this.#session();
     // Clear ended account authority before the login view can start another sign-in.
@@ -1184,6 +1207,44 @@ export class PortalApp {
     // Keep the committed one-time reply in this view after navigation fences all earlier authority.
     this.factorCodes=codes;this.notice=result==='reconcile'?'factorChangeUncertain':action==='remove'?'factorRemoved':action==='regenerate'?'recoveryCodesChanged':'factorChanged';this.draw();this.focusHeading();
     void this.session.check();
+    return true;
+  }
+  /** `passkeyRecovery`: pressed among the passkeys, by an account without an app. */
+  askFactor(action:'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
+    if(this.enrollmentPage||this.connect.active){void this.manageFactor(action,passkeyRecovery);return;}
+    const remove=action==='remove',f=this.authenticator;
+    this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
+      heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
+      confirm:()=>remove?this.copy.factorRemove:f.status?.recoveryCodesRemaining===0?this.copy.factorAddCodes:this.copy.factorReplaceCodes,
+      valid:()=>!!f.status?.active||!remove&&!!this.passkeys.passkeys.length,
+      run:async()=>{
+        if(f.waiting)return {error:'limited'};
+        f.error=undefined;
+        if(await this.#changeFactor(action))return 'closed';
+        if(passkeyRecovery&&f.error==='credentials')f.error='actionProofUnavailable';
+        const refused=this.#refused(f);
+        if(passkeyRecovery&&f.error)this.#showFactorErrorInPasskeys();
+        return refused;
+      }});
+  }
+  /** Asks about a change to how the person signs in, once what the window says of it has been read again. */
+  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
+    if(this.action)return;
+    let read:SecurityRead|undefined;
+    void openAction(this,{...request,ask:true,proof:'any',body:()=>afterSecurityChange(this,change,read),ready:()=>!!read});
+    const asked=this.action as OpenAction|undefined;
+    void Promise.all([this.passkeys.reread(),this.authenticator.reread(),this.transfers.reread()]).then(([passkeys,app,transfers])=>{
+      read={passkeys,app,transfers};
+      if(asked&&this.action===asked)this.draw();
+    });
+  }
+  /** What a change that did not happen came to. The caller clears earlier errors, so none means that nothing was sent. */
+  #refused(from:{error:keyof Copy|undefined}):ActionResult{
+    if(from.error==='factorRequestInterrupted')return {error:'requestBodyInterrupted'};
+    if(from.error==='factorRequestSize')return {error:'actionRequestSize'};
+    if(from.error==='factorRequestFormat')return {error:'actionRequestFormat'};
+    if(from.error!=='actionProofUnavailable')return {error:from.error??'requestFailed'};
+    from.error=undefined;return 'proof';
   }
   async signInWithPasskey(autofill = false) {
     if (!autofill && !this.#sessionHeard && !await this.#firstSessionAnswer()) return;
@@ -1406,6 +1467,32 @@ export class PortalApp {
     await this.passkeys.remove(id, '');await this.actionProof.load();
     if (this.passkeys.notice === 'passkeyRemoved') await this.session.check({fresh: true});
   }
+  async #afterRemoval(current: () => boolean) {
+    if (!current()) return;
+    this.authenticator.dropEnrolment();
+    await this.session.check({fresh:true});
+    // The removal may have ended recovery codes and a pending transfer.
+    if(current()&&!this.enrollmentPage){void this.authenticator.reread();void this.transfers.reread();}
+  }
+  askRemovePasskey(id:string,name:()=>string,opener?:HTMLElement|null){
+    if(this.enrollmentPage||this.connect.active){void this.removePasskey(id);return;}
+    const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
+    let lastName = name();
+    this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
+      heading:()=>{lastName = name() || lastName; return this.copy.passkeyRemoveAsk.replace('{name}',()=>lastName);},
+      confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
+      run:async()=>{
+        if(this.passkeys.waiting)return {error:'limited'};
+        const current=this.sameView();
+        this.passkeys.error=undefined;
+        await this.passkeys.remove(id,'');
+        // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
+        if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())return {error:'requestFailed'};
+        if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
+        await this.#afterRemoval(current);
+        return 'done';
+      }});
+  }
   async transferOwnership(action:'create'|'accept'|'cancel',id?:string){
     const input=this.root.querySelector('wt-input[name=ownerTransferEmail]')?.shadowRoot?.querySelector('input')?.value;if(input!==undefined)this.transfers.email=input;
     if(!await this.#requireActionProof())return;
@@ -1428,6 +1515,7 @@ export class PortalApp {
   get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
+    dropAction(this);
     this.sentReports.close();
     this.staffHistory.clear();
     this.countryFeatureRequests.close();

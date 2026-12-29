@@ -1,7 +1,8 @@
 import '@waitron-io/ui-core/components/wt-delete-dialog';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing} from 'lit';
-import {deletionOutcome,type BackupDeletion} from './backup-delete.ts';
+import {proveInWindow,takesCode} from './action-window.ts';
+import {deletionOutcome} from './backup-delete.ts';
 import {formatCaptureTimes,formatDateTime,formatSentenceMinute} from './dates.ts';
 import {focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -10,31 +11,12 @@ import type {BackupPointView} from './backup-types.ts';
 const impact={target:{id:'backups',name:''},refusals:[],ends:[],removes:[]};
 const codeField='wt-delete-dialog wt-input[name=actionProofCode]';
 const confirmButton=(app:PortalApp)=>app.root.querySelector('wt-delete-dialog')?.shadowRoot?.querySelector<HTMLElement>('[data-test=delete-confirm]')??null;
-/** An app or recovery code: at once for an account without a passkey, otherwise once the passkey has failed. */
-function takesCode({actionProof:{status}}:PortalApp,asked:BackupDeletion){
- return !!status&&!status.freshUntil&&status.methods.some(m=>m==='app'||m==='recovery')&&(!!asked.passkeyFailed||!status.methods.includes('passkey'));
-}
 
 export function openDeleteWindow(app:PortalApp){
  app.backups.openDeletion();
  if(!app.backups.deletion)return;
  app.actionProof.fence();
  void app.actionProof.load();
-}
-
-async function prove(app:PortalApp,asked:BackupDeletion){
- const p=app.actionProof;
- if(p.waiting)asked.error='limited';
- else if(!p.status)asked.error=p.error==='pairSession'?p.error:'requestFailed';
- else if(takesCode(app,asked)&&p.code.trim()){
-  if(await p.verify(/^\d{6}$/.test(p.code.replace(/\s/g,''))?'app':'recovery'))return true;
-  if(p.refused||p.error==='factorCodeInvalid')asked.codeError='connectCodeWrong';
-  else asked.error=p.error==='limited'||p.error==='pairSession'?p.error:'requestFailed';
- }else if(p.status.methods.includes('passkey')){
-  if(await app.proveWithPasskey())return true;
-  asked.passkeyFailed=true;asked.error=p.error;asked.notice=p.notice;
- }else asked.codeError='factorCodeRequired';
- return false;
 }
 
 export async function deleteBackups(app:PortalApp){
@@ -44,7 +26,7 @@ export async function deleteBackups(app:PortalApp){
  asked.sending=true;asked.error=asked.notice=asked.codeError=undefined;app.draw();
  if(p.pending||!p.status)await p.ensure();
  let refused=false;
- while(b.deletion===asked&&(p.status?.freshUntil||await prove(app,asked))){
+ while(b.deletion===asked&&(p.status?.freshUntil||await proveInWindow(app,asked))){
   const outcome=await b.orderDeletion(asked);
   if(outcome==='deleted'){
    void app.installations.load();

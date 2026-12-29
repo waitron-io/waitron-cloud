@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -10,12 +11,12 @@ const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'ut
 const id = '12345678-1234-4234-8234-123456789abc', addedId = '22345678-1234-4234-8234-123456789abc';
 const key = {id, createdAt: '2026-09-26T00:00:00.000Z', lastUsedAt: null};
 const labels = {
-  en: {check: 'Check passkeys', registration: 'Check your passkeys. To add one, verify security and start a new prompt. Choose another passkey if it is already registered. Password sign-in remains available.', removal: 'Check your passkeys. If this key is still listed, verify security and remove it again. Password sign-in remains available.'},
-  es: {check: 'Comprobar llaves de acceso', registration: 'Comprueba tus llaves de acceso. Para añadir una, verifica tu seguridad e inicia una nueva solicitud. Elige otra llave si ya está registrada. Puedes seguir entrando con tu contraseña.', removal: 'Comprueba tus llaves de acceso. Si esta llave sigue en la lista, verifica tu seguridad y elimínala de nuevo. Puedes seguir entrando con tu contraseña.'},
+  en: {check: 'Check passkeys', registration: 'Check your passkeys. To add one, verify security and start a new prompt. Choose another passkey if it is already registered. Password sign-in remains available.', removal: 'Request unsuccessful, please try again.'},
+  es: {check: 'Comprobar llaves de acceso', registration: 'Comprueba tus llaves de acceso. Para añadir una, verifica tu seguridad e inicia una nueva solicitud. Elige otra llave si ya está registrada. Puedes seguir entrando con tu contraseña.', removal: 'No se ha podido completar la solicitud. Vuelve a intentarlo.'},
 };
 const bodyGuidance = {
-  en: {408: 'This passkey request was interrupted.', 413: 'This passkey request’s size wasn’t accepted. Retrying may not help.', 415: 'This passkey request arrived in an unsupported format.'},
-  es: {408: 'Se ha interrumpido esta petición de llave de acceso.', 413: 'No se ha aceptado el tamaño de esta petición de llave de acceso. Puede que reintentarlo no sirva.', 415: 'Esta petición de llave de acceso ha llegado en un formato no admitido.'},
+  en: {408: 'This passkey request was interrupted.', 413: 'This passkey request’s size wasn’t accepted.', 415: 'This passkey request arrived in an unsupported format.'},
+  es: {408: 'Se ha interrumpido esta petición de llave de acceso.', 413: 'No se ha aceptado el tamaño de esta petición de llave de acceso.', 415: 'Esta petición de llave de acceso ha llegado en un formato no admitido.'},
 };
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   test(`${locale} ${theme} ${width}: refused passkey changes have a read-only check and fresh attempt`, async t => {
@@ -30,7 +31,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       let checking = false, refused = false, refusingAgain = false, reads = 0, added = false, removed = false, optionsCount = 0;
       const writes: {path: string; body: Record<string, unknown>}[] = [];
       const c = translations[locale], text = labels[locale];
-      const expected = status === 400 ? (flow === 'remove' ? text.removal : text.registration) : bodyGuidance[locale][status as 408 | 413 | 415] + (locale === 'en' ? ' Check passkeys before another change.' : ' Comprueba tus llaves de acceso antes de otro cambio.');
+      const expected = status === 400 ? (flow === 'remove' ? text.removal : text.registration) : bodyGuidance[locale][status as 408 | 413 | 415];
       const failureAt = flow === 'failed-list' || flow === 'navigation' || flow === 'missing-handler' ? 'verify' : flow;
       try {
         const virtual = await page.context().newCDPSession(page);
@@ -67,6 +68,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const action = section.getByRole('button', {name: flow === 'remove' ? `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}` : c.passkeyAdd, exact: true}).first();
         await section.locator('.passkey-list li').waitFor();
          await action.click();
+        if (flow === 'remove') {
+          await windowButton(page, c.passkeyRemove).click(); await page.locator('.action-window').getByRole('alert').getByText(expected, {exact: true}).waitFor();
+          await windowButton(page, c.billingBackupCancel).click();
+        }
         await section.getByRole('alert').getByText(expected, {exact: true}).waitFor();
         assert.equal(await section.getByText(c.passkeyUnavailable, {exact: true}).count(), 0);
         assert.equal(await section.getByRole('alert').count(), 1);
@@ -112,7 +117,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.waitForFunction(() => document.querySelector('h1') === document.activeElement);
         assert.equal(await section.getByRole('alert').count(), 0); assert.equal(await refresh.count(), 0);
         assert.equal(await action.isEnabled(),true,'the existing proof window permits an explicit retry');
-         await action.click();
+         await action.click(); if (flow === 'remove') await windowButton(page, c.passkeyRemove).click();
         await section.getByRole('status').getByText(flow === 'remove' ? c.passkeyRemoved : c.passkeyAdded, {exact: true}).waitFor();
         const change = writes.slice(before);
         if (flow === 'remove') assert.deepEqual(change, [{path: '/passkeys/remove', body: {id}}]);

@@ -246,7 +246,8 @@ for (const operation of ['enroll', 'remove'] as const) {
       assert.deepEqual(controller.passkeys, operation === 'enroll' ? [key, added] : []);
       assert.equal(controller.listLoaded, true);
       assert.equal(controller.error, undefined);
-      assert.equal(controller.notice, undefined, 'a passive refresh does not repeat or claim the earlier write');
+      assert.equal(controller.notice, operation === 'remove' ? 'passkeyRemoved' : undefined,
+        'only a valid list missing the selected passkey confirms its removal');
       assert.deepEqual(calls.map(call => call.url), [...expectedPaths, '/api/account/passkeys']);
     });
   }

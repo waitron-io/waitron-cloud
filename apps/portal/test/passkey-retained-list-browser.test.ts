@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -40,12 +41,12 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
     const rows = page.locator('.passkey-list li');
     await rows.last().waitFor();
     assert.deepEqual(await rows.locator('strong').allTextContents(), ['Apple Passwords', 'Llave de acceso 2', 'Llave de acceso 3', 'iCloud Keychain (Managed)']);
-    const buttons = rows.getByRole('button', {name: /^Eliminar llave de acceso · /u});
+    const buttons = rows.getByRole('button', {name: /^Quitar llave de acceso · /u});
     assert.equal(await buttons.count(), passkeys.length);
     const widths = await buttons.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
     assert.equal(new Set(widths).size, 1, 'provider names must not squeeze the removal buttons');
     for (const [index, name] of ['Apple Passwords', 'Llave de acceso 2', 'Llave de acceso 3', 'iCloud Keychain (Managed)'].entries()) {
-      assert.equal(await rows.nth(index).getByRole('button', {name: `Eliminar llave de acceso · ${name}`, exact: true}).count(), 1,
+      assert.equal(await rows.nth(index).getByRole('button', {name: `Quitar llave de acceso · ${name}`, exact: true}).count(), 1,
         `the spoken removal button identifies ${name}`);
     }
   } finally {await browser.close();}
@@ -75,8 +76,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           }
           if (path === '/passkeys') {
             reads++;
-            if (reads === 1) return route.fulfill({json: {passkeys: [key]}});
-            if (reads === 2) return route.fulfill({status: 503, json: {error: 'unavailable'}});
+            // The page's own read, then the window's as it opens.
+            if (reads <= 2) return route.fulfill({json: {passkeys: [key]}});
+            if (reads === 3) return route.fulfill({status: 503, json: {error: 'unavailable'}});
             await retryReply;
             return route.fulfill({json: {passkeys: []}});
           }
@@ -88,9 +90,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).waitFor();
         assert.equal(reads, 1); assert.equal(await rows.count(), 1);
 
-        await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click(); await windowButton(page, c.passkeyRemove).click();
+        await page.locator('.action-window').getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor(); await windowButton(page, c.billingBackupCancel).click();
         await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
-        assert.equal(reads, 2);
+        assert.equal(reads, 3);
         assert.equal(await rows.count(), 1, 'a failed follow-up read must retain the last-read key');
         assert.equal(await rows.getByText(c.passkeyNeverUsed, {exact: false}).count(), 1);
         assert.equal(await section.getByText(c.passkeyNone, {exact: true}).count(), 0, 'a failed refresh cannot establish an empty list');
@@ -100,13 +103,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await retry.isEnabled(), true);
         assert.deepEqual(writes, [{path: '/passkeys/remove', body: {id}}]);
         await retry.click();
-        await t.waitFor(() => {assert.equal(reads, 3);}, {timeout: 4000});
+        await t.waitFor(() => {assert.equal(reads, 4);}, {timeout: 4000});
         assert.equal(await retry.isDisabled(), true);
         assert.equal(await rows.count(), 1, 'the last-read key remains visible while retry is pending');
         await retry.evaluate(button => (button as HTMLElement).click());
         release();
         await section.getByText(c.passkeyNone, {exact: true}).waitFor();
-        assert.equal(reads, 3, 'pending retry cannot duplicate the list read');
+        assert.equal(reads, 4, 'pending retry cannot duplicate the list read');
         assert.equal(await rows.count(), 0, 'only the successful empty list removes the retained key');
         assert.equal(await retry.count(), 0); assert.equal(await section.getByRole('alert').count(), 0);
         assert.deepEqual(writes, [{path: '/passkeys/remove', body: {id}}], 'retry reads current keys without repeating removal');

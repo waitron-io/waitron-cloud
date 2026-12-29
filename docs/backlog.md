@@ -382,7 +382,11 @@ implementation or production evidence.
   [release guide](shared-ui-release.md) before adopting it. [Current pins](backlog/shared-ui.md).
 - **Identity and organisations.** Local signup, box and delayed email recovery, passkeys, authenticator
   controls, account sessions, pairing approval and encrypted transactional mail are
-  implemented. Sign-in, sign-up, password reset and owner recovery use the shared password eye. The
+  implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
+  cover removing a sign-in method and requesting new recovery codes. Venue removal,
+  transfers, adding sign-in methods and changing a password or email still need the
+  shared confirmation window (D812). Sign-in, sign-up,
+  password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
   languages at 390 pixels with doubled text. Production ingress, email and key qualification, password screening
   operations, retention, platform/support permissions and legacy-account recovery
