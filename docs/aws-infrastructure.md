@@ -546,7 +546,7 @@ The [rule](../deploy/aws/modules/storage/replication.tf) selects files marked
 `schedule=daily` under `snapshots/` for S3 Standard storage. Delete-marker
 replication stays disabled.
 
-**Rollout order for monthly copies (A2330, local checks only).** Leave weekly service off.
+**Rollout order for monthly copies (A2330).** Leave weekly service off.
 Before enabling either schedule, follow the [recovery deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only).
 A daily file without the mark would miss its Paris copy. With separate deployment
 approval, give the account server the tagging permission below and deploy the
@@ -563,7 +563,9 @@ It asks for a new copy in Glacier Instant Retrieval, then checks the stored size
 checksum before counting that month. Test a retry with the same name, a refused
 write outside `snapshots/` and recovery without Spain before activation.
 The [local storage tests](../packages/backups/test/destroy.test.ts) use imitation
-storage. They cannot establish what the deployed roles allow.
+storage. They cannot establish what the deployed roles allow. On 29 December 2026 Amazon
+[accepted the worker's copy to Paris](#try-the-workers-deletion-once-on-real-storage), with the daily filter in place,
+from a throwaway role without our own encryption keys. The three tests above were not part of that try.
 
 All four buckets block public access, deny insecure connections and foreign
 accounts, retain versions and refuse ordinary OpenTofu bucket deletion. All four
@@ -795,17 +797,18 @@ whoever signs in again afterwards.
 ### Try the worker's deletion once on real storage
 
 **Tried on 29 December 2026 in Staging, with the owner's sign-in: passed, and nothing was left behind.** Two scripts did it,
-with made-up backups and throwaway buckets, roles and copy rule in Spain and Paris. They used Cloud's real page and worker
-at commit 4629e8958, with a database of their own.
+with throwaway buckets, roles and copy rule in Spain and Paris. They used Cloud's real page and worker at commit 4629e8958,
+with a database of their own. The backups were made up, about 4 KB each, and the scripts entered their passed checks.
+The scripts and records are not in this repository.
 
 - Daily backups: one ordered on the page was destroyed in both places. Everything else stayed the same, byte for byte.
 - Weekly backups: Amazon accepted the worker's own copy of each month to Paris. The worker then deleted the files due in
   Spain, the oldest month in Paris, and two months ordered on the page.
-- Not tried at Amazon: the regional KMS keys, the check seven days after a deletion, fetching or restoring a month from
-  Paris, a real box, and the roles of the cluster.
+- Not tried at Amazon: the regional KMS keys, the check seven days after a deletion, downloading a month that is only in
+  Paris through Cloud and restoring it, a backup of real size, the backup checker, a real box, and the roles of the cluster.
 
-The commands below are the way to repeat the daily part by hand. In this form they were tried only against imitation
-storage. Running them is a live step: the owner approves it first, and runs it. They use Amazon's own encryption, and do
+The commands below try only the deletion, by hand, with a copy rule for every file under `snapshots/` instead of the daily
+filter. They were tried only against imitation storage. Running them is a live step: the owner approves it first, and runs it. They use Amazon's own encryption, and do
 not start the worker or touch Cloud's database.
 
 **Cost:** under one US cent: about 60 requests, the dearest $0.0053 per 1,000
@@ -873,7 +876,7 @@ anything else than what is written here, stop, keep the output, and clean up.**
    make "$paris" eu-west-3
    ```
 
-3. Make two roles: one that Amazon uses to copy, and one with exactly the worker's rights for this pair.
+3. Make two roles: one that Amazon uses to copy, and one with the worker's rights for this pair, except those for the monthly copy.
 
    ```sh
    aws iam create-role --role-name "$run-copier" --assume-role-policy-document \

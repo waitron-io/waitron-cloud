@@ -242,8 +242,8 @@ SELECT venue_id, id, keep_until FROM backup_points WHERE keep_until IS NOT NULL 
 If they are from such a go-live, set `practice` to `true` on those rows. The worker then deletes them after `keep_until`.
 
 These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
-`cleanup.test.ts`). At Amazon only [the deletion itself](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage)
-was tried, with made-up backups, not each rule.
+`cleanup.test.ts`). At Amazon, [one try](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up
+backups covered the deletion itself, the monthly copy to Paris and the replacement of weekly and monthly files, not each rule.
 
 ## Delete the copies an owner orders
 
@@ -327,8 +327,8 @@ has a backup location, a box that has not been removed and any of these problems
 - a monthly backup has not reached the second storage place 23 hours after it passed its check. This one is
   also named for a venue whose box was removed.
 
-If the month's file is gone from Spain, that last warning stops once the next weekly backup passes its check,
-although the month is still not in the second place.
+If the month's file is gone from Spain, that last warning can stop after the next weekly backup passes its check. If that
+backup belongs to a later month, the missing month is still not in the second place.
 
 The same email says when copies due for deletion are not being deleted, also for a venue whose box was removed:
 
@@ -363,7 +363,8 @@ The account server (`packages/account-http/src/server-cli.ts`) starts both check
 worker starts only the daily one. It has the operator's account only with the action demo on, and then the email
 goes to the local test inbox; without it, the worker only writes the log line.
 
-When an update adds a new reason, update the email worker before the account server. An older email worker
+When an update adds a new reason, update every email worker, and check that no old one still runs, before you update
+the account server. An older email worker
 cannot open an email that names a reason it does not know: it tries again for up to seven days, and every other venue
 in that day's email waits with it.
 

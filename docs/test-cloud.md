@@ -2650,7 +2650,8 @@ Create a synthetic operator account and verify its `.test` email through Mailpit
 following [the local operator setup](local-deployment.md#review-country-repair-proposals).
 Export its UUID as `CLOUD_OPERATOR_ACCOUNT_ID` and export `CLOUD_ACTION_DEMO=1`
 before you recreate the LAN account service with your chosen local image. Only the account
-service receives these settings; its private `test-cloud-action-demo` volume
+service receives these settings. That account then also gets the
+[daily backup problems email](authenticated-captures.md#get-told-about-backup-problems) in Mailpit. A private `test-cloud-action-demo` volume
 keeps the synthetic outcomes separately from PostgreSQL. No new service or
 Docker socket is needed.
 

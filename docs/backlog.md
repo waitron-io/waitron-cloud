@@ -464,6 +464,7 @@ implementation or production evidence.
   The [portal check](../apps/portal/test/backup-list-browser.test.ts) covers a retained file without an age warning while scheduled backups are unconfigured.
   Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
+  The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.
 
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).
   Deploy the worker first, then the server and portal. The replacement box needs a release with [Waitron #7752](https://github.com/clintongormley/waitron/pull/7752).
