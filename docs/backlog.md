@@ -534,7 +534,7 @@ fixtures still do not check.
 - **Job time budgets.** Qualify package and whole-run duration against the
   [owner's targets](#ci-policy), and [healthy cache-miss runs](backlog/ci-cache-saving.md#cache-miss-job-budget-qualification-d507)
   for the definitions sampled only on hits (D507). Keep measuring portal jobs against five minutes even with the 12-minute limit (D792). Portal and registration jobs still pass
-  [five minutes](backlog/ci-cache-saving.md#portal-shard-job-budget-d546-qualification) (D546). For a recurring account HTTP slowdown, check the
+  [five minutes](backlog/ci-cache-saving.md#portal-shard-job-budget-d546-qualification) (D546). [`monitoring.test.ts` alone](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time) sets the longest expected registration job; split it if that job keeps exceeding five minutes. For a recurring account HTTP slowdown, check the
   [measured allocation](ci-package-selection.md#keep-slow-files-apart).
 - **Browser setup.** Hosted browser qualification still owns removal of the retained
   apt-only setup. Qualify changed [browser sources and Linux supervision](backlog/linux-download-supervision.md#browser-source-qualification-still-open),
