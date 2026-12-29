@@ -184,7 +184,7 @@ for (const scenario of ['lost reply', 'refused', 'navigation', 'standalone', 're
         });
         assert.equal(enrollments, 1);
       } else if (scenario === 'retry') {
-        await page.getByText('Select Add a passkey again to finish.', {exact: true}).waitFor();
+        assert.equal(await page.locator('.passkeys [role=status]').innerText(), 'Your passkey was not added.');
         await page.waitForFunction(() => document.activeElement?.id === 'passkey-add');
         assert.equal(enrollments, 1);
       } else {
