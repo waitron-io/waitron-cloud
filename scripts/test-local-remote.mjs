@@ -11,7 +11,7 @@ import {createServer,request,Agent} from 'node:https';
 import {connect as tlsConnect} from 'node:tls';
 import {setTimeout as delay} from 'node:timers/promises';
 import {startPortalFixture,contextSignIn} from '../apps/portal/test/fixtures.ts';
-import {SignupStore,PairingStore,InstallationStore,MonitorWorker,createLeaseIssuer} from '../packages/registration/src/index.ts';
+import {RelayWorker,SignupStore,PairingStore,InstallationStore,MonitorWorker,createLeaseIssuer} from '../packages/registration/src/index.ts';
 import {runWorkerLoop} from '../packages/registration/src/worker-loop.ts';
 import {createAccountApp} from '../packages/account-http/src/app.ts';
 import {database,signupVerification} from '../packages/account-http/test/fixtures.ts';
@@ -166,13 +166,20 @@ async function rehearseGoLive(){
   await new Promise((resolve,reject)=>{account.once('error',reject);account.listen(0,'127.0.0.1',resolve);});
   const origin='https://127.0.0.1:'+account.address().port;
   const leaseIssuer=createLeaseIssuer(issuer.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
-  const accountApp=captures=>createAccountApp({captures,pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+  const keys=id=>({activeKeyId:id,keys:{[id]:randomBytes(32).toString('hex')}});
+  const relay={mode:'local-proof',payloadKeys:keys('payload'),replayKeys:keys('replay'),
+   bounds:{version:'local-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,
+    queuedPayloadBytes:1000000,maxCounterRows:1000,recipientKeys:keys('bounds')}};
+  const mailWorker=new RelayWorker(db.pool,{mode:relay.mode,payloadKeys:relay.payloadKeys,
+   suppressionKeys:keys('suppression'),smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)});
+  const accountApp=captures=>createAccountApp({relay,captures,pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
    leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
   let app=accountApp(),offline=false;
   listener=getRequestListener(async(request,env)=>{
    if(offline)return new Response(null,{status:503});
    const response=await app.fetch(request,env);
    if(!response.ok)console.error(new URL(request.url).pathname,response.status,(await response.clone().json()).error);
+   if(response.ok&&request.url.endsWith('/v1/installations/email/submit'))await mailWorker.runOnce();
    if(drop&&response.ok&&request.url.endsWith('/api/pairing/complete')){
     lost=(await response.clone().json()).registration.installationId;
     drop=false;env.incoming.socket.destroy();
@@ -182,7 +189,7 @@ async function rehearseGoLive(){
   const sourceKey=wgKey(),tunnelDir=join(root,'tunnel'),nodeId=randomUUID(),confirmedBy=randomUUID();
   await mkdir(tunnelDir);await secret(join(tunnelDir,'public-key'),sourceKey.publicKey);
   let held=null;
-  const common={origin,tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
+  const common={origin,managementOrigin:'https://waitron.local',tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
   const practice=createCloudConnection({...common,stateDir:root,environment:'test'});
   const pairing=await practice.start();
   await new PairingStore(db.pool).approve(pairing.requestId,pairing.code,owner.organisationId,owner.legalBusinessId,session.token,session.csrfToken);
@@ -227,6 +234,22 @@ async function rehearseGoLive(){
   await catalogue.provision(source.installationId,location);
   const backupPlace=async()=> (await db.pool.query('SELECT installation_id,active_key_version,bucket FROM backup_locations WHERE venue_id=$1',[source.venueId])).rows;
   await practice.refresh();
+  async function checkMail(client,installationId,phase){
+   const grant=await client.emailRelay(AbortSignal.timeout(10000));
+   assert.equal(grant?.enabled,true,phase+' email unavailable');
+   assert.equal(grant.id,installationId);
+   const id=randomUUID();
+   const sent=await client.sendEmail(grant,id,{class:'password_reset',recipient:email,displayName:'Test Owner',
+    locale:'en-GB',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'482915'},AbortSignal.timeout(15000));
+   assert.equal(sent.status,'sent');
+   const inbox=await fetch(process.env.MAILPIT_TEST_URL+'/api/v1/messages',{signal:AbortSignal.timeout(5000)});
+   assert.equal(inbox.status,200);
+   const matching=(await inbox.json()).messages.filter(message=>message.MessageID===id+'@relay.example.test');
+   assert.equal(matching.length,1);
+   assert.equal(matching[0].To[0].Address,email);
+   checks.push(phase+' email delivered to Mailpit');
+  }
+  await checkMail(practice,source.installationId,'Practice');
   const start=()=>practice.startGoLive({registration:source,nodeId,confirmedBy,business:{country:'ES',taxId:'B12345674',legalName:'Go-live proof SL'}},AbortSignal.timeout(10000));
   const current=async()=> (await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[source.venueId])).rows;
   offline=true;
@@ -285,6 +308,7 @@ async function rehearseGoLive(){
   }
   assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
   assert.equal(await poll(),'production');
+  await checkMail(restart(),lost,'Live');
   const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
   if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
   console.log(JSON.stringify(receipt,null,2));
