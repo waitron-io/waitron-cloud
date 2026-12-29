@@ -55,9 +55,17 @@ try{
     const localScreen=page.locator('dashboard-cloud-services-screen');await localScreen.locator('.code').waitFor();const code=(await localScreen.locator('.code').innerText()).trim();assert.match(code,/^\d{8}$/);
     const status=await (await context.request.get(`${server.origin}/management-api/cloud/status`)).json();assert.equal(status.venueId,'');assert.equal(server.venueId,null);assert.equal(status.environment,'test');
     locals.push({root,server,status,context});
-    const popupPromise=page.waitForEvent('popup');await page.getByRole('link',{name:'Open Cloud',exact:true}).click();const cloud=await popupPromise;cloud.setDefaultTimeout(10000);
+    const openCloud=localScreen.getByRole('link',{name:'Open Cloud',exact:true});
+    const link=new URL(await openCloud.getAttribute('href'));
+    assert.equal(link.origin,f.origin);
+    assert.equal(new URLSearchParams(link.hash.slice(1)).get('code'),code);
+    await openCloud.click();
+    const phone=page.locator('[data-phone-dialog]');
+    await phone.getByText(link.href,{exact:true}).waitFor();
+    await phone.locator('wt-button[slot=cancel]').click();
+    const cloud=await context.newPage();cloud.setDefaultTimeout(10000);
+    await cloud.goto(link.href);
     await cloud.getByLabel('Email').fill(email);await cloud.locator('input[name=password]').fill(password);await cloud.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,cloud,email);
-    await cloud.getByRole('textbox',{name:'Code shown in Waitron',exact:true}).fill(code);await cloud.getByRole('button',{name:'Check code',exact:true}).click();
     const venueDetails=cloud.locator('.pairing-details');
     const nameLabel=venueDetails.getByText('Venue name',{exact:true});
     await nameLabel.waitFor();
@@ -68,11 +76,14 @@ try{
     assert.equal(await nameLabel.locator('+ dd').textContent(),'Cloud Test Venue');
     await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByText('Two Cafés SL',{exact:true}).waitFor();
     if(index===0){await stop(server);server=await launch(root);await page.reload();await page.getByRole('button',{name:'Connect this venue',exact:true}).waitFor();}
-    let completions=0,completionStatus;
+    let completions=0,completionStatus,checks=0;
+    page.on('request',request=>{if(request.url()===server.origin+'/management-api/cloud/check')checks++;});
     if(index===1)await page.route('**/management-api/cloud/complete',async route=>{completions++;const result=await route.fetch();completionStatus=result.status();await route.abort('failed');});
     await page.getByRole('button',{name:'Connect this venue',exact:true}).click();
-    if(index===1){await page.getByText('This browser could not connect to Waitron.',{exact:false}).waitFor();assert.equal(completions,1);assert.equal(completionStatus,200);await page.getByRole('button',{name:'Check connection',exact:true}).click();}
-    await page.getByText('Connected',{exact:true}).waitFor();const result=await (await context.request.get(`${server.origin}/management-api/cloud/status`)).json();
+    await localScreen.getByText('Connected to Waitron Cloud',{exact:true}).waitFor();
+    await cloud.getByText('This venue is connected.',{exact:false}).waitFor();
+    if(index===1){assert.equal(completions,1);assert.equal(completionStatus,200);assert.equal(checks,1);}
+    const result=await (await context.request.get(`${server.origin}/management-api/cloud/status`)).json();
     registrations.push(result.registration);locals[index].server=server;assert.equal(result.code,'');await cloud.close();
   }
   assert.notEqual(registrations[0].installationId,registrations[1].installationId);assert.notEqual(registrations[0].venueId,registrations[1].venueId);
