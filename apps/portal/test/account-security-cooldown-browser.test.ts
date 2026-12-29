@@ -34,7 +34,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const authenticator = await page.context().newCDPSession(page);
           await authenticator.send('WebAuthn.enable');
           await authenticator.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
-          const login = action === 'passkey-signin', path = login ? '/login' : '/account', c = translations[locale];
+          const login = action === 'passkey-signin', path = login ? '/login' : '/account/settings', c = translations[locale];
           const limited = action === 'passkey-list' ? '/passkeys' : action === 'passkey-add' ? '/passkeys/registration/options'
             : action === 'passkey-remove' ? '/passkeys/remove' : action === 'session-list' ? '/sessions'
             : action === 'session-revoke' ? '/sessions/revoke' : '/passkeys/authentication/options';

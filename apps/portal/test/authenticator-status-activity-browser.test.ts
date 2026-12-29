@@ -33,7 +33,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.clock.pauseAt(new Date(at));
       const c = translations[locale]; let reads = 0;
       const writes: string[] = [];
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
         const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
@@ -49,7 +49,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/installations') return route.fulfill({json: {installations: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.authenticator'), alert = section.getByRole('alert');
       const retry = section.getByRole('button', {name: c.retry, exact: true});
       await alert.getByText(c.factorUnavailable, {exact: true}).waitFor();
@@ -98,7 +98,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
       if (setupDelay) await delay(setupDelay);
       await page.clock.pauseAt(new Date(at));
       const c = translations.en; let reads = 0, sessionReads = 0;
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -111,7 +111,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         if (path === '/installations') return route.fulfill({json: {installations: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.goto('https://portal.test/account/settings'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.authenticator'), retry = section.getByRole('button', {name: c.retry, exact: true});
       await section.getByRole('alert').getByText(scenario === 'new account' ? c.factorUnavailable : c.limited, {exact: true}).waitFor();
       if (scenario !== 'new account') {
@@ -119,7 +119,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         await retry.evaluate(button => (button as HTMLElement).click());
         assert.equal(reads, 1, 'a programmatic retry cannot bypass the server wait');
         if (scenario === 'blocked startup') {
-          await page.evaluate(() => (window as unknown as {statusApp: {navigate(path: string): void}}).statusApp.navigate('/account'));
+          await page.evaluate(() => (window as unknown as {statusApp: {navigate(path: string): void}}).statusApp.navigate('/account/settings'));
           await page.waitForFunction(() => (window as unknown as {statusApp: {session: {state: {expiresAt?: string}}}}).statusApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
           assert.equal(reads, 1, 'navigation cannot bypass the server wait');
         }

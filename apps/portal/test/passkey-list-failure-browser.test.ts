@@ -22,7 +22,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       page.setDefaultTimeout(4000);
       const c = translations[locale];
       let lists = 0;
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const endpoint = new URL(route.request().url()).pathname;
         if (endpoint.endsWith('/session') || endpoint.endsWith('/session/activity')) return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
@@ -35,7 +35,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (endpoint.endsWith('/installations')) return route.fulfill({json: {installations: []}});
         return route.fulfill({status: 503, json: {error: 'unavailable'}});
       });
-      await page.goto('https://portal.test/account');
+      await page.goto('https://portal.test/account/settings');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys');
@@ -54,7 +54,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       // Navigation clears alerts, but must retain the completed-attempt gate and explicit retry.
       await page.evaluate(() => {
         const app = (window as unknown as {listApp: {navigate(path: string): void}}).listApp;
-        app.navigate('/connect'); app.navigate('/account');
+        app.navigate('/connect'); app.navigate('/account/settings');
       });
       await retry.waitFor();
       await page.waitForFunction(() => {

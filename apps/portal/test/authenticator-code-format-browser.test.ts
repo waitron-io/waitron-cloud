@@ -17,7 +17,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const browser=await chromium.launch({headless:true});
   try{for(const flow of (['login','activate'] as ('login'|'remove'|'activate')[]))await t.test(flow,async()=>{
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
-   const c=translations[locale],login=flow==='login',path=login?'/login':'/account';
+   const c=translations[locale],login=flow==='login',path=login?'/login':'/account/settings';
    const message=flow==='activate'?(locale==='en'?'Enter the 6-digit code from your new app.':'Introduce el código de 6 dígitos de tu nueva aplicación.'):(locale==='en'?'Enter the 6-digit code from your app, or a recovery code.':'Introduce el código de 6 dígitos de tu aplicación o un código de recuperación.');
    const writes:{path:string;body:unknown}[]=[];let responseStatus=400;
    try{

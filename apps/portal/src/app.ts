@@ -450,7 +450,7 @@ export class PortalApp {
   get accountPage() {
     const route = this.venueRoute;
     if (route) return route[1] === 'venues' ? 'venues' : 'remoteAccess';
-    const path = this.path === '/' ? '/account' : this.path;
+    const path = ['/', '/account/settings'].includes(this.path) ? '/account' : this.path;
     return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
   }
   get sessionPage() {

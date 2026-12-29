@@ -24,7 +24,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const browser=await chromium.launch({headless:true});
   try{for(const flow of flows)await t.test(`${flow.action} active=${flow.active} missing=${flow.missing}`,async()=>{
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(3000);
-   const c=translations[locale],login=flow.action==='login',path=login?'/login':'/account';
+   const c=translations[locale],login=flow.action==='login',path=login?'/login':'/account/settings';
    const writes:{path:string;body:unknown}[]=[];
    try{
     await page.route('https://portal.test'+path,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));

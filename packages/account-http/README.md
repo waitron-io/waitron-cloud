@@ -66,7 +66,7 @@ loads `index.html`, `app.js`, `app.css`, `backup-download-worker.js` and `venue-
 Use the complete build directory. You can omit the setting to run the API on its own.
 
 The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password`
-and `/account` for sign-in settings. From Account, choose Restaurants (`/account/venues`),
+and `/account` for sign-in settings, also at `/account/settings`. From Account, choose Restaurants (`/account/venues`),
 Remote access (`/account/remote-access`) or Billing (`/account/billing`, when available).
 Handover invitations open the public `/receive-business` page. Use `/connect` for
 pairing and `/recover` for snapshot recovery. `/connect-box` asks for the owner's email while a new

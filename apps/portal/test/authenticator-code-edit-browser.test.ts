@@ -21,7 +21,7 @@ after(async () => {await browser?.close();});
 async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: number, status = 400) {
  const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
  page.setDefaultTimeout(4000);
- const c = translations[locale], login = flow === 'login', path = login ? '/login' : '/account';
+ const c = translations[locale], login = flow === 'login', path = login ? '/login' : '/account/settings';
  const writes: {path: string; body: unknown}[] = [], errors: string[] = [];
  page.on('pageerror', error => errors.push(error.message));
  await page.route('https://portal.test'+path, route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
