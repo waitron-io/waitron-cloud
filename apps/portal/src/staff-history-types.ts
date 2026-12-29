@@ -17,7 +17,7 @@ const timestamp = (value: unknown) => typeof value === 'string' && Number.isFini
 function validEvent(value: unknown, organisationId: unknown): value is StaffHistoryEvent {
  if (!value || typeof value !== 'object') return false;
  const {bugStatusChange, ...event} = value as Record<string, unknown>;
- if (Object.keys(event).sort().join(',') !== 'actorId,actorKind,id,occurredAt,organisationId,subjectId,subjectKind,type,venueId') return false;
+ if (Object.keys(event).sort().join(',') !== 'actorId,actorKind,id,isYou,occurredAt,organisationId,subjectId,subjectKind,type,venueId,venueName') return false;
  if (Object.hasOwn(value, 'bugStatusChange')) {
   if (event.type !== 'installation.bug_status_changed' || !bugStatusChange || typeof bugStatusChange !== 'object'
    || Object.keys(bugStatusChange).sort().join(',') !== 'fixedVersion,reportVersion,status') return false;
@@ -27,6 +27,8 @@ function validEvent(value: unknown, organisationId: unknown): value is StaffHist
  }
  return event.organisationId === organisationId && uuid(event.organisationId) && uuid(event.id)
   && timestamp(event.occurredAt) && (event.venueId === null || uuid(event.venueId))
+  && (event.venueName === null || (event.venueId !== null && typeof event.venueName === 'string' && [...event.venueName].length <= 120))
+  && typeof event.isYou === 'boolean' && (!event.isYou || event.actorKind === 'account')
   && code(event.type) && code(event.actorKind) && uuid(event.actorId) && code(event.subjectKind) && uuid(event.subjectId);
 }
 

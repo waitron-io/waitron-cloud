@@ -170,7 +170,7 @@ test('audit read validates its page and retry delay', async t => {
   const event = {
     organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
     occurredAt: '2026-09-26T04:00:00.000Z', type: 'pairing.cloud_approved',
-    actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+    venueName: null, isYou: true, actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
     subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
   };
   const page = {version: 1, events: [event], nextCursor: 'exact_cursor'};
@@ -180,7 +180,7 @@ test('audit read validates its page and retry delay', async t => {
   const read = () => accountRequest('/security-audit/read', {organisationId, limit: 50});
   assert.deepEqual(await read(), {ok: true, value: page});
 
-  const pastChange = {...event, type: 'installation.bug_status_changed', actorKind: 'platform_account',
+  const pastChange = {...event, isYou: false, type: 'installation.bug_status_changed', actorKind: 'platform_account',
     subjectKind: 'installation', venueId: event.id};
   const change = {...pastChange, bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}};
   const changedPage = {...page, events: [change]};
@@ -194,6 +194,10 @@ test('audit read validates its page and retry delay', async t => {
     {...page, version: 2}, {...page, nextCursor: 'bad cursor'},
     {...page, events: Array.from({length: 51}, () => event)},
     {...page, events: [{...event, occurredAt: 'not a date'}]},
+    {...page, events: [{...event, venueName: 'No venue'}]},
+    {...page, events: [{...pastChange, venueName: 3}]},
+    {...page, events: [{...pastChange, isYou: true}]},
+    {...page, events: [{...event, isYou: 'yes'}]},
     {...page, events: [{...event, actorId: 'internal email'}]},
     {...page, events: [{...event, details: 'private text'}]},
     {...page, events: [{...event, organisationId: event.id}]},

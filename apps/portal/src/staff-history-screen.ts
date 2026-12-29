@@ -3,7 +3,6 @@ import type {SecurityAuditActorKind, SecurityAuditEventType, SecurityAuditSubjec
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
 import {permissionActions} from './permission-actions.ts';
-import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {sentReportStatus, type Copy} from './locale.ts';
 import type {StaffHistoryEvent} from './staff-history-types.ts';
 
@@ -39,8 +38,8 @@ const activity = {
  'feature_request_comment.hide_refused': 'historyCommentHideRefused',
 } satisfies Record<SecurityAuditEventType, Label>;
 const actors = {
- account: 'historyAccount', installation: 'historyBox', local_authority: 'historyApprovalReceipt',
- platform_account: 'historyStaffAccount',
+ account: 'historyOtherOwner', installation: 'historyTheBox', local_authority: 'historyTheBox',
+ platform_account: 'historyWaitron',
 } satisfies Record<SecurityAuditActorKind, Label>;
 const subjects = {
  pairing_request: 'historyPairing', installation: 'historyBox', recovery: 'historyRecovery',
@@ -55,18 +54,17 @@ function label(labels: Record<string, Label>, key: string, c: Copy) {
 
 function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: string) {
  const c = app.copy, action = label(activity, event.type, c);
- const actor = label(actors, event.actorKind, c), subject = label(subjects, event.subjectKind, c);
+ const actor = event.isYou ? c.historyYou : label(actors, event.actorKind, c), subject = label(subjects, event.subjectKind, c);
  const report = event.bugStatusChange;
- const reference = (title: string, id: string) => html`<span><span class="security-label">${title}</span> <code class="venue-id">${id.slice(0, 8)}</code></span>`;
  return html`<li><div class="security-details">
   <strong>${action ?? c.historyOther}</strong>
   <time datetime=${event.occurredAt}>${formatDateTime(event.occurredAt, app.locale)}</time>
   ${event.venueId
-   ? html`<span>${venueChoiceLabels([{venueId: event.venueId}], c.historyUnknownVenue)[0]}</span>`
+   ? html`<span>${event.venueName === null ? c.historyUnknownVenue : event.venueName || c.venueTitle}</span>`
    : html`<span><span class="security-label">${c.chooseOrganisation}</span> ${organisationName}</span>`}
-  ${action && actor ? reference(actor, event.actorId) : nothing}
-  ${action && subject && (subject !== actor || event.subjectId !== event.actorId)
-   ? reference(subject, event.subjectId) : nothing}
+  ${action && actor ? html`<span>${actor}</span>` : nothing}
+  ${action && subject && (event.subjectKind !== event.actorKind || event.subjectId !== event.actorId)
+   ? html`<span class="security-label">${subject}</span>` : nothing}
   ${report ? html`<span><span class="security-label">${c.sentReportBody}</span>&nbsp;${report.reportVersion} · ${sentReportStatus(c, report.status, report.fixedVersion)}</span>` : nothing}
  </div></li>`;
 }
@@ -75,7 +73,9 @@ export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
  const names = organisations?.map(org => org.name ?? c.unnamedOrganisation) ?? [];
- const organisationName = organisations?.find(org => org.id === history.organisationId)?.name ?? c.unnamedOrganisation;
+ const labels = names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name)
+  ? name : `${name} · ${names.slice(0, i + 1).filter(n => n === name).length}`);
+ const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedOrganisation;
  const selectionPending = businesses.pending || app.routeEntrySessionPending;
  const busy = history.pending || !!history.waiting || app.pending;
  const denied = history.error === 'permissionBusiness';
@@ -85,12 +85,7 @@ export function staffHistoryScreen(app: PortalApp) {
   ${organisations && organisations.length > 1 ? html`<div class="business-choice"><label for="staff-history-organisation">${c.chooseOrganisation}</label>
    <select id="staff-history-organisation" ?disabled=${selectionPending || app.pending}
     @change=${(event: Event) => history.select((event.target as HTMLSelectElement).value)}>
-    ${organisations.map((org, index) => {
-     const name = names[index]!;
-     return html`<option value=${org.id} .selected=${org.id === history.organisationId}>
-      ${names.indexOf(name) !== names.lastIndexOf(name) ? `${name} · ${org.id.slice(0, 8)}` : name}
-     </option>`;
-    })}
+    ${organisations.map((org, index) => html`<option value=${org.id} .selected=${org.id === history.organisationId}>${labels[index]}</option>`)}
    </select>
   </div>` : organisations?.length ? html`<p>${names[0]}</p>` : nothing}
   ${selectionPending || history.pending ? html`<p role="status">${c.historyLoading}</p>` : nothing}

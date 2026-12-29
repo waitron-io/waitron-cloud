@@ -34,8 +34,8 @@ production support action is configured yet.
 In the LAN action demo, venue views and address suggestion changes use actor
 kind `platform_account` and subject kind `venue`. Each venue disclosed by the
 operator search or a direct
-read gets a `venue.viewed` event before Cloud returns it. The name and search
-text stay out of the history. `venue.address_lookup_stopped` and
+read gets a `venue.viewed` event before Cloud returns it. The stored event omits the name and search
+text. Activity history looks up the current name when you open it. `venue.address_lookup_stopped` and
 `venue.address_lookup_allowed` record changes. Setting a venue to its current
 state records a view for the venue name in the reply.
 
@@ -123,10 +123,10 @@ may use the same operation UUID safely.
 ## Read or export a page
 
 Open **Activity history** in your Cloud account and select an organisation you own.
-The history shows recorded actions, newest first. Rows identify your organisation
-by name and show short references for venues, the people or boxes that acted,
-and what the action concerned. The history includes the
-refusals above. **Account email shown** records that an operator displayed a
+You see the newest actions first, including the refusals above. Each row
+shows the venue’s current name or the organisation for an action that covers
+the whole organisation. You can see whether you, another owner, Waitron or
+the box acted and what the action concerned. **Account email shown** records that an operator displayed a
 verified email, and **Sent reports listed** records each box included in the
 operator’s list. **Sent report status changed** and **Sent report status change
 refused** identify the box that sent the affected report. The history omits
@@ -152,6 +152,8 @@ Only a current owner of that organisation can read the page. The read is passive
       "occurredAt": "2026-09-26T04:00:00.000Z",
       "organisationId": "00000000-0000-4000-8000-000000000001",
       "venueId": "00000000-0000-4000-8000-000000000003",
+      "venueName": "Harbour",
+      "isYou": true,
       "type": "installation.revoked",
       "actorKind": "account",
       "actorId": "00000000-0000-4000-8000-000000000004",
@@ -162,6 +164,11 @@ Only a current owner of that organisation can read the page. The read is passive
   "nextCursor": null
 }
 ```
+
+The export keeps the identifiers. Cloud adds two values when you read it.
+`isYou` is true when your account performed the action. `venueName` is the
+current name in that organisation, an empty string for an unnamed venue or
+`null` if there is no matching venue.
 
 For changes during your current ownership, an `installation.bug_status_changed`
 event also has `bugStatusChange` with `reportVersion`, `status` and

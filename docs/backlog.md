@@ -134,6 +134,11 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
+**Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
+shows a named venue and who acted without a connected box. Live backup is still
+off for real venues (D779). Check its failure warning there when the service
+becomes available.
+
 **Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,
 online bookings and orders, and table-QR ordering through Cloud come soon after go-live, not at go-live. The production design is approved, and the hosted
 venue is rehearsed locally only. Open: the production runtime, storage, resource and network limits;

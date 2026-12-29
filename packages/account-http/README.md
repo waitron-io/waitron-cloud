@@ -321,6 +321,7 @@ of replaying the write; the portal does this automatically.
 
 POST `/security-audit/read` is passive and owner-only. It returns at most 100 immutable
 pairing, installation, recovery and replacement security events for one organisation.
+The read adds the current venue name and whether the reader’s account acted.
 Send `nextCursor` unchanged to read an older page. See the
 [customer security audit guide](../../docs/security-audit.md) for the event inventory,
 privacy boundary and retention limitation.
