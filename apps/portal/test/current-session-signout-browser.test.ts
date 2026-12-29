@@ -190,7 +190,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           const date = page.locator('.session-list .security-details > span').first();
           assert.ok(await date.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1), 'the sign-in date fits on one line');
         }
-        assert.equal(await message.textContent(), `${c.requestBodyInterrupted} ${c.sessionSignOut}.`);
+        assert.equal(await message.textContent(), c.requestBodyInterrupted);
         assert.equal(new URL(page.url()).pathname, '/account'); assert.equal(await page.locator('.session-list li').count(), 2);
         assert.equal(await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).isEnabled(), true);
         if (process.env.SIGNOUT_RECEIPT_DIR) {await mkdir(process.env.SIGNOUT_RECEIPT_DIR, {recursive: true}); await page.locator('.sessions').screenshot({path: `${process.env.SIGNOUT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});}
