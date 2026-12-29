@@ -19,6 +19,10 @@ Edit English and Spanish values only in `apps/portal/src/locale.ts`. Let names s
 - Label the choice in `owner-transfer-screen.ts:27` **Businesses to transfer / Negocios que traspasas**. Tell the sender every business under the chosen name moves together. Tell the recipient in `screens.ts:165` the transfer includes every business listed in the offer (owner-transfer-screen.ts:14–15). Keep the invitation, 24 hours, loss of access and acceptance in Account.
 - Say only what failed. For `businessMatchAmbiguous`, these details do not single out one registered business (account-businesses.ts:118–127). For `permissionBusiness`, this account cannot perform the action. Keep the controls in `permission-actions.ts`.
 
+## Review decisions on 29 December 2026
+
+Lane P and the watcher (16:22) chose **Businesses / Negocios** for choices and labelled details. Keep the longer label where you type the name. The single name stands alone on registration. Claude reproduced a tax number conflict, so the refusal says the details conflict with an existing registration. The guide corrections below include the owner instructions Claude found.
+
 ## One pull request after D813
 
 - [ ] **Red.** Add “Portal text uses names in both languages” to `locale.test.ts`. Reject organisation, organization and organización, including plurals and capitals, in values only. Change only exact bilingual text in `account-businesses-browser` (rename), `pairing-choice-browser` (approved details) and `owner-transfer-browser` (first-time recipient). See each fail on the old text.
@@ -38,6 +42,9 @@ files:
 - docs/cloud-signup-implementation.md
 - docs/local-pairing.md
 - docs/local-backups.md
+- docs/local-monitoring.md
+- docs/local-remote-access.md
+- docs/operations-status.md
 - docs/refusal-self-service-audit.md
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-29-d820-portal-words.md

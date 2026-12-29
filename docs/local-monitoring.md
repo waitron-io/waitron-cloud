@@ -148,7 +148,7 @@ Public website and staff access have separate check results and dates.
 - A missing recent check does not establish an outage. The round refresh button
   reads stored observations. It does not start a probe or repair the route.
 
-You must still own the organisation to open remote setup for an active venue.
+You must still be an owner to open remote setup for an active venue.
 These checks show your configuration and the latest observations. On the local
 proof stack, use the [operator tools](local-remote-access.md#keep-a-local-gateway-configured)
 for gateway assignment and certificate administration. The
@@ -501,7 +501,7 @@ If a venue page is unavailable, choose **Remote access** in the navigation bar
 and open the affected venue. **Last recorded forwarding attempt** shows the latest accepted gateway
 result, its observation time and its expiry. In Spanish these labels are
 **Acceso remoto** and **Último intento de conexión registrado**.
-Only the current organisation owner can read it.
+Only the current owner can read it.
 
 An unsuccessful application response, a connection timeout, a response that exceeds
 the gateway limit, a lost connection and an internal forwarding failure have
