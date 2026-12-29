@@ -1,5 +1,5 @@
 import {admitPointFixture} from './fixtures/verification.ts';
-import {machineTarget,otherTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
+import {anotherCopy,machineTarget,otherTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
 import {requestPayloadV2} from '../src/recovery-v2.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
@@ -534,4 +534,17 @@ for(const damaged of [false,true])for(const outage of [false,true])test(`only mo
  const list=await recovery.points(box.id,box.envelope('points'));
  assert.deepEqual(list.points,[]);
  assert.equal(list.monthsToCheck?.[0]?.id,id);
+});
+
+test('checking and retryable months count until a checked copy takes priority',async()=>{
+ const f=await recoveryFixture(db),venueId=f.installed.venueId,box=machineTarget();
+ const inspect=async()=>(await f.recovery.snapshotCheck(f.owner.accountId,venueId,box.target)).status;
+ await db.pool.query("UPDATE backup_points SET weekly=true,paris_only=true,paris_month='2026-07-01' WHERE id=$1",[f.point.id]);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+ for(const state of ['pending','failed']){
+  await db.pool.query("UPDATE backup_jobs SET status=$2 WHERE target_id=$1",[f.point.id,state]);
+  assert.equal(await inspect(),'months');
+ }
+ await anotherCopy(db.pool,f);
+ assert.equal(await inspect(),'checked');
 });

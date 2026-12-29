@@ -77,8 +77,9 @@ before selection can add the live choice.
 
 Without either scheduled choice, the check reports `unavailable`
 during that temporary failure and approval fails. If the failure begins after
-live approval, `points` lists only matching scheduled copies. With none, it
-reports a temporary failure. During an active approval, selecting the live
+live approval, the reply can include checked copies in `points` and monthly
+copies in `monthsToCheck`. If both are empty, the request reports a temporary
+failure. During an active approval, selecting the live
 copy returns HTTP 503 while the failure lasts. If
 the box already selected it, `info`, `read` and `restored` also return HTTP 503.
 
@@ -103,6 +104,8 @@ supports weekly service and independent storage and cleanup protect
 three monthly files (A2330 PRs 11 and 12). Before enabling either weekly or
 monthly copying, deploy the worker that checks a selected month first, then
 the server and portal that allow approval with only monthly copies left.
+The replacement box also needs a Waitron release that lists `monthsToCheck`
+([Waitron #7752](https://github.com/clintongormley/waitron/pull/7752)).
 Daily backups continue meanwhile.
 The [installation settings](../packages/registration/src/installations.ts)
 carry it with the existing storage configuration.
