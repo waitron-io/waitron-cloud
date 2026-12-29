@@ -727,9 +727,10 @@ When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
 a connected `start` or a `complete` returns `400 backup_settings_missing` and the
 preparation box stays current. On success, Cloud closes the preparation
-recoveries and retires their snapshot points. Keep the setting off on a deployed Cloud until the
-paired Waitron check has passed for setup import, fresh sales history, the menu
-at its original HTTPS address, and real snapshot upload and restore. On
+recoveries and retires their snapshot points. Keep the setting off after the local rehearsal.
+Before enabling it, check setup import and fresh sales history on a released box,
+open the original HTTPS menu and table links through the deployed gateway and
+verify a real snapshot upload and restore on the released box. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 That run did not check fresh sales history against a preparation box with sales. The
@@ -740,22 +741,30 @@ Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go
 with the local gateway image. Use a disposable Waitron checkout. The command
 temporarily puts a Vitest file under `apps/server/src` to run Waitron’s Go live
 fixture with a local account server and a simulated tax agency, clock service
-and disk host.
+and disk host. If you interrupt the command, check for surviving child
+processes and Docker resources from your run. Stop only those you can trace
+to the run. Remove its generated `apps/server/src/paired-…/switch.test.ts`
+before running other tests or discard the disposable checkout.
 
 On 29 December 2026 the fixture recorded one practice sale. Waitron restarted
 with no Live sales and recorded its first Live sale while the account server
 returned HTTP 503. The rehearsal copied the pending connection to a fresh
 Waitron client for the lost completion reply check. That client recovered the
 same Live installation. The rehearsal also checked which installation held
-the backup location after a refusal and after the switch.
+the backup location after a refusal and after the switch. The rehearsal
+closed the server normally. It did not cut power or test a sale on the
+same running practice server after a refused start.
 
 The fixture published lunch and generated a table code in practice. It opened
 the same HTTPS table page and posted the same code to open a visit for Paired
 terrace on both sides of the switch. It requested `/es/carta/lunch` again
 250 ms after each response. The first uncached Live page containing Terrace
-soup arrived 13.851 seconds after the practice menu stopped. The local gate
-served 27 cached practice replies. The gap between the last practice dish
-and the first Live dish was 6.347 seconds, with 21 unsuccessful probes.
+soup arrived about 9 and 14 seconds after the practice menu stopped in two
+runs. The gate could still serve cached practice pages. The gaps between
+the last practice dish and the first Live dish were about 4 and 6 seconds.
+In a third run, two requests returned HTTP 404 on the old route and 15
+returned HTTP 503 on the new route before lunch reappeared. Check for both
+responses and measure the gap again on the deployed gateway.
 
 These are local timings. The rehearsal used Cloud’s public gate and permission
 service with signed routes, test certificates and a loopback connection to

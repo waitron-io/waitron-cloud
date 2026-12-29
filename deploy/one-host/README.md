@@ -334,7 +334,7 @@ The gateway samples its current proxy about once a second. A brief peak, a proxy
 
 The gateway refuses more than 1,200 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so the limit leaves room for about fifty guests a minute.
 
-**Keep connected Go live off until the paired check passes.** Check the printed menu address and a real snapshot upload and restore together with Waitron. Leave `CLOUD_DEMO_PAIRING` off outside the rehearsal.
+**Keep connected Go live off after the local rehearsal.** Check the printed menu and table links through the deployed gateway and verify a snapshot upload and restore on a released Waitron box. Leave `CLOUD_DEMO_PAIRING` off outside the rehearsal.
 
 The gateway allows 60 collection attempts per internet address in ten minutes. To change that number, set
 `CLOUD_GATEWAY_COLLECTION_LIMIT` to a positive integer in your settings file. An invalid value prevents the gateway from starting.
@@ -533,7 +533,7 @@ Cloud opens each venue's menu in turn through its public name, then waits a minu
 
 ### Take a preparation venue live
 
-`CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed and both the Cloud and the Waitron version that tell the old box its venue went live are installed: an old box that Cloud refuses before then never learns it. To turn it on, add it to the `.env` file and run `compose up -d account`.
+`CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. The [local rehearsal](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) uses test certificates and local storage. Before you enable this on the live machine, check the printed links on the deployed gateway and verify a snapshot upload and restore on a released box. Install compatible Cloud and Waitron versions first so the old box can learn that its venue went live. To turn it on, add it to the `.env` file and run `compose up -d account`.
 
 Before you enable the setting, check the Cloud database for practice venues
 with a billing link. An earlier trial can block a change of company at Go live

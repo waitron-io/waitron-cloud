@@ -1,6 +1,7 @@
 import {getCACertificates,setDefaultCACertificates} from 'node:tls';
 import {prepareConnectionProof} from '../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,mkdir,chmod,rm,rename,realpath,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -530,7 +531,8 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
 `);
    const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
     env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_HOST:printAddress,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
-   const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+   await once(child,'spawn');
+   const done=new Promise(resolve=>child.once('close',resolve));
    const listed=()=>transaction(db.pool,client=>venuePoints(client,source.venueId));
    try{
     const printed=await waitFor(async()=>child.exitCode!==null||JSON.parse(await readFile(join(root,'printed'),'utf8')),90000);
@@ -544,18 +546,20 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     const practiceLunch=await readLunch();
     assert.ok(dish(practiceLunch),'practice lunch HTTP '+practiceLunch.status);
     await checkTable(printed.code);
-    const pollIntervalMs=250;
+    const pollIntervalMs=250,menuStatuses={};
     let lastDish=Date.now(),firstDish,misses=0,cachedPractice=0,probeError;
     await secret(join(root,'checked'),'ok');
     observing=(async()=>{
      while(!stopWorker.signal.aborted){
       await delay(pollIntervalMs);
       const reply=await readLunch();
+      menuStatuses[reply.status]=(menuStatuses[reply.status]??0)+1;
       if(!dish(reply)){misses++;continue;}
       if(routes[0]?.installationId===source.installationId){
        lastDish=Date.now();
        if(reply.headers.age!==undefined)cachedPractice++;
-      }else if(lost&&routes[0]?.installationId===lost&&reply.headers.age===undefined){
+      }else if(lost&&routes[0]?.installationId===lost){
+       assert.equal(reply.headers.age,undefined,'first Live dish came from cache');
        firstDish=Date.now();return;
       }
      }
@@ -631,7 +635,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     await waitFor(()=>firstDish||probeError,10000);
     if(probeError)throw probeError;
     const shutdown=Number(await readFile(join(root,'shutdown'),'utf8'));
-    console.log('Menu probes',{shutdown,lastDish,firstDish,cachedPractice,misses});
+    console.log('Menu probes',{shutdown,lastDish,firstDish,cachedPractice,misses,menuStatuses});
     assert.ok(firstDish>=shutdown&&firstDish>=lastDish);
     await checkTable(printed.code);
     await secret(join(root,'visited'),'ok');
@@ -660,7 +664,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     assert.equal(await done,0,'Waitron restores');
     checks.push('Practice and Live served the same dish in the menu app and accepted the printed code for the same table');
     checks.push('Both downloads matched the catalogue and restored only their own sale into fresh venue folders');
-    const receipt={upstream:'synthetic availability, loopback Waitron menu',shutdownToDishMs:firstDish-shutdown,dishGapMs:firstDish-lastDish,cachedPractice,misses,checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
+    const receipt={upstream:'synthetic availability, loopback Waitron menu',shutdownToDishMs:firstDish-shutdown,dishGapMs:firstDish-lastDish,cachedPractice,misses,menuStatuses,checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
     if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt,null,2));
    }finally{
