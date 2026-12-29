@@ -328,9 +328,9 @@ payment method leaves the trial end and any scheduled backup cutoff in place.
 The reminders are unavailable while the Amazon email provider pilot is enabled.
 
 During a Connected trial with exit downloads configured, open **Billing** and
-choose **Schedule end of test backups**. Verify it’s you with an enrolled passkey
-or authenticator, then choose the button again if prompted. Check both UTC dates
-and choose **Confirm schedule**. New snapshots stop at midnight UTC after the
+choose **Schedule end of test backups**. Check the venue and both UTC dates,
+then choose **Confirm schedule**. If asked, verify it’s you in the same window
+with a passkey, your authenticator app or a recovery code. New snapshots stop at midnight UTC after the
 last trial day. The verified archive, key and manifest remain available until the
 download deadline 90 days later. Reopen **Billing** to see the saved dates. The
 schedule is final, even if you add a payment method later. Schedule and check

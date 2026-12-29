@@ -246,7 +246,7 @@ test('trial feedback stays above payment-method controls',async()=>{
  }finally{await browser.close();}
 });
 
-test('cancelling direct debit restores the separate backup check without starting setup',async t=>{
+test('cancelling direct debit returns to Billing without a separate backup check',async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
  const server=await fixture(page),c=translations.en;
@@ -257,13 +257,13 @@ test('cancelling direct debit restores the separate backup check without startin
  }]}}));
  await page.goto('https://portal.test/account/billing');
  const backup=page.locator('.action-proof wt-input[name=actionProofCode] input');
- await backup.waitFor();
+ assert.equal(await backup.count(),0);
  const debit=page.getByRole('button',{name:c.billingAddDebit,exact:true});
  await debit.click();
  await page.locator('.action-window wt-input[name=actionProofCode] input').waitFor();
  assert.equal(await page.locator('wt-input[name=actionProofCode]').count(),1);
  await page.keyboard.press('Escape');
- await backup.waitFor();
+ assert.equal(await backup.count(),0);
  assert.ok(await debit.evaluate(button=>button.matches(':focus')));
  assert.equal(server.starts,0);
 });
@@ -307,8 +307,10 @@ test('email alone cannot verify a scheduled end to test backups',async t=>{
  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'connected',trial:null,canStartTrial:false,backupEnd}]}}));
  await page.goto('https://portal.test/account/billing');
  await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
- await page.getByRole('alert').filter({hasText:c.billingBackupEnrollment}).waitFor();
- assert.equal(await page.locator('wt-form-actions:has(#billing-backup-open) [data-error]:focus a[href="/account"]').count(),1);
+ const dialog=page.locator('.action-window');
+ await dialog.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
+ assert.equal(await dialog.locator('[role=alert] a[href="/account"]').count(),1);
+ assert.equal(await dialog.getByRole('button',{name:c.billingBackupConfirm}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
 });

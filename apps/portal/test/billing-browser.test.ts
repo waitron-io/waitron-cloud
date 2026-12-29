@@ -34,7 +34,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
-   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['passkey','recovery'],freshUntil}});
+   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['app','recovery'],freshUntil}});
    if(path.endsWith('/action-proof/factor')){freshUntil=fresh;return route.fulfill({status:204});}
    if(path.endsWith('/billing/read')){reads++;return route.fulfill({json:{venues}});}
    if(path.endsWith('/billing/start-trial')){
@@ -93,22 +93,36 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(reads,2);assert.equal(starts,1);assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   const schedule=section.getByRole('button',{name:locale==='en'?'Schedule end of test backups':'Programar el fin de las copias de prueba',exact:true});
   await schedule.click();
-  const confirm=section.getByRole('button',{name:locale==='en'?'Confirm schedule':'Confirmar fechas',exact:true});
-  const verify=async()=>{
-   const prompt=section.getByRole('status').filter({hasText:c.billingBackupProof});await prompt.waitFor();
-   assert.equal(await confirm.count(),0);
-   await page.locator('#action-proof-heading:focus').waitFor();
-   await page.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
-   await page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click();
-   await prompt.waitFor({state:'hidden'});
-   await schedule.click();
-  };
-  if(needsProof)await verify();
+  const dialog=page.locator('.action-window');
+  const confirm=dialog.getByRole('button',{name:locale==='en'?'Confirm schedule':'Confirmar fechas',exact:true});
   await confirm.waitFor();assert.equal(schedules,0);
-  for(const value of Object.values(dates))assert.match((await section.locator(`time[datetime="${value}"]`).textContent())??'',/\b0{1,2}:00 UTC$/);
+  await dialog.getByText(c.billingBackupFixed,{exact:true}).waitFor();
+  await dialog.getByText('Juniper Café · 22222222',{exact:true}).waitFor();
+  for(const value of Object.values(dates))assert.match((await dialog.locator(`time[datetime="${value}"]`).textContent())??'',/\b0{1,2}:00 UTC$/);
+  await dialog.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+  await dialog.waitFor({state:'detached'});
+  assert.equal(schedules,0);
+  await schedule.click();
+  if(needsProof){
+   await confirm.waitFor();
+   await page.evaluate(([other,original])=>{const billing=(window as any).app.billing;billing.select(other);billing.select(original);},[first,second]);
+   await dialog.waitFor({state:'detached'});
+   assert.equal(schedules,0);
+   await schedule.click();
+  }
   if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}-confirm.png`,fullPage:true});}
   await confirm.click();
-  if(needsProof){await verify();assert.equal(schedules,1);await confirm.click();}
+  if(needsProof)for(const attempts of [0,1]){
+   const field=dialog.locator('wt-input[name=actionProofCode] input');
+   await field.waitFor();
+   await dialog.getByRole('dialog',{name:c.billingBackupProof}).waitFor();
+   if(process.env.BILLING_RECEIPT_DIR&&!attempts)await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}-verify.png`});
+   assert.equal(schedules,attempts);
+   const expired=attempts?undefined:page.waitForResponse(response=>response.url().endsWith('/billing/schedule-test-backup-end')&&response.status()===403);
+   await field.fill('11111111222222223333333344444444');
+   await dialog.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+   await expired;
+  }
   await section.getByText(locale==='en'?'End of test backups scheduled':'Fin de las copias de prueba programado',{exact:true}).waitFor();
   assert.equal(schedules,needsProof?2:1);assert.equal(await schedule.count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

@@ -53,18 +53,12 @@ test('a backup schedule reply with different dates forces a fresh read',async()=
  assert.equal(c.venue?.backupEnd?.scheduled,false);assert.equal(c.error,'billingBackupUncertain');
 });
 test('late backup schedule verification cannot reopen confirmation after two venue changes',async()=>{
- let prove!:(value:undefined)=>void;
  const c=await controller(async<T>():Promise<ApiResult<T>>=>({ok:true,value:backupView as T}));
- c.account('owner');await c.load();const pending=c.prepareBackupEnd(()=>new Promise(resolve=>{prove=resolve;}));
- c.select(second);c.select(first);prove(undefined);await pending;
- assert.equal(c.backupEndConfirmation,undefined);
-});
-test('selecting another venue closes an open backup schedule confirmation',async()=>{
- const c=await controller(async<T>():Promise<ApiResult<T>>=>({ok:true,value:backupView as T}));
- c.account('owner');await c.load();await c.prepareBackupEnd(async()=>undefined);
- assert.equal(c.backupEndConfirmation?.venueId,first);
- c.select(second);c.select(first);
- assert.equal(c.backupEndConfirmation,undefined);
+ c.account('owner');await c.load();
+ const valid=c.backupChoice(c.venue!);
+ assert.equal(valid(),true);
+ c.select(second);assert.equal(valid(),false);
+ c.select(first);assert.equal(valid(),false);
 });
 test('late backup schedule reconciliation cannot set an error after leaving the page',async()=>{
  let finish!:(value:ApiResult<unknown>)=>void,ready!:()=>void,reads=0;
