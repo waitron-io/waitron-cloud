@@ -1070,6 +1070,14 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
+
+  await address.press('Enter');
+  await dialog.getByText('Market Square', {exact:true}).waitFor();
+  organisations[0] = {id:first.slice(0,-1)+'2', name:'Second Company', canRegister:true};
+  await page.locator('#owner-transfer-section > p wt-button').dispatchEvent('click');
+  await page.locator('select[name=ownerTransferOrganisation] option').filter({hasText:'Second Company'}).waitFor({state:'attached'});
+  assert.equal(await dialog.count(), 0, 'a changed organisation must dismiss the original question');
+  assert.ok(!calls.includes('/owner-transfers/create'));
 });
 
 test('incoming transfers precede the send form and only open or expired offers show dates', async t => {
