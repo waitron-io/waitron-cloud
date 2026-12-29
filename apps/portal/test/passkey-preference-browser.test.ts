@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.goto(`https://portal.test/login#lang=${locale}`);
         await page.addStyleTag({content: styles});
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-        await (expectAuthentication ? page.getByText(translations[locale].accountIntro, {exact: true})
+        await (expectAuthentication ? page.getByRole('heading', {level: 1, name: translations[locale].venues, exact: true})
           : page.getByRole('button', {name: translations[locale].passkeySignIn, exact: true})).waitFor();
       };
       const c = translations[locale];
@@ -82,7 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.evaluate(() => (window as unknown as {preferenceApp: import('../src/app.ts').PortalApp}).preferenceApp.submit());
       assert.equal(await page.evaluate(() => (window as unknown as {preferenceApp: import('../src/app.ts').PortalApp}).preferenceApp.passkeys.pending), true);
       holdVerify = false; releaseVerify();
-      await page.getByText(c.accountIntro, {exact: true}).waitFor();
+      await openAccountSettings(page, c);
       assert.equal(await page.evaluate(() => localStorage.getItem('cloud.passkeyFirst')), 'true');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const completed = verifications, beforeSignOut = optionRequests;
@@ -92,7 +92,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: true});
       await open(true);
       await t.waitFor(() => assert.equal(verifications, completed + 1), {timeout: 4000});
-      await page.getByText(c.accountIntro, {exact: true}).waitFor();
+      await openAccountSettings(page, c);
       assert.equal(verifications, completed + 1, 'returning autofill completes verification without an explicit button click');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const beforeSecondSignOut = optionRequests;
@@ -135,7 +135,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await email.fill('owner@example.test');
       await page.locator('input[name=password]').fill('Current account password');
       await page.getByRole('button', {name: c.login, exact: true}).click();
-      await page.getByText(c.accountIntro, {exact: true}).waitFor();
+      await openAccountSettings(page, c);
       await authenticator.close();
     } finally { await browser.close(); }
   });

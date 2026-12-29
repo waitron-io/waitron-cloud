@@ -25,7 +25,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    let saved:RemoteView={installationId:id,revision:1,revoked:false,...(only?{changeable:['public'] as const}:{}),
     names:{staff:{assigned:assigned.staff,current:setup==='public with own staff name'?own:assigned.staff},public:{assigned:assigned.public,current:assigned.public}},
     service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}};
-   await page.route('https://portal.test/account/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+   await page.route('https://portal.test/account/venues/'+id+'/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
    await page.route('**/api/account/**',async route=>{
     const request=route.request(),path=new URL(request.url()).pathname.replace('/api/account','');
     if(path==='/action-proof')return route.fulfill({json:{methods:['passkey','recovery'],freshUntil:'2099-01-01T00:00:00Z'}});
@@ -40,7 +40,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }
     return route.fulfill({status:503,json:{error:'unavailable'}});
    });
-   await page.goto('https://portal.test/account/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+   await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
    const section=page.locator('.remote-setup'),input=section.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
    const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});

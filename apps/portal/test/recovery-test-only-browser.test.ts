@@ -40,7 +40,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>(window as any).app.recovery.uncertain),false);
   assert.deepEqual(calls,[{path:'/api/account/recovery/inspect',body:{requestId:id,code:'00123456'}},{path:'/api/account/recovery/close',body:{requestId:id,code:'00123456'}}]);
-  assert.equal(await page.getByRole('link',{name:c.account,exact:true}).getAttribute('href'),'/account');
+  assert.equal(await page.getByRole('link',{name:c.account,exact:true}).getAttribute('href'),'/account/settings');
   assert.equal(await page.getByRole('button',{name:c.signout,exact:true}).isEnabled(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.RECOVERY_TEST_ONLY_RECEIPT_DIR){await mkdir(process.env.RECOVERY_TEST_ONLY_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_TEST_ONLY_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});}

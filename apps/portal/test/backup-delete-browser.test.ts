@@ -539,7 +539,7 @@ test('with no passkey or app the window says so, links to Account security and c
   assert.deepEqual([await del.isDisabled(), await focused(), (await said()).includes(c.deleteForGood)], [true, c.billingBackupCancel, false]);
   await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click();
   await dialog.waitFor({state: 'detached'});
-  assert.equal(new URL(page.url()).pathname, '/account');
+  assert.equal(new URL(page.url()).pathname, '/account/settings');
   assert.deepEqual(sent(), []);
   await page.close();
 });

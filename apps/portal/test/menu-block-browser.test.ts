@@ -29,7 +29,7 @@ async function portal(waitronBlock:object|undefined,{locale='en',width=390,color
  const context=await browser.newContext({locale,timezoneId,colorScheme,viewport:{width,height:900}}),page=await context.newPage(),c=translations[locale];
  page.setDefaultTimeout(5000);
  const guestMenu=(blocked:boolean)=>({version:1,venueId:id,live:true,revision:1,state:blocked?'blocked':'off',...(blocked?{waitronBlock}:{})});
- await page.route('https://portal.test/account/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><title>Waitron Cloud</title></head><body><div id="portal"></div></body></html>'}));
+ await page.route('https://portal.test/account/venues/'+id+'/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><title>Waitron Cloud</title></head><body><div id="portal"></div></body></html>'}));
  await page.route('**/api/account/**',async route=>{
   switch(new URL(route.request().url()).pathname){
    case '/api/account/session':
@@ -48,7 +48,7 @@ async function portal(waitronBlock:object|undefined,{locale='en',width=390,color
     return route.fulfill({status:503,json:{error:'unavailable'}});
   }
  });
- await page.goto('https://portal.test/account/remote-access');
+ await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
  await page.addStyleTag({content:styles});
  await page.addScriptTag({content:bundle.outputFiles[0]!.text});
  const trigger=page.getByRole('button',{name:c.remoteSetup,exact:true}),region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});

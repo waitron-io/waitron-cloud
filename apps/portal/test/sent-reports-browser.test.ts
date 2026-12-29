@@ -42,7 +42,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
   await page.locator('input[name=password]').fill('A long enough test password');
   await page.getByRole('button', {name: translations.en.login, exact: true}).click();
   await completeBrowserEmail(f, page, email, 'en');
-  await page.waitForURL(f.origin + '/account');
+  await page.waitForURL(f.origin + '/account/venues/' + box.venueId);
 
   let statusSaved = false;
   let compared = false;

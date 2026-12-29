@@ -29,7 +29,7 @@ import { html, render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { accountPages, captureLink, signInReturn, venueAddress, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { accountPlace, type AccountPlace, captureLink, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames,venueStatus} from './installation-screen.ts';
@@ -102,11 +102,11 @@ export class PortalApp {
   operatorVenues:OperatorVenuesController;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
-  #menuNotice = location.hash.startsWith('#guest-menu-status-');
-  #publicAddressPath = (location.hash === '#public-address'||this.#menuNotice) && this.venueRoute?.[1] === 'remote-access'
-    && !this.venueRoute[3] ? this.path : undefined;
+  #opened = accountPlace(location.pathname, location.hash);
+  #menuNotice = this.#opened?.focus === 'menuNotice';
+  #publicAddressPath = this.#opened?.focus && this.#opened.path;
   /** The page this tab was opened on, kept only until somebody reaches it signed in, opens another page or presses Sign out. Only the address is kept. */
-  #signInReturn = signInReturn(this.path);
+  #signInReturn = this.#opened?.returns && this.#opened.path;
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
@@ -153,6 +153,7 @@ export class PortalApp {
     if (returned?.pairingId) this.pairing.open(returned.pairingId);
     if (this.path === '/login' && takeSetupTaken()) this.error = 'connectTakenBefore';
     this.link = this.#capture();
+    this.#move(this.#opened);
     this.fields.email = this.#setupEmail;
     let saved: string | null = null;
     try { saved = localStorage.getItem('cloud.locale'); } catch { /* Storage is optional. */ }
@@ -295,6 +296,12 @@ export class PortalApp {
     this.draw(); void this.session.check();
     // The new card shows its heading only after its first update.
     if (this.path === '/connect-box' || this.connect.passwordPage && !this.connect.enrolling) setTimeout(() => { void this.connectEmail.focus(); });
+  }
+  /** Takes the address its page now has. / waits for the answer about who is signed in, because it leads a signed-out person to the sign-in page. */
+  #move(place: AccountPlace | undefined) {
+    if (!place || this.path === '/' || place.path === this.path) return;
+    this.path = place.path;
+    history.replaceState(history.state, '', place.path);
   }
   #capture() {
     const url = new URL(location.href);
@@ -447,15 +454,8 @@ export class PortalApp {
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
-  get venueRoute() {
-    return venueAddress.exec(this.path);
-  }
-  get accountPage() {
-    const route = this.venueRoute;
-    if (route) return route[1] === 'venues' ? 'venues' : 'remoteAccess';
-    const path = ['/', '/account/settings'].includes(this.path) ? '/account' : this.path;
-    return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
-  }
+  get place() { return accountPlace(this.path); }
+  get accountPage() { return this.place?.page; }
   get sessionPage() {
     return !!this.accountPage || ['/connect', '/recover', '/operator/actions',operatorVenuesPath].includes(this.path);
   }
@@ -538,7 +538,7 @@ export class PortalApp {
     return available.length===1&&!controller.error ? available[0] : undefined;
   }
   #openRestaurantBackups(venue: AccountInstallation) {
-    if (!venue.canRevoke || this.path !== '/account/venues/' + venue.venueId) return;
+    if (!venue.canRevoke || ![undefined, 'backups'].includes(this.place?.section)) return;
     if (venue.overview?.needsPlan && [7,8].includes(venueStatus(venue)[0]) && !this.billing.loadAttempted
         && this.session.state.kind==='authenticated' && this.session.state.billingTrialAvailable) void this.billing.load();
     if (this.backups.venueId !== venue.venueId) {
@@ -546,14 +546,14 @@ export class PortalApp {
     }
   }
   #resolveVenue() {
-    const route = this.venueRoute;
+    const {venueId, section} = this.place ?? {};
     const controller = this.installations;
-    if ((!route && this.path !== '/account/venues') || !controller.loaded || controller.pending) return;
-    const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === route?.[2]);
+    if ((!venueId && !['/account', '/account/venues'].includes(this.path)) || !controller.loaded || controller.pending) return;
+    const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === venueId);
     if (target) {
-      if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
+      if (section && !venueSections(target).includes(section)) {
         dropAction(this);
-        this.path = '/account/' + route[1] + '/' + target.venueId;
+        this.path = '/account/venues/' + target.venueId;
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
@@ -571,10 +571,9 @@ export class PortalApp {
       this.#openRestaurantBackups(target);
       return;
     }
-    if(route&&(controller.error==='unavailable'||controller.error==='limited'))return;
-    const list = route ? '/account/' + route[1] : '/account/venues';
-    const sole = !route && this.#soleVenue;
-    const next = sole ? list + '/' + sole.venueId : list;
+    if(venueId&&(controller.error==='unavailable'||controller.error==='limited'))return;
+    const sole = !venueId && this.#soleVenue;
+    const next = sole ? '/account/venues/' + sole.venueId : venueId ? '/account/venues' : this.path;
     if (next !== this.path) {
       dropAction(this);
       this.path = next;
@@ -627,10 +626,10 @@ export class PortalApp {
     if (this.path === '/signup') return c[this.link.token ? 'completeSignup' : 'signup'];
     if (this.path === '/forgot-password') return c.forgot;
     if (this.path === '/reset-password') return this.ownerRecovery.stage==='idle'?c.reset:c.ownerRecoveryTitle;
-    const route = this.venueRoute;
-    if (route?.[1] === 'venues' && this.session.state.kind === 'authenticated') {
-      const venue = this.installations.visible.find(i => i.venueId === route[2]);
-      if (venue) return route[3]?sectionNames(this)[route[3]]+' · '+this.venueTitle(venue):this.venueTitle(venue);
+    const place = this.place;
+    if (place?.page === 'venues' && place.venueId && this.session.state.kind === 'authenticated') {
+      const venue = this.installations.visible.find(i => i.venueId === place.venueId);
+      if (venue) return place.section?sectionNames(this)[place.section]+' · '+this.venueTitle(venue):this.venueTitle(venue);
     }
     if (this.accountPage) return c[this.accountPage];
     return c.login;
@@ -652,6 +651,8 @@ export class PortalApp {
     this.navigate(path, false);
   }
   navigate(path: string, push = true) {
+    // Only the browser moving by itself, as Back does, can bring a # with it.
+    const place = accountPlace(path, push ? '' : location.hash);
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
@@ -675,11 +676,10 @@ export class PortalApp {
     this.sentReports.close();
     this.staffHistory.account(undefined);
     this.countryFeatureRequests.close();
-    const venue=this.venueRoute?.[2];
-    const base='/account/venues/'+venue;
-    if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.close();
+    const venue=this.place?.venueId;
+    if(!venue||accountPlace(path)?.venueId!==venue)this.backups.close();
     this.backups.stopSelecting();
-    if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
+    if(this.place?.section==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
@@ -705,6 +705,7 @@ export class PortalApp {
     if(!this.translationConsent.pending&&!this.translationConsent.loaded)this.translationConsent.loadAttempted=false;
     if (push) history.pushState(path===operatorVenuesPath?{operatorVenueId:venueId}:null, '', path);
     this.link = this.#capture();
+    this.#move(place);
     this.#openOwnerRecovery();
     if (this.link.recoveryId || this.link.invalid) this.recovery.open(this.link.recoveryId);
     this.locale = this.link.locale ?? this.locale;
@@ -735,9 +736,9 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
-      &&this.#soleVenue?.venueId===this.venueRoute[2];
-    if (path === '/' && ['/account', '/login'].includes(this.path)) this.#replace(path);
+    const venue=this.#soleVenue;
+    const soleVenue=!!venue&&this.path==='/account/venues/'+venue.venueId&&['/','/account','/account/venues'].includes(path);
+    if (path === '/' && (soleVenue || ['/account', '/login'].includes(this.path))) this.#replace(path);
     else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
@@ -746,7 +747,7 @@ export class PortalApp {
   }
   openAccountSecurity(event: MouseEvent) {
     this.remote.verificationError=undefined;
-    this.follow(event, '/account');
+    this.follow(event, '/account/settings');
     if (event.defaultPrevented) this.root.querySelector<HTMLElement>('#account-security-heading')?.focus();
   }
   readFields() {

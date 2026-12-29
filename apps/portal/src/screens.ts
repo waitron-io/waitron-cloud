@@ -65,8 +65,8 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
-  const restaurant = signedIn && accountPage === 'venues' && app.venueRoute
-    ? app.installations.visible.find(i => i.venueId === app.venueRoute?.[2]) : undefined;
+  const restaurant = signedIn && accountPage === 'venues' && app.place?.venueId
+    ? app.installations.visible.find(i => i.venueId === app.place?.venueId) : undefined;
   const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
   const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
@@ -77,7 +77,7 @@ export function screen(app: PortalApp) {
         @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
     business: accountPage === 'staffHistory' && app.businesses.data?.organisations.length === 1
       ? app.businesses.data.organisations[0]?.name ?? c.unnamedBusiness
-      : accountPage === 'remoteAccess' || (accountPage === 'venues' && (app.venueRoute || app.installations.organisations.length === 1))
+      : accountPage === 'remoteAccess' || (accountPage === 'venues' && (app.place?.venueId || app.installations.organisations.length === 1))
       ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
   } : undefined;
   const accountNav = accountPage && signedIn
@@ -86,7 +86,7 @@ export function screen(app: PortalApp) {
         if (event.newState === 'open') nav.style.setProperty('--drawer-top', nav.previousElementSibling!.getBoundingClientRect().bottom + 'px');
       }} popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
       ${Object.entries(accountPages).filter(([, page]) => page !== 'billing' || state.billingTrialAvailable === true)
-        .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
+        .map(([path, page]) => html`<li><a href=${path} aria-current=${page === (accountPage === 'remoteAccess' ? 'venues' : accountPage) ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}
       </ul></nav>` : nothing;
   let content;
@@ -154,9 +154,9 @@ export function screen(app: PortalApp) {
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      ${restaurant ? form : signedIn && (accountPage === 'staffHistory' || (accountPage === 'venues' && !app.venueRoute)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${restaurant ? form : signedIn && (accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
-        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
+        ${state.kind === 'authenticated' ? html`<nav>${link('/account/settings', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>
             <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
       ${form}`}</wt-card>`}</main>${actionWindow(app)}${footLinks(app)}`;

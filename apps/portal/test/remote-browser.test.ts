@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -21,8 +22,8 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   page.on('requestfailed',request=>{const path=new URL(request.url()).pathname;if(path.startsWith('/api/account/remote-access/'))record({failed:path,error:request.failure()?.errorText});});
   page.on('pageerror',error=>record({pageError:error.name}));
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
-  await page.getByText(c.accountIntro,{exact:true}).waitFor();
-  await page.goto(f.origin+'/account/remote-access');
+  await openAccountSettings(page, c);
+  await page.goto(f.origin+'/account/venues/'+v.venueId+'/remote-access');
   await prepareBrowserActionWindow(f,context,owner.accountId);
   await page.getByRole('button',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true}).click();
   const section=page.getByRole('region',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true});await section.waitFor();
@@ -83,8 +84,9 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) SELECT id,'remote_access',configuration_revision,'healthy',clock_timestamp() FROM installations WHERE id=$1",[v.installationId]);
   await section.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('link',{name:assigned,exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelectorAll('.remote-setup a').length===0);await section.getByText(c.remotePending,{exact:true}).waitFor();
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).last().click();await section.waitFor({state:'detached'});
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).last().click();await section.waitFor({state:'detached'});assert.equal(new URL(page.url()).pathname,'/account/venues/'+v.venueId);
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).last().click();
+  await page.locator('main a[href$="/remote-access"]').click();
   await page.getByRole('button',{name:c.remoteSetup,exact:true}).waitFor();assert.equal(await section.count(),0);
 
  }catch(error){

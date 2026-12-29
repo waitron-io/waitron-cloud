@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -62,7 +62,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await page.locator('input[name=password]').fill(password);
         await page.getByRole('button', {name: c.login, exact: true}).click();
         await completeBrowserEmail(f,page,owner.email,locale);
-        await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
+        await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
 
         const registrationReply = page.waitForResponse('**/passkeys/registration/verify').then(response => ({response}));
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
@@ -79,7 +79,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
-        await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
+        await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
         assert.equal((options.at(-1) as {options: {rpId: string}}).options.rpId, new URL(f.origin).hostname);
         assert.ok(authenticationCompletion);
         const replay = await context.request.post(authenticationCompletion.url, {headers: {origin: f.origin}, data: authenticationCompletion.body});
@@ -130,7 +130,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await page.locator('input[name=password]').fill(password);
         await page.getByRole('button', {name: c.login, exact: true}).click();
         await completeBrowserEmail(f,page,owner.email,locale);
-        await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
+        await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
         assert.deepEqual(errors, []);
       } finally {
         await authenticator.close();

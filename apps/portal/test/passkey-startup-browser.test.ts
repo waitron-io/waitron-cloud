@@ -16,7 +16,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}: late session activity preserves a refused passkey addition`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      for (const path of ['/', '/account']) await t.test(path, async () => {
+      for (const path of ['/', '/account/settings']) await t.test(path, async () => {
         const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
         page.setDefaultTimeout(4000);
         let releaseActivity!: () => void;
@@ -50,6 +50,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await page.goto('https://portal.test' + path);
           await page.addScriptTag({content: bundle.outputFiles[0]!.text});
           const c = translations[locale];
+          if (path === '/') {
+            await page.waitForURL('https://portal.test/account');
+            // Not by a press, which would be the activity below.
+            await page.evaluate(() => (window as unknown as {startupApp: {navigate(path: string): void}}).startupApp.navigate('/account/settings'));
+          }
 
           const activity = page.waitForRequest('**/api/account/session/activity');
           await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
@@ -65,7 +70,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           assert.equal(await page.getByRole('alert').filter({hasText: c.actionProofUnavailable}).count(), 1);
           assert.equal(lists, 1, 'a completed startup list is not restarted by session activity');
           assert.equal(additions, 1, 'the wrong-password attempt is not repeated');
-          assert.equal(new URL(page.url()).pathname, '/account');
+          assert.equal(new URL(page.url()).pathname, '/account/settings');
         } finally { releaseActivity(); await page.close(); }
       });
     } finally { await browser.close(); }

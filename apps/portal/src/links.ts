@@ -53,18 +53,35 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
   return result;
 }
 
-export const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(details|translation|reports|requests|diagnostics|remove))?$/;
+/** The pages of the menu, in its order. */
 export const accountPages = {
-  '/account': 'account',
+  '/account/settings': 'account',
   '/account/venues': 'venues',
-  '/account/remote-access': 'remoteAccess',
   '/account/billing': 'billing',
   '/account/staff-history': 'staffHistory',
 } as const;
-/** The address to come back to after signing in: a page known here, never what follows a # or ?. The first page is where people go anyway. */
-export function signInReturn(path: string): string | undefined {
-  const venue = venueAddress.exec(path);
-  return path === '/account/settings' || path !== '/account' && Object.hasOwn(accountPages, path) || venue && (venue[1] === 'venues' || !venue[3]) ? path : undefined;
+export interface AccountPlace {
+  path: string;
+  page: typeof accountPages[keyof typeof accountPages] | 'remoteAccess';
+  venueId?: string;
+  section?: string | undefined;
+  /** Opened again after signing in. The first page is where people go anyway. */
+  returns?: true;
+  /** The part of Remote access that the link is about. */
+  focus?: 'publicAddress' | 'menuNotice';
+}
+const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(backups|remote-access|details|translation|reports|requests|diagnostics|remove))?$/;
+/** The page that an account address leads to, with the address it now has. Boxes and sent emails still open the older ones. */
+export function accountPlace(path: string, hash = ''): AccountPlace | undefined {
+  if (path === '/account' && new URLSearchParams(hash.slice(1)).has('change')) return {path: '/account/settings', page: 'account', returns: true};
+  if (['/', '/account', '/account/remote-access'].includes(path)) return {path: '/account', page: 'venues'};
+  if (Object.hasOwn(accountPages, path)) return {path, page: accountPages[path as keyof typeof accountPages], returns: true};
+  const [, area, venueId, opened] = venueAddress.exec(path) ?? [];
+  if (!venueId || area === 'remote-access' && opened) return;
+  const section = area === 'remote-access' ? area : opened, base = '/account/venues/' + venueId;
+  const place: AccountPlace = {path: section ? `${base}/${section}` : base, page: section === 'remote-access' ? 'remoteAccess' : 'venues', venueId, section, returns: true};
+  const focus = hash === '#public-address' ? 'publicAddress' : hash.startsWith('#guest-menu-status-') ? 'menuNotice' : undefined;
+  return section === 'remote-access' && focus ? {...place, focus} : place;
 }
 
 export interface SetupPairingLink {requestId: string; state: string; codeChallenge: string}

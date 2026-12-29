@@ -41,7 +41,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
   <wt-form-actions class="in-place" .error=${checkRefusal}><wt-button id="submit" .disabled=${disabled} @click=${()=>{void app.inspectRecovery();}}>${r.view?(r.error?c.recoveryCheckRequest:c.retry):c.pairInspect}</wt-button></wt-form-actions>
   ${r.view?html`<p>${c.recoveryExpires} <time datetime=${op?.expiresAt??r.view.expiresAt}>${formatDateTime(op?.expiresAt??r.view.expiresAt,app.locale)}</time></p>`:nothing}
   ${expired?html`<p role="status">${c.recoveryExpired}</p>`:nothing}
-  ${r.view&&(!op||op.status==='pending')&&!expired&&proofRequested?html`${r.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
+  ${r.view&&(!op||op.status==='pending')&&!expired&&proofRequested?html`${r.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`<a href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
   ${op?html`${!complete?html`<p role="status">${op.status==='closed'?c.recoveryClosed:op.status==='restored'?c.recoveryRestored:op.source.kind==='continuous'&&!selectedLive?c.recoveryApprovedContinuous:c.recoveryApprovedSnapshot}</p>`:nothing}
     <dl>${op.source.kind==='continuous'?html`<dt>${selectedLive?c.recoveryLiveBackup:c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.backupIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.recoveryRestaurantId}</dt><dd>${op.venueId}</dd></dl>
     ${op.liveUnavailable?html`<p role="status">${c.recoveryLiveUnavailable}</p>`:nothing}
@@ -82,5 +82,5 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
         <p><strong>${usingContinuous&&continuous?`${c.recoveryLoss} ${formatDateTime(continuous.recoverableAt,app.locale)}`:c.recoveryBeforeApproval}</strong></p>
         ${approval}`:nothing}
       </section>`:nothing}`:nothing}
-  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account" @click=${(e:MouseEvent)=>app.follow(e,'/account')}>${c.account}</a></wt-form-actions>`}`;
+  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account/settings" @click=${(e:MouseEvent)=>app.follow(e,'/account/settings')}>${c.account}</a></wt-form-actions>`}`;
 }

@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -43,6 +44,7 @@ for (const where of ['connect', 'account', 'required'] as const) for (const loca
     await page.goto(where === 'connect' ? (await kit.start()).authorizationUrl : `${kit.f.origin}/login`);
     await kit.signIn(page);
     if (where !== 'connect') {
+      if (where !== 'required') await openAccountSettings(page, c);
       await page.locator('#factor-enable').waitFor();
       await prepareBrowserActionWindow(kit.f, page);
     }

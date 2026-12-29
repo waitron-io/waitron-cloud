@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -45,7 +46,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await page.addStyleTag({content: styles});
           await page.addScriptTag({content: bundle.outputFiles[0]!.text});
           if (account) {
-
+            if (path === '/') await openAccountSettings(page, c);
             await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
           } else await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
           const message = account ? c.actionProofUnavailable : c.passkeyUnavailable;

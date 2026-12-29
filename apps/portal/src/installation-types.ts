@@ -47,7 +47,7 @@ function validMonitoring(value:unknown):boolean{
 }
 
 export function venueSections(i:AccountInstallation){
- return ['details',...(i.canRevoke?['translation','reports',
+ return ['details',...(i.canRevoke?['backups','remote-access','translation','reports',
   ...(i.environment==='test'&&i.countryFeatureRequestsAvailable?['requests']:[]),
   'diagnostics','remove']:[])];
 }

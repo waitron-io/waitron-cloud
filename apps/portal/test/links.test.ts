@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captureLink, signInReturn } from '../src/links.ts';
+import { accountPlace, captureLink, type AccountPlace } from '../src/links.ts';
 
 test('email-change links are captured only on account and scrubbed immediately',()=>{
   const value='b'.repeat(43);let clean='';
@@ -78,14 +78,41 @@ test('a malformed pairing code invalidates the entire link after scrubbing', () 
   }
 });
 
-test('the pages kept for after sign-in are the account pages this portal serves, and nothing else', () => {
-  const id = '12345678-1234-4234-8234-123456789abc', venue = '/account/venues/' + id;
-  for (const path of ['/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history',
-    '/account/remote-access/' + id, venue, ...['details', 'translation', 'reports', 'requests', 'diagnostics', 'remove'].map(section => `${venue}/${section}`)])
-    assert.equal(signInReturn(path), path);
-  for (const path of ['', '/', '/account', '/account/', '/login', '/signup', '/connect', '/recover', '/operator/actions', '/operator/venues',
-    '/account/settings/', '/account/settings/x', '/account/Venues', '/account/constructor', '//evil.example/account/venues', '/account/venues#change=' + token,
-    '/account/venues?next=/account', '/account/venues/', '/account/venues/bad', venue + '/', venue + '/other', venue + '\n', venue.toUpperCase(),
-    `/account/remote-access/${id}/details`, 'https://evil.example' + venue])
-    assert.equal(signInReturn(path), undefined, path);
+const id = '12345678-1234-4234-8234-123456789abc', venue = '/account/venues/' + id, oldRemote = '/account/remote-access/' + id;
+const change = '#change=' + token, blocked = '#guest-menu-status-' + id;
+const onVenue = (section?: string): AccountPlace => ({path: section ? `${venue}/${section}` : venue, page: section === 'remote-access' ? 'remoteAccess' : 'venues', venueId: id, section, returns: true});
+// The address opened, and the page it leads to. Only a page marked "returns" is opened again after signing in.
+const places: [string, AccountPlace | undefined][] = [
+  ['/', {path: '/account', page: 'venues'}],
+  ['/account', {path: '/account', page: 'venues'}],
+  ['/account#public-address', {path: '/account', page: 'venues'}],
+  ['/account' + change, {path: '/account/settings', page: 'account', returns: true}],
+  ['/account' + change + '&lang=es', {path: '/account/settings', page: 'account', returns: true}],
+  ['/account/settings', {path: '/account/settings', page: 'account', returns: true}],
+  ['/account/venues', {path: '/account/venues', page: 'venues', returns: true}],
+  ['/account/billing', {path: '/account/billing', page: 'billing', returns: true}],
+  ['/account/staff-history', {path: '/account/staff-history', page: 'staffHistory', returns: true}],
+  [venue, onVenue()],
+  [venue + '#public-address', onVenue()],
+  ...['backups', 'remote-access', 'details', 'translation', 'reports', 'requests', 'diagnostics', 'remove']
+    .map((section): [string, AccountPlace | undefined] => [`${venue}/${section}`, onVenue(section)]),
+  [venue + '/remote-access#public-address', {...onVenue('remote-access'), focus: 'publicAddress'}],
+  [venue + '/remote-access' + blocked, {...onVenue('remote-access'), focus: 'menuNotice'}],
+  [venue + '/backups' + blocked, onVenue('backups')],
+  ['/account/remote-access', {path: '/account', page: 'venues'}],
+  [oldRemote, onVenue('remote-access')],
+  [oldRemote + '#other', onVenue('remote-access')],
+  [oldRemote + '#public-address', {...onVenue('remote-access'), focus: 'publicAddress'}],
+  [oldRemote + blocked, {...onVenue('remote-access'), focus: 'menuNotice'}],
+  ...['', '/account/', '/login', '/signup', '/connect', '/connect-box', '/recover', '/receive-business', '/operator/actions', '/operator/venues',
+    '/account/settings/', '/account/settings/alerts', '/account/business', '/account/Venues', '/account/constructor', '//evil.example/account/venues',
+    '/account/venues/', '/account/venues/bad', '/account/venues?next=/account', venue + '/', venue + '/other', venue + '/email', venue + '/backups/', venue + '\n', venue.toUpperCase(),
+    '/account/remote-access/', oldRemote + '/details', oldRemote + '/remote-access', 'https://evil.example' + venue]
+    .map((address): [string, undefined] => [address, undefined]),
+];
+test('every account address leads to its page, and nothing else is one', () => {
+  for (const [address, place] of places) {
+    const [path, hash] = address.split('#');
+    assert.deepEqual(accountPlace(path!, hash === undefined ? '' : '#' + hash), place, address);
+  }
 });

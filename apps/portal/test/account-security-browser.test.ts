@@ -25,7 +25,7 @@ test('password and verified email changes work in both languages, themes and wid
     const context=await f.browser.newContext({locale,colorScheme,viewport:{width,height:900}});
     try{
       assert.equal((await contextSignIn(f,context,email,password)).status(),200);
-      const page=await context.newPage();page.setDefaultTimeout(5000);page.on('response',r=>{if(r.status()>=400)t.diagnostic(`${locale} ${colorScheme} ${width}: ${new URL(r.url()).pathname} ${r.status()}`);});await page.goto(`${f.origin}/account#lang=${locale}`);
+      const page=await context.newPage();page.setDefaultTimeout(5000);page.on('response',r=>{if(r.status()>=400)t.diagnostic(`${locale} ${colorScheme} ${width}: ${new URL(r.url()).pathname} ${r.status()}`);});await page.goto(`${f.origin}/account/settings#lang=${locale}`);
       await page.locator('.credential-settings > summary').click();
       await page.locator('wt-input[name=newAccountEmail]').waitFor();
       await prepareBrowserActionWindow(f,page);
@@ -63,6 +63,8 @@ test('password and verified email changes work in both languages, themes and wid
       const heldList=new Promise<void>(resolve=>{releaseList=resolve;});
       try {
         if(holdReads){
+          // From the open first page the link changes only the part after #, so the page stays signed in while it reads again.
+          await page.goto(f.origin+'/account');await page.getByRole('heading',{level:1,name:c.venues,exact:true}).waitFor();
           await page.route('**/api/account/session',async route=>{await heldSession;await route.continue();},{times:1});
           await page.route('**/api/account/sessions',async route=>{await heldList;await route.continue();},{times:1});
         }
@@ -88,7 +90,7 @@ test('password and verified email changes work in both languages, themes and wid
         releaseSession();
         releaseList();
       }
-      assert.equal((await contextSignIn(f,context,next,password)).status(),200);await page.goto(`${f.origin}/account#lang=${locale}`);
+      assert.equal((await contextSignIn(f,context,next,password)).status(),200);await page.goto(`${f.origin}/account/settings#lang=${locale}`);
       const checkCode=locale==='en'&&colorScheme==='light'&&width===390;
       if(!checkCode)await prepareBrowserActionWindow(f,page);
       const lost=locale==='es'&&colorScheme==='dark'&&width===390;
@@ -152,7 +154,7 @@ test('account security is clear in both languages at phone and desktop widths', 
         }
         const page = await context.newPage(); page.setDefaultTimeout(5000);
         const c = translations[locale];
-        await page.goto(`${f.origin}/account#lang=${locale}`);
+        await page.goto(`${f.origin}/account/settings#lang=${locale}`);
         await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
         await page.locator('.sessions summary').click();
         await page.locator('.session-list li').first().waitFor();
@@ -189,7 +191,7 @@ test('lost session-revoke replies reconcile the list and current-session state',
       }
       const page = await context.newPage(); page.setDefaultTimeout(5000);
       const c = translations.en;
-      await page.goto(`${f.origin}/account`);
+      await page.goto(`${f.origin}/account/settings`);
       await page.locator('.sessions summary').click();
       await page.getByText(c.otherSession, {exact: true}).waitFor();
       f.loseAccountReply('/sessions/revoke');
@@ -244,7 +246,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
       const authenticator = await addVirtualAuthenticator(context, page);
       const c = translations.en;
       try {
-        await page.goto(`${f.origin}/account`);
+        await page.goto(`${f.origin}/account/settings`);
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         await page.locator('.sessions summary').click();
         // Startup work has its own sign-out guards; isolate the browser prompt after it settles.

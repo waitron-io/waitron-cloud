@@ -160,7 +160,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         approvals.push({sent, status: response.status()});
         assert.equal(response.status(), 403); assert.deepEqual(await response.json(), {error: 'local_integration_only'});
       } else {
-        await page.goBack(); await page.waitForURL(f.origin + '/account');
+        await page.goBack(); await page.waitForURL(f.origin + '/account/settings');
         await page.goBack(); await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       }
     }

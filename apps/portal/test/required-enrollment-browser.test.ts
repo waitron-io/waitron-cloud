@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {windowButton} from './action-window-button.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
@@ -25,17 +26,17 @@ test(`required passkey enrollment ${locale} ${colorScheme} ${width}`, async () =
     await page.locator('input[name=password]').fill(password); await page.getByRole('button', {name:c.login,exact:true}).click();
     await completeBrowserEmail(f, page, email, locale);
     await page.getByRole('heading', {name:c.enrollmentRequiredTitle,exact:true}).waitFor();
-    assert.equal(await page.getByText(c.accountIntro,{exact:true}).count(),0);
+    assert.equal(await page.getByRole('navigation',{name:c.accountNav}).count(),0);
     await look(page,`${locale}-${colorScheme}-${width}-passkey`);
     assert.deepEqual(ordinaryRequests,[],'restricted setup must not queue ordinary account reads');
 
     await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();
-    await page.getByText(c.accountIntro,{exact:true}).waitFor();
+    await openAccountSettings(page, c);
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1',[id])).rows[0].count,'1');
     assert.equal(await page.getByText(c.forbidden,{exact:true}).count(),0);
     const activityBeforeRemoval=activities.length;await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:`${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`,exact:true}).click();await windowButton(page,c.passkeyRemove).click();
     await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
-    assert.equal(await page.getByText(c.accountIntro,{exact:true}).count(),0);
+    assert.equal(await page.getByRole('navigation',{name:c.accountNav}).count(),0);
     assert.equal(activities.length,activityBeforeRemoval,'removal refresh must not borrow an activity recheck');
     await look(page,`${locale}-${colorScheme}-${width}-restricted-again`);
 
@@ -60,7 +61,7 @@ test(`required app enrollment from recovery ${locale} ${colorScheme} ${width}`,a
   await page.goto(`${f.origin}/recover`);await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
   await look(page,`${locale}-${colorScheme}-${width}-app`);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
   await page.locator('.factor-secret').waitFor();await page.getByRole('button',{name:c.factorCancel,exact:true}).click();await page.locator('.factor-secret').waitFor({state:'detached'});
-  assert.equal(await page.getByText(c.accountIntro,{exact:true}).count(),0);assert.equal(await page.locator('.factor-secret').count(),0);
+  assert.equal(await page.getByRole('navigation',{name:c.accountNav}).count(),0);assert.equal(await page.locator('.factor-secret').count(),0);
   await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
   const secret=await page.locator('.factor-secret').textContent();assert.ok(secret);await look(page,`${locale}-${colorScheme}-${width}-pending`);
   const code=currentCode(secret);
@@ -93,14 +94,14 @@ test('an enrollment refusal refreshes stale passkey settings into setup',async()
   await page.goto(`${f.origin}/login`);await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
   await completeBrowserEmail(f,page,email,'en');await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
   await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();
-  await page.getByText(c.accountIntro,{exact:true}).waitFor();await Promise.all(accountReady);await page.locator('.sessions summary').click();await page.getByRole('button',{name:c.sessionSignOut,exact:true}).waitFor();
+  await openAccountSettings(page, c);await Promise.all(accountReady);await page.locator('.sessions summary').click();await page.getByRole('button',{name:c.sessionSignOut,exact:true}).waitFor();
   if(!activities.length)await Promise.all([page.waitForResponse(response=>response.url().endsWith('/session/activity')&&response.status()===200),page.locator('h1').click()]);
   const before=activities.length;await f.db.pool.query('DELETE FROM cloud_passkeys WHERE account_id=$1',[id]);
   const refused=page.waitForResponse(response=>response.url().endsWith('/sessions/revoke'));
   await page.getByRole('button',{name:c.sessionSignOut,exact:true}).click();assert.equal((await refused).status(),403);
   await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
   assert.equal(activities.length,before,'enrollment refusal refresh must not borrow an activity recheck');
-  assert.equal(await page.getByText(c.accountIntro,{exact:true}).count(),0);
+  assert.equal(await page.getByRole('navigation',{name:c.accountNav}).count(),0);
   assert.equal(await page.getByRole('button',{name:new RegExp(`^${c.passkeyRemove}( · |$)`, 'u')}).count(),0,'a removed credential must not survive the session refresh');
  }finally{await virtual.close();await context.close();await f.close();}
 });

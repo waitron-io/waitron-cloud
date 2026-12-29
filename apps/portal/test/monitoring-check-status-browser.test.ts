@@ -101,7 +101,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
         assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),
           'working' in scenario ? 1 : 0);
-        assert.equal(await page.locator('main a[href^="/account/remote-access/"]').count(), 0);
+        assert.equal(await page.locator('main a[href$="/remote-access"]').count(), 0);
         await page.locator('wt-disclosure').getByRole('button').click();
         await page.locator('a[href$="/details"]').click();
         for (const kind of ['Public', 'Staff'] as const) {

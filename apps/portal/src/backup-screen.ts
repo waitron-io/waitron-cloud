@@ -80,7 +80,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
    ${failure&&!proof?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
    ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`}
-    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel,b.pendingDownload)}`:nothing}
+    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel,b.pendingDownload)}`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };

@@ -59,7 +59,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.evaluate(async ({installations, second, request, path}) => {
         const app = (window as any).app;
         app.installations.installations = installations; app.installations.selectOrganisation(second); if (app.installations.waiting) throw Error('unexpected installation wait in fixture');
-        app.remote.close(); app.backups.close(); app.path = path==='/account/venues'?path+'/'+second:path;
+        app.remote.close(); app.backups.close(); app.path = path==='/recover'?path:'/account/venues/'+second+(path==='/account/remote-access'?'/remote-access':'');
         app.recovery.open(undefined); app.recovery.open(request); app.recovery.code = '12345678';
         app.recovery.view = {requestId: request, state: 'awaiting_owner', expiresAt: new Date(Date.now() + 600000).toISOString(), operationId: null, operation: null};
         if (path === '/account/venues') {await app.translationConsent.load();await app.backups.open(second);}

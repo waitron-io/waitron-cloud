@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
@@ -224,7 +225,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale} setup pairing return
     await page.locator('input[name=password]').fill(password);
     await page.getByRole('button', {name: c.login, exact: true}).click();
     await completeBrowserEmail(f, page, email, locale);
-    await page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(page, c);
     await prepareBrowserActionWindow(f, page);
     await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
     await page.getByText(c.passkeyAdded, {exact: true}).waitFor();

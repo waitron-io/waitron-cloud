@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {test} from 'node:test';
@@ -28,7 +29,7 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
     });
     await opened.page.goto(f.origin + '/login');
     await signIn(opened.page);
-    await opened.page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(opened.page, c);
     await prepareBrowserActionWindow(f, opened.page);
     await opened.page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
     await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor().catch(async error => {
@@ -87,7 +88,7 @@ test('a passkey is added when the page was still reading the identity check as t
     await route.fulfill({response});
   }, {times: 1});
   await page.goto(f.origin + '/login');
-  await signIn(page);
+  await signIn(page); await openAccountSettings(page, c);
   await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
   await read;
   await prepareBrowserActionWindow(f, page);
@@ -335,7 +336,7 @@ test('a request someone else used is forgotten after the hour, and signing in th
   assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('cloud.setupPairing')), null);
   await signIn(page);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.equal(cancels(calls), 1);
   assert.deepEqual(cancelBodies, ['true']);
 });
@@ -390,7 +391,7 @@ test('a signed-in page whose clock is wrong returns once Cloud says the request 
   await page.clock.install();
   await page.goto(f.origin + '/login');
   await signIn(page);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   await prepareBrowserActionWindow(f, page);
   await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
   await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
@@ -443,7 +444,7 @@ test('a browser that prefers passkeys keeps the recovery codes on screen and off
   await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
   await page.goto(f.origin + '/login');
   await signIn(page);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   await prepareBrowserActionWindow(f, page);
   await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
   const secret = await page.locator('.factor-secret').textContent();

@@ -39,7 +39,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await route.continue();
   });
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
-  await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues/'+installed.venueId+'/translation');
+  await page.waitForURL(f.origin+'/account/venues/'+installed.venueId);await page.goto(f.origin+'/account/venues/'+installed.venueId+'/translation');
   const readError=page.locator('.translation-read-error');
   const section=page.getByRole('group',{name:locale==='en'?'Menu translation':'Traducción de la carta',exact:true});
   const allow=locale==='en'?'Allow menu translation':'Permitir la traducción de la carta',stop=locale==='en'?'Stop menu translation':'Dejar de traducir la carta';

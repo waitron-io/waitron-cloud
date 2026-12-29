@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
@@ -16,8 +17,8 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const page=await portal.browser.newPage({locale,colorScheme,viewport:{width,height:900}});page.setDefaultTimeout(5000);
   const c=translations[locale];await page.goto(portal.origin+'/login');await page.getByLabel(c.email).fill(f.email);await page.locator('input[name=password]').fill(f.password);
   await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(portal,page,f.email,locale);
-  await page.getByText(c.accountIntro,{exact:true}).waitFor();
-  await page.goto(portal.origin+'/account/remote-access');
+  await openAccountSettings(page, c);
+  await page.goto(portal.origin+'/account/venues/'+f.venueId+'/remote-access');
   const open=async()=>page.getByRole('button',{name:c.remoteSetup,exact:true}).click();await open();
   const region=page.getByRole('region',{name:locale==='en'?'Guest menu':'Carta para clientes',exact:true});
   await region.waitFor();
@@ -76,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   await context.addCookies([{name:'cloud_session',value:session.token,url:portal.origin,httpOnly:true},{name:'cloud_csrf',value:session.csrfToken,url:portal.origin}]);
   const page=await context.newPage();page.setDefaultTimeout(5000);
   const c=translations[locale];
-  await page.goto(portal.origin+'/account/remote-access');
+  await page.goto(portal.origin+'/account/venues/'+venueId+'/remote-access');
   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click().catch(async error=>{
    console.error(JSON.stringify({trace:portal.trace.slice(-12),text:await page.locator('body').innerText()}));throw error;
   });
@@ -105,8 +106,8 @@ for (const locale of ['en','es'] as const) for (const colorScheme of ['light','d
    await page.locator('input[name=password]').fill(f.password);
    await page.getByRole('button',{name:c.login,exact:true}).click();
    await completeBrowserEmail(portal,page,f.email,locale);
-   await page.getByText(c.accountIntro,{exact:true}).waitFor();
-   await page.goto(portal.origin+'/account/remote-access');
+   await openAccountSettings(page, c);
+   await page.goto(portal.origin+'/account/venues/'+f.venueId+'/remote-access');
    await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
    const menu=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
    const stop=menu.getByRole('button',{name:locale==='en'?'Block sharing':'Bloquear la carta',exact:true});

@@ -53,7 +53,7 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
 
 test('the account navigation opens distinct pages and restores the selection on Back and reload', async t => {
   const {page, calls} = await account(t);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   const current = nav.locator('a[aria-current="page"]');
   await current.waitFor();
@@ -75,10 +75,10 @@ test('the account navigation opens distinct pages and restores the selection on 
   assert.equal(await page.evaluate(() => history.length), historyLength);
   assert.ok(await heading.evaluate(el => document.activeElement === el));
 
-  await nav.getByRole('link', {name: 'Remote access', exact: true}).click();
-  await page.waitForURL(origin + '/account/remote-access');
-  await page.getByRole('heading', {level: 1, name: 'Remote access', exact: true}).waitFor();
-  assert.equal(await current.textContent(), 'Remote access');
+  await nav.getByRole('link', {name: 'Activity history', exact: true}).click();
+  await page.waitForURL(origin + '/account/staff-history');
+  await page.getByRole('heading', {level: 1, name: 'Activity history', exact: true}).waitFor();
+  assert.equal(await current.textContent(), 'Activity history');
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account/venues');
@@ -115,22 +115,16 @@ test('secondary account controls start collapsed and remain available', async t 
   await sessions.waitFor();
 });
 
-test('the Account page answers at both of its addresses under one menu link', async t => {
+test('the Account page has one address under one menu link', async t => {
   const {page} = await account(t);
-  const drawn = async (address: string) => {
-    await page.goto(origin + address);
-    await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
-    assert.equal(new URL(page.url()).pathname, address);
-    return {
-      title: await page.getByRole('heading', {level: 1}).textContent(),
-      sections: await page.locator('main').getByRole('region').evaluateAll(all => all.map(one => one.getAttribute('aria-labelledby'))),
-      menu: await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
-        .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])),
-    };
-  };
-  const settings = await drawn('/account/settings');
-  assert.deepEqual(settings, await drawn('/account'));
-  assert.deepEqual(settings.menu.filter(link => link[2]), [['Account', '/account', 'page']]);
+  await page.goto(origin + '/account/settings');
+  await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
+  assert.equal(new URL(page.url()).pathname, '/account/settings');
+  assert.equal(await page.getByRole('heading', {level: 1}).textContent(), 'Your account');
+  const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
+    .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]));
+  assert.deepEqual(menu.filter(link => link[2]), [['Account', '/account/settings', 'page']]);
+  assert.equal(menu.filter(link => link[0] === 'Account').length, 1);
 });
 
 const first='11111111-1111-4111-8111-111111111111';
@@ -155,7 +149,7 @@ test('restaurant and remote links open only the requested venue in the second bu
   const {page} = await account(t, true, false, [installation('2', 'Alba'), target, sibling]);
   await page.goto(origin + '/account/venues/' + target.venueId);
   await page.getByRole('heading', {name: 'Zest Café'}).waitFor();
-  const link = page.locator('main a[href^="/account/remote-access/"]');
+  const link = page.locator('main a[href$="/remote-access"]');
   assert.equal(await link.count(), 1);
   const cards = page.locator('.restaurant-cards > wt-card');
   await cards.nth(0).getByRole('heading', {name:'Live backup'}).waitFor();
@@ -164,11 +158,11 @@ test('restaurant and remote links open only the requested venue in the second bu
   assert.ok(await cards.nth(2).getByRole('link', {name:/Remote access/}).isVisible());
   assert.ok(await cards.nth(3).getByRole('button', {name:'More'}).isVisible());
   await link.click();
-  await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
+  await page.waitForURL(origin + '/account/venues/' + target.venueId + '/remote-access');
   await page.goBack();
   await page.waitForURL(origin + '/account/venues/' + target.venueId);
-  for (const section of ['venues', 'remote-access']) {
-    await page.goto(origin + '/account/' + section + '/' + target.venueId);
+  for (const section of ['', '/remote-access']) {
+    await page.goto(origin + '/account/venues/' + target.venueId + section);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
       await page.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
@@ -210,7 +204,7 @@ test('a live restaurant uses the box report until it expires without a refresh',
   await page.clock.pauseAt(new Date('2026-12-24T12:00:00Z'));
   await page.goto(origin + '/account/venues');
   await page.getByRole('heading', {name: 'Alba'}).waitFor();
-  const row = page.locator('main a[href^="/account/remote-access/"]');
+  const row = page.locator('main a[href$="/remote-access"]');
   assert.equal(await row.getByText('Working', {exact: true}).count(), 1);
   await page.clock.runFor(2000);
   assert.equal(await row.getByText('Not known',{exact:true}).count(), 1);
@@ -255,7 +249,7 @@ test('a removed restaurant link returns to the list without opening a different 
 test('one venue replaces the list address so Back returns to Account', async t => {
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
@@ -263,7 +257,7 @@ test('one venue replaces the list address so Back returns to Account', async t =
   assert.equal(await page.evaluate(()=>history.length),length);
   assert.equal(await page.locator('main').getByRole('link', {name: 'Restaurants', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account');
+  await page.waitForURL(origin + '/account/settings');
 });
 
 test('connected restaurants rank service faults before backup trouble even without monitoring',async t=>{
@@ -571,7 +565,7 @@ test('staff history makes no audit request without an owned organisation', async
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [], businesses: [], canStartOrganisation: true,
   }}));
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
   await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
@@ -759,7 +753,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     else reads++;
     await route.fulfill({json: {enabled: write, locale: 'en'}});
   });
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const choice = page.locator('#service-alerts-enabled');
   await choice.check();
   if (saving) {
@@ -799,7 +793,7 @@ test('the service alert action stays below its language selector while scrolling
 
 test('account reload keeps the desktop column while checking without exposing account controls', async t => {
   const {page} = await account(t);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.waitFor();
   const bounds = (selector: string) => page.locator(selector).evaluate(el => {
@@ -831,7 +825,7 @@ test('account reload keeps the desktop column while checking without exposing ac
 test('phone Menu opens from the keyboard, dismisses and follows a page without extra reads', async t => {
   const {page, calls} = await account(t, false);
   await page.setViewportSize({width: 390, height: 844});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security'}).waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.locator('wt-icon[name=hamburger] svg').isVisible());
@@ -869,7 +863,7 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
   const {page} = await account(t);
   await page.setViewportSize({width, height: 844});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security'}).waitFor();
   const accountButton = page.getByRole('button', {name: 'Account menu', exact: true});
   const language = page.getByRole('combobox', {name: 'Language', exact: true});
@@ -896,7 +890,7 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
 for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 812});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
   await page.getByRole('link', {name: 'Restaurants'}).click();
   await page.getByRole('button', {name, exact: true}).click();
@@ -934,7 +928,7 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 320, height: 256});
   await page.route(origin + '/api/account/logout', r => r.fulfill({status: 413}));
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await openAccountMenu(page);
   const signout = page.getByRole('button', {name: 'Sign out', exact: true});
   await signout.click();
@@ -963,7 +957,7 @@ test('the signed-in logo keeps the account frame until Home finishes checking', 
 test('the tablet boundary uses the full height drawer below the banner', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 768, height: 900});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.locator('.account-toggle').waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.isVisible());
@@ -978,7 +972,7 @@ test('pressing the dimmed page dismisses the drawer without pressing Add a passk
   await page.setViewportSize({width: 390, height: 1100});
   const authenticator = await addVirtualAuthenticator(page.context(), page);
   t.after(() => authenticator.close());
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
   await add.waitFor();
   const box = (await add.boundingBox())!;
@@ -1092,7 +1086,7 @@ test('the sole restaurant takes focus from the loading heading',async t=>{
     await new Promise(resolve=>setTimeout(resolve,500));
     await route.fallback();
   });
-  await page.goto(origin+'/account');
+  await page.goto(origin+'/account/settings');
   await page.getByRole('link',{name:'Restaurants',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
@@ -1127,7 +1121,7 @@ test('a blocked menu changes the status of an otherwise working service',async t
   const remote=page.locator('.restaurant-cards > wt-card').nth(2);
   assert.ok((await remote.getByRole('link').boundingBox())!.height>=44);
   const block=page.getByRole('link',{name:'Guest menu blocked by Waitron'});
-  assert.equal(await block.getAttribute('href'),'/account/remote-access/'+venue.venueId+'#guest-menu-status-'+venue.installationId);
+  assert.equal(await block.getAttribute('href'),'/account/venues/'+venue.venueId+'/remote-access#guest-menu-status-'+venue.installationId);
   assert.match(await remote.innerText(),/Blocked by Waitron/);
   assert.doesNotMatch(await remote.innerText(),/Guest menu ·/);
   await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
@@ -1240,7 +1234,7 @@ test('only the worst problem gives advice, with Contact when served and dots for
   await page.locator('.backup-list').waitFor();
   const step=page.locator('.venue-step');
   assert.equal(await step.count(),1);
-  assert.equal(await step.getByRole('link',{name:'Remote access not working'}).getAttribute('href'),'/account/remote-access/'+venue.venueId);
+  assert.equal(await step.getByRole('link',{name:'Remote access not working'}).getAttribute('href'),'/account/venues/'+venue.venueId+'/remote-access');
   assert.equal(await step.getByRole('link',{name:'Contact Waitron'}).getAttribute('href'),'/contact#lang=en');
   assert.equal(await page.locator('.continuous-copy dashboard-status-dot, .backup-list dashboard-status-dot').count(),2);
   assert.doesNotMatch(await page.locator('main').innerText(),/Check Backups|Set up backups/);
@@ -1461,7 +1455,7 @@ test('a removal permission refusal keeps Account and Sign out inside the questio
   await dialog.getByText('This account cannot remove this venue.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Sign out'}).click({trial:true});
   await dialog.getByRole('link',{name:'Account'}).click();
-  await page.waitForURL(origin+'/account');
+  await page.waitForURL(origin+'/account/settings');
 });
 
 test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{

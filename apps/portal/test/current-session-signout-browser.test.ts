@@ -53,7 +53,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
       let revoked = false;
       let rechecks = 0;
       const writes: {path: string; body: unknown}[] = [];
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html',
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html',
         body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -92,7 +92,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         if (path === '/translation-consent') return route.fulfill({json: {consents: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account');
+      await page.goto('https://portal.test/account/settings');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const activity = readiness && page.waitForResponse('**/api/account/session/activity');
@@ -191,12 +191,12 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           assert.ok(await date.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1), 'the sign-in date fits on one line');
         }
         assert.equal(await message.textContent(), c.requestBodyInterrupted);
-        assert.equal(new URL(page.url()).pathname, '/account'); assert.equal(await page.locator('.session-list li').count(), 2);
+        assert.equal(new URL(page.url()).pathname, '/account/settings'); assert.equal(await page.locator('.session-list li').count(), 2);
         assert.equal(await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).isEnabled(), true);
         if (process.env.SIGNOUT_RECEIPT_DIR) {await mkdir(process.env.SIGNOUT_RECEIPT_DIR, {recursive: true}); await page.locator('.sessions').screenshot({path: `${process.env.SIGNOUT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});}
       } else if (scenario === 'other') {
         await page.locator('.sessions').getByRole('status').filter({hasText: c.sessionRevoked}).waitFor();
-        assert.equal(new URL(page.url()).pathname, '/account');
+        assert.equal(new URL(page.url()).pathname, '/account/settings');
         assert.equal(await page.locator('.session-list li').count(), 1);
       } else if (scenario === 'navigate-signup') {
         await page.getByRole('heading', {name: c.signup, exact: true}).waitFor();

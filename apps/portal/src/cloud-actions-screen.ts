@@ -45,5 +45,5 @@ export function cloudActionsScreen(app:PortalApp){
     <h3>${c[`cloudAction_${action.id}` as keyof Copy]}</h3><p>${action.policy==='ask-first'?c.cloudActionsAsk:c.cloudActionsReport}</p><p>${c.cloudActionsUnavailable}</p>
    </li>`)}</ul>`:nothing}
   <wt-form-actions><wt-button .disabled=${disabled} @click=${()=>{void actions.load();}}>${c.refreshStatus}</wt-button></wt-form-actions>
-  <nav><a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.permissionBack}</a></nav></div>`;
+  <nav><a href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a></nav></div>`;
 }

@@ -66,8 +66,10 @@ loads `index.html`, `app.js`, `app.css`, `backup-download-worker.js` and `venue-
 Use the complete build directory. You can omit the setting to run the API on its own.
 
 The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password`
-and `/account` for sign-in settings, also at `/account/settings`. From Account, choose Restaurants (`/account/venues`),
-Remote access (`/account/remote-access`) or Billing (`/account/billing`, when available).
+and the account pages. `/account` lists your venues, or opens your venue when you have one. A venue's
+address is `/account/venues/<venue>`; its Backups, Remote access and other pages follow that address,
+as in `/account/venues/<venue>/remote-access`. The older `/account/remote-access/<venue>` leads there.
+Sign-in settings are at `/account/settings`, and Billing, when available, at `/account/billing`.
 An account page opened from a link while signed out opens again after signing in. Reloading
 the sign-in page, or leaving it to sign up or reset the password, ends on `/account`.
 Handover invitations open the public `/receive-business` page. Use `/connect` for
@@ -82,7 +84,7 @@ operation slots. Rebuild and restart after frontend changes.
 
 New email links carry their token and language in the URL fragment. The portal
 removes them before rendering and sends a token only in the completion POST body.
-Opening a link never completes signup, resets a password or changes your email automatically. Email-change links use a separate `change` fragment on `/account`, bound to the browser session that requested them. Previously
+Opening a link never completes signup, resets a password or changes your email automatically. Email-change links use a separate `change` fragment on `/account`, which leads to `/account/settings`, bound to the browser session that requested them. Previously
 issued query-token links still work on the two completion pages; their initial HTTP
 request contains the token, so do not log query strings at an ingress. Reloading a
 scrubbed completion page requires reopening the email or requesting another link.

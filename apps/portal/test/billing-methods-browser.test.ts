@@ -180,7 +180,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   };
   assert.equal(await panel.locator('[data-error] a[href="/account"]').count(),1);
   await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
-  assert.equal(new URL(page.url()).pathname,'/account');
+  assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
   server.enrolled=true;
   await openNavigation(page, c);

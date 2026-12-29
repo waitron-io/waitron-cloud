@@ -14,7 +14,7 @@ const bundle = await build({stdin: {contents: `
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
-  test(`${locale} ${theme} ${width}: home keeps the account heading while checking and unavailable`, async () => {
+  test(`${locale} ${theme} ${width}: home keeps the first page's heading while checking and unavailable`, async () => {
     const browser = await chromium.launch({headless: true});
     let release!: () => void;
     const reply = new Promise<void>(resolve => {release = resolve;});
@@ -35,8 +35,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.getByRole('status').filter({hasText: c.checking}).waitFor();
-      assert.equal(await page.locator('h1').textContent(), c.account);
-      assert.equal(await page.title(), `${c.account} · Waitron Cloud`);
+      assert.equal(await page.locator('h1').textContent(), c.venues);
+      assert.equal(await page.title(), `${c.venues} · Waitron Cloud`);
       assert.equal(await page.locator('wt-input').count(), 0);
       assert.equal(new URL(page.url()).pathname, '/');
       if (process.env.HOME_HEADING_RECEIPT_DIR) {
@@ -45,8 +45,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       }
       release();
       await page.getByRole('status').filter({hasText: c.sessionUnavailable}).waitFor();
-      assert.equal(await page.locator('h1').textContent(), c.account);
-      assert.equal(await page.title(), `${c.account} · Waitron Cloud`);
+      assert.equal(await page.locator('h1').textContent(), c.venues);
+      assert.equal(await page.title(), `${c.venues} · Waitron Cloud`);
       assert.equal(await page.locator('wt-input').count(), 0);
       assert.equal(new URL(page.url()).pathname, '/');
       if (process.env.HOME_HEADING_RECEIPT_DIR) {
@@ -58,8 +58,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await retried;
       await page.getByRole('status').filter({hasText: c.sessionUnavailable}).waitFor();
       assert.equal(sessionReads, 2);
-      assert.equal(await page.locator('h1').textContent(), c.account);
-      assert.equal(await page.title(), `${c.account} · Waitron Cloud`);
+      assert.equal(await page.locator('h1').textContent(), c.venues);
+      assert.equal(await page.title(), `${c.venues} · Waitron Cloud`);
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     } finally { release(); await browser.close(); }
@@ -89,13 +89,13 @@ for (const locale of ['en', 'es'] as const) for (const outcome of ['anonymous', 
       });
       await page.goto('https://portal.test/');
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      const title = outcome === 'authenticated' ? c.account : c.login;
+      const title = outcome === 'authenticated' ? c.venues : c.login;
       await page.waitForURL(url => url.pathname === (outcome === 'authenticated' ? '/account' : '/login'));
       await page.getByRole('heading', {name: title, exact: true}).waitFor();
       assert.equal(new URL(page.url()).pathname, outcome === 'authenticated' ? '/account' : '/login');
       assert.equal(await page.title(), `${title} · Waitron Cloud`);
       if (outcome === 'authenticated') {
-        await page.getByText(c.accountIntro, {exact: true}).waitFor();
+        await page.getByText(c.noInstallations, {exact: true}).waitFor();
         assert.equal(await page.locator('wt-input[name="email"]').count(), 0);
       } else {
         assert.equal(await page.locator('wt-input[name="email"]').count(), 1);

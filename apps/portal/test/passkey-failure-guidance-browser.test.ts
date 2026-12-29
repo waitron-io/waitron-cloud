@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -106,8 +107,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           assert.equal(new URL(page.url()).pathname, '/login', 'the alternative still needs valid credentials');
           await page.locator('input[name=password]').fill('Correct account password');
           await page.getByRole('button', {name: c.login, exact: true}).click();
-          await page.getByText(c.accountIntro, {exact: true}).waitFor();
-          assert.equal(new URL(page.url()).pathname, '/account');
+          await page.waitForURL('https://portal.test/account');
+          await openAccountSettings(page, c);
           assert.deepEqual(passwords, [{email: 'owner@example.test', password: 'Incorrect password',locale}, {email: 'owner@example.test', password: 'Correct account password',locale}]);
           const section = page.locator('.passkeys');
           await section.getByRole('alert').waitFor();

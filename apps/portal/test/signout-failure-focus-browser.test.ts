@@ -27,7 +27,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
    const c=translations[locale],status=handler==='408'?408:handler==='413'?413:handler==='415'?415:503;
    const message=c.logoutFailed;let signedIn=true,attempts=0;
-   await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+   await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
    await page.route('**/api/account/**',async route=>{
     const endpoint=new URL(route.request().url()).pathname.replace('/api/account','');
     if(endpoint==='/session'||endpoint==='/session/activity')return signedIn?route.fulfill({json:{accountId:'owner',expiresAt}}):route.fulfill({status:401,json:{error:'unauthenticated'}});
@@ -41,7 +41,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }
     return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
    });
-   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+   await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const signOut=page.getByRole('button',{name:c.signout,exact:true});
    await page.getByRole('button',{name:c.accountMenu,exact:true}).waitFor();
    await page.waitForFunction(()=>document.documentElement.scrollHeight-innerHeight>500);

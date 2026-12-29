@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
@@ -55,7 +56,7 @@ for (const signedIn of [true, false])
     await heading(page, c.login);
     await pressEarly();
     await answer();
-    await page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(page, c);
     assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
   });
 
@@ -96,7 +97,7 @@ test('a press before a session check that fails still signs in', async t => {
   await heading(page, c.login);
   await pressEarly();
   fail();
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
 });
 
@@ -160,7 +161,7 @@ test('a page brought back from the browser\'s memory, once or again, drops the p
   await answerAgain();
   assert.equal(await page.locator('wt-button[loading]').count(), 1);
   await answerOptions();
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
 });
 
@@ -244,7 +245,7 @@ test('a press after a password whose answer is lost still signs in', async t => 
   await Promise.all([page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/login')), lose()]);
   await page.waitForTimeout(300);
   await answer();
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.deepEqual(calls.filter(path => path.startsWith('/passkeys')), [prompts, checks]);
 });
 

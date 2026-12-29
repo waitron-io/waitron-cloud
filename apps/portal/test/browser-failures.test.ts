@@ -99,7 +99,7 @@ test('an expired session explains the sign-in redirect in both languages', async
         if (path.endsWith('/installations')) return route.fulfill({json: {installations: []}});
         return route.continue();
       });
-      await page.goto(`${f.origin}/account`);
+      await page.goto(`${f.origin}/account/settings`);
       await page.getByText(locale === 'en' ? 'You are signed in to Waitron Cloud.' : 'Has iniciado sesión en Waitron Cloud.').waitFor();
       await Promise.all([page.waitForResponse('**/api/account/session'), page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
       await page.getByText(locale === 'en'
@@ -136,7 +136,7 @@ test('logout failures remain visible until a successful retry confirms sign-out'
     await page.route('**/api/account/alerts',route=>route.fulfill({json:{enabled:false,locale:'en'}}));
     await page.route('**/api/account/installations',route=>route.fulfill({json:{installations:[]}}));
     await page.route('**/api/account/logout',route=>{attempts++;return route.fulfill(attempts===1?{status:503,json:{error:'temporarily_unavailable'}}:{status:204});});
-    await page.goto(`${f.origin}/account`);await page.getByText('You are signed in to Waitron Cloud.').waitFor();
+    await page.goto(`${f.origin}/account/settings`);await page.getByText('You are signed in to Waitron Cloud.').waitFor();
     await openAccountMenu(page);const signOut=page.getByRole('button',{name:'Sign out',exact:true});
     const [failedLogout]=await Promise.all([page.waitForResponse('**/api/account/logout'),signOut.click()]);
     assert.equal(failedLogout.status(),503);
@@ -165,7 +165,7 @@ test('sign-out stays disabled until authenticator startup settles',async()=>{
     if(path.endsWith('/logout')){attempts++;return route.fulfill({status:204});}
     return route.continue();
    });
-   await page.goto(f.origin+'/account');await started;
+   await page.goto(f.origin+'/account/settings');await started;
    await page.locator('.sessions summary').click();
    await page.getByText(c.currentSession,{exact:true}).waitFor();
    await openAccountMenu(page);const signOut=page.getByRole('button',{name:c.signout,exact:true});assert.equal(await signOut.isDisabled(),true);assert.equal(attempts,0);

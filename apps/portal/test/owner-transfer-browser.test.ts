@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
 import {OwnerTransferStore} from '@waitron-cloud/registration';
@@ -85,7 +86,7 @@ test('recipient enrolls an app, signs in again and returns to the same pending h
   await page.getByLabel(c.factorConfirmation,{exact:true}).fill(actionTestTotp(secret));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();
   await page.locator('.factor-codes').waitFor();await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
   await page.locator('input[name=email]').fill(recipient.email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
-  await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
+  await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);
   await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).waitFor();await prepareBrowserActionWindow(f,page);
   // Refresh proof status through the existing account read after this journey’s proof fixture.
   await page.reload();await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).click();await page.locator('.action-window [data-confirm]').click();await page.locator('#owner-transfer-section').getByText('Accepted',{exact:true}).waitFor();
@@ -181,7 +182,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships WHERE account_id=$1',[recipient])).rows[0].count,'0');
    await page.getByRole('link',{name:c.login,exact:true}).click();
    const login=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();};
-   await login();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro,{exact:true}).waitFor();
+   await login();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
    await page.locator('#owner-transfer-section').getByText(senderEmail,{exact:true}).waitFor();
    await page.locator('#factor-enable').waitFor();
    await look('pending');
@@ -201,7 +202,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
    await login();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,0,now.getTime()));
    reads=clock.reads;
-   await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
+   await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);
    const incoming=page.locator('#owner-transfer-section'),accept=locale==='en'?'Accept':'Aceptar';await incoming.getByRole('button',{name:accept,exact:true}).waitFor();
    assert.ok(clock.reads>reads,'sign-in reads the controlled factor clock');
    await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();
@@ -241,7 +242,7 @@ test('a new account without a handover can register its first business on Accoun
    await page.locator('input[name=email]').fill(email);
    await page.locator('input[name=password]').fill(password);
    await page.getByRole('button',{name:c.login,exact:true}).click();
-   await completeBrowserEmail(f,page,email,locale);
+   await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
    const panel=page.getByRole('region',{name:c.businessesTitle});
    await panel.getByLabel(c.legalName,{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber,{exact:true}).fill('ES-0123');

@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});
         unexpected.push(path); return route.fulfill({status: 500, json: {error: 'unplanned_request'}});
       });
-      await page.goto(`https://portal.test/${panel === 'recovery' ? 'recover#request=' + id : panel === 'remote' ? 'account/remote-access' : 'account/venues'}`);
+      await page.goto(`https://portal.test/${panel === 'recovery' ? 'recover#request=' + id : panel === 'remote' ? 'account/venues/' + id + '/remote-access' : 'account/venues'}`);
       await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.waitForFunction(() => (window as any).app.installations.loaded);
       if (panel === 'translationConsent') {

@@ -15,7 +15,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     const data = app.businesses.data;
     const canRegister = data?.canStartOrganisation || data?.organisations.some(group => group.canRegister);
     return html`<p>${c.pairNoBusinesses}</p>
-      ${canRegister ? html`<p><a href="/account" @click=${(event: MouseEvent) => app.follow(event, '/account')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
+      ${canRegister ? html`<p><a href="/account/settings" @click=${(event: MouseEvent) => app.follow(event, '/account/settings')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
       ${signoutRow()}`;
   }
   const view = p.view;
@@ -48,7 +48,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
         html`<label class="business-choice">${c.pairBusiness} *<select name="legalBusinessId" aria-invalid=${p.businessError?'true':'false'} aria-describedby="business-error" ?disabled=${p.pending}
           @change=${(event:Event)=>{p.selected=(event.target as HTMLSelectElement).value;if(p.error==='pairOtherBusiness'||p.selected&&p.error==='pairChoice')p.error=undefined;app.draw();}}>
           <option value="" .selected=${!p.selected}>${c.pairChoice}</option>${p.businesses.map(b=>html`<option value=${b.legalBusinessId} .selected=${b.legalBusinessId===p.selected}>${b.organisationName} · ${b.legalBusinessName} (${b.countryCode})</option>`)}</select></label><p id="business-error">${p.businessError?c[p.businessError]:''}</p>`}`:nothing}
-    ${p.view&&proofRequested?html`${p.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`${p.error==='pairEnrollment'?nothing:html`<p>${c.pairEnrollment}</p>`}<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
+    ${p.view&&proofRequested?html`${p.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`${p.error==='pairEnrollment'?nothing:html`<p>${c.pairEnrollment}</p>`}<a href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
     <wt-form-actions .error=${redLine()}>${logout}<wt-button id="submit" variant="primary" .disabled=${p.pending||!!p.waiting} .loading=${p.pending}
       @click=${()=>{void app.submitPairing();}}>${replacing?c.pairReplace:p.view?c.pairApprove:c.pairInspect}</wt-button></wt-form-actions>
     ${p.error==='pairSession'?html`<a href="/login" @click=${(event:MouseEvent)=>app.follow(event,'/login')}>${c.login}</a>`:nothing}`;

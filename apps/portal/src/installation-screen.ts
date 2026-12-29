@@ -62,7 +62,7 @@ function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
  if(rank>8)return nothing;
  const plan=rank>=7&&i.overview?.needsPlan;
  const offer=plan&&app.billing.venues.find(v=>v.venueId===i.venueId&&v.level==='registered'&&v.canStartTrial);
- const remote='/account/remote-access/'+i.venueId;
+ const remote='/account/venues/'+i.venueId+'/remote-access';
  const notice=key==='menuTrouble'?'guest-menu-status-'+i.installationId:'';
  const open=async(event:MouseEvent)=>{
   app.follow(event,remote);
@@ -121,7 +121,7 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
 
 export function sectionNames(app:PortalApp):Record<string,string>{
  const c=app.copy;
- return {details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
+ return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
   requests:c.countryFeatureRequests,diagnostics:c.diagnosticDownload,remove:c.removeVenue};
 }
 
@@ -129,7 +129,7 @@ export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>{
-         if(app.backups.venueId&&!app.venueRoute?.[3]&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
+         if(app.backups.venueId&&[undefined,'backups'].includes(app.place?.section)&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
          void controller.load();
        }}></wt-button>`;
 }
@@ -137,8 +137,8 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  const c=app.copy,controller=app.installations,state=boxState(venue);
  const refresh=restaurantRefresh(app);
  const base='/account/venues/'+venue.venueId;
- if(app.venueRoute?.[3])return html`<a class="tap-link" href=${base} @click=${(e:MouseEvent)=>app.follow(e,base)}><wt-icon name="chevron-left"></wt-icon>${app.venueTitle(venue)}</a>
-   <div class="restaurant-title"><h1 tabindex="-1">${sectionNames(app)[app.venueRoute[3]]}</h1>${refresh}</div>`;
+ if(app.place?.section)return html`<a class="tap-link" href=${base} @click=${(e:MouseEvent)=>app.follow(e,base)}><wt-icon name="chevron-left"></wt-icon>${app.venueTitle(venue)}</a>
+   <div class="restaurant-title"><h1 tabindex="-1">${sectionNames(app)[app.place.section]}</h1>${refresh}</div>`;
  const multiple=controller.organisations.length>1||controller.visible.length>1;
  return html`<div class="restaurant-header">
    ${multiple?html`<a class="tap-link" href="/account/venues" @click=${(e:MouseEvent)=>app.follow(e,'/account/venues')}><wt-icon name="chevron-left"></wt-icon>${c.venues}</a>`:nothing}
@@ -151,9 +151,17 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  </div>`;
 }
 
+/** The newest checked backup, from the list or from the venue's summary, whichever knows a later one. */
+function verifiedBackup(app:PortalApp,i:AccountInstallation){
+ const page=app.backups.page;
+ const listed=page?.venueId===i.venueId?page.points.find(p=>!p.practiceUntil&&!p.deleting&&p.verification==='verified')?.capturedAt:undefined;
+ const known=i.overview?.verifiedSnapshotAt;
+ return listed&&(!known||Date.parse(listed)>Date.parse(known))?listed:known;
+}
+
 export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
- const venueId=app.venueRoute?.[2];
+ const venueId=app.place?.venueId;
  const list=!remoteOnly&&!venueId;
  const byName=(a:AccountInstallation,b:AccountInstallation)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId);
  const venues=list?controller.installations.filter(i=>!i.portalRemovedAt):controller.visible.filter(i=>!venueId||i.venueId===venueId).sort(byName);
@@ -181,10 +189,10 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const labels={remote_access:c.remoteAccess,continuous_backup:c.recoveryLiveBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
- const section=app.venueRoute?.[3];
+ const section=app.place?.section;
  const remoteSummary=(i:AccountInstallation,warning:boolean)=>{
   const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
-  return html`${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${warning?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[remoteStatus(i,faults,warning)]}`)}
+  return html`${venueRow(app,i.canRevoke?'/account/venues/'+i.venueId+'/remote-access':undefined,c.remoteAccess,html`${warning?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[remoteStatus(i,faults,warning)]}`)}
     ${!i.canRevoke&&i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${!i.canRevoke&&faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
       const label=route==='public'?c.monitorPublic:c.monitorStaff;
@@ -192,10 +200,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     })}</div>`:nothing}`;
  };
  const summary=(i:AccountInstallation)=>{
-  const page=app.backups.page;
-  const listed=page?.venueId===i.venueId?page.points.find(p=>!p.practiceUntil&&!p.deleting&&p.verification==='verified')?.capturedAt:undefined;
-  const known=i.overview?.verifiedSnapshotAt;
-  const verified=listed&&(!known||Date.parse(listed)>Date.parse(known))?listed:known;
+  const verified=verifiedBackup(app,i);
   const service=serviceProblems(i);
   const [backupRank,problem]=backupStatus(i,verified);
   return html`
@@ -206,13 +211,17 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&service.remote)}
     </wt-card>
     <wt-card>
-    <wt-disclosure heading=${c.more}>${venueSections(i).map(key=>
+    <wt-disclosure heading=${c.more}>${venueSections(i).filter(key=>key!=='backups'&&key!=='remote-access').map(key=>
       venueRow(app,'/account/venues/'+i.venueId+'/'+key,sectionNames(app)[key]!,html``))}</wt-disclosure>
     </wt-card>
     </div>`;
  };
  const content=(i:AccountInstallation)=>{
   switch(section){
+   case 'backups':{
+    const [rank,problem]=backupStatus(i,verifiedBackup(app,i));
+    return backupScreen(app,i,!i.revokedAt&&rank<=8?c[problem]:undefined);
+   }
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
@@ -270,7 +279,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   }
  };
  const pageError=app.action?.request.name==='remove-venue'?undefined:controller.error;
- return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
+ return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section&&section!=='backups'?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
   ${!remoteOnly||venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
