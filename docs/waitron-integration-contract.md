@@ -749,19 +749,26 @@ Waitron client for the lost completion reply check. That client recovered the
 same Live installation. The rehearsal also checked which installation held
 the backup location after a refusal and after the switch.
 
-The fixture published a lunch menu and generated a table code in practice.
-After Cloud completion, the fixture called Waitron’s local completion step
-with the saved venue and administrator. In both databases the original code
-opened a visit for the same table. A direct request to Waitron’s menu app at
-`/es/carta/lunch` returned the same dish each time. This used a test page
-and allowed the request locally. It did not check public access.
+The fixture published lunch and generated a table code in practice. It opened
+the same HTTPS table page and posted the same code to open a visit for Paired
+terrace on both sides of the switch. It requested `/es/carta/lunch` again
+250 ms after each response. The first uncached Live page containing Terrace
+soup arrived 13.851 seconds after the practice menu stopped. The local gate
+served 27 cached practice replies. The gap between the last practice dish
+and the first Live dish was 6.347 seconds, with 21 unsuccessful probes.
 
-The gateway serves two synthetic responses through local DNS and HTTPS.
-One changes after the new route is applied. The rehearsal checks that the
-other restaurant keeps its route and answers each probe with its own response.
-It also checks delivery to Mailpit before and after the switch.
-The interval between responses measures neither
-a box restart nor how long a guest waits for the menu.
+These are local timings. The rehearsal used Cloud’s public gate and permission
+service with signed routes, test certificates and a loopback connection to
+Waitron’s menu app. It used a test HTML page, set lunch hours and allowed
+requests locally. It called Waitron’s completion step with the saved venue
+and administrator after checking the new route and delivery to Mailpit.
+The interval includes those checks. It does not measure a deployed gateway
+or the time to display a dish in a browser.
+
+Separately, the tunnel carried synthetic availability responses for two
+restaurants. One changed after the gateway applied the new route. The other
+kept its placement and answered each neighbour probe with its own response.
+The rehearsal also checked delivery to Mailpit before the switch.
 
 Waitron uploaded a practice snapshot before the switch and a Live snapshot
 after reconnecting. The local account service declined the request for a

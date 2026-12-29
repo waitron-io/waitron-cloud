@@ -154,9 +154,9 @@ Both snapshots uploaded and the venue catalogue listed only the Live copy after
 the second upload. Cloud refused recovery by the saved practice snapshot ID
 as unavailable. Waitron restored each download into a fresh folder with only
 its own sale. The rehearsal read storage directly. The menu app returned
-the same dish and the original code opened the same table locally in both
-environments. Check the printed menu and
-table links across shutdown before enabling connected Go live.
+the same dish and the original code opened the same table through the local
+HTTPS gate in both environments. Check the deployed gateway and a restore
+on a released box before enabling connected Go live.
 Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
@@ -400,7 +400,7 @@ implementation or production evidence.
   (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
   When several businesses match, the tests check that Cloud keeps a matching
   practice business or uses the lowest matching ID in the organisation.
-  Keep it off pending the Waitron client and the paired run.
+  Keep it off pending a released Waitron client and the deployed checks.
   Before enabling connected Go live, require zero rows from the
   [practice billing check](../deploy/one-host/README.md#take-a-preparation-venue-live).
   [Practice billing](backlog/billing.md) needs automatic settlement before it opens to customers.

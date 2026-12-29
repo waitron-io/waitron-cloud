@@ -132,9 +132,11 @@ async function captureVenue(venue){
 }
 async function captureBoth(venues){const points=[];for(const venue of venues)points.push(await captureVenue(venue));return points;}
 
+import {createPublicGate,gatewayPublicGateOptions} from '../packages/remote-access/src/public-gate.ts';
+import {guestMenuAuthority,startGuestMenuAuthority} from '../packages/remote-access/src/guest-menu.ts';
 async function rehearseGoLive(){
  const db=await database(),stopWorker=new AbortController(),upstreams=[];
- let workerRun,activation;
+ let workerRun,activation,authority,observing;
  try{
   acme=await startAcme();
   const accountKeyFile=join(root,'account.key');await secret(accountKeyFile,await acmeCrypto.createPrivateKey());
@@ -280,6 +282,35 @@ async function rehearseGoLive(){
   assert.equal(await poll(),'preparation');
   checks.push('Cloud outage and missing backup settings kept the practice installation and backup location');
   app=accountApp(captures);
+  const certificate=async host=>{
+   const [key,csr]=await acmeCrypto.createCsr({altNames:[host]});
+   return {key,cert:await issue(host,csr)};
+  };
+  const upstream=await certificate(placed.staffHostname);
+  await secret(join(root,'menu.key'),upstream.key);
+  await secret(join(root,'menu.crt'),upstream.cert);
+  authority=await startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,cells);
+  Object.assign(guestMenuAuthority,{host:'127.0.0.1',port:authority.port});
+  const options=gatewayPublicGateOptions({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1',GATEWAY_CELL_ID:cellId},false);
+  let routes=[];
+  const gate=createPublicGate({...options,key:randomBytes(32),ca:acme.certificateRoot,routes:()=>routes});
+  const front=createServer(await certificate(printAddress),(req,res)=>{
+   req.headers['x-waitron-client-ip']=req.socket.remoteAddress;
+   req.headers['x-waitron-sni']=req.socket.servername;
+   gate.handle(req,res);
+  });
+  upstreams.push(front);
+  await new Promise((resolve,reject)=>{front.once('error',reject);front.listen(0,'127.0.0.1',resolve);});
+  const guest=(path,settings)=>remoteAt(front.address().port,printAddress,path,settings);
+  const lunch='/es/carta/lunch';
+  const dish=reply=>reply.status===200&&reply.text.includes('Terrace soup');
+  async function checkTable(code){
+   const page=await guest('/_order/t/'+code);
+   assert.equal(page.status,200,'printed table page');
+   const visit=await guest('/_order/api/visits',{body:{tableCode:code},headers:{Origin:'https://'+printAddress}});
+   assert.equal(visit.status,200,'table visit');
+   assert.equal(JSON.parse(visit.text).table.table.name,'Paired terrace');
+  }
   const stateDir=join(root,'live');
   const serverRoot=join(waitron,'apps/server');
   const scratch=await mkdtemp(join(serverRoot,'src/paired-'));
@@ -298,6 +329,8 @@ import {openVisit,tableCodes} from '../guest-visit.js';
 import {guestBuild} from '../testing/guest-build.js';
 import {createCustomerMenuApp} from '../customer-menu-public.js';
 import {createPublicMenuView} from '../customer-menu-public-view.js';
+import {replaceMenuWeek,saveMenuPeriod} from '@waitron/venue-service';
+const noon=new Date('2026-12-23T12:00:00Z');
 async function printLinks(db){
  const ring=loadKeyRing(await box.boxEnv());
  return withTransaction(db,async tx=>{
@@ -308,19 +341,29 @@ async function printLinks(db){
   await addProductToMenu(tx,{menuId:menu.id,productId:dish.id});
   await publishMenu(tx,menu.id,(await previewMenu(tx,menu.id)).hash,person.id);
   await saveCustomerMenuOnlineSettings(tx,menu.id,{enabled:true,address:'lunch',photos:'none',styleId:null});
-  return {tableId:table.id,code:(await tableCodes(tx,ring,false)).get(table.id)!};
+  const period=await saveMenuPeriod(tx,zone.departmentId,{name:'Paired lunch',menuId:menu.id,staffMenuIds:[]});
+  await replaceMenuWeek(tx,zone.departmentId,Array.from({length:7},(_,weekday)=>({
+   weekday,slots:[{periodId:period.id,startsAt:'11:00',endsAt:'15:00'}]
+  })),noon,1);
+  return {tableId:table.id,zoneId:zone.id,code:(await tableCodes(tx,ring,false)).get(table.id)!};
  });
 }
-async function checkLinks(db,{tableId,code}){
+import {createServer as httpsServer} from 'node:https';
+import {getRequestListener} from '@hono/node-server';
+import {onTestFinished} from 'vitest';
+let serveMenu;
+async function checkLinks(db,{tableId,code,zoneId}){
  const ring=loadKeyRing(await box.boxEnv());
  expect(await withTransaction(db,tx=>openVisit(tx,ring,code,Date.now()))).toMatchObject({tableId});
- const view=createPublicMenuView(db,'es');
+ const view=createPublicMenuView(db,'es',{zoneId,now:()=>noon,tables:{ring,annotators:[]},visitor:{code,label:'Paired terrace'}});
  try{
-  const app=createCustomerMenuApp(await guestBuild(),view,async()=>true,()=>{});
+  const app=createCustomerMenuApp(await guestBuild(),view,async()=>true,()=>{},undefined,async()=>'https://'+process.env.PAIR_HOST);
   const page=await app.request('https://'+process.env.PAIR_HOST+'/es/carta/lunch');
   expect(page.status).toBe(200);
   expect(await page.text()).toContain('Terrace soup');
- }finally{view.close();}
+  serveMenu=getRequestListener(app.fetch);
+  return ()=>{serveMenu=undefined;view.close();};
+ }catch(error){view.close();throw error;}
 }
 import {encodeMasterKeyCode} from '@waitron/shared';
 import {validateArtifact,writeValidated,readArtifactNode,openStagedCopy} from '../restore.js';
@@ -415,7 +458,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  let printed;
  try{
   printed=await printLinks(practice.venue);
-  await checkLinks(practice.venue,printed);
+
   await sell(practice.venue,'preproduction');
   expect(await practice.venue.select().from(sales)).toHaveLength(1);
  }finally{await practice.close();}
@@ -424,6 +467,21 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
   managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
   readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
  const first=await snapshot(client,box.nodeId,'preproduction');
+ const menu=httpsServer({key:await readFile(join(root,'menu.key')),cert:await readFile(join(root,'menu.crt'))},(req,res)=>{
+  if(serveMenu)return serveMenu(req,res);
+  res.writeHead(503).end();
+ });
+ onTestFinished(()=>{menu.closeAllConnections();menu.close();});
+ await new Promise((resolve,reject)=>{menu.once('error',reject);menu.listen(0,'127.0.0.1',resolve);});
+ const serving=await box.openBox();
+ try{
+  const close=await checkLinks(serving.venue,printed);
+  try{
+   await writeFile(join(root,'printed'),JSON.stringify({port:menu.address().port,code:printed.code}));
+   expect(await vi.waitFor(()=>readFile(join(root,'checked'),'utf8'),{timeout:15000})).toBe('ok');
+  }finally{close();}
+  await writeFile(join(root,'shutdown'),String(Date.now()));
+ }finally{await serving.close();}
  const {live}=await box.goLive([box.slot],undefined,undefined,client);
  const connection=join(box.stateDir,'cloud/connection.json');
  await writeFile(join(root,'switching'),'');
@@ -453,7 +511,11 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
   const preparation=preparationGoLive({db:connected.venue,ring,nodeId:live!.nodeId},createTurns(),async()=>{});
   const saved=JSON.parse(await readFile(connection,'utf8'));
   await preparation.finish(saved.view.registration.venueId,pending.goLive.confirmedBy);
-  await checkLinks(connected.venue,printed);
+  const close=await checkLinks(connected.venue,printed);
+  try{
+   await writeFile(join(root,'serving'),'');
+   expect(await vi.waitFor(()=>readFile(join(root,'visited'),'utf8'),{timeout:20000})).toBe('ok');
+  }finally{close();}
  }finally{await connected.close();}
  const second=await snapshot(active,live!.nodeId,'production');
  expect(second.ids).not.toEqual(first.ids);
@@ -471,6 +533,33 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
    const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
    const listed=()=>transaction(db.pool,client=>venuePoints(client,source.venueId));
    try{
+    const printed=await waitFor(async()=>child.exitCode!==null||JSON.parse(await readFile(join(root,'printed'),'utf8')),90000);
+    assert.equal(child.exitCode,null,'Waitron stopped before printing');
+    options.menu.port=printed.port;
+    async function readLunch(){
+     const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
+     routes=manifest.routes.filter(route=>route.venueId===source.venueId).map(route=>({...route,address:'127.0.0.1'}));
+     return guest(lunch);
+    }
+    const practiceLunch=await readLunch();
+    assert.ok(dish(practiceLunch),'practice lunch HTTP '+practiceLunch.status);
+    await checkTable(printed.code);
+    const pollIntervalMs=250;
+    let lastDish=Date.now(),firstDish,misses=0,cachedPractice=0,probeError;
+    await secret(join(root,'checked'),'ok');
+    observing=(async()=>{
+     while(!stopWorker.signal.aborted){
+      await delay(pollIntervalMs);
+      const reply=await readLunch();
+      if(!dish(reply)){misses++;continue;}
+      if(routes[0]?.installationId===source.installationId){
+       lastDish=Date.now();
+       if(reply.headers.age!==undefined)cachedPractice++;
+      }else if(lost&&routes[0]?.installationId===lost&&reply.headers.age===undefined){
+       firstDish=Date.now();return;
+      }
+     }
+    })().catch(error=>{probeError=error;});
     await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'pending')).then(()=>true),120000);
     assert.equal(child.exitCode,null,'Waitron stopped before restart');
     const before=await listed();
@@ -492,7 +581,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
      read:async()=>({...source,nodeId,origin,remoteAccess:true}),
      finish:async(id,person)=>{assert.equal(person,confirmedBy);held=id;}}});
     const refresh=()=>restart().refresh(AbortSignal.timeout(10000),undefined,undefined,()=>true);
-    const started=performance.now(),pollIntervalMs=250;
+    const started=performance.now();
     let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
     activation=(async()=>{
      offline=true;
@@ -537,6 +626,16 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     checks.push('Neighbour kept its placement and answered each guest probe with its own response');
     await checkMail(restart(),lost,'Live');
     await secret(join(root,'completed'),'');
+    await waitFor(async()=>child.exitCode!==null||access(join(root,'serving')).then(()=>true),15000);
+    if(probeError)throw probeError;
+    await waitFor(()=>firstDish||probeError,10000);
+    if(probeError)throw probeError;
+    const shutdown=Number(await readFile(join(root,'shutdown'),'utf8'));
+    console.log('Menu probes',{shutdown,lastDish,firstDish,cachedPractice,misses});
+    assert.ok(firstDish>=shutdown&&firstDish>=lastDish);
+    await checkTable(printed.code);
+    await secret(join(root,'visited'),'ok');
+    checks.push('Same HTTPS lunch dish and printed table visit through the local public gate before and after shutdown');
     await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'uploaded')).then(()=>true),60000);
     assert.equal(child.exitCode,null,'Waitron uploads');
     assert.deepEqual((await listed()).map(point=>point.installationId),[lost]);
@@ -561,16 +660,16 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     assert.equal(await done,0,'Waitron restores');
     checks.push('Practice and Live served the same dish in the menu app and accepted the printed code for the same table');
     checks.push('Both downloads matched the catalogue and restored only their own sale into fresh venue folders');
-    const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
+    const receipt={upstream:'synthetic availability, loopback Waitron menu',shutdownToDishMs:firstDish-shutdown,dishGapMs:firstDish-lastDish,cachedPractice,misses,checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
     if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt,null,2));
    }finally{
-    if(child.exitCode===null&&child.signalCode===null)await secret(join(root,'completed'),'');
+    if(child.exitCode===null&&child.signalCode===null)for(const step of ['checked','completed','visited'])await secret(join(root,step),'');
     await done;
    }
   }finally{await rm(scratch,{recursive:true});}
  }finally{
-  await activation;stopWorker.abort();
+  await activation;stopWorker.abort();await observing;await authority?.close();
   try{await workerRun;}finally{
    for(const server of upstreams){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
    await db.close();
