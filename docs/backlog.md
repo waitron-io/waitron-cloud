@@ -153,7 +153,9 @@ Live started without the practice sale and sold while Cloud was unavailable.
 Both snapshots uploaded and the venue catalogue listed only the Live copy after
 the second upload. Cloud refused recovery by the saved practice snapshot ID
 as unavailable. Waitron restored each download into a fresh folder with only
-its own sale. The rehearsal read storage directly. Check the printed menu and
+its own sale. The rehearsal read storage directly. The menu app returned
+the same dish and the original code opened the same table locally in both
+environments. Check the printed menu and
 table links across shutdown before enabling connected Go live.
 Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway

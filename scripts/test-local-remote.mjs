@@ -289,7 +289,39 @@ async function rehearseGoLive(){
 import {cp,readFile,writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it,vi} from 'vitest';
-import {sales,openVenueDatabase} from '@waitron/db';
+import {sales,openVenueDatabase,withTransaction,diningTables,floorZones,persons} from '@waitron/db';
+import {loadKeyRing} from '@waitron/credentials';
+import {preparationGoLive} from '../cloud-boot-connection.js';
+import {createTurns} from '../backup-turns.js';
+import {createMenu,createProduct,addProductToMenu,publishMenu,previewMenu,saveCustomerMenuOnlineSettings} from '@waitron/menu';
+import {openVisit,tableCodes} from '../guest-visit.js';
+import {guestBuild} from '../testing/guest-build.js';
+import {createCustomerMenuApp} from '../customer-menu-public.js';
+import {createPublicMenuView} from '../customer-menu-public-view.js';
+async function printLinks(db){
+ const ring=loadKeyRing(await box.boxEnv());
+ return withTransaction(db,async tx=>{
+  const [person]=await tx.select().from(persons),[zone]=await tx.select().from(floorZones);
+  const [table]=await tx.insert(diningTables).values({label:'Paired terrace',zoneId:zone.id}).returning();
+  const menu=await createMenu(tx,{name:'Lunch',names:{es:'Lunch'}});
+  const dish=await createProduct(tx,{name:'Terrace soup',categoryId:null,unitId:null,unitPrice:'5.00'});
+  await addProductToMenu(tx,{menuId:menu.id,productId:dish.id});
+  await publishMenu(tx,menu.id,(await previewMenu(tx,menu.id)).hash,person.id);
+  await saveCustomerMenuOnlineSettings(tx,menu.id,{enabled:true,address:'lunch',photos:'none',styleId:null});
+  return {tableId:table.id,code:(await tableCodes(tx,ring,false)).get(table.id)!};
+ });
+}
+async function checkLinks(db,{tableId,code}){
+ const ring=loadKeyRing(await box.boxEnv());
+ expect(await withTransaction(db,tx=>openVisit(tx,ring,code,Date.now()))).toMatchObject({tableId});
+ const view=createPublicMenuView(db,'es');
+ try{
+  const app=createCustomerMenuApp(await guestBuild(),view,async()=>true,()=>{});
+  const page=await app.request('https://'+process.env.PAIR_HOST+'/es/carta/lunch');
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain('Terrace soup');
+ }finally{view.close();}
+}
 import {encodeMasterKeyCode} from '@waitron/shared';
 import {validateArtifact,writeValidated,readArtifactNode,openStagedCopy} from '../restore.js';
 import {dirname} from 'node:path';
@@ -380,7 +412,10 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const root=process.env.PAIR_ROOT!,origin=process.env.PAIR_ORIGIN!,tunnelDir=join(root,'tunnel');
  await cp(join(box.root,'practice'),box.stateDir,{recursive:true});
  const practice=await box.openBox();
+ let printed;
  try{
+  printed=await printLinks(practice.venue);
+  await checkLinks(practice.venue,printed);
   await sell(practice.venue,'preproduction');
   expect(await practice.venue.select().from(sales)).toHaveLength(1);
  }finally{await practice.close();}
@@ -399,7 +434,9 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
   return server;
  }});
  const opened=await box.openBox();
- try{expect(await opened.venue.select().from(sales)).toHaveLength(0);}finally{await opened.close();}
+ try{
+  expect(await opened.venue.select().from(sales)).toHaveLength(0);
+ }finally{await opened.close();}
  expect((await box.sale()).fiscalRecords).toBe(1);
  const pending=JSON.parse(await readFile(connection,'utf8'));
  expect(pending.goLive.nodeId).toBe(live!.nodeId);
@@ -410,6 +447,14 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const active=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'production',nodeId:live!.nodeId,
   managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
   readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ const connected=await box.openBox();
+ try{
+  const ring=loadKeyRing(await box.boxEnv());
+  const preparation=preparationGoLive({db:connected.venue,ring,nodeId:live!.nodeId},createTurns(),async()=>{});
+  const saved=JSON.parse(await readFile(connection,'utf8'));
+  await preparation.finish(saved.view.registration.venueId,pending.goLive.confirmedBy);
+  await checkLinks(connected.venue,printed);
+ }finally{await connected.close();}
  const second=await snapshot(active,live!.nodeId,'production');
  expect(second.ids).not.toEqual(first.ids);
  await writeFile(join(root,'uploaded'),'');
@@ -422,7 +467,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
 },180000);
 `);
    const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
-    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
+    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_HOST:printAddress,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
    const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
    const listed=()=>transaction(db.pool,client=>venuePoints(client,source.venueId));
    try{
@@ -514,6 +559,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
      await secret(file+'.ready','');
     }
     assert.equal(await done,0,'Waitron restores');
+    checks.push('Practice and Live served the same dish in the menu app and accepted the printed code for the same table');
     checks.push('Both downloads matched the catalogue and restored only their own sale into fresh venue folders');
     const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
     if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));

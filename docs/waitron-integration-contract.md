@@ -733,7 +733,7 @@ at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 That run did not check fresh sales history against a preparation box with sales. The
-paired run below covers snapshot uploads. Restore remains open.
+paired run below covers snapshot uploads and restores into fresh folders.
 
 Set `WAITRON_CHECKOUT` to an installed Waitron checkout with connected Go live.
 Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
@@ -748,6 +748,13 @@ returned HTTP 503. The rehearsal copied the pending connection to a fresh
 Waitron client for the lost completion reply check. That client recovered the
 same Live installation. The rehearsal also checked which installation held
 the backup location after a refusal and after the switch.
+
+The fixture published a lunch menu and generated a table code in practice.
+After Cloud completion, the fixture called Waitron’s local completion step
+with the saved venue and administrator. In both databases the original code
+opened a visit for the same table. A direct request to Waitron’s menu app at
+`/es/carta/lunch` returned the same dish each time. This used a test page
+and allowed the request locally. It did not check public access.
 
 The gateway serves two synthetic responses through local DNS and HTTPS.
 One changes after the new route is applied. The rehearsal checks that the
