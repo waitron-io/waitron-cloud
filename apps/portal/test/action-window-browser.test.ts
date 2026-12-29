@@ -989,3 +989,17 @@ test('a second check after expiry still offers Use a code', async () => {
     assert.equal(await app.dialog.getByRole('button', {name: app.c.useProofCode}).count(), 1);
   } finally { await app.close(); }
 });
+
+test('Cancel stays available while a question waits for verification methods', async () => {
+  const app = await open();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await app.page.route('**/action-proof', async route => { await hold; await route.fallback(); });
+    await app.start({ask: true, proof: 'any'}); await app.confirm.click();
+    assert.equal(await app.cancel.isEnabled(), true);
+    await app.cancel.click(); release();
+    await app.dialog.waitFor({state: 'detached'});
+    assert.equal(await app.closes(), 1);
+  } finally { release(); await app.close(); }
+});

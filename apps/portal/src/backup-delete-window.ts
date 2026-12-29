@@ -41,12 +41,12 @@ function deleteWindow(app:PortalApp){
  const captures=formatCaptureTimes(asked.points.map(point=>point.capturedAt),app.locale);
  const time=(point:BackupPointView)=>formatSentenceMinute(point.capturedAt,app.locale)
   +captures[asked.points.findIndex(p=>p.id===point.id)]!.slice(formatDateTime(point.capturedAt,app.locale).length);
- const error=asked.error??app.action?.error;
+ const error=asked.blocked?asked.error:app.action?.error??asked.error;
  const unenrolled=error==='pairEnrollment'||!!p.status?.methods.every(m=>m==='email');
  const off=unenrolled||!!asked.blocked,held=asked.held??[];
  const inUse=held.length===1?c.heldOne.replace('{time}',time(held[0]!)):held.length?c.heldMany.replace('{count}',String(held.length)):c.heldSome;
  const paragraphs=newest&&!off?[newest.left?c.newestLeft.replace('{time}',time(newest.left)):c.noneLeft]:[];
- return html`<wt-delete-dialog open .impact=${impact} .submitting=${!!app.action?.sending} .confirmDisabled=${off}
+ return html`<wt-delete-dialog open .impact=${impact} .submitting=${!!app.action?.sending&&!app.action.checking} .confirmDisabled=${off||!!app.action?.checking}
    .copy=${{heading:only?c.deleteAskOne.replace('{time}',time(only)):c.deleteAsk.replace('{count}',String(count)),
     cancel:c.billingBackupCancel,confirm:c.deleteFiles,retry:c.retry,loading:c.wait,refusals:'',ends:'',refusal:()=>'',
     summary:()=>({sentence:'',paragraphs,ends:[],irreversible:off?'':c.deleteForGood})}}

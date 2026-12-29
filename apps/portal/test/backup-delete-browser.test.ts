@@ -739,3 +739,16 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
   if (process.env.BACKUP_DELETE_RECEIPT_DIR) await page.screenshot({path: `${process.env.BACKUP_DELETE_RECEIPT_DIR}/${locale}-${colorScheme}.png`});
   await page.close();
 });
+
+test('a failed identity read on retry replaces the earlier deletion refusal', async () => {
+  const {page, c, ask, del, dialog, sent} = await open({orders: [no(403, 'forbidden')]});
+  try {
+    await ask(1); await del.click();
+    await dialog.getByRole('alert').filter({hasText: c.forbidden}).waitFor();
+    await page.route('**/action-proof', route => route.abort());
+    await page.evaluate(() => (window as any).app.actionProof.load());
+    await del.click(); await page.waitForFunction(() => !(window as any).app.action.sending);
+    assert.equal(await dialog.getByRole('alert').innerText(), c.requestFailed);
+    assert.equal(sent().length, 1);
+  } finally { await page.close(); }
+});
