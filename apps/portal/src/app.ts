@@ -29,11 +29,11 @@ import { html, render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, signInReturn, venueAddress, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { accountPages, captureLink, signInReturn, venueAddress, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames,venueStatus} from './installation-screen.ts';
-import { accountPages, screen } from './screens.ts';
+import { screen } from './screens.ts';
 import { focusControl, focusRedLine } from './page-parts.ts';
 import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
 import {afterSecurityChange, type SecurityRead} from './passkey-screen.ts';
@@ -105,7 +105,7 @@ export class PortalApp {
   #menuNotice = location.hash.startsWith('#guest-menu-status-');
   #publicAddressPath = (location.hash === '#public-address'||this.#menuNotice) && this.venueRoute?.[1] === 'remote-access'
     && !this.venueRoute[3] ? this.path : undefined;
-  /** The page this tab was opened on, until somebody has reached it signed in. Only the address is kept. */
+  /** The page this tab was opened on, kept only until somebody reaches it signed in, opens another page or presses Sign out. Only the address is kept. */
   #signInReturn = signInReturn(this.path);
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
@@ -413,7 +413,7 @@ export class PortalApp {
       const signedOut = this.#signOutCheck === this.session;
       if(this.path==='/operator/actions'||this.path===operatorVenuesPath)
         this.#operatorSignin={path:this.path,venueId:this.link.operatorVenueId};
-      if (this.path === '/') this.#replace('/login'); else this.navigate('/login');
+      this.#replace('/login');
       if (state.expired || signedOut) { this.notice = state.expired ? 'sessionExpired' : 'signedOut'; this.draw(); }
     }
     else this.draw();
@@ -684,8 +684,9 @@ export class PortalApp {
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
     if(path!=='/login')this.#operatorSignin=undefined;
-    if(path!=='/login' && path!==this.#publicAddressPath)this.#publicAddressPath=undefined;
-    if(path!=='/login' && path!==this.#signInReturn)this.#signInReturn=undefined;
+    // The logo leads through / back to the sign-in page.
+    if(!['/','/login',this.#publicAddressPath].includes(path))this.#publicAddressPath=undefined;
+    if(!['/','/login',this.#signInReturn].includes(path))this.#signInReturn=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
@@ -736,7 +737,7 @@ export class PortalApp {
     event.preventDefault();
     const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
       &&this.#soleVenue?.venueId===this.venueRoute[2];
-    if (path === '/' && this.path === '/account') this.#replace(path);
+    if (path === '/' && ['/account', '/login'].includes(this.path)) this.#replace(path);
     else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();

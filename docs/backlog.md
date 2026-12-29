@@ -153,13 +153,15 @@ off for real venues (D779). Check its failure warning there when the service
 becomes available.
 
 **Account portal addresses (D814).** The local
-[sign-in return test](../apps/portal/test/return-after-sign-in-browser.test.ts) opens each account page
-from a link while signed out or after the session expired, signs in and ends on that page. A session
-that ends in use, or **Sign out**, leads to Account. It also checks that Back leaves Cloud after `/` and
-returns to the page before the logo. The Account page answers at `/account/settings` as well as
-`/account`. Open: a password reset or sign-up on the way gives the page up and ends on Account, and
-Back from the sign-in page after opening any page but `/` signed out leads to sign-in again. The
-venue's own pages, the new menu and opening on the venue come next
+[sign-in return test](../apps/portal/test/return-after-sign-in-browser.test.ts) opens the account
+pages, a venue and its details from a link while signed out, signs in and ends on the same page. It
+repeats this for a venue after the session expired; the [address list](../apps/portal/test/links.test.ts)
+covers the other venue sections. A session that ends in use, or **Sign out**, leads to Account. It also
+checks that Back leaves Cloud from the sign-in page, and returns to the page before the logo. The
+Account page answers at `/account/settings` as well as `/account`. Open: reloading the sign-in page, or
+leaving it for sign-up or a password reset, gives the page up and ends on Account; signing in from another tab leaves the first tab on the
+sign-in page; and Back after signing in shows the sign-in page once. The venue's own pages, the new menu
+and opening on the venue come next
 ([design](superpowers/specs/2026-12-28-portal-layout-design.md)).
 
 **Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test, type TestContext} from 'node:test';
-import {chromium, type Browser} from 'playwright';
+import {chromium, type Browser, type Page} from 'playwright';
 import {loadPortalAssets, portalResponse} from '../../../packages/account-http/src/portal.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import {openAccountMenu} from './open-account-menu.ts';
@@ -29,7 +29,7 @@ async function portal(t: TestContext, {signedIn = false, refusal = 'unauthentica
   await page.route(origin + '/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (!path.startsWith('/api/account/')) {
-      const response = portalResponse(new Request(request.url()), assets);
+      const response = portalResponse(new Request(request.url()), assets, false, false, undefined, true);
       return route.fulfill({status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer())});
     }
     const endpoint = path.slice('/api/account'.length);
@@ -170,6 +170,17 @@ test('a waiting box survives the logo on the sign-in page', async t => {
   await at('/connect');
 });
 
+test('the logo on the sign-in page keeps the page to return to', async t => {
+  const {page, at, signIn, open, nav} = await portal(t);
+  await open('/account/settings');
+  await at('/login');
+  await page.locator('header .brand').click();
+  await at('/login');
+  await signIn();
+  await nav.waitFor();
+  assert.equal(new URL(page.url()).pathname, '/account/settings');
+});
+
 test('an email change link opens Account after sign-in, without its secret', async t => {
   const {page, at, signIn, open} = await portal(t);
   await open('/account#change=' + token);
@@ -262,4 +273,59 @@ test('the logo adds nothing to Back when Account is already open', async t => {
   assert.equal(await page.evaluate(() => history.length), entries);
   await page.goBack();
   await at(venue);
+});
+
+const beforeCloud = 'https://before.test/';
+async function comeFrom(page: Page) {
+  await page.route(beforeCloud, route => route.fulfill({contentType: 'text/html', body: 'Before'}));
+  await page.goto(beforeCloud);
+}
+
+test('Back leaves Cloud after the logo on the sign-in page', async t => {
+  const {page, at, open} = await portal(t);
+  await comeFrom(page);
+  await open('/');
+  await at('/login');
+  await page.locator('header .brand').click();
+  await at('/login');
+  await page.locator('input[name=email]').waitFor();
+  await page.goBack();
+  assert.equal(page.url(), beforeCloud);
+});
+
+for (const [link, landing] of [['/account/settings', '/account/settings'], ['/connect#request=' + requestId, '/connect'], ['/recover#request=' + requestId, '/recover'],
+  ['/operator/actions', '/operator/actions'], ['/operator/venues#venue=' + venueId, '/operator/venues']] as const)
+  test(`Back leaves Cloud after opening ${landing} signed out, and signing in still opens it`, async t => {
+    const {page, at, signIn, open} = await portal(t);
+    await comeFrom(page);
+    await open(link);
+    await at('/login');
+    await page.locator('input[name=email]').waitFor();
+    await page.goBack();
+    assert.equal(page.url(), beforeCloud);
+    await open(link);
+    await at('/login');
+    // Only a waiting connection is kept through a reload.
+    if (landing === '/connect') await page.reload();
+    await signIn();
+    await at(landing);
+    if (landing === '/connect') assert.equal(await page.evaluate(() => history.state.pairingRequestId), requestId);
+    if (landing === '/operator/venues') assert.equal(await page.evaluate(() => history.state.operatorVenueId), venueId);
+  });
+
+test('Back goes one page further each time after a session ended in use', async t => {
+  const {page, state, at, open, nav} = await portal(t, {signedIn: true});
+  await comeFrom(page);
+  await open('/account/settings');
+  await nav.getByRole('link', {name: c.venues, exact: true}).click();
+  await at('/account/venues');
+  state.account = undefined;
+  await nav.getByRole('link', {name: c.billing, exact: true}).click();
+  // The pages in between are Venues and Account settings.
+  for (let press = 0; press < 3; press++) {
+    await at('/login');
+    await page.locator('input[name=email]').waitFor();
+    await page.goBack();
+  }
+  assert.equal(page.url(), beforeCloud);
 });

@@ -56,7 +56,7 @@ Sign in and read your account UUID from the same-origin session endpoint:
 
 ```js
 await (await fetch('/api/account/session')).json()
-// {accountId: "11111111-1111-4111-8111-111111111111", expiresAt: "…"}
+// {accountId: "11111111-1111-4111-8111-111111111111", expiresAt: "…", email: "you@example.test"}
 ```
 
 Export `CLOUD_OPERATOR_ACCOUNT_ID` in your shell using that `accountId`, then

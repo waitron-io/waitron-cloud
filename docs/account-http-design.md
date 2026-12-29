@@ -38,8 +38,8 @@ All account routes live under `/api/account`. POST bodies must be JSON objects.
 | POST `/signup/request` | `email` | 202, `{ status: "accepted" }` |
 | POST `/signup/complete` | `token`, `password` | 201 with the account ID |
 | POST `/login` | `email`, `password` | 200, account ID and cookies; or 202, bounded factor challenge with no cookies |
-| GET `/session` | Session cookie | 200, account ID and expiry; no idle extension |
-| POST `/session/activity` | Session cookie and CSRF header | 200, refreshed expiry, bounded by the existing absolute lifetime |
+| GET `/session` | Session cookie | 200, account ID, expiry and the account's own email; no idle extension |
+| POST `/session/activity` | Session cookie and CSRF header | 200, the same fields with a refreshed expiry, bounded by the existing absolute lifetime |
 | GET `/sessions` | Session cookie | 200, account-scoped live session summaries; no idle extension |
 | POST `/sessions/revoke` | Session cookie, CSRF header and session row UUID | 204, idempotent account-scoped revocation |
 | POST `/logout` | Session cookie and CSRF header | 204, end the session and clear both cookies |
