@@ -73,7 +73,7 @@ export class PairingController {
     const result=await this.#request<PairingView>('/pairing/inspect',{requestId:approved.requestId,code:this.code});
     if(this.view!==approved)return;
     if(!result.ok){
-      if(result.status>=400&&result.status<500&&result.status!==429){
+      if(result.status>=400&&result.status<500&&result.status!==408&&result.status!==429){
         this.#failure(result);this.#changed();
       }else this.#retryUntil=performance.now()+result.retryAfterMs;
       return;

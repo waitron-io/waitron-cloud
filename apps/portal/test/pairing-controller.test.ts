@@ -176,16 +176,18 @@ test('a final refusal ends completion checks while a temporary failure permits a
   let calls=0;
   const controller=new PairingController(()=>{},async()=>{
     calls++;
-    return {ok:false,status:calls===1?503:400,code:'pairing_unavailable',retryAfterMs:0};
+    return {ok:false,status:calls===1?503:calls===2?408:400,code:'pairing_unavailable',retryAfterMs:0};
   });
   controller.open(requestId);controller.account('owner');controller.code='12345678';
   controller.view={...view,...business,environment:'test',state:'awaiting_local'};
   await controller.checkCompletion();
   assert.equal(controller.error,undefined);
   await controller.checkCompletion();
+  assert.equal(controller.error,undefined);
+  await controller.checkCompletion();
   assert.equal(controller.error,'pairUnavailable');
   await controller.checkCompletion();
-  assert.equal(calls,2);
+  assert.equal(calls,3);
 });
 
 test('a late completion cannot connect a different business or account',async()=>{

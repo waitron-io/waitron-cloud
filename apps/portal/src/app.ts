@@ -750,7 +750,7 @@ export class PortalApp {
       this.passkeys.error = undefined;
       if (!this.authenticator.requiredField) this.authenticator.error = undefined;
     }
-    if (this.path === '/connect' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
+    if (this.path === '/connect' && this.pairing.view?.state !== 'awaiting_local' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
     if (this.path === '/recover' && this.recovery.error !== 'pairCodeError') this.recovery.error = undefined;
   }
   /** After an attempt: the first field it marked, or else the red line. */

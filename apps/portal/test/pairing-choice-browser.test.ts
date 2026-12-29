@@ -241,6 +241,31 @@ test('a refused approval check removes the instruction to confirm on the box', a
       route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
     await page.getByText(c.pairUnavailable, {exact: true}).waitFor();
     assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
-    assert.equal(await page.getByRole("link", {name: c.pairBackToAccount}).count(), 1);
+    assert.equal(await page.getByRole('link', {name: c.pairBackToAccount}).count(), 1);
+    await page.evaluate(() => (window as any).app.logout());
+    assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('space out later checks so two waiting pages can share the pairing allowance', async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'en'});
+    page.setDefaultTimeout(4000);
+    await page.clock.install({time: new Date('2026-12-29T10:00:00Z')});
+    await page.clock.pauseAt(new Date('2026-12-29T10:01:00Z'));
+    await start(page, true);
+    const c = await approveVenue(page);
+    let checks = 0;
+    await page.route('**/api/account/pairing/inspect', route =>
+      route.fulfill({json: {...view, ...businesses[0], state: ++checks === 1 ? 'awaiting_local' : 'complete'}}));
+    const first = page.waitForResponse('**/api/account/pairing/inspect');
+    await page.clock.runFor(3000);
+    await (await first).finished();
+    await page.clock.runFor(5999);
+    assert.equal(checks, 1);
+    await page.clock.runFor(1);
+    await page.getByText(c.pairComplete, {exact: true}).waitFor();
+    assert.equal(checks, 2);
   } finally { await browser.close(); }
 });
