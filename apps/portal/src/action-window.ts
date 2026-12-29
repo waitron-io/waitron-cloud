@@ -11,7 +11,7 @@ import type {Copy} from './locale.ts';
 
 /** What one identity check inside a window has come to. */
 export interface ProofPrompt {
- sending?:boolean;useCode?:boolean;passkeyFailed?:boolean;codeMissing?:boolean;
+ prompting?:boolean;sending?:boolean;useCode?:boolean;passkeyFailed?:boolean;codeMissing?:boolean;
  error?:keyof Copy;notice?:keyof Copy;codeError?:keyof Copy;
 }
 /** 'closed': the action has already left the page. */
@@ -85,7 +85,10 @@ export async function proveInWindow(app:PortalApp,asked:ProofPrompt):Promise<boo
   else asked.error=p.error==='limited'||p.error==='pairSession'?p.error:'requestFailed';
  }else if(asked.useCode&&takesCode(app,asked))asked.codeError='factorCodeRequired';
  else if(p.status.methods.includes('passkey')){
-  if(await app.proveWithPasskey())return true;
+  asked.prompting=true;
+  const proved=await app.proveWithPasskey();
+  asked.prompting=false;
+  if(proved)return true;
   asked.passkeyFailed=true;
   if(asked.useCode!==undefined)asked.useCode=app.passkeys.supported===false;
   asked.error=p.error;asked.notice=p.notice;
@@ -102,7 +105,7 @@ function emailOnly({actionProof:{status}}:PortalApp,{request}:OpenAction){
 }
 const unready=({request}:OpenAction)=>request.ready?.()===false;
 function confirmOff(app:PortalApp,asked:OpenAction){
- return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||asked.verifying&&(!!app.actionProof.waiting||emailOnly(app,asked)&&!app.actionProof.challengeToken);
+ return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||asked.verifying&&(app.actionProof.pending||!!app.actionProof.waiting||emailOnly(app,asked)&&!app.actionProof.challengeToken);
 }
 /** The control that takes the next step. */
 function nextControl(app:PortalApp,asked:OpenAction){
@@ -154,6 +157,7 @@ async function showWindow(app:PortalApp,asked:OpenAction){
 export function dropAction(app:PortalApp):void{
  const asked=app.action;
  app.action=undefined;
+ if(asked?.prompting)app.passkeys.fence();
  if(asked&&asked.request.proof!==false)app.actionProof.fence();
  if(!asked?.sending&&!asked?.hidden)asked?.request.closed?.();
 }
@@ -184,7 +188,7 @@ const tooSoon=(asked:OpenAction)=>!!asked.verifying&&performance.now()<(asked.ac
 
 async function emailCode(app:PortalApp){
  const asked=app.action,p=app.actionProof;
- if(!asked||asked.sending||!p.challengeToken&&tooSoon(asked)||p.pending||asked.sent&&secondsTo(asked.sent.resendAt))return;
+ if(!asked||asked.sending||!p.challengeToken&&tooSoon(asked)||p.pending||p.challengeToken&&asked.sent&&secondsTo(asked.sent.resendAt))return;
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
  const again=!!p.challengeToken;
  asked.sent=undefined;asked.sendFailure=undefined;

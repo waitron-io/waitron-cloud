@@ -9,6 +9,8 @@ import {formatDateTime} from './dates.ts';
 export function accountSecurityScreen(app: PortalApp) {
   const c = app.copy;
   const message = app.security.error ?? app.security.notice;
+  const saving=app.action?.hidden?app.action.request.name:undefined;
+  const busy=app.security.pending||!!app.security.waiting||saving==='change-password'||saving==='change-email';
   const {fieldError,credentialFeedback}=app.security;
   const feedback=message?html`<p tabindex="-1" role=${app.security.error?'alert':'status'}>${c[message]}</p>`:nothing;
   return html`<section class="account-security" aria-labelledby="account-security-heading">
@@ -37,19 +39,19 @@ export function accountSecurityScreen(app: PortalApp) {
       ${app.link.emailChangeToken ? html`<p>${c.emailChangeConfirm}</p><wt-button .disabled=${!app.security.loadAttempted||app.security.pending||!!app.security.waiting}
         @click=${()=>{void app.changeCredentials('verify');}}>${c.emailChangeVerify}</wt-button>`:nothing}
       <wt-input name="newAccountPassword" .type=${'password'} .autocomplete=${'new-password'} .label=${c.newPassword}
-        .error=${fieldError.password?c[fieldError.password]:''} .value=${app.security.newPassword} .disabled=${app.security.pending||!!app.security.waiting}
+        .error=${fieldError.password?c[fieldError.password]:''} .value=${app.security.newPassword} .disabled=${busy}
         @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.password;app.security.newPassword=e.detail.value;app.draw();}}
         @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-password'))}></wt-input>
       ${fieldError.password==='passwordHelp'?nothing:html`<p class="help">${c.passwordHelp}</p>`}
       ${credentialFeedback==='password'?feedback:nothing}
-      <wt-form-actions class="in-place"><wt-button id="change-password" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newPassword}
+      <wt-form-actions class="in-place"><wt-button id="change-password" .loading=${saving==='change-password'} .disabled=${busy||!app.security.newPassword}
         @click=${(event:Event)=>{void app.changeCredentials('password',event.currentTarget as HTMLElement);}}>${c.savePassword}</wt-button></wt-form-actions>
       <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
-        .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${app.security.pending||!!app.security.waiting}
+        .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${busy}
         @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.email;app.security.newEmail=e.detail.value;app.draw();}}
         @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-email'))}></wt-input>
       ${credentialFeedback==='email'?feedback:nothing}
-      <wt-form-actions class="in-place"><wt-button id="change-email" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newEmail}
+      <wt-form-actions class="in-place"><wt-button id="change-email" .loading=${saving==='change-email'} .disabled=${busy||!app.security.newEmail}
         @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
     </details>
     ${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}

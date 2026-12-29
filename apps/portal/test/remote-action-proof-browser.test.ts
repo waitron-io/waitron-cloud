@@ -13,6 +13,8 @@ const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8')
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: remote setup asks for enrollment and proof before applying`,async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  let release!:()=>void;
+  const saving=new Promise<void>(resolve=>{release=resolve;});
   const c=translations[locale];let enrolled=false,freshUntil:string|null=null,applies=0;
   await page.route('https://portal.test/account/remote-access',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
@@ -23,7 +25,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path==='/installations')return route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:1,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
    if(path==='/remote-access/status')return route.fulfill({json:view});
    if(path==='/remote-access/dns')return route.fulfill({json:{installationId:id,kind:'staff',hostname:'staff.cafe.example',records:[{type:'CNAME',name:'staff.cafe.example',value:'staff.venue.example'}]}});
-   if(path==='/remote-access/apply'){applies++;return route.fulfill({json:{...view,revision:2,names:{...view.names,staff:{...view.names.staff,current:'staff.cafe.example'}}}});}
+   if(path==='/remote-access/apply'){applies++;return saving.then(()=>route.fulfill({json:{...view,revision:2,names:{...view.names,staff:{...view.names.staff,current:'staff.cafe.example'}}}}));}
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
   await page.goto('https://portal.test/account/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
@@ -56,6 +58,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.ok(await proofInput.evaluate(el=>el.matches(':focus')));
   assert.equal(applies,0);
   await step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+  try {
+   await step.waitFor({state:'detached'});
+   assert.equal(await confirm.getAttribute('aria-busy'),'true');
+  } finally { release(); }
   await section.getByText(c.remoteSaved,{exact:true}).waitFor();assert.equal(applies,1);
   assert.equal(await step.count(),0);await capture('ready');
  }finally{await browser.close();}

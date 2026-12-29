@@ -898,3 +898,68 @@ test('the check fits and passes axe in both languages, themes and widths', async
     await app.close();
   }
 });
+
+test('after Cloud loses the email check, the visible Email a code button sends immediately', async () => {
+  const app = await open({methods: ['email'], checks: [{status: 503, json: {error: 'temporarily_unavailable'}}]});
+  try {
+    await app.start({ask: false, proof: 'any'});
+    await app.email.click(); await app.box.fill('123456'); await app.confirm.click();
+    await app.email.click(); await app.idle();
+    assert.equal(app.sent('email').length, 2);
+    await app.box.waitFor();
+  } finally { await app.close(); }
+});
+
+test('Cancel before passkey options arrive prevents a later device prompt', async () => {
+  const app = await open({methods: ['passkey']});
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await app.page.route('**/action-proof/passkey/options', async route => { await hold; await route.fallback(); });
+    const options = app.page.waitForRequest('**/action-proof/passkey/options');
+    await app.page.evaluate(() => {
+      const w = window as any, get = navigator.credentials.get.bind(navigator.credentials);
+      w.prompts = 0;
+      navigator.credentials.get = options => { w.prompts++; return get(options); };
+      w.finished = w.openAction({ask: false, proof: 'any'});
+    });
+    await options; await app.cancel.click(); release();
+    await app.page.evaluate(() => (window as any).finished);
+    assert.deepEqual([await app.page.evaluate(() => (window as any).prompts), app.sent('passkey/verify').length, await app.runs()], [0, 0, 0]);
+  } finally { release(); await app.close(); }
+});
+
+test('Verify stays off during a resend and Cancel stays available', async () => {
+  const app = await open({methods: ['email']});
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await app.start({ask: false, proof: 'any'}); await app.email.click(); await app.box.fill('123456');
+    await app.page.clock.fastForward(60_000);
+    await app.page.route('**/action-proof/email', async route => { await hold; await route.fallback(); });
+    await app.dialog.getByRole('button', {name: app.c.sendNewCode, exact: true}).click();
+    assert.equal(await app.cancel.isEnabled(), true);
+    assert.equal(await app.confirm.isDisabled(), true);
+    release(); await app.idle();
+    assert.equal(await app.dialog.getByRole('alert').count(), 0);
+  } finally { release(); await app.close(); }
+});
+
+test('Save new password shows the wait and keeps the submitted value while Cloud looks up methods', async () => {
+  const app = await open({methods: ['email']}), {page} = app;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.evaluate(() => (window as any).app.follow(new MouseEvent('click'), '/account'));
+    await page.locator('.credential-settings > summary').click();
+    const input = page.locator('wt-input[name=newAccountPassword] input');
+    await input.fill('A new synthetic account password');
+    await page.route('**/action-proof', async route => { await hold; await route.fallback(); });
+    const save = page.locator('#change-password');
+    await save.click();
+    assert.equal(await save.getByRole('button').getAttribute('aria-busy'), 'true');
+    assert.equal(await input.isDisabled(), true);
+    release(); await app.email.waitFor(); await app.cancel.click();
+    assert.equal(await input.isEditable(), true);
+  } finally { release(); await app.close(); }
+});
