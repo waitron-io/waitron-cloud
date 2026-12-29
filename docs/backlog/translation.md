@@ -36,8 +36,9 @@ Remaining work:
 - **Waitron and joint qualification.** The
   [interruption proof](../superpowers/specs/2026-10-19-translation-interruption-proof.md)
   ([plan](../superpowers/plans/2026-10-19-translation-interruption-proof.md),
-  [command](../local-pairing.md#prove-translation-survives-interruptions)) passes all five
-  synthetic faults. Keep bounded decoded reads and the wider release gate open, keep generation
+  [command](../local-pairing.md#prove-translation-survives-interruptions)) passed all five
+  cases locally on 29 December 2026 with Waitron `1d7a67cc80` and Cloud `089381721`.
+  Keep bounded decoded reads and the wider release gate open, keep generation
   tags limited to the controlled single-runner restart, and give release-check callbacks
   cancellation before adding long-running ones.
 - **Owner quality trials.** Tasks 22–24 remain owner-only after **2026-11-02**, using their
