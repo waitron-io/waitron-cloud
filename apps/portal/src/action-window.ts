@@ -5,7 +5,7 @@ import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing,type LitElement,type TemplateResult} from 'lit';
 import {secondsTo} from './connect-email-controller.ts';
 import {naming} from './connect-screen.ts';
-import {focusControl} from './page-parts.ts';
+import {cooldown,focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 
@@ -101,7 +101,7 @@ function emailOnly({actionProof:{status}}:PortalApp,{request}:OpenAction){
 }
 const unready=({request}:OpenAction)=>request.ready?.()===false;
 function confirmOff(app:PortalApp,asked:OpenAction){
- return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||asked.verifying&&emailOnly(app,asked)&&!app.actionProof.challengeToken;
+ return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||asked.verifying&&(!!app.actionProof.waiting||emailOnly(app,asked)&&!app.actionProof.challengeToken);
 }
 /** The control that takes the next step. */
 function nextControl(app:PortalApp,asked:OpenAction){
@@ -220,8 +220,9 @@ export async function submitAction(app:PortalApp):Promise<void>{
     if(app.action!==asked)return;
    }
    const proved=await proveInWindow(app,asked);
-   asked.checking=undefined;
    if(app.action!==asked)return;
+   if(!proved&&asked.error==='limited')p.code=asked.checking.code;
+   asked.checking=undefined;
    if(!proved){
     if(automatic&&asked.error==='passkeyUnavailable'&&takesCode(app,asked))asked.error=undefined;
     if(automatic&&asked.notice==='passkeyCancelled')asked.notice=undefined;
@@ -302,10 +303,11 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
+  ${verifying?cooldown(c,p.waiting,false):nothing}
   ${verifying&&!sendEmail&&emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
    .disabled=${sending||p.pending||!!p.waiting||!!wait} @click=${()=>void emailCode(app)}>
    ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
-  ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
+  ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending||!!p.waiting} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
    ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`

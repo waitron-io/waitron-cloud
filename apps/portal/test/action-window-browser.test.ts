@@ -480,6 +480,23 @@ test('a check that cannot be made says so above the buttons and runs nothing', a
   await app.close();
 });
 
+test('a retry delay keeps the code and pauses both verification methods until it ends', async () => {
+  const app = await open({methods: ['passkey', 'app']}), {page, c, ask, box, confirm, dialog, runs, idle} = app;
+  await page.route('**/action-proof/factor', route => route.fulfill({status: 429, headers: {'Retry-After': '45'},
+    json: {error: 'rate_limited'}}), {times: 1});
+  await ask({proof: 'any'}); await app.cancelNext(); await confirm.click(); await idle();
+  await dialog.getByRole('button', {name: c.useProofCode}).click();
+  await box.fill('123456'); await confirm.click(); await idle();
+  const other = dialog.getByRole('button', {name: c.actionProofPasskey});
+  assert.deepEqual([await confirm.isDisabled(), await other.isDisabled(), await box.inputValue()], [true, true, '123456']);
+  assert.match(await dialog.getByRole('status').innerText(), /You can try again in \d+ seconds\./);
+  await page.clock.fastForward(46_000);
+  assert.deepEqual([await confirm.isEnabled(), await other.isEnabled(), await dialog.getByRole('status').count()], [true, true, 0]);
+  await confirm.click(); await dialog.waitFor({state: 'detached'});
+  assert.equal(await runs(), 1);
+  await app.close();
+});
+
 test('confirming prompts for a passkey and offers a code after refusal', async () => {
   const app = await open({methods: ['passkey', 'app', 'recovery'], checks: [refused]}), {page, c, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
   await ask({proof: 'any'}); await idle(); assert.deepEqual([await field.count(), await email.count(), sent('passkey/options').length], [0, 0, 0]);
