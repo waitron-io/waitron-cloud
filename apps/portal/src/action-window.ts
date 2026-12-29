@@ -3,6 +3,7 @@ import '@waitron-io/ui-core/components/wt-modal';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing,type LitElement,type TemplateResult} from 'lit';
+import {secondsTo} from './connect-email-controller.ts';
 import {naming} from './connect-screen.ts';
 import {focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -50,7 +51,7 @@ export type ActionRequest=ActionDetails&({
  failed:(error:keyof Copy)=>void;
 });
 export interface OpenAction extends ProofPrompt {
- sent?:{email:string;again:boolean};
+ sent?:{email:string;again:boolean;resendAt:number};
  checking?:{code:string};
  checked?:boolean;
  request:ActionRequest;opener:HTMLElement|null;
@@ -169,13 +170,13 @@ export function closeAction(app:PortalApp):void{
 
 async function emailCode(app:PortalApp){
  const asked=app.action,p=app.actionProof;
- if(!asked||asked.sending||p.pending)return;
+ if(!asked||asked.sending||p.pending||asked.sent&&secondsTo(asked.sent.resendAt))return;
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
  const again=!!p.challengeToken;
  asked.sent=undefined;
  const email=await p.email(app.locale);
  if(app.action!==asked)return;
- if(email)asked.sent={email,again};
+ if(email)asked.sent={email,again,resendAt:performance.now()+60_000};
  // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
  if(p.refused){await p.load();if(app.action!==asked)return;}
  if((p.error||!p.challengeToken)&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
@@ -252,6 +253,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const asked=app.action;
  if(!asked||asked.hidden)return nothing;
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
+ const wait=asked.sent?secondsTo(asked.sent.resendAt):0;
  const running=sending&&!asked.checking;
  const pageKey=!request.ask&&p.status?.methods.includes('passkey');
  const passkey=pageKey&&!takesCode(app,asked);
@@ -280,7 +282,9 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
-  ${emailOnly(app,asked)?html`<wt-button data-email .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button>`:nothing}
+  ${emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
+   .disabled=${sending||p.pending||!!p.waiting||!!wait} @click=${()=>void emailCode(app)}>
+   ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>

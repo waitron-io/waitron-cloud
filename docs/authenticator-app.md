@@ -38,7 +38,7 @@ Cloud asks for any check it needs as part of that action. If you have a passkey,
 the prompt opens automatically. Close it to try again or choose **Use a code**
 if you have an authenticator or saved recovery codes. With no enrolled method,
 choose **Email a code**. The window shows which address Cloud sent it to.
-If it doesn’t arrive, choose **Send a new code**.
+If it doesn’t arrive, you can choose **Send a new code** after 60 seconds.
 
 The proof covers security changes for ten minutes in that
 signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other

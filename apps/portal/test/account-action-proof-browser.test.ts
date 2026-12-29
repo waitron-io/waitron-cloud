@@ -92,7 +92,7 @@ test('email verification continues the Add request once', async () => {
     await dialog.locator('wt-input[name=actionProofCode]').getByText(translations.en.connectCodeWrong, {exact: true}).waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1', [id])).rows[0].count, '0');
-    await windowButton(page, 'Send a new code').waitFor();
+    await dialog.getByRole('button', {name: /^Send a new code in \d+ s$/}).waitFor();
     await input.fill(code);
     await input.press('Enter');
     await page.getByText('Your passkey was added.', {exact: true}).waitFor();
