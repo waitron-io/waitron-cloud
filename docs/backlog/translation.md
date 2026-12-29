@@ -37,7 +37,10 @@ Remaining work:
   [interruption proof](../superpowers/specs/2026-10-19-translation-interruption-proof.md)
   ([plan](../superpowers/plans/2026-10-19-translation-interruption-proof.md),
   [command](../local-pairing.md#prove-translation-survives-interruptions)) passed all five
-  cases locally on 29 December 2026 with Waitron `1d7a67cc80` and Cloud `089381721`.
+  cases locally on 29 December 2026 with Waitron `1d7a67cc80` and
+  [Cloud D808](https://github.com/waitron-io/waitron-cloud/commit/0893817219f87916410678760c5d288177f77ce2).
+  The first attempt timed out after 30 seconds waiting for the box to start.
+  The unchanged repeat passed. The cause of the timeout is unknown.
   Keep bounded decoded reads and the wider release gate open, keep generation
   tags limited to the controlled single-runner restart, and give release-check callbacks
   cancellation before adding long-running ones.

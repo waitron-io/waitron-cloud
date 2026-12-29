@@ -95,9 +95,14 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   await page.goto(server.origin+'/cloud');await page.getByRole('button',{name:'Connect to Cloud',exact:true}).click();
   const localScreen=page.locator('dashboard-cloud-services-screen');await localScreen.locator('.code').waitFor();
   const code=(await localScreen.locator('.code').innerText()).trim();assert.match(code,/^\d{8}$/);
-  const link=new URL(await localScreen.getByRole('link',{name:'Open Cloud',exact:true}).getAttribute('href'));
+  const openCloud=localScreen.getByRole("link",{name:"Open Cloud",exact:true});
+  const link=new URL(await openCloud.getAttribute("href"));
   assert.equal(link.origin,f.origin);
   assert.equal(new URLSearchParams(link.hash.slice(1)).get('code'),code);
+  await openCloud.click();
+  const phone=page.locator("[data-phone-dialog]");
+  await phone.getByText(link.href,{exact:true}).waitFor();
+  await phone.locator("wt-button[slot=cancel]").click();
   const portal=await context.newPage();portal.setDefaultTimeout(15000);
   await portal.goto(link.href);
   await portal.getByLabel('Email').fill(email);await portal.locator('input[name=password]').fill(password);await portal.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,portal,email);
@@ -109,6 +114,7 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   ]);
   assert.equal(completion.status(),200);
   const connected=await request('GET','cloud/status');assert.equal(connected.state,'complete');receipt.installationId=connected.registration.installationId;
+  await localScreen.getByText("Connected to Waitron Cloud",{exact:true}).waitFor();
   stage='consent';await portal.goto(f.origin+'/account/venues/'+ connected.registration.venueId+'/translation');await portal.getByRole('button',{name:'Allow menu translation',exact:true}).click();
   await portal.getByText('Menu translation is allowed for this venue.',{exact:true}).waitFor();
   const consents=await (await context.request.get(f.origin+'/api/account/translation-consent')).json();

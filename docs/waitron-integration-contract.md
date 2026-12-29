@@ -2382,7 +2382,7 @@ does not infer durable client storage from a collect call. The release state rul
 **Joint release gate:** Waitron's pagination loop and durable completion check landed in
 [A689-21 #1901](https://github.com/clintongormley/waitron/pull/1901). The
 [local interruption proof](local-pairing.md#prove-translation-survives-interruptions)
-uses the real Waitron runner pinned to `a3be14ba4e59bc8104087624171ddabec4978de2`
+uses the Waitron runner from your clean checkout
 and Cloud's real HTTP service with a fake provider. It exercises multi-page storage,
 lost page and release replies, both restart signals, deduplication, release only after
 durable completion, and expiry with retained suggestions and the real notification.
