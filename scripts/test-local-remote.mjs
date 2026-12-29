@@ -190,13 +190,23 @@ async function rehearseGoLive(){
   await mkdir(tunnelDir);await secret(join(tunnelDir,'public-key'),sourceKey.publicKey);
   let held=null;
   const common={origin,managementOrigin:'https://waitron.local',tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
-  const practice=createCloudConnection({...common,stateDir:root,environment:'test'});
-  const pairing=await practice.start();
-  await new PairingStore(db.pool).approve(pairing.requestId,pairing.code,owner.organisationId,owner.legalBusinessId,session.token,session.csrfToken);
-  await practice.check();
-  const {registration:source}=await practice.complete({requestId:pairing.requestId,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},async()=>{});
-  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[source.venueId]);
-  const placed=await store.provision(source.installationId,cellId,sourceKey.publicKey);
+  async function pairPractice(settings,peer){
+   const client=createCloudConnection({...settings,environment:'test'});
+   const pairing=await client.start();
+   await new PairingStore(db.pool).approve(pairing.requestId,pairing.code,owner.organisationId,owner.legalBusinessId,session.token,session.csrfToken);
+   await client.check();
+   const {registration}=await client.complete({requestId:pairing.requestId,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},async()=>{});
+   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[registration.venueId]);
+   return {client,registration,placement:await store.provision(registration.installationId,cellId,peer.publicKey)};
+  }
+  const {client:practice,registration:source,placement:placed}=await pairPractice({...common,stateDir:root},sourceKey);
+  const neighbourDir=join(root,'neighbour'),neighbourKey=wgKey();
+  await mkdir(neighbourDir);await secret(join(neighbourDir,'public-key'),neighbourKey.publicKey);
+  let neighbourId=null;
+  const {placement:neighbour}=await pairPractice({...common,stateDir:neighbourDir,tunnelDir:neighbourDir,
+   readVenueName:async()=>'Neighbour',readVenueId:async()=>neighbourId,recordVenueId:async id=>{neighbourId=id;}},neighbourKey);
+  assert.notEqual(neighbour.venueId,source.venueId);
+  assert.notEqual(neighbour.publicHostname,placed.publicHostname);
   const printAddress=placed.publicHostname;
   const artifacts=new FileReconcilerArtifacts({keyDirectory:join(root,'public-keys'),routes:[{cellId,output:join(input,'manifest.json'),publicCertificates:join(input,'public-certs')}]});
   const worker=new RemoteConfigurationReconciler(db.pool,{artifacts,signingKeyForCell:async()=>issuer.privateKey,
@@ -209,24 +219,31 @@ async function rehearseGoLive(){
   const upstreamHost=process.platform==='linux'?docker('network','inspect','--format','{{(index .IPAM.Config 0).Gateway}}','bridge'):'127.0.0.1';
 
   let serving='preparation';
-  const [key,csr]=await acmeCrypto.createCsr({altNames:[placed.staffHostname]}),cert=await issue(placed.staffHostname,csr);
-  const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:serving}));});
-  upstreams.push(server);
-  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
-  const peerInput=join(root,'go-live-peer');await mkdir(peerInput);
-  await secret(join(peerInput,'peer.json'),JSON.stringify({address:placed.address,privateKey:sourceKey.privateKey,
-   gatewayPublicKey:gatewayKey.publicKey,gatewayEndpoint:gatewayIp+':51820',upstreamHost:'host.docker.internal',upstreamPort:server.address().port}));
-  startPeer({peerInput},0);
+  async function serve(placement,peer,index,readBox){
+   const [key,csr]=await acmeCrypto.createCsr({altNames:[placement.staffHostname]}),cert=await issue(placement.staffHostname,csr);
+   const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:readBox()}));});
+   upstreams.push(server);
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
+   const peerInput=join(root,'go-live-peer-'+index);await mkdir(peerInput);
+   await secret(join(peerInput,'peer.json'),JSON.stringify({address:placement.address,privateKey:peer.privateKey,
+    gatewayPublicKey:gatewayKey.publicKey,gatewayEndpoint:gatewayIp+':51820',upstreamHost:'host.docker.internal',upstreamPort:server.address().port}));
+   startPeer({peerInput},index);
+  }
+  await serve(placed,sourceKey,0,()=>serving);
+  await serve(neighbour,neighbourKey,1,()=>'neighbour');
   async function throughDns(host,path,options){
    assert.deepEqual(await acme.resolveCname(host),[hostname]);
    return remote(host,path,options);
   }
   const guestCookie=await waitFor(()=>accessCookie(throughDns,printAddress));
-  const poll=async()=>{
-   const reply=await throughDns(printAddress,'/public/availability',{headers:{cookie:guestCookie},timeout:1500});
+  const neighbourCookie=await waitFor(()=>accessCookie(throughDns,neighbour.publicHostname));
+  const poll=async(host=printAddress,cookie=guestCookie)=>{
+   const reply=await throughDns(host,'/public/availability',{headers:{cookie},timeout:1500});
    assert.equal(reply.status,200,reply.text);return JSON.parse(reply.text).box;
   };
+  const checkNeighbour=async()=>assert.equal(await poll(neighbour.publicHostname,neighbourCookie),'neighbour');
   await waitFor(async()=>await poll()==='preparation');
+  await checkNeighbour();
   s3=await startBackupStorage();
   const captures={vault:backupVault,objects:backupObjects,grant:(location,scope)=>s3.authority.grant(location,scope,s3.ca),customerSnapshotsOnly:true};
   catalogue=new BackupCatalogue(db.pool,backupVault,backupObjects,'existing',undefined,true);
@@ -292,12 +309,13 @@ async function rehearseGoLive(){
    await waitFor(async()=>{
     const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
     const applied=JSON.parse(await gatewayFile(state,'status.json'));
-    return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===1;
+    return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===2;
    });
    serving='production';
   })().catch(error=>{activationFailure=error;});
   while(performance.now()-started<90000&&firstProductionMs===undefined){
    if(activationFailure)throw activationFailure;
+   await checkNeighbour();
    try{
     const box=await poll(),elapsed=Math.round(performance.now()-started);
     if(box==='preparation')lastPreparationMs=elapsed;
@@ -308,6 +326,9 @@ async function rehearseGoLive(){
   }
   assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
   assert.equal(await poll(),'production');
+  await checkNeighbour();
+  assert.deepEqual(await transaction(db.pool,client=>readRemotePlacement(client,neighbour.installationId)),neighbour);
+  checks.push('Neighbour kept its placement and answered each guest probe with its own response');
   await checkMail(restart(),lost,'Live');
   const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
   if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));

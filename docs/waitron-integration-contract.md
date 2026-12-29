@@ -742,8 +742,11 @@ local account server. It checks which installation holds the backup location
 after a refusal and after a switch, then checks that a fresh client recovers
 the same Live installation when the completion reply is lost.
 
-The gateway serves a synthetic response through local DNS and HTTPS. It changes
-after the new route is applied. The interval between responses measures neither
+The gateway serves two synthetic responses through local DNS and HTTPS.
+One changes after the new route is applied. The rehearsal checks that the
+other restaurant keeps its route and answers each probe with its own response.
+It also checks delivery to Mailpit before and after the switch.
+The interval between responses measures neither
 a box restart nor how long a guest waits for the menu. The backup location
 check leaves snapshot upload and restore untested.
 
