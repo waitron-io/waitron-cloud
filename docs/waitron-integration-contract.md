@@ -761,8 +761,10 @@ after reconnecting. The local account service declined the request for a
 signed upload URL with `invalid_metadata`. Waitron retried with a temporary
 storage grant for each upload. The venue catalogue listed only the practice
 snapshot before completion and only the Live snapshot after the second upload.
-Cloud kept both under different key versions. The run did not try to recover
-the practice snapshot or restore the Live one.
+Cloud kept both under different key versions. The rehearsal asked Cloud to
+start recovery twice with the same practice snapshot ID. Before completion
+Cloud returned `backup.unverified`. After the Live upload it returned
+`backup.unavailable`. This run neither verified the archives nor restored Live.
 
 After the switch, the replaced box's signed `renew`, `configuration`, `report` or
 `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means

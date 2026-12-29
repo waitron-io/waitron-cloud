@@ -151,8 +151,10 @@ when another venue takes the removed box’s address. Local guest menu checks co
 practice and live venues on one gateway. In the local connected Go live rehearsal,
 Live started without the practice sale and sold while Cloud was unavailable.
 Both snapshots uploaded and the venue catalogue listed only the Live copy after
-the second upload. Before enabling connected Go live, verify the printed menu
-and table links, refusal of practice recovery and a clean Live restore. Joint reboot, renewal, revocation, offline
+the second upload. Cloud refused recovery by the saved practice snapshot ID
+as unavailable. Before enabling connected Go live, verify both archives, restore
+Live on a clean box and check the printed menu and table links across shutdown.
+Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 

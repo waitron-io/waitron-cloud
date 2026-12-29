@@ -24,6 +24,7 @@ import {RemoteProbeStore} from '../packages/remote-access/src/probe-targets.ts';
 import {RemoteProbeObservationStore} from '../packages/remote-access/src/probe-observations.ts';
 import {probeTarget} from '../packages/remote-access/src/probe.ts';
 import {signManifest,verifyManifest} from '../packages/remote-access/src/manifest.ts';
+import {BackupRecovery} from '../packages/backups/src/recovery.ts';
 import {BackupKeyVault} from '../packages/backups/src/keys.ts';
 import {BackupObjects,receipt as backupReceipt} from '../packages/backups/src/storage.ts';
 import {BackupCatalogue,venuePoints} from '../packages/backups/src/catalogue.ts';
@@ -368,11 +369,19 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
    const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
     env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
    const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
-   const listed=async()=> (await transaction(db.pool,client=>venuePoints(client,source.venueId))).map(point=>point.installationId);
+   const listed=()=>transaction(db.pool,client=>venuePoints(client,source.venueId));
    try{
     await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'pending')).then(()=>true),120000);
     assert.equal(child.exitCode,null,'Waitron stopped before restart');
-    assert.deepEqual(await listed(),[source.installationId]);
+    const before=await listed();
+    assert.deepEqual(before.map(point=>point.installationId),[source.installationId]);
+    const recovery=new BackupRecovery(db.pool,backupVault,origin,undefined,'existing',true);
+    const targetPublicKey=generateKeyPairSync('ed25519').publicKey.export({format:'der',type:'spki'}).toString('base64url');
+    const recoverPractice=()=>recovery.start(session.token,session.csrfToken,{
+     id:randomUUID(),source:'snapshot',pointId:before[0].id,mode:'failure',targetPublicKey,
+     oldServerUnavailable:true,acceptDataLoss:true,
+    });
+    await assert.rejects(recoverPractice(),{message:'backup.unverified'});
     const live=JSON.parse(await readFile(join(stateDir,'cloud/connection.json'),'utf8'));
     assert.equal(live.view.state,'awaiting_local');
     ({nodeId,confirmedBy}=live.goLive);
@@ -429,13 +438,15 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     await checkMail(restart(),lost,'Live');
     await secret(join(root,'completed'),'');
     assert.equal(await done,0,'Waitron uploads');
-    assert.deepEqual(await listed(),[lost]);
+    assert.deepEqual((await listed()).map(point=>point.installationId),[lost]);
     checks.push('The venue catalogue listed only practice before completion and only Live afterwards');
     const snapshots=await db.pool.query("SELECT installation_id,key_version,practice FROM backup_points WHERE venue_id=$1 AND kind='snapshot' ORDER BY key_version",[source.venueId]);
     assert.deepEqual(snapshots.rows,[
      {installation_id:source.installationId,key_version:1,practice:true},
      {installation_id:lost,key_version:2,practice:false},
     ]);
+    await assert.rejects(recoverPractice(),{message:'backup.unavailable'});
+    checks.push('Recovery refused the saved practice snapshot ID as unavailable after Go live');
     checks.push('Cloud kept distinct practice and Live snapshots under successive keys');
     const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
     if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
