@@ -345,7 +345,9 @@ from a closure gets about a day to send first, unless it was also switched on ea
 after that copy (eight on the weekly schedule). See the [operator checks](../packages/account-http/test/backup-alarm.test.ts).
 
 When the plan ends and Cloud clears the service settings, Cloud stops queuing warnings
-about missing copies. Removing backups only on the box can still trigger a warning
+about missing copies. If you restart backups on the same box with the same key, the last
+copy keeps its age. You can get a warning before the box sends another copy.
+Removing backups only on the box can still trigger a warning
 if Cloud still has the service configured. Each email goes only to the address the operator's account had when Cloud
 queued it. If that address changes first, the email is not sent and does not come again.
 

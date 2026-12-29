@@ -434,6 +434,8 @@ implementation or production evidence.
   scheduled uploads, supply backup settings to the deployed account server and check an upload against the provider. Open:
   production custody,
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
+  The [operator check](../packages/account-http/test/backup-alarm.test.ts) covers silence after the plan ends.
+  When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
   The [portal check](../apps/portal/test/backup-list-browser.test.ts) covers a retained file without an age warning while scheduled backups are unconfigured.
   Local checks cover weekly warnings in the portal and operations and the signed file check in Cloud.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.

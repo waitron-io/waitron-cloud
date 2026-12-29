@@ -87,7 +87,7 @@ const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRU
           AND e.occurred_at>since.at+CASE WHEN service.weekly THEN interval '8 days' ELSE interval '2 days' END AND e.occurred_at<clock_timestamp()-interval '1 day'))
   ORDER BY 1 FOR NO KEY UPDATE OF l SKIP LOCKED`;
 
-/** Tells the operator once when a connected box has sent no copy for three days (nine on weekly service), and once when one arrives. */
+/** Only stopped warnings require a connected box with scheduled backups configured. Arrival notices follow the earlier warning. */
 export async function warnAboutStoppedBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
   const warned = await transaction(pool, async client => {
     // Compiling this query takes far longer than running it.

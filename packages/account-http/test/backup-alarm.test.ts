@@ -254,7 +254,7 @@ async function hoursPass(hours: number) {
     await db.pool.query(`UPDATE ${change}-$1*interval '1 hour'`, [hours]);
 }
 const configureBackups = (installationId: string) => db.pool.query(
-  "UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='retained_snapshots'", [installationId]);
+  "UPDATE installation_services SET state='provisioning' WHERE installation_id=$1 AND service='retained_snapshots'", [installationId]);
 async function connectedPlace(keyHours = 1000) {
   const venue = await venueWithPlace();
   await configureBackups(venue.installationId);
@@ -303,7 +303,7 @@ test('a six-day-old copy triggers no stopped email after the plan ends but does 
 
 test('a weekly box warns the operator once after nine days and once on arrival', async () => {
   const venue = await connectedPlace();
-  await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
+  await db.pool.query(`UPDATE installation_services SET configuration='{"schedule":"weekly"}'
     WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
   await copy(venue, {hours: 215, result: 'verified'});
   await renewed(venue, 24.5);
