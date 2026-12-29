@@ -142,3 +142,10 @@ for (const stage of ['verify', 'remove'] as const) for (const status of [408, 41
   if (stage === 'remove') await c.remove(id, c.password); else await c.enroll(c.password);
   assert.equal(c.error, undefined); assert.equal(c.notice, stage === 'remove' ? 'passkeyRemoved' : 'passkeyAdded');
 });
+
+for(const stage of ['options','verify'] as const)test(stage+': adding a passkey requests another check only for expired proof',async()=>{
+  for(const code of ['proof_required','credentials_invalid']){
+    const {c}=fixture(stage,{ok:false,status:403,code,retryAfterMs:0});
+    assert.equal(await c.enrollAfterList(),code==='proof_required'?'proof':undefined);
+  }
+});

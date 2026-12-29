@@ -366,7 +366,7 @@ export class PortalApp {
       this.navigate('/account', false);
     }
     const page = this.accountPage;
-    const verificationPage = page === 'account' || page === 'remoteAccess' || page === 'billing';
+    const verificationPage = page === 'remoteAccess' || page === 'billing';
     this.actionProof.account(state.kind==='authenticated'?state.accountId:undefined);
     if(state.kind==='authenticated'&&(verificationPage || enrolling)&&!this.actionProof.loaded&&!this.actionProof.pending)void this.actionProof.load();
     // Without a waiting box, a password sign-in does not belong to the session this browser had before; settings already asked for do.
@@ -1480,15 +1480,15 @@ export class PortalApp {
       name:'passkey-add', ask:false, proof:'any', opener,
       heading:()=>this.copy.actionProofTitle, confirm:()=>this.copy.passkeyAdd,
       run:async checked=>{
-        await this.#enrollPasskey(checked);
-        return this.passkeys.error==='actionProofUnavailable'?this.#refused(this.passkeys):'done';
+        const result=await this.#enrollPasskey(checked);
+        return result==='proof'?this.#refused(this.passkeys):'done';
       },
       failed:error=>{this.passkeys.error=error;this.draw();void focusControl(this.root,'#passkey-feedback');},
     });
   }
   async #enrollPasskey(continued = false) {
     const current = this.sameView();
-    await this.passkeys.enrollAfterList();
+    const result=await this.passkeys.enrollAfterList();
     if (!current()) return;
     if(this.passkeys.notice==='passkeyAdded'&&!this.enrollmentPage){
       this.authenticator.dropEnrolment();
@@ -1501,9 +1501,10 @@ export class PortalApp {
     if (!current()) return;
     if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/connect-box'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
-    if (!continued || !current()) return;
+    if (!continued || !current()) return result;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();
     else if (this.passkeys.notice === 'passkeyAdded') this.root.querySelector<HTMLElement>('#passkey-feedback')?.focus();
+    return result;
   }
   async removePasskey(id: string) {
     this.readFields();

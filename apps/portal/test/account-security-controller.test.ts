@@ -186,3 +186,10 @@ for(const state of ['live','ended','unknown'] as const)test(`lost password reply
   assert.equal(c.error,state==='live'?'requestFailed':state==='unknown'?'credentialChangeUncertain':undefined);
   assert.equal(c.newPassword,state==='live'?'A synthetic replacement password':'');
 });
+
+test('an unexplained refusal of a password that passed both length checks does not repeat the minimum',async()=>{
+  const c=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status:400,code:'invalid_input',retryAfterMs:0}));
+  c.account('owner');c.newPassword='A synthetic rejected password';
+  await c.change('password','en');
+  assert.deepEqual([c.fieldError.password,c.error,c.newPassword],[undefined,'requestFailed','A synthetic rejected password']);
+});

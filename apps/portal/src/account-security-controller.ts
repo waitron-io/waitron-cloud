@@ -127,7 +127,7 @@ export class AccountSecurityController {
       this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
       if(result.status===401)this.#sessionEnded();
       else if(result.code==='password_compromised')this.fieldError.password='passwordCompromised';
-      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_screening_unavailable'||result.code==='temporarily_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'passwordHelp':'emailError'):result.status===403?'staffHistoryUnverified':'credentialChangeUncertain';
+      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_screening_unavailable'||result.code==='temporarily_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'requestFailed':'emailError'):result.status===403?'staffHistoryUnverified':'credentialChangeUncertain';
     }
     if(result.ok||this.error==='credentialChangeUncertain'){
       if(kind==='password')this.newPassword='';

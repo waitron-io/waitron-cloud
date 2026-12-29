@@ -158,11 +158,12 @@ async function account(options: {locale?: 'en' | 'es'; keys?: Key[]; app?: boole
   try { await run(await accountPage(browser, options)); } finally { await browser.close(); }
 }
 async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>, {locale = 'en', keys, app, codes = 3, offers, remove = 'ok'}: Parameters<typeof account>[0]) {
-  const page = await browser.newPage({locale}), c = translations[locale], cloud = {keys, app, codes, offers, held: undefined as Promise<void> | undefined, refusal: 'invalid_input'}, writes: {path: string; body: unknown}[] = [];
+  const page = await browser.newPage({locale}), c = translations[locale], cloud = {keys, app, codes, offers, proofReads: 0, held: undefined as Promise<void> | undefined, refusal: 'invalid_input'}, writes: {path: string; body: unknown}[] = [];
   page.setDefaultTimeout(4000);
   await page.route('https://portal.test/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
     if (path === '/account') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
+    if (path === '/action-proof') cloud.proofReads++;
     if (path.startsWith('/passkeys/') || path.startsWith('/authenticator/')) writes.push({path, body: request.postDataJSON()});
     if (remove === 'refused' && request.method() === 'POST' && writes.at(-1)?.path === path) return route.fulfill({status: path === '/passkeys/remove' ? 503 : 400, headers: {'Retry-After': '60'}, json: {error: path === '/passkeys/remove' ? 'unavailable' : cloud.refusal}});
     if (path === '/passkeys/remove') { cloud.keys = cloud.keys?.filter(({id}) => id !== request.postDataJSON().id); return remove === 'lost' ? route.abort() : route.fulfill({status: 204}); }
@@ -237,6 +238,13 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window says how
     assert.deepEqual(await says(), expected, `${act}, ${keys?.length} passkeys, app ${app}`); assert.deepEqual(writes, []);
   });
 });
+
+test('Account waits until a protected action to read identity status', () =>
+  account({keys: [key(1, 'Office')], app: false, offers: []}, async ({cloud, removeKey, page}) => {
+    assert.equal(cloud.proofReads, 0);
+    await Promise.all([page.waitForResponse('**/api/account/action-proof'), removeKey('Office').click()]);
+    assert.equal(cloud.proofReads, 1);
+  }));
 
 test('a recipient keeps the offer when adding the first sign-in method', () =>
   account({keys: [], app: false, offers: [offer('pending', true)]}, async ({page}) => {
