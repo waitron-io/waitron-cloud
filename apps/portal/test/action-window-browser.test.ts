@@ -700,7 +700,8 @@ test('an action with ask false and a recent check shows no window, and opens one
   await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'}); await app.keyboard('Own opener'); assert.deepEqual([await runs(), await closes()], [0, 1]);
 
   cloud.methods = ['email']; cloud.fresh = late; await start({ask: false, proof: 'enrolled'});
-  await dialog.getByRole('alert').filter({hasText: app.c.pairEnrollment}).waitFor(); assert.equal(await runs(), 0);
+  await page.waitForFunction(() => !(window as any).app.action);
+  assert.deepEqual([await failures(), await runs(), await dialog.count()], [['pairEnrollment'], 0, 0]);
   await app.close();
 });
 

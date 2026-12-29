@@ -262,6 +262,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
  }
  if(app.action!==asked)return;
  if(asked.hidden){
+  if(lacksMethod(app,asked))asked.error='pairEnrollment';
   if(!asked.error)return showWindow(app,asked);
   removeAction(app);
   request.failed?.(asked.error);

@@ -438,7 +438,10 @@ implementation or production evidence.
   | Enrolment | Add the first passkey or authenticator |
 
 - **Subscriptions and billing.** The Connected trial chooser and test-only saved cards work for configured
-  synthetic accounts. Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
+  synthetic accounts. The [payment method browser tests](../apps/portal/test/billing-methods-browser.test.ts)
+  check that verifying once opens the test card form and that cancelling direct debit
+  setup brings back the separate check for scheduling the end of test backups.
+  Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not

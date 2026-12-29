@@ -857,15 +857,21 @@ export class PortalApp {
     }
     this.draw();
   }
-  async startPaymentMethod(kind:'card'|'direct_debit'){
+  async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
     if(!venue?.paymentMethods||billing.pending||billing.waiting)return;
-    const proved=await this.#requireActionProof();
-    if(billing.venue!==venue)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))billing.error='pairEnrollment';
-    else if(!proved)billing.error=this.actionProof.error?'actionProofUnavailable':'billingProofRequired';
-    else {await billing.startMethod(kind);return;}
-    this.draw();
+    billing.error=undefined;
+    await openAction(this,{
+      name:'payment-'+kind,ask:false,proof:'enrolled',opener,
+      heading:()=>this.copy.verifyPaymentMethod,confirm:()=>kind==='card'?this.copy.billingAddCard:this.copy.billingAddDebit,
+      valid:()=>billing.venue===venue&&!billing.pending&&!billing.waiting,
+      run:async()=>{
+        await billing.startMethod(kind);
+        if(billing.error==='billingProofRequired'){billing.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{billing.error=error;},
+    });
   }
   async prepareBackupEnd(){
     if(this.actionProof.pending)return;

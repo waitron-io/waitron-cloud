@@ -185,14 +185,20 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.billing,exact:true}).click();
   await panel.getByText(c.pairEnrollment,{exact:true}).waitFor({state:'hidden'});await start.click();
-  await panel.getByRole('link',{name:c.actionProofTitle,exact:true}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
-  assert.equal(await panel.getByRole('alert').count(),0,'an initial proof prompt is not a verification failure');await capture('prompt');
-  await page.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
-  await panel.getByRole('link',{name:c.actionProofTitle,exact:true}).click();await page.waitForLoadState('networkidle');
-  assert.equal(await page.locator('wt-input[name=actionProofCode] input').inputValue(),'11111111222222223333333344444444');
-  await page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click();
-  await page.locator('.action-proof').getByText(c.actionProofReady,{exact:true}).waitFor();assert.equal(server.starts,0);
-  await capture('ready');await start.click();await panel.locator('iframe').waitFor();assert.equal(server.starts,1);
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog',{name:c.verifyPaymentMethod}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
+  assert.equal(await page.locator('.action-proof').count(),0);
+  assert.equal(await panel.getByRole('alert').count(),0,'an initial proof prompt is not a verification failure');
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  const field=step.locator('wt-input[name=actionProofCode] input');
+  await field.fill('11111111222222223333333344444444');
+  await capture('prompt');
+  assert.equal(await field.inputValue(),'11111111222222223333333344444444');
+  assert.equal(server.starts,0);
+  await step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+  await panel.locator('iframe').waitFor();assert.equal(server.starts,1);
+  assert.equal(await step.count(),0);await capture('ready');
  }finally{await browser.close();}
 });
 
@@ -231,4 +237,26 @@ test('trial feedback stays above payment-method controls',async()=>{
   await page.getByRole('status').filter({hasText: /^You can try again in/}).waitFor();
   assert.equal(await page.getByRole('region',{name:translations.en.billingMethodsTitle,exact:true}).getByRole('alert').count(),0);
  }finally{await browser.close();}
+});
+
+test('cancelling direct debit restores the separate backup check without starting setup',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ const server=await fixture(page),c=translations.en;
+ await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['app'],freshUntil:null}}));
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{
+  venueId:first,level:'connected',trial:null,canStartTrial:false,paymentMethods:{selected:null,setup:null},
+  backupEnd:{scheduled:false,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'}
+ }]}}));
+ await page.goto('https://portal.test/account/billing');
+ const backup=page.locator('.action-proof wt-input[name=actionProofCode] input');
+ await backup.waitFor();
+ const debit=page.getByRole('button',{name:c.billingAddDebit,exact:true});
+ await debit.click();
+ await page.locator('.action-window wt-input[name=actionProofCode] input').waitFor();
+ assert.equal(await page.locator('wt-input[name=actionProofCode]').count(),1);
+ await page.keyboard.press('Escape');
+ await backup.waitFor();
+ assert.ok(await debit.evaluate(button=>button.matches(':focus')));
+ assert.equal(server.starts,0);
 });
