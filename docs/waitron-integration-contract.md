@@ -733,7 +733,7 @@ at its original HTTPS address, and real snapshot upload and restore. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 That run did not check fresh sales history against a preparation box with sales. The
-paired snapshot upload and restore check remains open.
+paired run below covers snapshot uploads. Restore remains open.
 
 Set `WAITRON_CHECKOUT` to an installed Waitron checkout with connected Go live.
 Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
@@ -754,8 +754,15 @@ One changes after the new route is applied. The rehearsal checks that the
 other restaurant keeps its route and answers each probe with its own response.
 It also checks delivery to Mailpit before and after the switch.
 The interval between responses measures neither
-a box restart nor how long a guest waits for the menu. The backup location
-check leaves snapshot upload and restore untested.
+a box restart nor how long a guest waits for the menu.
+
+Waitron uploaded a practice snapshot before the switch and a Live snapshot
+after reconnecting. The local account service declined the request for a
+signed upload URL with `invalid_metadata`. Waitron retried with a temporary
+storage grant for each upload. The venue catalogue listed only the practice
+snapshot before completion and only the Live snapshot after the second upload.
+Cloud kept both under different key versions. The run did not try to recover
+the practice snapshot or restore the Live one.
 
 After the switch, the replaced box's signed `renew`, `configuration`, `report` or
 `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means

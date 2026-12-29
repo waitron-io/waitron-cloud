@@ -26,7 +26,7 @@ import {probeTarget} from '../packages/remote-access/src/probe.ts';
 import {signManifest,verifyManifest} from '../packages/remote-access/src/manifest.ts';
 import {BackupKeyVault} from '../packages/backups/src/keys.ts';
 import {BackupObjects,receipt as backupReceipt} from '../packages/backups/src/storage.ts';
-import {BackupCatalogue} from '../packages/backups/src/catalogue.ts';
+import {BackupCatalogue,venuePoints} from '../packages/backups/src/catalogue.ts';
 import {startBackupStorage} from './backup-storage-fixture.mjs';
 import {startAcme,docker,waitFor} from './remote-fixtures.mjs';
 import {measureControlledGate,measureGatewayTraffic,sample,accessCookie} from './public-gateway-limits.mjs';
@@ -295,6 +295,27 @@ import {startServer} from '../boot.js';
 import {synchronisedBoxHost} from '../testing/synchronised-box-host.js';
 import {createCloudConnection} from '../cloud-client.js';
 import {Socket} from 'node:net';
+import {runOnce} from '../backup-sweep.js';
+import {backupKeyFrameInput} from '../backup-key-record.js';
+import {loadBackupKey} from '../backup-config.js';
+import {createCloudArchiveTarget} from '../cloud-archive-target.js';
+import {uploadCloudCaptureFile} from '../cloud-backup-upload.js';
+import {ALL_MODULES} from '../modules.js';
+import {BACKUP_STAGING_DIR} from '../start-space.js';
+async function snapshot(connection,nodeId,environment){
+ const {stateDir}=box,store=await box.openBox();
+ try{
+  const target=createCloudArchiveTarget({stateDir,sourceNodeId:nodeId,connection,isPrimary:()=>true,
+   upload:(grant,file,metadata,signal)=>uploadCloudCaptureFile(grant,file,metadata,{ca:process.env.PAIR_CA,signal})});
+  let result;
+  await runOnce({nodeId,backends:[],cloud:{target,readClock:async()=>({timeZone:'UTC',dayCutover:'04:00',cutoverChanges:[]})},
+   db:store.venue,node:store.node,modules:ALL_MODULES,environment,resolvers:{},stateDir,
+   backupKey:backupKeyFrameInput(loadBackupKey(await box.boxEnv())!),stagingDir:join(stateDir,BACKUP_STAGING_DIR),
+   retain:1,retainDays:1,destinationTimeoutMs:30000,signal:AbortSignal.timeout(30000),
+   log:()=>{},onDestinationResult:value=>{result=value;},archive:file=>store.venue.archiveTo(file)});
+  expect(result).toMatchObject({stored:true,uploadErrorCode:null});
+ }finally{await store.close();}
+}
 vi.mock('@waitron/composition',async original=>
  (await import('../testing/go-live-agency.js')).withAgency(await original()));
 const connect=Socket.prototype.connect;
@@ -319,6 +340,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const client=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'test',
   managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
   readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ await snapshot(client,box.nodeId,'preproduction');
  const {live}=await box.goLive([box.slot],undefined,undefined,client);
  const connection=join(box.stateDir,'cloud/connection.json');
  await writeFile(join(root,'switching'),'');
@@ -334,69 +356,95 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const pending=JSON.parse(await readFile(connection,'utf8'));
  expect(pending.goLive.nodeId).toBe(live!.nodeId);
  await cp(connection,join(root,'live/cloud/connection.json'));
-});
+ await writeFile(join(root,'pending'),'');
+ await vi.waitFor(async()=>{await readFile(join(root,'completed'));},{timeout:100000,interval:100});
+ await cp(join(root,'live/cloud'),join(box.stateDir,'cloud'),{recursive:true});
+ const active=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'production',nodeId:live!.nodeId,
+  managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
+  readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ await snapshot(active,live!.nodeId,'production');
+},180000);
 `);
    const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
-    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
-   assert.equal(await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);}),0,'Waitron restart');
-  }finally{await rm(scratch,{recursive:true});}
-  const live=JSON.parse(await readFile(join(stateDir,'cloud/connection.json'),'utf8'));
-  assert.equal(live.view.state,'awaiting_local');
-  ({nodeId,confirmedBy}=live.goLive);
-  checks.push('Practice sold once, Live opened empty and sold once before Cloud completion');
-  await rm(join(root,'switching'));
-  held=null;
-  const restart=()=>createCloudConnection({...common,stateDir,environment:'production',nodeId,preparation:{nodeId,
-   read:async()=>({...source,nodeId,origin,remoteAccess:true}),
-   finish:async(id,person)=>{assert.equal(person,confirmedBy);held=id;}}});
-  const refresh=()=>restart().refresh(AbortSignal.timeout(10000),undefined,undefined,()=>true);
-  const started=performance.now(),pollIntervalMs=250;
-  let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
-  activation=(async()=>{
-   offline=true;
-   await assert.rejects(refresh,{code:'cloud.unavailable'});
-   offline=false;
-   assert.deepEqual(await current(),[{id:source.installationId}]);
-   drop=true;
-   await assert.rejects(refresh,error=>error.code==='cloud.unavailable');
-   assert.ok(lost);assert.equal(held,null);
-   const {registration}=await refresh();
-   assert.deepEqual(await current(),[{id:lost}]);
-   assert.deepEqual(await backupPlace(),[{installation_id:lost,active_key_version:2,bucket:location.bucket}]);
-   assert.equal(held,source.venueId);
-   assert.equal(registration.installationId,lost);
-   assert.notEqual(registration.installationId,source.installationId);
-   checks.push('Waitron recovered the same Live installation after losing the completion reply');
-   assert.equal(registration.venueId,source.venueId);
-   const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
-   assert.deepEqual(target,{...placed,installationId:registration.installationId});
-   await waitFor(async()=>{
-    const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
-    const applied=JSON.parse(await gatewayFile(state,'status.json'));
-    return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===2;
-   });
-   serving='production';
-  })().catch(error=>{activationFailure=error;});
-  while(performance.now()-started<90000&&firstProductionMs===undefined){
-   if(activationFailure)throw activationFailure;
-   await checkNeighbour();
+    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
+   const done=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+   const listed=async()=> (await transaction(db.pool,client=>venuePoints(client,source.venueId))).map(point=>point.installationId);
    try{
-    const box=await poll(),elapsed=Math.round(performance.now()-started);
-    if(box==='preparation')lastPreparationMs=elapsed;
-    else if(box==='production')firstProductionMs=elapsed;
-    else throw Error(`Unexpected box ${box}`);
-   }catch(error){failedPolls++;lastFailure=error;}
-   if(firstProductionMs===undefined)await delay(pollIntervalMs);
-  }
-  assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
-  assert.equal(await poll(),'production');
-  await checkNeighbour();
-  assert.deepEqual(await transaction(db.pool,client=>readRemotePlacement(client,neighbour.installationId)),neighbour);
-  checks.push('Neighbour kept its placement and answered each guest probe with its own response');
-  await checkMail(restart(),lost,'Live');
-  const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
-  if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
-  console.log(JSON.stringify(receipt,null,2));
+    await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'pending')).then(()=>true),120000);
+    assert.equal(child.exitCode,null,'Waitron stopped before restart');
+    assert.deepEqual(await listed(),[source.installationId]);
+    const live=JSON.parse(await readFile(join(stateDir,'cloud/connection.json'),'utf8'));
+    assert.equal(live.view.state,'awaiting_local');
+    ({nodeId,confirmedBy}=live.goLive);
+    checks.push('Practice sold once, Live opened empty and sold once before Cloud completion');
+    await rm(join(root,'switching'));
+    held=null;
+    const restart=()=>createCloudConnection({...common,stateDir,environment:'production',nodeId,preparation:{nodeId,
+     read:async()=>({...source,nodeId,origin,remoteAccess:true}),
+     finish:async(id,person)=>{assert.equal(person,confirmedBy);held=id;}}});
+    const refresh=()=>restart().refresh(AbortSignal.timeout(10000),undefined,undefined,()=>true);
+    const started=performance.now(),pollIntervalMs=250;
+    let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
+    activation=(async()=>{
+     offline=true;
+     await assert.rejects(refresh,{code:'cloud.unavailable'});
+     offline=false;
+     assert.deepEqual(await current(),[{id:source.installationId}]);
+     drop=true;
+     await assert.rejects(refresh,error=>error.code==='cloud.unavailable');
+     assert.ok(lost);assert.equal(held,null);
+     const {registration}=await refresh();
+     assert.deepEqual(await current(),[{id:lost}]);
+     assert.deepEqual(await backupPlace(),[{installation_id:lost,active_key_version:2,bucket:location.bucket}]);
+     assert.equal(held,source.venueId);
+     assert.equal(registration.installationId,lost);
+     assert.notEqual(registration.installationId,source.installationId);
+     checks.push('Waitron recovered the same Live installation after losing the completion reply');
+     assert.equal(registration.venueId,source.venueId);
+     const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
+     assert.deepEqual(target,{...placed,installationId:registration.installationId});
+     await waitFor(async()=>{
+      const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
+      const applied=JSON.parse(await gatewayFile(state,'status.json'));
+      return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===2;
+     });
+     serving='production';
+    })().catch(error=>{activationFailure=error;});
+    while(performance.now()-started<90000&&firstProductionMs===undefined){
+     if(activationFailure)throw activationFailure;
+     await checkNeighbour();
+     try{
+      const box=await poll(),elapsed=Math.round(performance.now()-started);
+      if(box==='preparation')lastPreparationMs=elapsed;
+      else if(box==='production')firstProductionMs=elapsed;
+      else throw Error(`Unexpected box ${box}`);
+     }catch(error){failedPolls++;lastFailure=error;}
+     if(firstProductionMs===undefined)await delay(pollIntervalMs);
+    }
+    assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
+    assert.equal(await poll(),'production');
+    await checkNeighbour();
+    assert.deepEqual(await transaction(db.pool,client=>readRemotePlacement(client,neighbour.installationId)),neighbour);
+    checks.push('Neighbour kept its placement and answered each guest probe with its own response');
+    await checkMail(restart(),lost,'Live');
+    await secret(join(root,'completed'),'');
+    assert.equal(await done,0,'Waitron uploads');
+    assert.deepEqual(await listed(),[lost]);
+    checks.push('The venue catalogue listed only practice before completion and only Live afterwards');
+    const snapshots=await db.pool.query("SELECT installation_id,key_version,practice FROM backup_points WHERE venue_id=$1 AND kind='snapshot' ORDER BY key_version",[source.venueId]);
+    assert.deepEqual(snapshots.rows,[
+     {installation_id:source.installationId,key_version:1,practice:true},
+     {installation_id:lost,key_version:2,practice:false},
+    ]);
+    checks.push('Cloud kept distinct practice and Live snapshots under successive keys');
+    const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
+    if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
+    console.log(JSON.stringify(receipt,null,2));
+   }finally{
+    if(child.exitCode===null&&child.signalCode===null)await secret(join(root,'completed'),'');
+    await done;
+   }
+  }finally{await rm(scratch,{recursive:true});}
  }finally{
   await activation;stopWorker.abort();
   try{await workerRun;}finally{
