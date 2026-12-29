@@ -67,10 +67,16 @@ export function focusRedLine(root: HTMLElement, showButtons = false) {
   queueMicrotask(async () => {
     const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
     await row?.updateComplete;
+    const active = document.activeElement;
+    if (root.id !== 'portal' && row && active && active !== document.body && !row.contains(active)) return;
     const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
     if (line) { line.tabIndex = -1; line.focus(); }
     if (line && showButtons) row?.scrollIntoView({block: 'nearest'});
   });
+}
+
+export function enrollmentError(app:import('./app.ts').PortalApp) {
+  return html`<span>${app.copy.pairEnrollment}</span> <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${app.copy.accountSecurity}</a>`;
 }
 
 export function retrySecurityRead(c: Copy, method: {

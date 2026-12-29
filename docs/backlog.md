@@ -443,7 +443,12 @@ implementation or production evidence.
   check that a failed sign-out, session revocation or list retry focuses the error
   beside the button you pressed. The [Account error tests](../apps/portal/test/red-line-browser.test.ts)
   check that a failed transfer refresh, passkey addition or authenticator setup
-  moves focus to the error above the button you pressed.
+  moves focus to the error above the button you pressed. They also check that
+  a late alert error leaves you typing the transfer address and that a refused
+  email change leaves Try again available if the sessions list failed to load.
+  The [backup list tests](../apps/portal/test/backup-list-browser.test.ts) check
+  that after you confirm a failed backup with a recent identity check, focus
+  returns to Download on that backup.
   The [authenticator tests](../apps/portal/test/authenticator-refusal-browser.test.ts)
   check that an interrupted confirmation focuses the error above Confirm and Cancel.
   When you cancel first-time setup and the request is interrupted, the same tests

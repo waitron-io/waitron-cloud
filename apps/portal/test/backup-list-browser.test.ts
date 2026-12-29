@@ -343,3 +343,17 @@ test('a failed backup warns before downloading and a good one does not', async (
   assert.equal(await warning.count(), 0);
   await page.close();
 });
+
+test('a recent check returns the keyboard to Download after the failed backup warning', async () => {
+  const failed = point(7, {verification: 'failed'});
+  const {page, row, more} = await open([...list(7), failed]);
+  await more.click();
+  try {
+    await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: ['passkey'], freshUntil: late}}));
+    const download = row(failed).locator('[data-download="download"]');
+    await download.click();
+    await page.locator('.action-window').getByRole('button', {name: 'Download', exact: true}).click();
+    await download.waitFor();
+    assert.ok(await download.evaluate(button => button.matches(':focus-within')));
+  } finally { await page.close(); }
+});

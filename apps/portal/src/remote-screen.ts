@@ -1,6 +1,6 @@
 import {closeAction} from './action-window.ts';
 import {serviceProblems} from './alert-screen.ts';
-import {focusControl,focusRedLine} from './page-parts.ts';
+import {enrollmentError,focusControl,focusRedLine} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -33,7 +33,7 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
 function verificationError(app:PortalApp,kind:'address'|'domain'){
  const failure=app.remote.verificationError;
  if(failure?.kind!==kind)return '';
- return failure.error==='pairEnrollment'?html`<span>${app.copy.pairEnrollment}</span> <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${app.copy.accountSecurity}</a>`:app.copy[failure.error];
+ return failure.error==='pairEnrollment'?enrollmentError(app):app.copy[failure.error];
 }
 function addressChoice(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy,choice=r.view?.venueName,name=r.view?.names?.public;

@@ -178,6 +178,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
+  assert.equal(await panel.locator('[data-error] a[href="/account"]').count(),1);
   await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
@@ -307,6 +308,30 @@ test('email alone cannot verify a scheduled end to test backups',async t=>{
  await page.goto('https://portal.test/account/billing');
  await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
  await page.getByRole('alert').filter({hasText:c.billingBackupEnrollment}).waitFor();
+ assert.equal(await page.locator('wt-form-actions:has(#billing-backup-open) [data-error]:focus a[href="/account"]').count(),1);
  assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+});
+
+for(const failure of ['read','proof','after code'])test('Billing focuses the failed action: '+failure,async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(4000);
+ const server=await fixture(page),c=translations.en;
+ await page.goto('https://portal.test/account/billing');
+ const button=page.getByRole('button',{name:failure==='read'?c.billingRefresh:c.billingAddCard,exact:true});
+ await button.waitFor();
+ const endpoint=failure==='read'?'billing/read':failure==='proof'?'action-proof':'billing/method/start';
+ await page.route('**/api/account/'+endpoint,route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ server.fresh=false;
+ await button.click();
+ if(failure==='after code'){
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog').waitFor();
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  await step.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
+  await step.locator('[data-confirm]').getByRole('button',{name:c.factorVerify,exact:true}).click();
+ }
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.locator('wt-form-actions').filter({has:button}).locator('[data-error]:focus').count(),1);
 });

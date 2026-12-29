@@ -130,7 +130,7 @@ const enBase = {
   billingBackupSchedule:'Schedule end of test backups',billingBackupConfirm:'Confirm schedule',billingBackupCancel:'Cancel',
   billingBackupScheduled:'End of test backups scheduled',billingBackupCutoff:'New backups stop',billingBackupDeadline:'Download deadline',
   billingBackupFixed:'These dates are final, even if you add a payment method later.',
-  billingBackupProof:'Verify it’s you, then choose Schedule end of test backups again.',billingBackupEnrollment:'Add a passkey or authenticator to schedule the end of test backups.',
+  billingBackupProof:'Verify it’s you, then choose Schedule end of test backups again.',billingBackupEnrollment:'Your account has no passkey or authenticator app.',
   billingBackupUncertain:'We could not confirm the schedule. Check the current plan before trying again.',
   billingBackupChanged:'The schedule could not be saved. Check the current plan.',
 
@@ -724,7 +724,7 @@ const esBase: typeof enBase = {
   billingBackupSchedule:'Programar el fin de las copias de prueba',billingBackupConfirm:'Confirmar fechas',billingBackupCancel:'Cancelar',
   billingBackupScheduled:'Fin de las copias de prueba programado',billingBackupCutoff:'Fin de las nuevas copias',billingBackupDeadline:'Fin de las descargas',
   billingBackupFixed:'Estas fechas son definitivas, aunque añadas un método de pago más adelante.',
-  billingBackupProof:'Verifica que eres tú y vuelve a elegir Programar el fin de las copias de prueba.',billingBackupEnrollment:'Añade una llave de acceso o una aplicación de autenticación para programar el fin de las copias de prueba.',
+  billingBackupProof:'Verifica que eres tú y vuelve a elegir Programar el fin de las copias de prueba.',billingBackupEnrollment:'Tu cuenta no tiene ninguna llave de acceso ni app de autenticación.',
   billingBackupUncertain:'No hemos podido confirmar las fechas. Revisa el plan actual antes de volver a intentarlo.',
   billingBackupChanged:'No se han guardado las fechas. Revisa el plan actual.',
 

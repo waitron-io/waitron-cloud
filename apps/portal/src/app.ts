@@ -870,6 +870,7 @@ export class PortalApp {
   async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
     if(!venue?.paymentMethods||billing.pending||billing.waiting)return;
+    const focusFailure=()=>{const panel=this.root.querySelector<HTMLElement>('.billing-methods');if(panel&&billing.error)focusRedLine(panel);};
     billing.error=undefined;
     await openAction(this,{
       name:'payment-'+kind,ask:false,proof:'enrolled',opener,
@@ -880,7 +881,8 @@ export class PortalApp {
         if(billing.error==='billingProofRequired'){billing.error=undefined;return 'proof';}
         return 'done';
       },
-      failed:error=>{billing.error=error;},
+      after:()=>{focusFailure();return null;},
+      failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
   async prepareBackupEnd(){
@@ -1643,7 +1645,8 @@ export class PortalApp {
   async changeCredentials(kind:'password'|'email'|'verify',opener?:HTMLElement|null){
     this.readFields();
     const security=this.security;
-    if(kind==='verify')return security.change(kind,this.locale,this.link.emailChangeToken);
+    const focusFailure=()=>{const section=this.root.querySelector<HTMLElement>('.credential-settings');if(section&&security.error)focusRedLine(section);};
+    if(kind==='verify'){await security.change(kind,this.locale,this.link.emailChangeToken);focusFailure();return;}
     const password=kind==='password',field=password?'newPassword':'newEmail';
     const selector=password?'wt-input[name=newAccountPassword]':'wt-input[name=newAccountEmail]';
     if(!security.check(kind)){this.draw();await focusControl(this.root,selector);return;}
@@ -1658,7 +1661,7 @@ export class PortalApp {
         return security.error?{error:security.error}:'done';
       },
       after:()=>this.root.querySelector(security.fieldError[kind]?selector:'.credential-settings [role=status]'),
-      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();void focusControl(this.root,'.credential-settings [role=alert]');},
+      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();focusFailure();},
     });
   }
   get logoutWaiting() { return this.session.waiting; }

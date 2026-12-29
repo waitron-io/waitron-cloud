@@ -48,7 +48,7 @@ test('password and verified email changes work in both languages, themes and wid
         await page.route('**/api/account/security/email',route=>route.fulfill({status:403,json:{error:'forbidden'}}),{times:1});
         await page.getByLabel(c.newEmail,{exact:true}).fill(next);
         await page.locator('#change-email').click();
-        await page.locator('wt-input[name=newAccountEmail] + [role=alert]').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        await page.locator('wt-input[name=newAccountEmail] + wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
         assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
       }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');

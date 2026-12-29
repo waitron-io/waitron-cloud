@@ -64,7 +64,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
       name:'download-failed',ask:true,proof:false,opener:event.currentTarget as HTMLElement,
       heading:()=>app.copy.downloadFailedQuestion,body:()=>html`<p>${app.copy.mayNotRestore}</p>`,
       confirm:()=>app.copy.saveFile,valid:()=>b.canDownload(kind,p.id),
-      run:async()=>{download();return 'done';}
+      run:async()=>{download();return 'done';},after:()=>app.root.querySelector<HTMLElement>('#action-proof-heading')
      });
     }}>${label}</wt-button>`;
   };

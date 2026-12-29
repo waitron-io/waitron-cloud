@@ -567,3 +567,37 @@ test('the password eye resets on a new visit even if the field was empty', async
     assert.equal(await input.getAttribute('type'), 'password');
   } finally { await page.close(); }
 });
+
+test('a late alert refusal leaves the keyboard in the transfer address', async () => {
+  const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+  const page = await open('/account', 'en', replies);
+  try {
+    const load = page.getByRole('button', {name: translations.en.alertsLoad});
+    const row = page.locator('wt-form-actions').filter({has: load});
+    await row.locator('[data-error]').waitFor();
+    const wait = held();
+    replies['/alerts'] = wait.reply;
+    await load.click();
+    const field = page.locator('input[name=ownerTransferEmail]');
+    await field.fill('new.owner@e');
+    wait.release(unavailable);
+    await row.locator('[data-error]').waitFor();
+    await page.keyboard.type('xample.test');
+    assert.equal(await field.inputValue(), 'new.owner@example.test');
+  } finally { await page.close(); }
+});
+
+test('a credential refusal keeps the sessions retry and focuses its own row', async () => {
+  const page = await open('/account', 'en', {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later})});
+  try {
+    const retry = page.locator('.sessions').getByRole('button', {name: translations.en.retry});
+    await retry.waitFor();
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+    await page.locator('#change-email').click();
+    await page.locator('.credential-settings').getByRole('alert').waitFor();
+    assert.equal(await retry.count(), 1);
+    const row = page.locator('wt-form-actions').filter({has: page.locator('#change-email')});
+    assert.equal(await row.locator('[data-error]:focus').filter({hasText: translations.en.unavailable}).count(), 1);
+  } finally { await page.close(); }
+});
