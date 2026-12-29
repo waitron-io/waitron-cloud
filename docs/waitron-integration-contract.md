@@ -165,7 +165,8 @@ Selecting an unchecked month queues its check. The same applies if a Paris
 month lost its pass after listing. The reply has `version: 2`, `checking`
 (the snapshot ID) and the original `operationExpiresAt`. It grants no access.
 Read the list again for progress. After a pass, select the copy from `points`.
-A fresh approval can reuse that pass. Select a failed month to retry. A damaged
+A fresh approval can reuse that pass. A temporary Paris failure ends the check
+after one attempt. Select the failed month to retry. A damaged
 month stays unavailable under the same checker. See the [request checks](../packages/account-http/test/recovery-v2.test.ts)
 and the recovery test above. These checks use synthetic files and verifier results.
 

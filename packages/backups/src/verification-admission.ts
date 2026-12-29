@@ -94,8 +94,8 @@ async function finish(client:PoolClient,attempt:VerificationAttempt,status:Backu
   verification=CASE WHEN $3<>'unavailable' THEN $3 WHEN EXISTS(SELECT 1 FROM backup_verification_attempts a WHERE a.id=p.current_evidence_id AND a.status='invalid') THEN 'failed' ELSE 'pending' END WHERE id=$1`,[attempt.point.id,attempt.id,verdict]);
  if(verdict==='verified')await client.query(`UPDATE backup_jobs SET
   status=CASE WHEN (SELECT weekly FROM backup_points WHERE id=target_id) THEN 'completed' ELSE 'pending' END,attempts=0,last_error=NULL,claim_id=NULL,lease_until=NULL,last_success_at=clock_timestamp(),available_at=clock_timestamp()+interval '7 days' WHERE id=$1`,[attempt.request.attempt.jobId]);
- else if(verdict==='failed'&&(await client.query('SELECT paris_only FROM backup_points WHERE id=$1',[attempt.point.id])).rows[0].paris_only)
-  await client.query("UPDATE backup_jobs SET status='completed',claim_id=NULL,lease_until=NULL,failures=failures+1,last_error='verification_failed' WHERE id=$1",[attempt.request.attempt.jobId]);
+ else if(reason!=='cancelled'&&(await client.query('SELECT paris_only FROM backup_points WHERE id=$1',[attempt.point.id])).rows[0].paris_only)
+  await client.query("UPDATE backup_jobs SET status='completed',claim_id=NULL,lease_until=NULL,failures=failures+1,last_error=$2 WHERE id=$1",[attempt.request.attempt.jobId,verdict==='failed'?'verification_failed':'verification_unavailable']);
  else if(reason==='cancelled')await client.query(`UPDATE backup_jobs SET status='pending',attempts=GREATEST(0,attempts-1),claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE id=$1`,[attempt.request.attempt.jobId]);
  else await client.query(`UPDATE backup_jobs SET failures=failures+1,last_error=$2,status=CASE WHEN attempts>=8 THEN 'failed' ELSE 'pending' END,
   available_at=clock_timestamp()+LEAST(900,30*power(2,attempts-1))*interval '1 second',claim_id=NULL,lease_until=NULL WHERE id=$1`,[attempt.request.attempt.jobId,verdict==='failed'?'verification_failed':'verification_unavailable']);

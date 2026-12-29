@@ -205,7 +205,7 @@ async function deferredMonths(client:PoolClient,venueId:string,box:BackupVerific
  const {rows}=await client.query<MonthToCheck>(`SELECT p.id,p.venue_id AS "venueId",to_char(p.captured_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "capturedAt",
   CASE WHEN a.status='invalid' AND a.policy_revision=$2 THEN 'damaged'
        WHEN j.status IN ('pending','running') THEN 'checking'
-       WHEN j.status='failed' THEN 'failed' ELSE 'unchecked' END AS status
+       WHEN j.status='failed' OR j.last_error='verification_unavailable' THEN 'failed' ELSE 'unchecked' END AS status
   FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id
   JOIN backup_jobs j ON j.kind='verify' AND j.target_id=p.id
   LEFT JOIN backup_verification_attempts a ON a.id=p.current_evidence_id

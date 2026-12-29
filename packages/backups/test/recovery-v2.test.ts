@@ -526,8 +526,12 @@ test('a failed month can be retried explicitly but a damaged one stays refused u
   return bufferObject(retained.get(key)!);
  }})),async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'),'month');
  await select();
- await db.pool.query("UPDATE backup_jobs SET status='failed',attempts=8 WHERE target_id=$1",[month.id]);
+ const bytes=retained.get(month.objectKey)!;
+ retained.delete(month.objectKey);
+ assert(await worker.runOnce());
  assert.equal(await state(),'failed');
+ assert.equal((await db.pool.query('SELECT status FROM backup_jobs WHERE target_id=$1',[month.id])).rows[0].status,'completed');
+ retained.set(month.objectKey,bytes);
  await select();
  assert(await worker.runOnce());
  assert.equal(await state(),'damaged');
