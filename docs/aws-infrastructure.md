@@ -717,7 +717,7 @@ none for our own encryption keys, [worked at Amazon](#try-the-workers-deletion-o
 The [worker policy](../deploy/aws/modules/workload-permissions/main.tf) adds three grants for monthly copies.
 
 - `CreateMonth` allows `s3:PutObject` under `snapshots/` in Paris with a Spanish snapshot source and `If-None-Match: *`.
-- `ReadMonth` allows `s3:GetObject` there. Checking a receipt after a lost reply uses metadata, but the permission also allows reading the contents.
+- `ReadMonth` allows `s3:GetObject` there. Checking a receipt uses metadata, but the permission also allows reading the contents.
 - `MonthEncryption` allows `kms:GenerateDataKey` and `kms:Decrypt` with the Paris storage key through S3 in Paris for those snapshot names.
 
 The worker has no `s3:DeleteObject`, the

@@ -481,7 +481,8 @@ implementation or production evidence.
   When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
   The [portal check](../apps/portal/test/backup-list-browser.test.ts) covers a retained file without an age warning while scheduled backups are unconfigured.
   Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
-  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
+  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies, a month missing from Paris, and a final look seven days after deletion. A later arrival can escape that check.
+  Open: if clean-up empties Spain but loses the record, and the restaurant goes live before the next pass, Cloud looks in Spain for a practice month that is only in Paris. This affects practice data only.
   The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.
 
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).

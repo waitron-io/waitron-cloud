@@ -34,6 +34,86 @@ test('a Paris file that is deleted there or has another size does not count',asy
  storage.clear(v.paris,'snapshots/'+kept);storage.put(v.paris,'snapshots/'+kept,8);
  assert.equal(await v.clean(),0);assert.equal(await v.state(old),'1+1 listed');
 });
+/** A checked month of weekly backups that was copied to Paris, and a newer one. */
+async function copiedMonth(age=35){
+ const v=await venue();
+ await sql(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}' WHERE installation_id=$1 AND service='retained_snapshots'`,[v.installation]);
+ const month=await v.copy(age),newer=await v.copy(0),file='snapshots/'+month;
+ await sql("UPDATE backup_points p SET paris_month=date_trunc('month',c.created_at AT TIME ZONE 'UTC') FROM backup_captures c WHERE c.id=p.id AND p.id=ANY($1::uuid[])",[[month,newer]]);
+ return {v,month,file,pass:async()=>[(await v.pass()).last_error,await v.state(month)]};
+}
+test('a month that is not whole in Paris keeps its Spanish file, and goes there again where it can',async()=>{
+ const cases:Record<string,[(place:string,file:string)=>void,...(string|null)[][]]>={
+  gone:[(place,file)=>storage.clear(place,file),[null,'1+1 listed'],[null,'0+1 listed']],
+  'deleted by hand':[(place,file)=>storage.mark(place,file),[null,'1+3 listed'],[null,'0+3 listed']],
+  'of another size':[(place,file)=>{storage.clear(place,file);storage.put(place,file,8);},['operation_failed','1+1 listed'],['operation_failed','1+1 listed']],
+  'of the same size with other contents':[(place,file)=>{storage.clear(place,file);storage.put(place,file,9);},['operation_failed','1+1 listed'],['operation_failed','1+1 listed']],
+  whole:[()=>{},[null,'0+1 listed'],[null,'0+1 listed']],
+ };
+ for(const [how,[spoil,...passes]] of Object.entries(cases)){
+  const {v,file,pass}=await copiedMonth();
+  spoil(v.paris,file);
+  for(const then of passes)assert.deepEqual(await pass(),then,how);
+ }
+});
+test('a month whose Paris checksum cannot be read keeps its Spanish file',async()=>{
+ const {file,pass}=await copiedMonth();
+ storage.refuse=request=>request.startsWith('HEAD ')&&request.includes(file)?{status:503,code:'SlowDown'}:undefined;
+ assert.deepEqual(await pass(),['operation_failed','1+1 marked']);
+ storage.refuse=undefined;
+ assert.deepEqual(await pass(),[null,'0+1 listed']);
+});
+test('other contents left alone in Paris are not recorded as the month',async()=>{
+ const {v,month,file,pass}=await copiedMonth();
+ storage.clear(v.spain,file);storage.clear(v.paris,file);storage.put(v.paris,file,9);
+ assert.deepEqual(await pass(),[null,'0+1 marked']);
+ assert.equal((await sql('SELECT paris_only FROM backup_points WHERE id=$1',[month])).rows[0].paris_only,false);
+});
+test('a month deleted by hand in Paris is sent again a day after a lost reply',async()=>{
+ const {v,month,file,pass}=await copiedMonth();
+ storage.mark(v.paris,file);
+ storage.refuse=request=>request.startsWith('PUT ')?{status:503,code:'SlowDown'}:undefined;
+ assert.deepEqual(await pass(),['operation_failed','1+2 listed']);
+ storage.refuse=undefined;
+ assert.deepEqual(await pass(),['copy_on_its_way','1+2 listed']);
+ await sql("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[month]);
+ assert.deepEqual(await pass(),[null,'1+3 listed']);
+ assert.deepEqual(await pass(),[null,'0+3 listed']);
+});
+test('an order to delete a month waits for a second copy that may still arrive in Paris',async()=>{
+ const {v,month,file,pass}=await copiedMonth();
+ storage.mark(v.paris,file);
+ storage.refuse=request=>request.startsWith('PUT ')?{status:503,code:'SlowDown'}:undefined;
+ await pass();
+ storage.refuse=undefined;
+ await v.catalogue.order(v.id,[month],async()=>{},async()=>{});
+ assert.deepEqual(await pass(),['copy_on_its_way','1+2 marked']);
+ await sql("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[month]);
+ assert.deepEqual(await pass(),[null,'0+0 gone']);
+});
+test('a month from the previous box is not taken out of Spain while Paris is empty',async()=>{
+ const {v,month,file,pass}=await copiedMonth(480),previous=randomUUID();
+ await sql('INSERT INTO installations(id,venue_id,public_key,revoked_at,superseded_by) VALUES($1,$2,$3,clock_timestamp(),$4)',[previous,v.id,randomUUID(),v.installation]);
+ await sql('UPDATE backup_points SET installation_id=$2 WHERE id=$1',[month,previous]);
+ storage.clear(v.paris,file);
+ assert.deepEqual(await pass(),[null,'1+1 listed']);
+ assert.deepEqual(await pass(),[null,'0+1 listed']);
+});
+for(const first of [true,false])for(const routine of [false,true])test(`${first?'a first':'a second'} copy lost behind another Paris file is removed seven days after an order given ${routine?'after a clean-up':'at once'}`,async()=>{
+ const {v,month,file,pass}=await copiedMonth();
+ if(first)await sql('UPDATE backup_points SET paris_month=NULL WHERE id=$1',[month]);
+ storage.clear(v.paris,file);storage.put(v.paris,file,8);
+ storage.refuse=request=>request.startsWith('PUT ')?{status:503,code:'SlowDown'}:undefined;
+ assert.deepEqual(await pass(),['operation_failed','1+1 listed']);
+ storage.refuse=undefined;
+ if(routine)assert.deepEqual(await pass(),['operation_failed','1+1 listed']);
+ await v.catalogue.order(v.id,[month],async()=>{},async()=>{});
+ assert.deepEqual(await pass(),[null,'0+0 gone']);
+ storage.put(v.paris,file,9);
+ assert.deepEqual(await pass(),[null,'0+1 gone']);
+ await sql("UPDATE backup_points SET deleted_at=clock_timestamp()-interval '7 days' WHERE id=$1",[month]);
+ assert.deepEqual(await pass(),[null,'0+0 gone']);
+});
 test('a mark and a past date destroy only a practice copy',async()=>{
  const v=await venue(),copies=[await v.copy(5),await v.copy(3),await v.copy(1)];
  await sql("UPDATE backup_points SET deleting=true,keep_until=now()-interval '1 day' WHERE id=ANY($1::uuid[])",[copies]);

@@ -6,9 +6,11 @@ import {BackupWorker} from '../../src/worker.ts';
 import {cleanupObjects} from '../../src/worker-config.ts';
 import {machineTarget,recoveryFixture} from './recovery-v2.ts';
 import {twoPlaces} from './two-places.ts';
+import {receipt} from '../../src/storage.ts';
 import type {PlanMode} from '@waitron-cloud/registration';
 import {verificationOutput,verifyPointFixture} from './verification.ts';
 export const ago=(days:number)=>new Date(Date.now()-days*86400000).toISOString();
+const contents=Buffer.from('encrypted'),digest=receipt(contents).digest;
 type Copy={checked?:boolean;arrived?:boolean;received?:number};
 /** Restaurants whose copies stand in imitation storage in both places. */
 export async function cleanupFixture(){
@@ -28,14 +30,14 @@ async function venue({planMode,live=false}:{planMode?:PlanMode;live?:boolean}={}
   objects.look=async key=>{hooks.look?.();return look(key);};objects.remove=async(key,...rest)=>{await hooks.remove?.();await remove(key,...rest);};
   return objects;
  },planMode,undefined,live);
- const arrive=(copy:string)=>{storage.put(paris,name(copy),9);storage.setState(spain,name(copy),'COMPLETED');};
+ const arrive=(copy:string)=>{storage.put(paris,name(copy),9,undefined,digest);storage.setState(spain,name(copy),'COMPLETED');};
  return {id,spain,paris,catalogue,arrive,hooks,installation:f.installed.installationId,
   async copy(age:number,{checked=true,arrived=true,received=age}:Copy={}){
-   const capture=await f.catalogue.reserveCapture(f.installed.installationId,randomUUID()),bytes=Buffer.from('encrypted');f.objects.set(capture.incomingKey,bytes);
+   const capture=await f.catalogue.reserveCapture(f.installed.installationId,randomUUID()),bytes=contents;f.objects.set(capture.incomingKey,bytes);
    const {id:copy}=await f.catalogue.publish(f.installed.installationId,capture.id,{...await f.store.put(capture.incomingKey,bytes),capturedAt:ago(age),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
    if(checked)await verifyPointFixture(db.pool,f.catalogue,copy);
    await sql('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1',[copy,ago(received)]);
-   storage.put(spain,name(copy),9,'PENDING');if(arrived)arrive(copy);
+   storage.put(spain,name(copy),9,'PENDING',digest);if(arrived)arrive(copy);
    return copy;
   },
   recheck:(copy:string,during?:()=>Promise<unknown>)=>verifyPointFixture(db.pool,f.catalogue,copy,during&&(async(_source,_keys,request)=>{await during();return verificationOutput(request);})),

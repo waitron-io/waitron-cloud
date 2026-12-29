@@ -128,6 +128,8 @@ Before you switch a restaurant to weekly:
 - The backup worker needs `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`. Without them no monthly copy
   reaches Paris and nothing is deleted. **With them the worker can delete expired copies of every restaurant for good**, so
   follow [Switch deletion on](#switch-deletion-on-in-a-running-cloud) to set them.
+- The running backup worker must be one that looks in Paris just before it deletes a month's file in Spain. An older worker
+  can delete the last file of a month.
 - Finish the [deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only), the move to the
   [daily filter](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) in Amazon's copy
   rule and the [listing check](aws-infrastructure.md#what-the-account-server-may-do-in-storage).
@@ -191,7 +193,15 @@ the worker keeps the address for the final check seven days after deletion.
 It leaves the copy alone while it is listed.
 Use two storage locations for the weekly rehearsal. The worker keeps the first
 available checked file of each UTC reservation month in Paris.
-It compares the stored size and checksum before counting a month. After three newer
+It compares the stored size and checksum before counting a month.
+On the weekly schedule, the worker looks in Paris again just before it deletes a month's file in Spain,
+and compares the size and checksum. If the right file is not there, the file in Spain stays. Once it has
+passed its check, the worker tries to copy it to Paris again in the same pass, and may delete the Spanish file
+only on a later pass. A wrong file already in Paris blocks that copy until someone removes it by hand. If Paris
+does not answer, the file in Spain stays too, and the owner may not see that month until a later pass gets an
+answer. If Spain has no usable file and Paris holds only a deletion mark or a wrong file, the month stays hidden
+and no email says so. This second copy was tried only on local storage.
+After three newer
 months pass, the oldest can go. An explicit deletion order covers both places.
 A deleted month keeps its reservation for that month. Returning to daily gives
 the retained months the usual 12-month expiry. See the [worker checks](../packages/backups/test/worker.test.ts).
@@ -221,8 +231,8 @@ Without an owner's order, the last good copy can still go in three rare cases:
 - **The database was put back to before the kept copy failed its check.** Cloud counts the old pass again. After a
   database restore, before the worker starts,
   [have every copy checked again](database-recovery.md#check-the-venues-stored-backups).
-- **The kept copy's file was damaged since its last check and is still the same size.** The clean-up compares only
-  the size; the next check reads the contents.
+- **The kept copy's file was damaged since its last check and is still the same size.** For the kept copy, the
+  clean-up compares only the size; the next check reads the contents.
 - **A deletion was already under way when the database connection dropped or the worker gave up waiting.** Storage can
   still carry it out. If the kept copy then fails its check, no good copy is left. The worker sends no further
   deletion once it has lost the connection that holds the venue's locks.
@@ -237,8 +247,8 @@ The daily email gives the reason when copies wait:
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | The worker is waiting for a second copy. For a monthly transfer it may have lost the reply. Check both locations for the backup identifier. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
-| `storage_refused` | Amazon refused to sign the worker in under its role, or the worker's key or role lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
-| `operation_failed` | A storage place or the database did not answer, or failed, or the worker has no key in its settings and found no role to sign in with. |
+| `storage_refused` | Amazon refused to sign the worker in under its role, or the worker's key or role lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, reading a month's checksum in the second (`s3:GetObject`), or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
+| `operation_failed` | A storage place or the database did not answer, or failed, or the worker has no key in its settings and found no role to sign in with. It can also mean that a wrong file in Paris blocks a month's copy: compare that month's file in both places. |
 | empty, or no such job | No clean-up has finished for a day. Check that the worker is running. |
 
 ```sh
@@ -363,7 +373,8 @@ has a backup location, a box that has not been removed and any of these problems
 - the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
   256 MB too;
 - a monthly backup has not reached the second storage place 23 hours after it passed its check. This one is
-  also named for a venue whose box was removed.
+  also named for a venue whose box was removed. It does not cover a month that reached Paris and has since
+  gone from there.
 
 If the month's file is gone from Spain, that last warning can stop after the next weekly backup passes its check. If that
 backup belongs to a later month, the missing month is still not in the second place.
