@@ -426,6 +426,7 @@ export class BackupObjects {
         if (bodyError !== undefined) throw bodyError;
         if (streamKey && result.SSECustomerAlgorithm !== "AES256")
           throw new Error("backup.encryption_unconfirmed");
+        options.created?.();
         return expected;
       } catch (error) {
         if (bodyError !== undefined) throw bodyError;

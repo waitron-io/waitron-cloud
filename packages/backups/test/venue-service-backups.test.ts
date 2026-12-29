@@ -209,16 +209,17 @@ test('venue snapshot admitted verification completes after downgrade',async()=>{
   await assert.rejects(f.catalogue.rotate(f.installation),{message:'backup.permission_denied'});
  }finally{blocked.release();await pending?.catch(()=>{});await f.close();}
 });
-for(const changeKind of ['ordinary-revocation','round-trip','downgrade','revocation','key-change','supersession','location-change','capture-expiry'] as const)test(`venue snapshot object wait rejects ${changeKind} without publishing`,async()=>{
+for(const scenario of ['ordinary-key-change','ordinary-location-change','ordinary-revocation','round-trip','downgrade','revocation','key-change','supersession','location-change','capture-expiry'] as const)test(`venue snapshot object wait rejects ${scenario} without publishing`,async()=>{
+ const changeKind=scenario.replace(/^ordinary-/,'');
  const f=await fixture(),entered=latch(),blocked=latch();let pending:Promise<unknown>|undefined,change:Promise<unknown>|undefined;
  try{
   await provision(f);const c=await capture(f);f.blockRead(async()=>{entered.release();await blocked.promise;});
-  const publisher=changeKind==='ordinary-revocation'?new BackupCatalogue(f.pool,f.vault,f.storage):f.catalogue;
+  const publisher=scenario.startsWith('ordinary-')?new BackupCatalogue(f.pool,f.vault,f.storage):f.catalogue;
   pending=publisher.publish(f.installation,c.reserved.id,c.metadata);void pending.catch(()=>{});
   await Promise.race([entered.promise,pending.then(()=>{throw Error('expected blocked object work');})]);
   let settled=false;const peer={...f,store:new f.api.BillingStore(f.peer)};
   change=(async()=>{
-   if(changeKind==='revocation'||changeKind==='ordinary-revocation')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
+   if(changeKind==='revocation')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
    else if(changeKind==='key-change')await f.peer.query('UPDATE installations SET public_key=$2 WHERE id=$1',[f.installation,randomUUID()]);
    else if(changeKind==='location-change')await f.peer.query('UPDATE backup_locations SET bucket=$2 WHERE venue_id=$1',[f.venues[0],'changed-location']);
    else if(changeKind==='capture-expiry')await f.peer.query('UPDATE backup_captures SET expired_at=clock_timestamp() WHERE id=$1',[c.reserved.id]);
@@ -379,5 +380,35 @@ for(const plan of [mode,'existing'] as const) test(plan+': a lost storage reply 
   await catalogue.publish(f.installation,reserved.id,metadata);
   assert.deepEqual((await f.pool.query('SELECT weekly FROM backup_points WHERE id=$1',[reserved.id])).rows,[{weekly:true}]);
   assert.deepEqual(schedules,plan===mode?[true]:[true,true]);
+ }finally{await f.close();}
+});
+
+for(const outcome of ['revoked','recorded','commit'])test('ordinary upload cleanup after '+outcome,async()=>{
+ const f=await fixture();
+ try{
+  await provision(f);
+  const {reserved:{id},metadata,bytes}=await capture(f),key='snapshots/'+id;
+  if(outcome==='commit')await f.pool.query(`
+   CREATE FUNCTION stop_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'commit interrupted'; END $$;
+   CREATE CONSTRAINT TRIGGER stop_commit AFTER INSERT ON backup_points DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION stop_commit()`);
+  const publisher=new BackupCatalogue(f.pool,f.vault,()=>({
+   async stage(){return bufferObject(bytes);},remove:f.storage().remove,
+   async putStaged(name,source,_key,options){
+    await f.storage().put(name,bytes);options?.created?.();
+    if(outcome==='recorded')await f.peer.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules)
+      SELECT id,venue_id,installation_id,key_version,'snapshot',$2,$3,$4,$5,'daily',$6,'{"core":1}' FROM backup_captures WHERE id=$1`,
+      [id,key,metadata.digest,metadata.size,metadata.capturedAt,metadata.sourceNodeId]);
+    if(outcome!=='commit')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
+    return source.receipt;
+   },
+  }));
+  await assert.rejects(publisher.publish(f.installation,id,metadata),outcome==='commit'?/commit interrupted/:/backup.revoked/);
+  assert(f.objects.has(key));
+  if(outcome==='revoked'){
+   await f.peer.query('UPDATE installations SET revoked_at=NULL WHERE id=$1',[f.installation]);
+   await assert.rejects(publisher.publish(f.installation,id,metadata),/backup.capture_expired/);
+  }else await f.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '2 days' WHERE id=$1",[id]);
+  assert.equal(await publisher.cleanupCapture(f.venues[0]!),id);
+  assert.equal(f.objects.has(key),outcome!=='revoked');
  }finally{await f.close();}
 });

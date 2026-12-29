@@ -315,7 +315,7 @@ export class HistoryCleanup {
 
   async #backupTombstones(client: PoolClient, cutoff: string, limit: number, apply: boolean, jobCutoff?: string) {
     // Evidence and its job stay together until the point's own deletion policy permits both.
-    const referenced = `(EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id)
+    const referenced = `(p.paris_recheck OR p.paris_transfer IS NOT NULL OR EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id)
       OR EXISTS(SELECT 1 FROM backup_jobs j WHERE j.target_id=p.id
         AND NOT (j.status='completed' AND $2::timestamptz IS NOT NULL AND COALESCE(j.last_success_at,j.available_at)<$2)))`;
     const aged = `p.deleted_at<$1`;

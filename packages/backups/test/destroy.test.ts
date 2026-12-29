@@ -172,3 +172,9 @@ test('a refused copy and a lost receipt are different even when both answer 403'
  }
  assert.equal(stored().paris,1);
 });
+
+test('a refused copy stays refused when looking for its source also fails',async()=>{
+ storage.refuse=request=>request.startsWith('PUT ')?{status:403,code:'AccessDenied'}:
+  request.includes('versions')?{status:503,code:'SlowDown'}:undefined;
+ await assert.rejects(open().copyMonthly(copy),{copyRefused:true});
+});

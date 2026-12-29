@@ -35,7 +35,7 @@ test('release 130 upgrades with no copy ordered, and keeps every earlier email a
 
   await migrate(pool);
 
-  assert.deepEqual(await point(), kept.map(row => ({...row, kept: {...row.kept, weekly: false, paris_month: null, paris_only: false, paris_transfer: null, paris_seen: false}})));
+  assert.deepEqual(await point(), kept.map(row => ({...row, kept: {...row.kept, weekly: false, paris_month: null, paris_only: false, paris_transfer: null, paris_seen: false, paris_recheck: false}})));
   assert.deepEqual((await pool.query('SELECT ordered_at FROM backup_points')).rows, [{ordered_at: null}], 'a mark is not an order');
   assert.match((await pool.query("SELECT indexdef AS rule FROM pg_indexes WHERE schemaname=$1 AND indexname='backup_points_catalogue'", [schema])).rows[0].rule,
     /\(venue_id, captured_at DESC, id DESC\) WHERE \(\(\(NOT deleting\) AND \(deleted_at IS NULL\)\) OR \(ordered_at IS NOT NULL\)\)$/);

@@ -148,7 +148,9 @@ Keep weekly and monthly copying off. In the [local rehearsal](../packages/backup
 the worker records the time before it sends a monthly copy. If storage refuses it,
 the worker can try again. If the reply goes missing, the worker looks for the file
 on later passes and checks its size and checksum before it counts the month.
-It does not send another copy of that file while the outcome is unknown.
+After 24 hours of empty checks it can try again. Even if that retry succeeds,
+the worker keeps the address for the final check seven days after deletion.
+It leaves the copy alone while it is listed.
 Use two storage locations for the weekly rehearsal. The worker keeps the first
 available checked file of each UTC reservation month in Paris.
 It compares the stored size and checksum before counting a month. After three newer
@@ -203,8 +205,16 @@ pnpm backup:worker --allow-cleanup "$venue_id" 11
 It answers `{"allowed":true}` only for the exact number the worker was refused at. If more days fall due
 before the copies are gone, the worker stops again and needs the new number.
 
-Cloud never deletes a stored file it has no record of. That can be a good copy after a database restore, or what
-an interrupted save left. The email names up to five files each day. To see them all:
+If you revoke a box while it uploads a new backup, storage can finish writing
+before Cloud [refuses publication](../packages/backups/test/venue-service-backups.test.ts).
+When the account server knows this attempt created the file and publication failed,
+it marks the upload as expired. Restoring access does not reopen that attempt.
+The worker checks the removal mark and the absence of a backup record again
+before it removes the file. If Cloud lost the database reply or found an existing
+file, it leaves the file alone.
+
+Cloud keeps an unrecorded file without a removal mark. That can be a good copy
+after a database restore, or what an interrupted save left. The email names up to five files each day. To see them all:
 
 ```sql
 SELECT venue_id, 'snapshots/' || id AS file FROM backup_captures WHERE unrecorded_at IS NOT NULL AND cleaned_at IS NULL;

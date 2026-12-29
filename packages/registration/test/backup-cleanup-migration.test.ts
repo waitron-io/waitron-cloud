@@ -44,8 +44,8 @@ test('release 129 keeps its copies in every state, and only a dated one becomes 
 
   await migrate(pool);
 
-  for (const row of before.backup_points) Object.assign(row.kept, {weekly: false, paris_month: null, paris_only: false, paris_transfer: null, paris_seen: false});
-  for (const row of before.backup_captures) row.kept.weekly = null;
+  for (const row of before.backup_points) Object.assign(row.kept, {weekly: false, paris_month: null, paris_only: false, paris_transfer: null, paris_seen: false, paris_recheck: false});
+  for (const row of before.backup_captures) Object.assign(row.kept, {weekly: null, discard_snapshot: false});
   assert.deepEqual(await rows(), before);
   assert.deepEqual((await pool.query('SELECT id FROM backup_points WHERE practice ORDER BY id')).rows.map(row => row.id), practice.sort());
   assert.deepEqual((await pool.query('SELECT cleanup_due,cleanup_allowed FROM backup_locations')).rows, [{cleanup_due: null, cleanup_allowed: null}]);

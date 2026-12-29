@@ -33,8 +33,11 @@ export class CleanupObjects extends BackupObjects {
    // A previous attempt can have finished without delivering its reply.
    const code=(error as {$metadata?:{httpStatusCode?:number}}).$metadata?.httpStatusCode;
    // Without ListBucket a missing source and a denied copy can both return 403.
-   if(code===403&&!(await this.#list(this.#main,key,limit)).some(v=>v.latest&&!v.marker))
-    throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
+   if(code===403){
+    const source=await this.#list(this.#main,key,limit).catch(()=>undefined);
+    if(source&&!source.some(v=>v.latest&&!v.marker))
+     throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
+   }
    if(code!==412)throw Object.assign(error as Error,{copyRefused:code===403||code===404||code===400});
   }
   return this.monthlyReceipt(key,limit);

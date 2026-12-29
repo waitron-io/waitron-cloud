@@ -22,7 +22,7 @@ export const reviewedDirectoryReaders = Object.freeze({
   "packages/backups/test/claim-pipeline.test.ts": {"mode":"100644","type":"blob","id":"dac2a3b26f631b36f8edf2994e7bbad09cb20130","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/backups/test/container-resource-diagnostics.test.ts": {"mode":"100644","type":"blob","id":"273ff46531eb8d78e10122b92929dc530b74fd36","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/backups/test/object-transfer.test.ts": {"mode":"100644","type":"blob","id":"6829710ed6fff7d7b5cee4617beb7cb65773924b","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
-  "packages/backups/test/storage.test.ts": {"mode":"100644","type":"blob","id":"768737ab9807cbd9d0dbb74985775e4bfd361ced","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
+  "packages/backups/test/storage.test.ts": {"mode":"100644","type":"blob","id":"c01e7aad2822aff0d30b5931265bae6df64b64c5","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/backups/test/waitron-verifier.test.ts": {"mode":"100644","type":"blob","id":"98f96f41e5210ef80bdb5d8b73ef78c8676bcb24","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/challenge-files.ts": {"mode":"100644","type":"blob","id":"f23d1b3dbc79150e9d385c5c8635739d64282f8e","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/remote-access/src/gateway-cli.ts": {"mode":"100644","type":"blob","id":"a582dc97faec9b3140457896ed13304681883b2d","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
