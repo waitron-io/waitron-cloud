@@ -204,9 +204,10 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
    const incoming=page.locator('#owner-transfer-section'),accept=locale==='en'?'Accept':'Aceptar';await incoming.getByRole('button',{name:accept,exact:true}).waitFor();
    assert.ok(clock.reads>reads,'sign-in reads the controlled factor clock');
-   await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window input[name=actionProofCode]').fill(actionTestTotp(secret,1,now.getTime()));
+   await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();
+   await page.locator('.action-window input[name=actionProofCode]').fill(actionTestTotp(secret,1,now.getTime()));
    reads=clock.reads;sessionReads=clock.sessionReads;
-   await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();await incoming.getByText(locale==='en'?'Accepted':'Aceptado',{exact:true}).waitFor();
+   await page.locator('.action-window').getByRole('button',{name:c.factorVerify,exact:true}).click();await incoming.getByText(locale==='en'?'Accepted':'Aceptado',{exact:true}).waitFor();
    assert.ok(clock.reads>reads,'handover proof reads the controlled factor clock');
    assert.ok(clock.sessionReads>sessionReads,'handover proof checks session expiry against live time');
    factorClock=undefined;

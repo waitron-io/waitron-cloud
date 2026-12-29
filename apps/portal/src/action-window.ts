@@ -42,7 +42,7 @@ interface ActionDetails {
 }
 export type ActionRequest=ActionDetails&({
  /** The window asks a question, so the keyboard starts on Cancel: a second Enter must not answer it. */
- ask:true;
+ ask:true;verifyHeading?:()=>string;
  /** While false the confirm button is off and nothing is sent. */
  ready?:()=>boolean;failed?:never}|{
  /** No question of its own. With a recent check it runs at once, without a window. */
@@ -51,6 +51,7 @@ export type ActionRequest=ActionDetails&({
  failed:(error:keyof Copy)=>void;
 });
 export interface OpenAction extends ProofPrompt {
+ verifying?:boolean;
  sendFailure?:'codeNotSent'|'newCodeNotSent';
  sent?:{email:string;again:boolean;resendAt:number};
  checking?:{code:string};
@@ -98,13 +99,13 @@ function emailOnly({actionProof:{status}}:PortalApp,{request}:OpenAction){
 }
 const unready=({request}:OpenAction)=>request.ready?.()===false;
 function confirmOff(app:PortalApp,asked:OpenAction){
- return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||emailOnly(app,asked)&&!app.actionProof.challengeToken;
+ return !!asked.codeMissing||unready(asked)||lacksMethod(app,asked)||asked.verifying&&emailOnly(app,asked)&&!app.actionProof.challengeToken;
 }
 /** The control that takes the next step. */
 function nextControl(app:PortalApp,asked:OpenAction){
- if(lacksMethod(app,asked)||!asked.request.ask&&asked.error==='passkeyUnavailable')return cancelButton;
- if(asked.request.proof!==false&&takesCode(app,asked))return codeField;
- if(emailOnly(app,asked)&&!app.actionProof.challengeToken)return emailButton;
+ if(lacksMethod(app,asked)||asked.verifying&&asked.error==='passkeyUnavailable')return cancelButton;
+ if(asked.verifying&&takesCode(app,asked))return codeField;
+ if(asked.verifying&&emailOnly(app,asked)&&!app.actionProof.challengeToken)return emailButton;
  return unready(asked)?cancelButton:confirmButton;
 }
 
@@ -134,7 +135,7 @@ async function showWindow(app:PortalApp,asked:OpenAction){
  const {request}=asked,p=app.actionProof;
  asked.hidden=asked.sending=false;app.draw();
  const reading=request.proof!==false&&!p.status?p.load():undefined;
- const place=()=>{const next=nextControl(app,asked);return request.ask&&next===confirmButton?cancelButton:next;};
+ const place=()=>{const next=nextControl(app,asked);return request.ask&&!asked.verifying&&next===confirmButton?cancelButton:next;};
  // The dialog moves the keyboard itself as it opens.
  await app.root.querySelector<LitElement>('.action-window')?.updateComplete;
  const first=place();
@@ -202,8 +203,9 @@ export async function submitAction(app:PortalApp):Promise<void>{
  // Whatever changes the page or the account has taken this window away.
  while(app.action===asked&&!lacksMethod(app,asked)){
   if(checks&&!p.status?.freshUntil){
-   const automatic=asked.hidden&&!!p.status;
+   const automatic=!asked.verifying&&!!p.status;
    if(automatic&&p.status){
+    asked.verifying=true;
     if(!p.status.methods.includes('passkey'))break;
     asked.useCode=false;asked.hidden=false;
    }
@@ -236,12 +238,13 @@ export async function submitAction(app:PortalApp):Promise<void>{
    if(after||!asked.hidden||document.activeElement===document.body)await returnKeyboard(app,after||asked.opener);
    return;
   }
+  asked.verifying=false;asked.sent=undefined;
   if(result!=='proof'||!checks){asked.refused=false;asked.error=result==='proof'?'requestFailed':result.error;break;}
   // The ten minutes ran out since the check was read. A second refusal is no longer that.
   asked.refused=!asked.refused;
   if(!asked.refused){asked.error='actionProofUnavailable';break;}
   await p.load();
-  if(p.status&&!p.status.freshUntil&&!p.status.methods.includes('passkey'))break;
+
  }
  if(app.action!==asked)return;
  if(asked.hidden){
@@ -263,11 +266,11 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
  const wait=asked.sent?secondsTo(asked.sent.resendAt):0;
  const running=sending&&!asked.checking;
- const verifying=!request.ask;
+ const verifying=asked.verifying;
  const sendEmail=verifying&&emailOnly(app,asked)&&!p.challengeToken;
  const pageKey=verifying&&p.status?.methods.includes('passkey');
  const passkey=pageKey&&!takesCode(app,asked);
- const codeLabel=p.challengeToken?c.emailCode:!verifying?c.deleteCode
+ const codeLabel=p.challengeToken?c.emailCode
   :p.status?.methods.includes('app')?p.status.methods.includes('recovery')?c.authOrRecovery:c.factorTotp:c.factorRecovery;
  const choice=pageKey&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
  function switchMethod(){
@@ -285,15 +288,15 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
- return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
+ return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
   ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
-  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${asked.checking?.code??p.code} .error=${asked.codeError?c[asked.codeError]:''}
+  ${verifying&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${asked.checking?.code??p.code} .error=${asked.codeError?c[asked.codeError]:''}
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
-  ${!sendEmail&&emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
+  ${verifying&&!sendEmail&&emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
    .disabled=${sending||p.pending||!!p.waiting||!!wait} @click=${()=>void emailCode(app)}>
    ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}

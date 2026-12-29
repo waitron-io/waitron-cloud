@@ -39,7 +39,7 @@ before(async () => {
    const app=window.app=new PortalApp(document.querySelector('#portal')),words=${JSON.stringify(words)};
    Object.assign(window,{runs:0,closes:0,offered:true,prepared:true,submitAction,openAction:({danger=true,proof=false,ask=true,after,results=['done'],opener,again}={})=>{
     if(!again)Object.assign(window,{runs:0,closes:0,failures:[],offered:true});
-    return openAction(app,{name:'test',danger,proof,ask,heading:()=>words[app.locale].heading,body:()=>html\`<p>\${words[app.locale].body}</p>\`,confirm:()=>words[app.locale].confirm,opener,
+    return openAction(app,{name:'test',danger,proof,ask,verifyHeading:()=>app.copy.verifyRemovePasskey,heading:()=>words[app.locale].heading,body:()=>html\`<p>\${words[app.locale].body}</p>\`,confirm:()=>words[app.locale].confirm,opener,
      run:()=>{window.runs++;const result=results.shift();if(result==='throw')return Promise.reject(new Error('private detail'));return result==='wait'?new Promise(resolve=>{window.finish=resolve;}):Promise.resolve(result);},
      valid:()=>window.offered,...ask&&{ready:()=>window.prepared},closed:()=>{window.closes++;},failed:error=>{window.failures.push(error);},...after&&{after:()=>document.querySelector(after)}});
    }});
@@ -111,7 +111,7 @@ async function open({locale = 'en', from = 'select', section = '', unsupported =
     /** Presses without waiting for a window, as an action with no question of its own may never draw one. */
     start: async (options: Options) => { await opener.focus(); await page.evaluate(options => { void (window as any).openAction(options); }, options); },
     idle: () => page.waitForFunction(() => { const {action, actionProof} = (window as any).app; return !action?.sending && !actionProof.pending; }),
-    opener, focused, confirm: button(words[locale].confirm), cancel: button(c.billingBackupCancel), runs: () => said('runs'), closes: () => said('closes'),
+    opener, focused, confirm: dialog.locator('[data-confirm]').getByRole('button'), cancel: button(c.billingBackupCancel), runs: () => said('runs'), closes: () => said('closes'),
     ask: async (options: Options = {}) => { await opener.focus(); await page.evaluate(options => (window as any).openAction(options), options); await page.getByRole('dialog').waitFor(); },
     finish: (result: Result) => page.evaluate(result => (window as any).finish(result), result),
     press: async () => { await button(words[locale].confirm).click(); await page.waitForFunction(() => (window as any).runs > 0); },
@@ -197,7 +197,7 @@ test('a window that is not ready sends nothing, and keeps the keyboard when that
   await prepare(page, true); await confirm.click(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await app.close();
 
-  const code = await open(); await prepare(code.page, false); await code.ask({proof: 'any'}); await code.box.waitFor(); await code.idle();
+  const code = await open(); await code.ask({proof: 'any'}); await code.confirm.click(); await prepare(code.page, false); await code.box.waitFor(); await code.idle();
   await code.page.waitForTimeout(50); assert.equal(await inField(code), true); await code.page.keyboard.type('123456'); await code.page.keyboard.press('Enter');
   await code.page.waitForTimeout(50); assert.deepEqual([await code.runs(), code.sent('factor').length, await inField(code)], [0, 0, true]);
   await prepare(code.page, true); assert.equal(await inField(code), true); await code.page.keyboard.press('Enter');
@@ -206,7 +206,7 @@ test('a window that is not ready sends nothing, and keeps the keyboard when that
 
   // Not ready any more by the time the check is made.
   let answer = (_: {status: number}) => {}; const late = await open({checks: [new Promise(resolve => { answer = resolve; })]});
-  await late.ask({proof: 'any'}); await late.box.fill('123456'); await late.confirm.click(); await prepare(late.page, false); answer({status: 204});
+  await late.ask({proof: 'any'}); await late.confirm.click(); await late.box.fill('123456'); await late.confirm.click(); await prepare(late.page, false); answer({status: 204});
   await late.idle(); assert.deepEqual([await late.runs(), await late.dialog.count()], [0, 1]); await late.keyboard(c.billingBackupCancel); await late.close();
 });
 
@@ -412,8 +412,12 @@ test('a recent check asks for nothing', async () => {
 
 test('an app code is checked, then the action runs once', async () => {
   const app = await open(), {page, c, ask, field, box, confirm, dialog, runs, closes, sent, idle} = app;
-  await ask({proof: 'any'}); await field.waitFor(); await idle(); await page.waitForTimeout(50); assert.equal(await inField(app), true);
-  assert.equal(await field.getByLabel(c.deleteCode).count(), 1);
+  await ask({proof: 'any'}); await idle();
+  assert.equal(await field.count(), 0);
+  await confirm.click(); await field.waitFor(); await idle(); await page.waitForTimeout(50); assert.equal(await inField(app), true);
+  assert.equal(await dialog.getByText(app.w.body).count(), 0);
+  assert.equal(await dialog.getByRole('button', {name: c.factorVerify}).count(), 1);
+  assert.equal(await field.getByLabel(c.authOrRecovery).count(), 1);
   await box.fill('123 456'); await confirm.dblclick(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([sent('factor'), await runs(), await closes()], [[{kind: 'totp', code: '123456'}], 1, 0]);
   await app.keyboard(c.selectFiles);
@@ -421,10 +425,27 @@ test('an app code is checked, then the action runs once', async () => {
   await app.close();
 });
 
+test('a refused change returns to its question and retry uses the successful check', async () => {
+  const app = await open(), {page, c, w, dialog, box, confirm, cancel} = app;
+  try {
+    await app.ask({proof: 'any', results: ['wait', 'done']});
+    await confirm.click(); await box.fill('123456'); await confirm.click();
+    await page.waitForFunction(() => (window as any).runs === 1);
+    assert.equal(await cancel.isDisabled(), true);
+    assert.equal(await dialog.getByText(c.verifyRemovePasskey, {exact: true}).count(), 1);
+    await app.finish({error: 'requestFailed'});
+    await dialog.getByRole('alert').filter({hasText: c.requestFailed}).waitFor();
+    assert.equal(await dialog.getByText(w.body).count(), 1);
+    await dialog.getByRole('button', {name: w.confirm, exact: true}).click();
+    await dialog.waitFor({state: 'detached'});
+    assert.deepEqual([await app.runs(), app.sent('factor').length], [2, 1]);
+  } finally { await app.close(); }
+});
+
 test('Enter in the code field presses the button, also twice', async () => {
   let answer!: (reply: {status: number}) => void;
-  const {page, ask, box, dialog, runs, sent, idle, close} = await open({checks: [new Promise(resolve => { answer = resolve; })]});
-  await ask({proof: 'any'}); await box.waitFor(); await idle(); await page.keyboard.type('123456');
+  const {page, confirm, ask, box, dialog, runs, sent, idle, close} = await open({checks: [new Promise(resolve => { answer = resolve; })]});
+  await ask({proof: 'any'}); await confirm.click(); await box.waitFor(); await idle(); await page.keyboard.type('123456');
   await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
   await page.evaluate(() => { const {app, submitAction} = window as any; void submitAction(app); });
   assert.equal(await runs(), 0); answer({status: 204}); await dialog.waitFor({state: 'detached'});
@@ -434,14 +455,14 @@ test('Enter in the code field presses the button, also twice', async () => {
 
 test('a recovery code goes in the same field', async () => {
   const {ask, box, confirm, dialog, runs, sent, close} = await open(), code = '11111111-22222222-33333333-44444444';
-  await ask({proof: 'enrolled'}); await box.fill(code); await confirm.click(); await dialog.waitFor({state: 'detached'});
+  await ask({proof: 'enrolled'}); await confirm.click(); await box.fill(code); await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([sent('factor'), await runs()], [[{kind: 'recovery', code}], 1]);
   await close();
 });
 
 test('a wrong code stays on the field and runs nothing', async () => {
   const app = await open({checks: [refused]}), {page, c, ask, field, box, confirm, dialog, runs, idle, sent} = app;
-  await ask({proof: 'any'}); await box.fill('123456'); await confirm.click();
+  await ask({proof: 'any'}); await confirm.click(); await box.fill('123456'); await confirm.click();
   await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle(); await page.waitForTimeout(50);
   assert.deepEqual([await inField(app), await runs(), await dialog.count(), sent('factor').length], [true, 0, 1, 1]);
   await page.keyboard.type('1'); assert.equal(await field.getByText(c.connectCodeWrong, {exact: true}).count(), 0, 'typing clears it');
@@ -454,19 +475,19 @@ test('a wrong code stays on the field and runs nothing', async () => {
 
 test('a check that cannot be made says so above the buttons and runs nothing', async () => {
   const app = await open({checks: [{status: 429, json: {error: 'rate_limited'}}]}), {c, ask, box, confirm, dialog, runs, idle} = app;
-  await ask({proof: 'any'}); await box.fill('123456'); await confirm.click();
+  await ask({proof: 'any'}); await confirm.click(); await box.fill('123456'); await confirm.click();
   await dialog.getByRole('alert').filter({hasText: c.limited}).waitFor(); await idle(); assert.deepEqual([await inField(app), await runs()], [true, 0]);
   await app.close();
 });
 
-test('a passkey is asked for on the press; the code field appears only after it fails', async () => {
+test('confirming prompts for a passkey and offers a code after refusal', async () => {
   const app = await open({methods: ['passkey', 'app', 'recovery'], checks: [refused]}), {page, c, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
   await ask({proof: 'any'}); await idle(); assert.deepEqual([await field.count(), await email.count(), sent('passkey/options').length], [0, 0, 0]);
   await app.keyboard(c.billingBackupCancel);
-  await confirm.click(); await field.waitFor(); await idle();
+  await confirm.click(); await dialog.getByRole('button', {name: c.useProofCode}).waitFor(); await idle();
   await dialog.getByRole('alert').filter({hasText: c.passkeyNotAccepted}).waitFor(); await page.waitForTimeout(50);
-  assert.deepEqual([sent('passkey/options').length, await runs(), await inField(app)], [1, 0, true]);
-  await box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual([sent('passkey/options').length, await runs(), await app.focused()], [1, 0, c.actionProofPasskey]);
+  await dialog.getByRole('button', {name: c.useProofCode}).click(); await box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([sent('factor'), await runs()], [[{kind: 'totp', code: '123456'}], 1]);
   await app.close();
   const good = await open({methods: ['passkey', 'app']});
@@ -476,9 +497,10 @@ test('a passkey is asked for on the press; the code field appears only after it 
 });
 
 test('a cancelled passkey prompt says so and can be tried again', async () => {
-  const app = await open({methods: ['passkey']}), {c, w, ask, field, confirm, dialog, runs, idle, cancelNext} = app;
-  await ask({proof: 'any'}); await cancelNext(); await confirm.click();
-  await dialog.getByRole('status').filter({hasText: c.passkeyCancelled}).waitFor(); await idle(); await app.keyboard(w.confirm);
+  const app = await open({methods: ['passkey']}), {c, ask, field, confirm, dialog, runs, idle, cancelNext} = app;
+  await ask({proof: 'any'}); await cancelNext(); await confirm.click(); await idle(); await app.keyboard(c.actionProofPasskey);
+  assert.equal(await dialog.getByRole('status').count(), 0); await cancelNext(); await confirm.click();
+  await dialog.getByRole('status').filter({hasText: c.passkeyCancelled}).waitFor(); await idle(); await app.keyboard(c.actionProofPasskey);
   assert.deepEqual([await runs(), await field.count(), await dialog.getByRole('alert').filter({hasText: /\S/}).count()], [0, 0, 0]);
   await confirm.click(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await app.close();
@@ -500,7 +522,7 @@ test('only a Cloud refusal says the email code could not be sent', async () => {
 
 test('a failed resend leaves the first emailed code usable', async () => {
   const app = await open({methods: ['email']}), {page, c, ask, email, box, dialog, confirm, sent, idle} = app;
-  await ask({proof: 'any'}); await email.click(); await box.fill('123456');
+  await ask({proof: 'any'}); await confirm.click(); await email.click(); await box.fill('123456');
   await page.route('**/action-proof/email', route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}));
   await page.clock.fastForward(60_000);
   const resend = dialog.getByRole('button', {name: c.sendNewCode, exact: true});
@@ -518,8 +540,8 @@ test('a failed resend leaves the first emailed code usable', async () => {
 test('an emailed code works where it is enough, and is not offered where it is not', async () => {
   for (const locale of ['en', 'es'] as const) {
     const app = await open({locale, methods: ['email'], checks: [refused]}), {page, c, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
-    await ask({proof: 'any'}); await email.waitFor(); await idle(); await app.keyboard(c.actionProofEmail);
-    assert.deepEqual([await confirm.isDisabled(), await field.count(), await dialog.getByText(c.pairEnrollment).count()], [true, 0, 0]);
+    await ask({proof: 'any'}); await confirm.click(); await email.waitFor(); await idle(); await app.keyboard(c.actionProofEmail);
+    assert.deepEqual([await confirm.count(), await field.count(), await dialog.getByText(c.pairEnrollment).count()], [0, 0, 0]);
     await email.click(); await field.waitFor(); await idle(); await page.waitForTimeout(50);
     assert.equal(await dialog.getByText(c.connectCodeSent.replace('{email}', 'ana@example.test'), {exact: true}).count(), 1);
     const waiting = dialog.getByRole('button', {name: locale === 'en' ? /^Send a new code in \d+ s$/ : /^Enviar un código nuevo en \d+ s$/});
@@ -560,8 +582,8 @@ test('an emailed code works where it is enough, and is not offered where it is n
 test('an emailed code that cannot be sent says so and can be asked for again', async () => {
   const app = await open({methods: ['email']}), {page, c, ask, email, field, confirm, dialog, idle} = app;
   await page.route('**/action-proof/email', route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
-  await ask({proof: 'any'}); await email.click(); await dialog.getByRole('alert').filter({hasText: c.requestFailed}).waitFor(); await idle();
-  await app.keyboard(c.actionProofEmail); assert.equal(await confirm.isDisabled(), true);
+  await ask({proof: 'any'}); await confirm.click(); await email.click(); await dialog.getByRole('alert').filter({hasText: c.requestFailed}).waitFor(); await idle();
+  await app.keyboard(c.actionProofEmail); assert.equal(await confirm.count(), 0);
   await email.click(); await field.waitFor(); assert.equal(await dialog.getByRole('alert').filter({hasText: /\S/}).count(), 0);
   await app.close();
 });
@@ -721,10 +743,10 @@ test('leaving during a check never runs the action', async () => {
   for (const [name, leave] of Object.entries(leaving)) for (const methods of [['app'], ['passkey'], ['email']] as Method[][]) {
     let answer!: (reply: {status: number}) => void;
     const app = await open({methods, checks: [new Promise(resolve => { answer = resolve; })]}), {page, ask, box, email, confirm, dialog, runs, idle, calls} = app;
-    await ask({proof: 'any'}); await idle();
+    await ask({proof: 'any'}); await idle(); await confirm.click();
     if (methods[0] === 'email') { await email.click(); await box.waitFor(); await idle(); }
     if (methods[0] !== 'passkey') await box.fill('123456');
-    await confirm.click();
+    if (methods[0] !== 'passkey') await confirm.click();
     for (let n = 0; n < 80 && !calls.some(call => /factor|verify/.test(call.path)); n++) await page.waitForTimeout(25);
     assert.ok(calls.some(call => /factor|verify/.test(call.path)), 'the check is being made');
     await leave(app); answer({status: 204}); await page.waitForTimeout(150);
@@ -736,7 +758,7 @@ test('leaving during a check never runs the action', async () => {
 test('what the window names can go while the check is made, and then nothing is sent', async () => {
   let answer!: (reply: {status: number}) => void;
   const app = await open({checks: [new Promise(resolve => { answer = resolve; })]}), {page, c, ask, box, confirm, dialog, runs, closes, sent} = app;
-  await ask({proof: 'any'}); await box.fill('123456'); await confirm.click();
+  await ask({proof: 'any'}); await confirm.click(); await box.fill('123456'); await confirm.click();
   for (let n = 0; n < 80 && !sent('factor').length; n++) await page.waitForTimeout(25);
   await page.evaluate(() => { (window as any).offered = false; }); answer({status: 204}); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([await runs(), await closes()], [0, 1]); await app.keyboard(c.selectFiles);
@@ -749,10 +771,10 @@ test('Cancel clears the typed code, and the page’s own check does not lend the
   const own = page.locator('.action-proof wt-input[name=actionProofCode] input');
   // An answer about the session would read the page's check again by itself.
   await page.route('**/api/account/session**', () => {});
-  await own.fill('999999'); await ask({proof: 'any'}); await box.waitFor(); assert.equal(await box.inputValue(), '');
+  await own.fill('999999'); await ask({proof: 'any'}); await confirm.click(); await box.waitFor(); assert.equal(await box.inputValue(), '');
   await box.fill('123456'); await cancel.click(); await dialog.waitFor({state: 'detached'});
   await own.waitFor(); assert.equal(await own.inputValue(), '', 'the page’s own check is read again and empty');
-  await ask({proof: 'any'}); await box.waitFor(); assert.equal(await box.inputValue(), '');
+  await ask({proof: 'any'}); await confirm.click(); await box.waitFor(); assert.equal(await box.inputValue(), '');
   // What the browser fills in without saying so.
   await own.evaluate((e: HTMLInputElement) => { e.value = '999999'; }); await box.evaluate((e: HTMLInputElement) => { e.value = '654321'; });
   await confirm.click(); await dialog.waitFor({state: 'detached'}); assert.deepEqual([sent('factor'), await runs()], [[{kind: 'totp', code: '654321'}], 1]);
@@ -778,7 +800,7 @@ test('a backup download that waits for its check is dropped, and one that is run
     const app = await open({methods, from: 'own'}), {page, ask, box, confirm, dialog, runs, idle} = app, download = page.locator('[data-download=download]');
     await worker(app); await download.first().click(); await page.locator('.action-proof').waitFor(); await idle();
     assert.deepEqual(await state(app), [0, false, true]);
-    await ask({proof: 'any'}); if (methods[0] === 'app') await box.fill('123456');
+    await ask({proof: 'any'}); if (methods[0] === 'app') { await confirm.click(); await box.fill('123456'); }
     await confirm.click(); await dialog.waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(100);
     assert.deepEqual([await runs(), await state(app), await page.locator('.action-proof').count(), await download.count()], [1, [0, false, false], 0, 2]);
     await app.close();
@@ -790,21 +812,21 @@ test('a backup download that waits for its check is dropped, and one that is run
   // The same download, stopped halfway because its check ran out.
   app.cloud.fresh = null; await page.evaluate(() => { void (window as any).worker.onmessage({data: {kind: 'proof'}}); }); await page.locator('.action-proof').waitFor(); await app.idle();
   assert.deepEqual(await state(app), [1, true, true]);
-  await ask({proof: 'any'}); await app.box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'}); await app.idle();
+  await ask({proof: 'any'}); await confirm.click(); await app.box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'}); await app.idle();
   assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended), await page.locator('.action-proof').count()], [1, [1, false, false], true, 0]);
   await app.close();
 });
 
 test('an account that gained another method meanwhile is asked for that one', async () => {
   for (const method of ['app', 'passkey'] as const) {
-    const app = await open({methods: ['email'], checks: [refused]}), {page, cloud, c, w, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
-    await ask({proof: 'any'}); await email.click(); await field.waitFor(); cloud.methods = [method];
+    const app = await open({methods: ['email'], checks: [refused]}), {page, cloud, c, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
+    await ask({proof: 'any'}); await confirm.click(); await email.click(); await field.waitFor(); cloud.methods = [method];
     await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
     await page.clock.fastForward(60_000);
     await dialog.getByRole('button',{name:c.sendNewCode,exact:true}).click(); await dialog.locator('[data-email]').waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(50);
     assert.deepEqual([await confirm.isDisabled(), await dialog.getByRole('alert').filter({hasText: /\S/}).count(), await runs()], [false, 0, 0]);
-    if (method === 'app') { assert.deepEqual([await inField(app), await field.getByLabel(c.deleteCode).count()], [true, 1]); await box.fill('654321'); }
-    else await app.keyboard(w.confirm);
+    if (method === 'app') { assert.deepEqual([await inField(app), await field.getByLabel(c.factorTotp).count()], [true, 1]); await box.fill('654321'); }
+    else await app.keyboard(c.actionProofPasskey);
     await confirm.click(); await dialog.waitFor({state: 'detached'});
     assert.deepEqual([await runs(), sent(method === 'app' ? 'factor' : 'passkey/verify').length], [1, 1]);
     await app.close();
@@ -820,7 +842,7 @@ test('the check fits and passes axe in both languages, themes and widths', async
       assert.equal(await dialog.evaluate(e => [...e.shadowRoot!.querySelectorAll('dialog, .body, .footer')].every(part => part.scrollWidth <= part.clientWidth)), true, `${name} ${state}`);
       if (process.env.ACTION_WINDOW_PICTURES && width !== 320) await page.screenshot({path: `${process.env.ACTION_WINDOW_PICTURES}/task-2-${name}${state}.png`});
     };
-    await ask({proof: kind === 'enrol' ? 'enrolled' : 'any'}); await idle();
+    await ask({proof: kind === 'enrol' ? 'enrolled' : 'any'}); await idle(); if (kind !== 'enrol') await app.confirm.click();
     await (kind === 'code' ? field : kind === 'email' ? email : dialog.getByText(c.pairEnrollment)).waitFor(); await page.waitForTimeout(50); await passes('');
     if (kind === 'email') { await email.click(); await field.waitFor(); await idle(); await page.waitForTimeout(50); await passes('-sent'); }
     await app.close();

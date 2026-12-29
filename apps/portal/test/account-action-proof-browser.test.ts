@@ -38,7 +38,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await confirm.click();await dialog.locator('[role=alert]').waitFor();
   assert.equal(await page.locator('.passkeys [role=alert]').count(),0,'proof refusal belongs to its shared prompt');
   await page.unroute('**/api/account/action-proof/passkey/verify');
-  await confirm.click();await page.locator('.factor-codes').waitFor();
+  await windowButton(page,c.actionProofPasskey).click();await page.locator('.factor-codes').waitFor();
   assert.equal(await page.locator('.factor-codes code').count(),10);
   const saved=await page.locator('.factor-codes code').allTextContents(),secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',generation=randomUUID();
   await f.db.pool.query(`INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)

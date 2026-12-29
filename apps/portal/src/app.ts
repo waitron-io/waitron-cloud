@@ -1241,6 +1241,7 @@ export class PortalApp {
       return;
     }
     this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
+      verifyHeading:()=>remove?this.copy.verifyRemoveApp:f.status?.recoveryCodesRemaining===0?this.copy.verifyAddCodes:this.copy.verifyReplaceCodes,
       heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
       confirm:()=>remove?this.copy.factorRemove:f.status?.recoveryCodesRemaining===0?this.copy.factorAddCodes:this.copy.factorReplaceCodes,
       valid:()=>!!f.status?.active||!remove&&!!this.passkeys.passkeys.length,
@@ -1255,7 +1256,7 @@ export class PortalApp {
       }});
   }
   /** Asks about a change to how the person signs in, once what the window says of it has been read again. */
-  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
+  #askSecurityChange(change:{passkey:string}|'regenerate'|'remove',request:{verifyHeading:()=>string}&Pick<ActionRequest,'name'|'danger'|'opener'|'heading'|'confirm'|'valid'|'after'|'run'>){
     if(this.action)return;
     let read:SecurityRead|undefined;
     void openAction(this,{...request,ask:true,proof:'any',body:()=>afterSecurityChange(this,change,read),ready:()=>!!read});
@@ -1528,6 +1529,7 @@ export class PortalApp {
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
     let lastName = name();
     this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
+      verifyHeading:()=>this.copy.verifyRemovePasskey,
       heading:()=>{lastName = name() || lastName; return this.copy.passkeyRemoveAsk.replace('{name}',()=>lastName);},
       confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
       run:async()=>{
@@ -1559,6 +1561,7 @@ export class PortalApp {
     const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
     const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
+      verifyHeading:()=>this.copy.verifySendTransfer,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
       confirm:()=>this.copy.transferSend,ready:()=>complete()&&!t.pending,
       valid:()=>t.organisationId===organisationId&&t.data.organisations.some(o=>o.id===organisationId)&&(listed===undefined||listed===ids()),
@@ -1583,6 +1586,7 @@ export class PortalApp {
     const businesses=offer.businessNames?.join(', ')||offer.organisationName;
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
+      verifyHeading:()=>accept?this.copy.verifyAcceptTransfer:refuse?this.copy.verifyRefuseTransfer:this.copy.verifyCancelTransfer,
       heading:()=>(accept?this.copy.transferAcceptQuestion:refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion)
         .replace(/\{businesses\}|\{email\}/g,key=>key==='{businesses}'?businesses||this.copy.unnamedBusiness
           :offer.incoming?offer.senderEmail:offer.recipientEmail),

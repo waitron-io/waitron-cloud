@@ -403,7 +403,7 @@ implementation or production evidence.
   implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
   cover removing a sign-in method and requesting new recovery codes. The
   [transfer tests](../apps/portal/test/owner-transfer-browser.test.ts) cover sending
-  and accepting an offer in the same window as the identity check. The
+  an offer and confirming acceptance before the identity check. The
   [removal tests](../apps/portal/test/installation-stop-browser.test.ts) check that
   the window names the venue and closes if you lose permission to remove it.
   The [account security tests](../apps/portal/test/account-security-browser.test.ts)
