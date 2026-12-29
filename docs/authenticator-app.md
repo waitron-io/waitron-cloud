@@ -37,7 +37,8 @@ window. When you add a passkey, set up an app or save a password or email,
 Cloud asks for any check it needs as part of that action. If you have a passkey,
 the prompt opens automatically. Close it to try again or choose **Use a code**
 if you have an authenticator or saved recovery codes. With no enrolled method,
-use the emailed code. If it doesn’t arrive, choose **Send a new code**.
+choose **Email a code**. The window shows which address Cloud sent it to.
+If it doesn’t arrive, choose **Send a new code**.
 
 The proof covers security changes for ten minutes in that
 signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other
@@ -148,7 +149,7 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | POST `/login/recovery` | Email-step `challengeToken`, saved recovery `code`, exact Origin; [to connect a box](waitron-integration-contract.md#connecting-a-box-without-the-passkey), the token from the reply to the emailed code, or to the password when the code came first | 200 with account ID and session cookies; no browser-recognition cookie |
 | POST `/login/factor` | `challengeToken`, `proof`, exact Origin | 200 with account ID and cookies |
 | GET `/action-proof` | Live session | Available methods and `freshUntil`, or null when verification is needed |
-| POST `/action-proof/email` | Exact Origin, live session and CSRF; no enrolled method | Five-minute emailed challenge; no session cookie |
+| POST `/action-proof/email` | Exact Origin, live session and CSRF; no enrolled method | Five-minute emailed challenge and the recipient’s address on success; no session cookie |
 | POST `/action-proof/email/verify` | Same session and CSRF, `challengeToken` and six-digit `code` | 204; opens the ten-minute window |
 | POST `/action-proof/factor` | Same session and CSRF, `kind` (`totp` or `recovery`) and `code` | 204; opens the window without repeating your password |
 | POST `/action-proof/passkey/options` | Same session, CSRF and exact Origin | Browser authentication options bound to that session |

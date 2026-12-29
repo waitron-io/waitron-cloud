@@ -28,11 +28,12 @@ export class AccountActionProofController{
     if(!this.#account||this.pending||this.waiting)return;
     if(this.refused){this.challengeToken=undefined;this.code='';}
     const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.refused=false;this.#changed();
-    const result=await this.#request<{challengeToken:string}>('/action-proof/email',locale?{locale}:{});
+    const result=await this.#request<{challengeToken:string;email:string}>('/action-proof/email',locale?{locale}:{});
     if(generation!==this.#generation)return;this.pending=false;
     if(result.ok){this.code='';this.challengeToken=result.value.challengeToken;}
     else{this.#failure(result);if(this.refused){this.code='';this.challengeToken=undefined;}}
     this.#changed();
+    if(result.ok&&typeof result.value.email==='string')return result.value.email;
   }
   async verify(method: 'email' | 'app' | 'recovery'): Promise<boolean> {
     if (!this.#account || this.pending || this.waiting || !this.code) return false;

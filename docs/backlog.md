@@ -410,7 +410,9 @@ implementation or production evidence.
   check that a password change finishes after the emailed code and that a refused
   email change keeps the address you typed (D812). The
   [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
-  passkey prompt and switching to a code.
+  passkey prompt, switching to a code and the address shown after sending one.
+  The [account proof tests](../packages/account-http/test/account-action-proof.test.ts)
+  check the recipient on success and its absence from refusals and status replies.
   Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both

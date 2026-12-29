@@ -3,6 +3,7 @@ import '@waitron-io/ui-core/components/wt-modal';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing,type LitElement,type TemplateResult} from 'lit';
+import {naming} from './connect-screen.ts';
 import {focusControl} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
@@ -49,6 +50,7 @@ export type ActionRequest=ActionDetails&({
  failed:(error:keyof Copy)=>void;
 });
 export interface OpenAction extends ProofPrompt {
+ sent?:{email:string;again:boolean};
  checked?:boolean;
  request:ActionRequest;opener:HTMLElement|null;
  /** Under way with no window drawn. */
@@ -167,8 +169,11 @@ async function emailCode(app:PortalApp){
  const asked=app.action,p=app.actionProof;
  if(!asked||asked.sending||p.pending)return;
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
- await p.email(app.locale);
+ const again=!!p.challengeToken;
+ asked.sent=undefined;
+ const email=await p.email(app.locale);
  if(app.action!==asked)return;
+ if(email)asked.sent={email,again};
  // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
  if(p.refused){await p.load();if(app.action!==asked)return;}
  if((p.error||!p.challengeToken)&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
@@ -262,6 +267,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  return html`<wt-modal size="compact" class="action-window" open .heading=${pageKey?c.actionProofTitle:request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
   ${pageKey?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
+  ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
   ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}

@@ -78,7 +78,7 @@ async function open({locale = 'en', from = 'select', section = '', methods = ['a
     if (path === '/action-proof') return route.fulfill({json: {methods: cloud.methods, freshUntil: cloud.fresh}});
     if (path === '/action-proof/passkey/options') return route.fulfill({json: {ceremonyId: venue, options: {challenge: 'YWJj', rpId: 'portal.test', userVerification: 'required'}}});
     if (path === '/action-proof/email' && cloud.methods[0] !== 'email') return route.fulfill(await refused);
-    if (path === '/action-proof/email') return route.fulfill({json: {challengeToken: challenge, expiresAt: late}});
+    if (path === '/action-proof/email') return route.fulfill({json: {challengeToken: challenge, expiresAt: late, email: 'ana@example.test'}});
     if (['/action-proof/factor', '/action-proof/email/verify', '/action-proof/passkey/verify'].includes(path)) {
       const reply = await (checks.shift() ?? {status: 204});
       if (reply.status === 204) cloud.fresh = late;
@@ -468,6 +468,7 @@ test('a failed resend leaves the first emailed code usable', async () => {
   await dialog.getByRole('button', {name: c.sendNewCode}).click(); await idle();
   assert.equal(await box.isVisible(), true);
   assert.equal(await box.inputValue(), '123456');
+  assert.equal(await dialog.getByText(/ana@example/).count(), 0);
   await dialog.getByText(c.requestFailed, {exact: true}).waitFor();
   await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual(sent('email/verify'), [{challengeToken: challenge, code: '123456'}]);
@@ -480,9 +481,11 @@ test('an emailed code works where it is enough, and is not offered where it is n
     await ask({proof: 'any'}); await email.waitFor(); await idle(); await app.keyboard(c.actionProofEmail);
     assert.deepEqual([await confirm.isDisabled(), await field.count(), await dialog.getByText(c.pairEnrollment).count()], [true, 0, 0]);
     await email.click(); await field.waitFor(); await idle(); await page.waitForTimeout(50);
+    assert.equal(await dialog.getByText(c.connectCodeSent.replace('{email}', 'ana@example.test'), {exact: true}).count(), 1);
     const resend = dialog.getByRole('button', {name: locale === 'en' ? 'Send a new code' : 'Enviar un código nuevo', exact: true});
     assert.equal(await resend.isVisible(), true);
     await box.fill('123'); await resend.click(); await idle();
+    assert.equal(await dialog.getByText(locale === 'en' ? 'We sent a new code to ana@example.test.' : 'Hemos enviado un código nuevo a ana@example.test.', {exact: true}).count(), 1);
     assert.deepEqual([sent('email'), await box.inputValue()], [[{locale}, {locale}], '']);
     assert.deepEqual([sent('email'), await field.getByLabel(c.emailCode).count(), await confirm.isDisabled(), await email.count(), await inField(app)], [[{locale}, {locale}], 1, false, 0, true]);
     await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
