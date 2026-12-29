@@ -1523,7 +1523,7 @@ export class PortalApp {
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
           <p>${c.transferLoss}</p><p>${c.transferSettings}</p>`;
       },
-      closed:()=>{if(venues.error)venues.loaded=false;},
+      closed:()=>{if(venues.error&&!venues.waiting)venues.loaded=false;},
       after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
       run:()=>this.#finishTransfer('create',{organisationId,email})});
   }

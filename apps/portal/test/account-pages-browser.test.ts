@@ -1104,6 +1104,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.locator('#account-businesses form').filter({has:page.locator('#business-name')}).dispatchEvent('submit');
   await page.locator('#account-businesses').getByText('Another SL',{exact:true}).waitFor();
   assert.equal(await dialog.count(),0,'a changed business list must dismiss the original question');
+  await page.locator('#owner-transfer-create').getByRole('button').click({trial:true});
   assert.ok(!calls.includes('/owner-transfers/create'));
 
   await address.press('Enter');
@@ -1221,4 +1222,38 @@ test('a removal permission refusal keeps Account and Sign out inside the questio
   await dialog.getByRole('button',{name:'Sign out'}).click({trial:true});
   await dialog.getByRole('link',{name:'Account'}).click();
   await page.waitForURL(origin+'/account');
+});
+
+test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
+  const {page,dialog}=await transferQuestion(t);
+  await dialog.getByText('Market SL',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.route('**/api/account/installations',route=>route.fulfill({
+    status:429,headers:{'retry-after':'60'},json:{error:'limited'},
+  }));
+  await page.locator('#owner-transfer-create').click();
+  await dialog.getByRole('alert').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
+});
+
+for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no list':'the venue still listed'} keeps the result uncertain`,async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
+  await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
+  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  if(lostRead)await page.route('**/api/account/installations',route=>route.abort(),{times:1});
+  let writes=0;
+  const stamp='2026-12-01T10:00:00Z';
+  await page.route('**/api/account/installations/remove',route=>++writes===1?route.abort():
+    route.fulfill({json:{...venue,revokedAt:stamp,portalRemovedAt:stamp}}));
+  const dialog=page.locator('.action-window');
+  const confirm=dialog.getByRole('button',{name:'Remove',exact:true});
+  await confirm.click();
+  await dialog.getByText('We could not confirm removal.',{exact:false}).waitFor();
+  assert.equal(writes,1);
+  await confirm.click();
+  await dialog.waitFor({state:'detached'});
+  assert.equal(writes,2);
 });
