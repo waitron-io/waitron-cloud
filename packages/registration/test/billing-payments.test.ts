@@ -517,6 +517,7 @@ for(const paid of [true,false])test('a Connected bill with Hosted days after upg
   const result=await apply(f);
   assert.equal(result.status,paid?'paid':'level_changed');
   if(paid)assert.equal(result.levelChanged,true);
+  assert.equal(result.resolution,'reconcile_level');
   assert.equal((await f.store.venue(f.scope,venueId)).level,'hosted');
  }finally{await f.close();}
 });
