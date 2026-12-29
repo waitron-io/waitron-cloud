@@ -41,6 +41,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   enrolled=true;
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.remoteAccess,exact:true}).click();
+  await confirm.waitFor();
+  assert.equal(await section.getByText(c.pairEnrollment,{exact:true}).count(),0);
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
   await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
   await confirm.click();

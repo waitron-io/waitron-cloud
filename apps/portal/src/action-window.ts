@@ -261,7 +261,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
    if(after||!asked.hidden||document.activeElement===document.body)await returnKeyboard(app,after||asked.opener);
    return;
   }
-  asked.verifying=false;asked.sent=undefined;
+  asked.verifying=false;asked.checked=false;asked.sent=undefined;
   if(result!=='proof'||!checks){asked.refused=false;asked.error=result==='proof'?'requestFailed':result.error;break;}
   // The ten minutes ran out since the check was read. A second refusal is no longer that.
   asked.refused=!asked.refused;

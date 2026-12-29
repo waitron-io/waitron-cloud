@@ -734,6 +734,7 @@ export class PortalApp {
     }
   }
   openAccountSecurity(event: MouseEvent) {
+    this.remote.verificationError=undefined;
     this.follow(event, '/account');
     if (event.defaultPrevented) this.root.querySelector<HTMLElement>('#account-security-heading')?.focus();
   }

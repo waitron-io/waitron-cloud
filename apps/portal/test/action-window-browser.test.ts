@@ -977,3 +977,15 @@ test('losing both the verification reply and the methods returns the failure to 
     assert.deepEqual([await app.failures(), await app.dialog.count(), await app.runs()], [['requestFailed'], 0, 0]);
   } finally { await app.close(); }
 });
+
+test('a second check after expiry still offers Use a code', async () => {
+  const app = await open({methods: ['passkey', 'app']});
+  try {
+    await app.ask({proof: 'any', results: [{error: 'requestFailed'}, 'proof', 'done']});
+    await app.confirm.click(); await app.idle();
+    assert.equal(await app.runs(), 1);
+    app.cloud.fresh = null;
+    await app.cancelNext(); await app.confirm.click(); await app.idle();
+    assert.equal(await app.dialog.getByRole('button', {name: app.c.useProofCode}).count(), 1);
+  } finally { await app.close(); }
+});
