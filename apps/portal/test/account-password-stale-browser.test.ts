@@ -57,20 +57,23 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const alert = section.getByRole('alert');
           async function settled() { await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); }
           writes.length = 0;
-          await submit.click(); await alert.getByText(message, {exact: true}).waitFor();
+          await submit.click(); await field.getByText(message, {exact: true}).waitFor();
           assert.deepEqual(writes, [], 'blank input is refused before any security write');
           assert.equal(await input.getAttribute('aria-invalid'), 'true');
-          assert.equal(await field.getByText(message, {exact: true}).count(), 1);
+          assert.equal(await section.getByText(message, {exact: true}).count(), 1);
+          assert.equal(await alert.count(), 0);
 
           await input.fill(flow === 'proof' || flow === 'confirmation' ? ' \t ' : '');
           await input.dispatchEvent('input'); await settled();
           assert.equal(await input.getAttribute('aria-invalid'), 'true', 'an empty field still needs input');
-          assert.equal(await alert.getByText(message, {exact: true}).count(), 1);
+          assert.equal(await field.getByText(message, {exact: true}).count(), 1);
+          assert.equal(await section.getByText(message, {exact: true}).count(), 1);
+          assert.equal(await alert.count(), 0);
 
           await input.fill(value); await settled();
           assert.equal(await field.getByText(message, {exact: true}).count(), 0, 'the resolved field message clears before submitting');
           assert.equal(await input.getAttribute('aria-invalid'), 'false');
-          assert.equal(await alert.count(), 0, 'the resolved summary clears before submitting');
+          assert.equal(await alert.count(), 0, 'no separate summary appears after editing');
           assert.deepEqual(writes, [], 'typing never sends a security request');
           assert.equal(await input.inputValue(), value);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -87,9 +90,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           if (flow === 'proof' || flow === 'confirmation') {
             await input.fill('12345'); await submit.click();
             const malformed = flow === 'proof' ? c.factorCodeInvalid : c.factorConfirmationInvalid;
-            await alert.getByText(malformed, {exact: true}).waitFor();
+            await field.getByText(malformed, {exact: true}).waitFor();
+            assert.equal(await section.getByText(malformed, {exact: true}).count(), 1);
+            assert.equal(await alert.count(), 0);
             await input.fill(value); await settled();
-            assert.equal(await alert.getByText(malformed, {exact: true}).count(), 0, 'editing clears the previous local format refusal');
+            assert.equal(await field.getByText(malformed, {exact: true}).count(), 0, 'editing clears the previous local format refusal');
             assert.equal(await input.getAttribute('aria-invalid'), 'false');
             assert.deepEqual(writes, [], 'malformed input is still refused locally');
           }
