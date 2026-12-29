@@ -162,8 +162,6 @@ export class PortalApp {
     this.actionProof=new AccountActionProofController(()=>{
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'))this.billing.error=undefined;
-      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.recovery?.error==='pairEnrollment')this.recovery.error=undefined;
-      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.recovery?.error==='actionProofUnavailable'||this.recovery?.error==='recoveryProofRequired'))this.recovery.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
       if(!this.actionProof.pending&&this.backups?.downloadProof){
         if(this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.backups.downloadError==='pairEnrollment')this.backups.downloadError=undefined;
@@ -845,16 +843,24 @@ export class PortalApp {
     await this.recovery.inspect();
     if (this.recovery.error) this.#focusErrors();
   }
-  async approveRecovery(){
-    const recovery=this.recovery,view=recovery.view;
-    if(!view||(view.state!=='awaiting_owner'&&view.operation?.status!=='pending')||recovery.pending||recovery.waiting)return;
-    this.error=undefined;recovery.action='approve';
-    const proved=await this.#requireActionProof();
-    if(recovery.view!==view)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))recovery.error='pairEnrollment';
-    else if(!proved)recovery.error=this.actionProof.error?'actionProofUnavailable':'recoveryProofRequired';
-    else {await recovery.approve();return;}
-    this.draw();
+  async approveRecovery(opener:HTMLElement){
+    const r=this.recovery,view=r.view,op=view?.operation;
+    if(!view||(op?op.status!=='pending':view.state!=='awaiting_owner')||r.pending||r.waiting)return;
+    const {code,venueId,source}=r;
+    this.error=r.error=undefined;r.action='approve';
+    return openAction(this,{
+      name:'approve-recovery',ask:false,proof:'enrolled',opener,
+      heading:()=>this.copy.recoveryProofRequired,confirm:()=>this.copy.recoveryApprove,
+      valid:()=>r.view===view&&r.requestId===view.requestId&&r.code===code&&r.venueId===venueId&&r.source===source
+        &&r.stopped&&r.acceptLoss&&!r.uncertain&&Date.parse(op?.expiresAt??view.expiresAt)>Date.now(),
+      run:async()=>{
+        await r.approve();
+        if(r.error==='recoveryProofRequired'){r.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{r.error=error;this.#focusErrors();},
+      after:()=>r.error?redLineTarget(opener.closest('wt-form-actions'))??this.root.querySelector('[role=alert]'):this.root.querySelector('h1'),
+    });
   }
   async downloadBackup(action:BackupDownload){
     const b=this.backups,{listing}=b,point=b.selected;
