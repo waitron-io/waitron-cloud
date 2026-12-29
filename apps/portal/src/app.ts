@@ -511,7 +511,7 @@ export class PortalApp {
     if (this.path === '/recover') return Math.max(this.recovery.waiting, this.recoveryBackups.waiting, this.installations.waiting, this.session.waiting);
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
-      case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.alerts.waiting, this.businesses.waiting);
+      case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
       case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
@@ -1504,24 +1504,27 @@ export class PortalApp {
     const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
     const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
     let listed:string|undefined;
-    void this.businesses.request('/businesses');
-    void venues.load();
+    const load=()=>{void this.businesses.request('/businesses');void venues.load();};
+    load();
     const failure=()=>venues.error??this.businesses.error;
     const unmatched=()=>venues.installations.some(v=>v.organisationId===organisationId&&!businesses()?.some(b=>b.id===v.legalBusinessId));
     const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
     const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
-      confirm:()=>this.copy.transferConfirm,ready:()=>complete()&&!t.pending,
+      confirm:()=>this.copy.transferSend,ready:()=>complete()&&!t.pending,
       valid:()=>t.organisationId===organisationId&&t.data.organisations.some(o=>o.id===organisationId)&&(listed===undefined||listed===ids()),
       body:()=>{
         const c=this.copy,error=failure();
-        if(!this.businesses.pending&&!error)listed??=ids();
-        if(error)return html`<p role="alert">${c[error]}</p>`;
-        if(!complete())return html`<p>${loading()?c.wait:c.transferUnavailable}</p>`;
+        if(venues.pending||this.businesses.pending)return html`<p>${c.wait}</p>`;
+        if(error||!ids()||unmatched())return html`
+          <wt-form-actions class="in-place" .error=${c[error??'transferUnavailable']}>
+            <wt-button .disabled=${!!(venues.waiting||this.businesses.waiting)} @click=${load}>${c.retry}</wt-button>
+          </wt-form-actions>`;
+        listed??=ids();
         return html`<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
-          <p>${c.transferLoss}</p><p>${c.transferSettings}</p>`;
+          <p>${c.transferLoss}</p>`;
       },
       closed:()=>{if(venues.error&&!venues.waiting)venues.loaded=false;},
       after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
@@ -1532,8 +1535,9 @@ export class PortalApp {
     const businesses=offer.businessNames?.join(', ')||offer.organisationName;
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
-      heading:()=>accept?this.copy.transferAcceptQuestion.replace(/\{businesses\}|\{email\}/g,
-        key=>key==='{email}'?offer.senderEmail:businesses):refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion,
+      heading:()=>(accept?this.copy.transferAcceptQuestion:refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion)
+        .replace(/\{businesses\}|\{email\}/g,key=>key==='{businesses}'?businesses||this.copy.unnamedBusiness
+          :offer.incoming?offer.senderEmail:offer.recipientEmail),
       body:()=>accept?html`<p>${this.copy.transferOwnership}</p><p>${this.copy.transferSettings}</p>`:undefined,
       confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
       cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
@@ -1542,6 +1546,7 @@ export class PortalApp {
       run:()=>this.#finishTransfer(action,offer.id)});
   }
   async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{
+    if(this.transfers.waiting)return {error:'limited'};
     if(await this.transfers.act(action,this.locale,target)){
       for(const controller of [this.installations,this.backups,this.recoveryBackups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.translationConsent,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
       await this.session.check({fresh:true});

@@ -127,4 +127,29 @@ test('a lost send reply is settled by the pending offer for the confirmed addres
   assert.deepEqual(sent, [{organisationId,email,locale:'en'}]);
   assert.equal(controller.error, undefined);
   assert.equal(controller.offerPending, true);
+  assert.equal(controller.email, '');
+});
+
+for(const [reply,listed,error] of [
+  ['lost',true,'requestFailed'],['lost',false,'transferUncertain'],
+  ['confirmed',false,'unavailable'],['refused',false,'transferRecovery'],
+  ['cancelled',false,'transferAlreadyCancelled'],
+] as const)test('accept reply '+reply+', list read '+listed,async()=>{
+  const controller=new OwnerTransferController(()=>{},async<T>(path:string):Promise<ApiResult<T>>=>{
+    if(path==='/owner-transfers')return listed?{ok:true,value:list('Sol') as T}
+      :{ok:false,status:503,code:'unavailable',retryAfterMs:0};
+    if(reply==='refused')return {ok:false,status:409,code:'recovery_in_progress',retryAfterMs:0};
+    if(reply==='lost')return {ok:false,status:0,code:'network_error',retryAfterMs:0};
+    return {ok:true,value:{state:reply==='confirmed'?'accepted':'cancelled'} as T};
+  });
+  controller.account('owner');
+  assert.equal(await controller.act('accept','en','offer'),reply==='confirmed'||reply==='cancelled');
+  assert.equal(controller.error,error);
+});
+
+test('a failed list load reports an unavailable service before any decision',async()=>{
+  const controller=new OwnerTransferController(()=>{},async()=>({ok:false,status:503,code:'unavailable',retryAfterMs:0}));
+  controller.account('owner');
+  await controller.load();
+  assert.equal(controller.error,'unavailable');
 });

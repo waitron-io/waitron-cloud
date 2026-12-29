@@ -23,7 +23,7 @@ export class OwnerTransferController {
  #failure(result:Extract<Awaited<ReturnType<typeof accountRequest>>,{ok:false}>,reportError=true){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(!reportError)return;
-  this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='enrollment_required'?'pairEnrollment':result.code==='recovery_in_progress'?'transferRecovery':result.code==='transfer_pending'?'transferPendingHelp':result.status===429?'limited':result.status===403?'forbidden':result.status===404?'transferUnavailable':'transferUncertain';
+  this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='enrollment_required'?'pairEnrollment':result.code==='recovery_in_progress'?'transferRecovery':result.code==='transfer_pending'?'transferPendingHelp':result.status===429?'limited':result.status===403?'forbidden':result.status===404?'transferUnavailable':'unavailable';
  }
  /** Reads the list again without holding up the page. False if that failed, which leaves the page as it was. */
  async reread():Promise<boolean>{
@@ -51,23 +51,28 @@ export class OwnerTransferController {
   const {organisationId,email}=typeof target==='string'?{organisationId:'',email:''}:target;
   if(action==='create'&&(!organisationId||!validEmail(email))){this.error='emailError';this.changed();return false;}
   const generation=this.#generation;this.#operation='transfer';this.error=undefined;this.changed();
-  const result=await this.request(`/owner-transfers/${action}`,action==='create'?{organisationId,email,locale}:{id});
+  const result=await this.request<{state?:string}>(`/owner-transfers/${action}`,action==='create'?{organisationId,email,locale}:{id});
   if(generation!==this.#generation)return false;
   if(!result.ok)this.#failure(result);
   // This read covers any rename that finished before it started.
   this.#refreshAfterTransfer=false;
-  const listed=await this.#read(generation);if(generation!==this.#generation)return false;
-  const saved=this.data.offers.find(offer=>action==='create'?offer.organisationId===organisationId&&offer.recipientEmail===email&&offer.state==='pending':offer.id===id);
-  const settled=listed&&!!saved&&(action==='create'||saved.state!=='pending');
-  if(settled&&(result.ok||!result.ok&&result.status===0))this.error=undefined;
-  if(result.ok&&!listed)this.error='transferUncertain';
-  if(result.ok&&action==='create')this.email='';
+  const listed=await this.#read(generation,result.ok);if(generation!==this.#generation)return false;
+  const saved=listed?this.data.offers.find(offer=>action==='create'
+    ?offer.organisationId===organisationId&&offer.recipientEmail===email&&offer.state==='pending'
+    :offer.id===id):undefined;
+  const lost=!result.ok&&(result.status===0||result.status===503&&result.code==='unexpected_response');
+  const settled=!!saved&&(action==='create'||saved.state!=='pending');
+  const state=result.ok?result.value.state:saved?.state;
+  if(action==='cancel'&&state==='accepted')this.error='transferAlreadyAccepted';
+  else if(action==='accept'&&state==='cancelled')this.error='transferAlreadyCancelled';
+  else if(lost)this.error=settled?undefined:listed?'requestFailed':'transferUncertain';
+  if(action==='create'&&(result.ok||lost&&settled))this.email='';
   // The result check settles the transfer. A later refresh can only update the list.
   while(this.#refreshAfterTransfer&&!this.waiting){
    this.#refreshAfterTransfer=false;
    await this.#read(generation,false);
    if(generation!==this.#generation)return false;
   }
-  this.#operation=undefined;this.changed();return result.ok||settled;
+  this.#operation=undefined;this.changed();return result.ok||settled&&(lost||action!=='create');
  }
 }

@@ -623,7 +623,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
   await cancel.click();
   const question = page.locator('.action-window');
-  await page.getByRole('dialog',{name:'Cancel this transfer?',exact:true}).waitFor();
+  await page.getByRole('dialog',{name:'Cancel the transfer of Sol to to@example.test?',exact:true}).waitFor();
   await question.getByRole('button',{name:'Back'}).click();
   assert.equal(offer.state,'pending');
   await cancel.click();
@@ -1080,7 +1080,8 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await address.press('Enter');
   const dialog = page.locator('.action-window');
   await dialog.getByRole('alert').waitFor();
-  assert.ok(await dialog.getByRole('button',{name:'Transfer',exact:true}).isDisabled());
+  assert.ok(await dialog.getByRole('button',{name:'Send transfer',exact:true}).isDisabled());
+  assert.ok(await dialog.getByRole('button',{name:'Try again'}).isVisible());
   await page.keyboard.press('Escape');
   await page.getByRole('link',{name:'Restaurants',exact:true}).click();
   await page.getByRole('heading',{name:'Market Square',exact:true}).waitFor();
@@ -1092,8 +1093,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.getByText('Market Square', {exact:true}).waitFor();
   await dialog.getByText('Added Later SL',{exact:true}).waitFor();
   await dialog.getByText('Old Market (removed)',{exact:true}).waitFor();
-  await dialog.getByText('You will lose access. They have 24 hours to accept.', {exact:true}).waitFor();
-  await dialog.getByText('Each venue’s email settings will be cleared.', {exact:true}).waitFor();
+  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email settings will be cleared.', {exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
@@ -1166,7 +1166,7 @@ test('a recipient without a business sees no warning about losing access', async
   assert.deepEqual(await buttons.allTextContents(),['Accept','Refuse']);
   await buttons.last().click();
   const refuse=page.locator('.action-window');
-  await page.getByRole('dialog',{name:'Refuse this transfer?',exact:true}).waitFor();
+  await page.getByRole('dialog',{name:'Refuse Gift Co from sender@example.test?',exact:true}).waitFor();
   assert.ok(!calls.includes('/owner-transfers/cancel'));
   const sent=page.waitForRequest('**/api/account/owner-transfers/cancel');
   await refuse.getByRole('button',{name:'Refuse',exact:true}).click();
@@ -1189,9 +1189,15 @@ async function transferQuestion(t:TestContext,venues:unknown[]=[]){
 
 test('a venue without a matching business blocks the transfer',async t=>{
   const venue={...installation('2','Market Square'),legalBusinessId:first.slice(0,-1)+'4'};
-  const {dialog}=await transferQuestion(t,[venue]);
-  await dialog.getByText('This transfer is unavailable.',{exact:true}).waitFor();
-  assert.ok(await dialog.getByRole('button',{name:'Transfer',exact:true}).isDisabled());
+  const {page,dialog}=await transferQuestion(t,[venue]);
+  await dialog.getByRole('alert').filter({hasText:'This transfer is unavailable.'}).waitFor();
+  assert.ok(await dialog.getByRole('button',{name:'Send transfer',exact:true}).isDisabled());
+  await page.route('**/api/account/installations',r=>r.fulfill({json:{installations:[installation('2','Market Square')]}}));
+  const reread=page.waitForRequest('**/api/account/businesses');
+  await dialog.getByRole('button',{name:'Try again'}).click();
+  await reread;
+  await dialog.getByText('Market Square',{exact:true}).waitFor();
+  assert.ok(await dialog.getByRole('button',{name:'Send transfer',exact:true}).isEnabled());
 });
 
 test('a refused transfer shows its error only in the open window',async t=>{
@@ -1203,7 +1209,7 @@ test('a refused transfer shows its error only in the open window',async t=>{
     await reply;
     await route.fulfill({status:409,json:{error:'recovery_in_progress'}});
   });
-  await dialog.getByRole('button',{name:'Transfer',exact:true}).click();
+  await dialog.getByRole('button',{name:'Send transfer',exact:true}).click();
   assert.ok(await dialog.getByText('Market SL',{exact:true}).isVisible());
   release();
   const message='Backup recovery is in progress.';
@@ -1260,4 +1266,39 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   await confirm.click();
   await dialog.waitFor({state:'detached'});
   assert.equal(writes,2);
+});
+
+test('cancelling an already accepted transfer tells the sender what happened', async t => {
+  const {page}=await account(t);
+  const offer={id:first,organisationId:first,organisationName:'Sol',businessNames:['Sol SL'],
+    senderEmail:'owner@example.test',recipientEmail:'new@example.test',incoming:false,
+    state:'pending',expiresAt:'2099-01-01T00:00:00Z'};
+  await page.route('**/api/account/action-proof',route=>mockActionProof(route));
+  await page.route('**/api/account/owner-transfers',route=>route.fulfill({json:{organisations:[],offers:[offer]}}));
+  await page.route('**/api/account/owner-transfers/cancel',route=>{
+    offer.state='accepted';
+    return route.fulfill({json:offer});
+  });
+  await page.goto(origin+'/account');
+  const section=page.locator('#owner-transfer-section');
+  await section.getByRole('button',{name:'Cancel transfer'}).click();
+  await page.locator('.action-window').getByRole('button',{name:'Cancel transfer'}).click();
+  await page.locator('#owner-transfer-heading:focus').waitFor();
+  assert.deepEqual(await section.getByRole('alert').allTextContents(), ['This transfer was already accepted.']);
+});
+
+test('sending again during the server wait keeps the refusal without sending twice',async t=>{
+  const {page,dialog}=await transferQuestion(t);
+  let writes=0;
+  await page.route('**/api/account/owner-transfers/create',route=>{
+    writes++;
+    return route.fulfill({status:429,headers:{'retry-after':'60'},body:''});
+  });
+  const send=dialog.getByRole('button',{name:'Send transfer',exact:true});
+  await send.click();
+  const message=dialog.getByText('Too many requests.',{exact:true});
+  await message.waitFor();
+  await send.click();
+  await message.waitFor();
+  assert.equal(writes,1);
 });

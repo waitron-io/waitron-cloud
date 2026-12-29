@@ -40,7 +40,7 @@ test('existing-account handover completes in both languages, themes and widths',
    assert.deepEqual(sent,[]);
    try{await page.getByLabel(c.email,{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
-   await question.getByRole("button",{name:translations[locale].transferConfirm,exact:true}).click();
+   await question.getByRole("button",{name:c.send,exact:true}).click();
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await outgoing.screenshot({path:new URL(`../dist/handover-sender-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
@@ -167,7 +167,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    const link=invitation.match(/http:\/\/localhost:[^\s]+\/receive-business#lang=\w+/)?.[0];assert.ok(link);
    assert.equal((await page.goto(link))?.status(),200);
    await page.getByRole('heading',{level:1,name:locale==='en'?'Receive a business':'Recibir un negocio'}).waitFor();
-   await page.getByText(locale==='en'?'The handover includes the whole organisation and all its businesses. Review and accept it in Account.':'El traspaso incluye toda la organización y sus negocios. Revísalo y acéptalo en Cuenta.',{exact:true}).waitFor();
+   await page.getByText(locale==='en'?'The transfer includes the whole organisation and all its businesses. Review and accept it in Account.':'El traspaso incluye toda la organización y sus negocios. Revísalo y acéptalo en Cuenta.',{exact:true}).waitFor();
    await page.getByText(locale==='en'?/create one with the invited email/:/créala con el correo de la invitación/).waitFor();
    assert.equal(await page.getByRole('link',{name:c.login,exact:true}).getAttribute('href'),'/login');
    assert.equal(await page.locator('form').count(),0);
