@@ -1,3 +1,4 @@
+import {retrySecurityRead} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {ref} from 'lit/directives/ref.js';
 import QRCode from 'qrcode';
@@ -47,20 +48,28 @@ export function confirmationField(app:PortalApp,label:string){const c=app.copy,f
   return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&f.error?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active} .inputMode=${app.connect.active?'numeric':''}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input>`;}
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;
-  const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
+  const setupError=f.setupFailed&&f.error&&!f.requiredField&&f.loaded&&f.status?.available
+    ?f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]:'';
+  const check=f.error&&['factorCheckSettings','factorNotActive','factorRequestInterrupted','factorRequestSize','factorRequestFormat'].includes(f.error);
+  const reason=f.loaded&&f.error&&!f.requiredField&&!setupError&&!(app.action?.request.name.startsWith('factor-')&&app.action.error)
+    ?f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]:'';
+  const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button slot=${action==='cancel'?'cancel':nothing} id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
     @click=${(event:Event)=>{if(action==='begin'||action==='regenerate'||action==='remove')app.askFactor(action,false,event.currentTarget as HTMLElement);else void app.manageFactor(action);}}>${label}</wt-button>`;
+  const actions=html`<div class="factor-actions">${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}</div>`;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading"><h3 id="authenticator-heading">${c.factorTitle}</h3>
-    <p>${c.factorIntro}</p>${f.error&&!(app.action?.request.name.startsWith('factor-')&&app.action.error)?html`<p role="alert" tabindex="-1">${f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]}</p>`:nothing}
-    ${(f.error==='factorCheckSettings'||f.error==='factorNotActive'||f.error==='factorRequestInterrupted'||f.error==='factorRequestSize'||f.error==='factorRequestFormat')?html`<wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>`:nothing}
+    <p>${c.factorIntro}</p>
+    ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>
+      <wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>
+    </wt-form-actions>`:reason?html`<p role="alert" tabindex="-1">${reason}</p>`:nothing}
     ${f.status?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
-    ${!f.loaded?html`<wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void f.load();}}>${c.retry}</wt-button>`:nothing}
+    ${!f.loaded?retrySecurityRead(c,f):nothing}
     ${f.status?.available?html`<p class="help">${c.factorSessions}</p><p class="help">${c.factorRecoveryHelp}</p>
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
 
       ${app.enrollmentCancelsTransfer?html`<p>${c.factorTransferWarning}</p>`:nothing}
-      ${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<div class="factor-actions">${button(c.factorActivate,'activate')}${button(c.factorCancel,'cancel')}</div>`
-        :!f.status.active?html`<wt-form-actions class="in-place">${button(c.factorEnable,'begin')}</wt-form-actions>`
-        :html`<div class="factor-actions">${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}</div>`}`
+      ${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${button(c.factorCancel,'cancel')}${button(c.factorActivate,'activate')}</wt-form-actions>`
+        :!f.status.active?html`<wt-form-actions class="in-place" .error=${setupError}>${button(c.factorEnable,'begin')}</wt-form-actions>`
+        :setupError?html`<wt-form-actions class="in-place" .error=${setupError}>${actions}</wt-form-actions>`:actions}`
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
     </section>`;
 }

@@ -63,11 +63,36 @@ export async function focusControl(root: HTMLElement, selector: string) {
   await control?.updateComplete;
   control?.focus();
 }
-export function focusRedLine(root: HTMLElement) {
+export function redLineTarget(row: WtFormActions | null | undefined) {
+  const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
+  if (line) line.tabIndex = -1;
+  return line;
+}
+export function focusRedLine(root: HTMLElement, showButtons = false) {
   queueMicrotask(async () => {
-    const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
+    const row = root.closest<WtFormActions>('wt-form-actions') ?? [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
     await row?.updateComplete;
-    const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
-    if (line) { line.tabIndex = -1; line.focus(); }
+    const active = document.activeElement;
+    if (root.id !== 'portal' && row && active && active !== document.body && !row.contains(active)) return;
+    const line = redLineTarget(row);
+    line?.focus();
+    if (line && showButtons) row?.scrollIntoView({block: 'nearest'});
   });
+}
+
+export function enrollmentError(app:import('./app.ts').PortalApp) {
+  return html`<span>${app.copy.pairEnrollment}</span> <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${app.copy.accountSecurity}</a>`;
+}
+
+export function retrySecurityRead(c: Copy, method: {
+  pending: boolean; waiting: number; error?: keyof Copy; load(): Promise<void>;
+}) {
+  const error = method.error;
+  return html`<wt-form-actions class="in-place" .error=${error === 'forbidden' ? c.staffHistoryUnverified : error ? c[error] : ''}>
+    <wt-button .disabled=${method.pending || !!method.waiting} @click=${async (event: Event) => {
+      const section = (event.currentTarget as HTMLElement).closest('section');
+      await method.load();
+      if (section?.isConnected && method.error) focusRedLine(section);
+    }}>${c.retry}</wt-button>
+  </wt-form-actions>`;
 }

@@ -76,6 +76,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await venueChoice.selectOption(second);
   await price.waitFor();
   await timing.waitFor();
+  if(width===390)for(const label of [c.billingRefresh,c.billingStart]){
+   const lines=await page.locator('wt-button').filter({hasText:label}).first().evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
+   });
+   assert.equal(lines,1,label);
+  }
   const start=section.getByRole('button',{name:c.billingStart,exact:true});await start.focus();await page.keyboard.press('Enter');
   await section.locator('time').waitFor();assert.equal(starts,1);assert.equal(reads,1);
   await price.waitFor();
@@ -91,6 +97,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const verify=async()=>{
    const prompt=section.getByRole('status').filter({hasText:c.billingBackupProof});await prompt.waitFor();
    assert.equal(await confirm.count(),0);
+   await page.locator('#action-proof-heading:focus').waitFor();
    await page.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
    await page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click();
    await prompt.waitFor({state:'hidden'});

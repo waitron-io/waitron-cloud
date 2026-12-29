@@ -34,7 +34,7 @@ import { chooseLocale, translations, type Copy, type Locale } from './locale.ts'
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames,venueStatus} from './installation-screen.ts';
 import { screen } from './screens.ts';
-import { focusControl, focusRedLine } from './page-parts.ts';
+import { focusControl, focusRedLine, redLineTarget } from './page-parts.ts';
 import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
 import {afterSecurityChange, type SecurityRead} from './passkey-screen.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
@@ -870,6 +870,7 @@ export class PortalApp {
   async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
     if(!venue?.paymentMethods||billing.pending||billing.waiting)return;
+    const focusFailure=()=>{const panel=this.root.querySelector<HTMLElement>('.billing-methods');if(panel&&billing.error)focusRedLine(panel);};
     billing.error=undefined;
     await openAction(this,{
       name:'payment-'+kind,ask:false,proof:'enrolled',opener,
@@ -880,7 +881,8 @@ export class PortalApp {
         if(billing.error==='billingProofRequired'){billing.error=undefined;return 'proof';}
         return 'done';
       },
-      failed:error=>{billing.error=error;},
+      after:()=>{focusFailure();return null;},
+      failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
   async prepareBackupEnd(){
@@ -911,8 +913,19 @@ export class PortalApp {
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
         return 'done';
       },
-      failed:error=>{r.verificationError={kind,error};focusRedLine(this.root);},
-      after:()=>choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null,
+      failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
+      after:()=>{
+        const panel=this.root.querySelector<HTMLElement>('.remote-setup');
+        if(panel&&r.failedAction){
+          if(r.previewFailed&&document.activeElement===document.body){
+            const row=panel.querySelector('#remote-review')?.closest('wt-form-actions');
+            return redLineTarget(row)??null;
+          }
+          focusRedLine(opener);
+          return null;
+        }
+        return choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null;
+      },
     });
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
@@ -1213,12 +1226,22 @@ export class PortalApp {
     this.readFields();const route=this.#route;
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
-    if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
-    if(await this.#changeFactor(action)||route!==this.#route||!passkeyRecovery||!this.authenticator.error)return;
+    if(action==='begin'||action==='cancel'||action==='refresh'){
+      await this.authenticator[action]();
+      if(route===this.#route)this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
+      return;
+    }
+    if(await this.#changeFactor(action)||route!==this.#route||!this.authenticator.error)return;
+    if(!passkeyRecovery){
+      if(this.authenticator.requiredField==='confirmation')await focusControl(this.root,'wt-input[name=factorConfirmation]');
+      else if(this.authenticator.setupFailed)this.#finishSecurityAction('.authenticator');
+      return;
+    }
     this.#showFactorErrorInPasskeys();this.draw();
     const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
   }
   #showFactorErrorInPasskeys(){
+    this.passkeys.addFailed=false;
     this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;
   }
   /** True once the change has signed the person out and left for the sign-in page. */
@@ -1247,7 +1270,7 @@ export class PortalApp {
           if(f.enrolment)return 'done';
           return f.error==='actionProofUnavailable'?this.#refused(f):{error:f.error??'requestFailed'};
         },
-        failed:error=>{f.error=error;this.draw();void focusControl(this.root,'.authenticator [role=alert]');},
+        failed:error=>{f.error=error;f.setupFailed=true;this.#finishSecurityAction('.authenticator');},
         after:()=>this.root.querySelector('wt-input[name=factorConfirmation]')});
       return;
     }
@@ -1476,7 +1499,13 @@ export class PortalApp {
   async refreshPasskeys() {
     const route = this.#route;
     await this.passkeys.refresh();
-    if (route === this.#route) { this.draw(); this.focusHeading(); }
+    if (route === this.#route) this.#finishSecurityAction(this.passkeys.error ? '.passkeys' : undefined);
+  }
+  #finishSecurityAction(failedSection?: string) {
+    this.draw();
+    const section = failedSection && this.root.querySelector<HTMLElement>(failedSection);
+    if (section) focusRedLine(section, true);
+    else this.focusHeading();
   }
   get enrollmentCancelsTransfer(){
     return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||
@@ -1493,9 +1522,10 @@ export class PortalApp {
       heading:()=>this.copy.verifyAddPasskey, confirm:()=>this.copy.passkeyAdd,
       run:async checked=>{
         const result=await this.#enrollPasskey(checked);
-        return result==='proof'?this.#refused(this.passkeys):'done';
+        if(result==='proof')return this.#refused(this.passkeys);
+        return this.passkeys.error?{error:this.passkeys.error}:'done';
       },
-      failed:error=>{this.passkeys.error=error;this.draw();void focusControl(this.root,'#passkey-feedback');},
+      failed:error=>{this.passkeys.error=error;this.passkeys.addFailed=true;this.#finishSecurityAction('.passkeys');},
     });
   }
   async #enrollPasskey(continued = false) {
@@ -1513,6 +1543,7 @@ export class PortalApp {
     if (!current()) return;
     if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/connect-box'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
+    if (current() && this.enrollmentPage && this.passkeys.error) this.#finishSecurityAction('.passkeys');
     if (!continued || !current()) return result;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();
     else if (this.passkeys.notice === 'passkeyAdded') this.root.querySelector<HTMLElement>('#passkey-feedback')?.focus();
@@ -1627,7 +1658,8 @@ export class PortalApp {
   async changeCredentials(kind:'password'|'email'|'verify',opener?:HTMLElement|null){
     this.readFields();
     const security=this.security;
-    if(kind==='verify')return security.change(kind,this.locale,this.link.emailChangeToken);
+    const focusFailure=()=>{const section=this.root.querySelector<HTMLElement>('.credential-settings');if(section&&security.error)focusRedLine(section);};
+    if(kind==='verify'){await security.change(kind,this.locale,this.link.emailChangeToken);focusFailure();return;}
     const password=kind==='password',field=password?'newPassword':'newEmail';
     const selector=password?'wt-input[name=newAccountPassword]':'wt-input[name=newAccountEmail]';
     if(!security.check(kind)){this.draw();await focusControl(this.root,selector);return;}
@@ -1642,7 +1674,7 @@ export class PortalApp {
         return security.error?{error:security.error}:'done';
       },
       after:()=>this.root.querySelector(security.fieldError[kind]?selector:'.credential-settings [role=status]'),
-      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();void focusControl(this.root,'.credential-settings [role=alert]');},
+      failed:error=>{security.credentialFeedback=kind;security.error=error;this.draw();focusFailure();},
     });
   }
   get logoutWaiting() { return this.session.waiting; }

@@ -113,7 +113,7 @@ export function screen(app: PortalApp) {
         case 'venues': return html`${installationScreen(app)}`;
         case 'remoteAccess': return installationScreen(app, true);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
-        case 'billing': return html`${billingScreen(app)}${!app.action && app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}`;
+        case 'billing': return html`${billingScreen(app)}${!app.action && app.billing.venue?.backupEnd?.scheduled === false && !app.actionProof.status?.methods.every(method => method === 'email') ? accountActionProofScreen(app, 2) : nothing}`;
       }
     };
     content = state.kind === 'authenticated'

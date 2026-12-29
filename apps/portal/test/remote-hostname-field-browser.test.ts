@@ -42,7 +42,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const section = page.locator('.remote-setup'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
       const review = section.getByRole('button', {name: c.remoteReview, exact: true});
       await input.fill('https://staff.example.es/till'); await review.click();
-      await section.getByRole('alert').filter({hasText: c.remoteInvalid}).waitFor();
+      await field.getByText(c.remoteInvalid, {exact: true}).waitFor();
+      assert.equal(await section.getByText(c.remoteInvalid, {exact: true}).count(), 1);
+      assert.ok(await input.evaluate(el => el.matches(':focus')));
       assert.deepEqual(dnsRequests, [], 'malformed hostnames never request DNS instructions');
       assert.equal(await input.getAttribute('aria-invalid'), 'true');
       assert.equal(await field.getByText(c.remoteInvalid, {exact: true}).count(), 1);
@@ -59,12 +61,15 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await field.getByText(c.remoteInvalid, {exact: true}).count(), 0);
       assert.equal(await section.getByRole('alert').count(), 0);
       await review.click();
-      await section.getByRole('alert').filter({hasText: c.remoteInvalid}).waitFor();
+      await field.getByText(c.remoteInvalid, {exact: true}).waitFor();
       assert.equal(await input.getAttribute('aria-invalid'), 'true', 'server hostname refusals mark the same field');
       assert.equal(await field.getByText(c.remoteInvalid, {exact: true}).count(), 1);
       assert.deepEqual(dnsRequests, [{installationId: id, kind: 'staff', hostname: 'staff.cafe.example'}]);
       await input.fill('staff.other.example'); dnsStatus = 503; await review.click();
       await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
+      const failure = section.locator('wt-form-actions').filter({has: page.locator('#remote-review')}).getByRole('alert');
+      assert.equal(await failure.filter({hasText: c.unavailable}).count(), 1);
+      assert.ok(await failure.evaluate(line => line.matches(':focus')));
       assert.equal(await input.getAttribute('aria-invalid'), 'false', 'an outage is not a hostname error');
       assert.equal(await field.getByText(c.remoteInvalid, {exact: true}).count(), 0);
     } finally { await browser.close(); }

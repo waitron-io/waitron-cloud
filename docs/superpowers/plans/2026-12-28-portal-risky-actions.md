@@ -111,20 +111,50 @@ files:
 
 Remaining task 7, then tasks 8 and 9. F31 and F32 move to D814.
 
+**29 December update.** The watcher cleared up to 285 product lines at 15:05.
+At 19:51 the watcher dropped task 9. Keep the two buttons where they are and
+hide the email option when it cannot authorise the action. The four customer
+pages get their own verification windows in a separate change.
+At 20:27 the watcher cleared one round for the two Claude reports and Lane P’s
+M1–M9 within tasks 7 and 8. Keep focus where the person has moved it.
+At 21:28 the watcher cleared the final corrections to Remote access focus,
+the interrupted request message, the passkey check row and the dated audit.
+The ranges below include those fixes.
+
 Land-check:
-product: 80-180
-tests: 100-250
+product: 80-440
+tests: 100-500
 files:
+- apps/portal/src/screens.ts
 - apps/portal/src/*-screen.ts
+- apps/portal/src/passkey-controller.ts
+- apps/portal/src/authenticator-controller.ts
+- apps/portal/src/page-parts.ts
 - apps/portal/src/app.ts
 - apps/portal/src/locale.ts
 - apps/portal/src/remote-controller.ts
+- apps/portal/src/account-businesses-controller.ts
+- apps/portal/src/account-security-controller.ts
+- apps/portal/src/billing-controller.ts
+- apps/portal/src/styles.css
+- apps/portal/test/authenticator-code-edit-browser.test.ts
+- apps/portal/test/authenticator-code-format-browser.test.ts
+- apps/portal/test/authenticator-required-browser.test.ts
+- apps/portal/test/authenticator-refusal-browser.test.ts
 - apps/portal/test/accessibility.test.ts
 - apps/portal/test/account-businesses-browser.test.ts
+- apps/portal/test/account-security-cooldown-browser.test.ts
+- apps/portal/test/current-session-signout-browser.test.ts
+- apps/portal/test/diagnostic-error-venue-browser.test.ts
+- apps/portal/test/alert-save-unchanged-browser.test.ts
 - apps/portal/test/backup-list-browser.test.ts
 - apps/portal/test/billing-methods-browser.test.ts
+- apps/portal/test/billing-tax-details-browser.test.ts
 - apps/portal/test/red-line-browser.test.ts
+- apps/portal/test/menu-block-browser.test.ts
 - apps/portal/test/remote-browser.test.ts
+- apps/portal/test/remote-hostname-field-browser.test.ts
+- apps/portal/test/remote-record-moved-browser.test.ts
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-28-portal-risky-actions.md
 

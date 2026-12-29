@@ -38,15 +38,19 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     else{await page.locator('.authenticator h3').waitFor();if(flow==='activate'){await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').waitFor();}}
     const field=page.locator(`wt-input[name=${flow==='activate'?'factorConfirmation':'factorProof'}]`),input=field.locator('input');
     const submit=page.getByRole('button',{name:login?c.factorVerify:flow==='remove'?c.factorRemove:c.factorActivate,exact:true});
-    const feedback=login?page.locator('.form-message'):page.locator('.authenticator > p[role=alert]');
+    const feedback=login?page.locator('.form-message'):page.locator('.authenticator wt-form-actions [role=alert]');
     // Signing in marks the code's own field; the red line holds only what the server refused.
-    const formatFeedback=login?field:feedback;
+    const formatFeedback=field;
     async function enter(code:string){await input.fill(code);}
     writes.length=0;
     for(const code of ['12345','1234567','12345a']){
      await enter(code);await submit.click();assert.deepEqual(writes,[],'malformed input never reaches the server');
      await formatFeedback.getByText(message,{exact:true}).waitFor();assert.equal(await field.getByText(message,{exact:true}).count(),1);assert.equal(await input.getAttribute('aria-invalid'),'true');assert.equal(await input.inputValue(),code);
-     if(login)assert.equal(await feedback.count(),0);
+     assert.equal(await feedback.count(),0);
+     if(!login){
+      assert.equal(await page.getByText(message,{exact:true}).count(),1);
+      assert.ok(await input.evaluate(el=>el.matches(':focus')));
+     }
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR,{recursive:true});await field.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR}/${locale}-${theme}-${width}-${flow}.png`});}

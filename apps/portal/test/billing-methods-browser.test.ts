@@ -178,6 +178,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
+  assert.equal(await panel.locator('[data-error] a[href="/account"]').count(),1);
   await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
@@ -203,7 +204,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 });
 
 
-for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and explain how to continue`,async()=>{
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unchanged method`,async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
   const server=await fixture(page),c=translations[locale];await page.goto('https://portal.test/account/billing');
@@ -212,9 +213,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await panel.getByRole('button',{name:c.billingAddCard,exact:true}).click();await panel.locator('iframe').waitFor();
    await page.route('**/api/account/billing/method/verify',route=>route.fulfill({status:403,json:{error:code}}));
    await panel.getByRole('button',{name:c.billingMethodRefresh,exact:true}).click();
-   await panel.getByText(locale==='en'?'This setup can’t continue. Start again. Your previous method stays selected.':'Esta configuración no puede continuar. Empieza de nuevo. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
+   const refusal=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.billingMethodRefresh,exact:true})}).getByRole('alert');
+   assert.equal(await refusal.count(),1);
+   assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
    if(code==='enrollment_required')await page.evaluate(async()=>(window as any).app.actionProof.load());
-   await panel.getByText(locale==='en'?'This setup can’t continue. Start again. Your previous method stays selected.':'Esta configuración no puede continuar. Empieza de nuevo. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
    await page.waitForLoadState('networkidle');
    assert.equal(server.starts,['proof_required','enrollment_required'].indexOf(code)+1,'no automatic new setup');
    assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
@@ -235,6 +239,9 @@ test('trial feedback stays above payment-method controls',async()=>{
   await page.goto('https://portal.test/account/billing');await page.getByRole('button',{name:translations.en.billingStart,exact:true}).click();
   await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
   await page.getByRole('status').filter({hasText: /^You can try again in/}).waitFor();
+  const refusal=page.locator('wt-form-actions:has(#connected-trial-start)').getByRole('alert');
+  assert.equal(await refusal.count(),1);
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
   assert.equal(await page.getByRole('region',{name:translations.en.billingMethodsTitle,exact:true}).getByRole('alert').count(),0);
  }finally{await browser.close();}
 });
@@ -259,4 +266,72 @@ test('cancelling direct debit restores the separate backup check without startin
  await backup.waitFor();
  assert.ok(await debit.evaluate(button=>button.matches(':focus')));
  assert.equal(server.starts,0);
+});
+
+test('payment limits appear beside the add buttons and take focus',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+  await page.route('**/api/account/billing/method/start',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+  await page.goto('https://portal.test/account/billing');
+  const card=page.getByRole('button',{name:translations.en.billingAddCard,exact:true});
+  await card.click();
+  await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
+  const refusal=page.locator('wt-form-actions').filter({has:card}).getByRole('alert');
+  assert.equal(await refusal.count(),1);
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+ }finally{await browser.close();}
+});
+
+test('a refused backup schedule focuses the reason beside the reopened scheduling button',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+  const backupEnd={scheduled:false,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
+  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'connected',trial:null,canStartTrial:false,backupEnd}]}}));
+  await page.route('**/api/account/billing/schedule-test-backup-end',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+  await page.goto('https://portal.test/account/billing');
+  await page.getByRole('button',{name:translations.en.billingBackupSchedule,exact:true}).click();
+  await page.getByRole('button',{name:translations.en.billingBackupConfirm,exact:true}).click();
+  await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
+  const refusal=page.locator('wt-form-actions:has(#billing-backup-open)').getByRole('alert');
+  assert.equal(await refusal.count(),1);
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+ }finally{await browser.close();}
+});
+
+test('email alone cannot verify a scheduled end to test backups',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ const server=await fixture(page),c=translations.en;
+ server.enrolled=false;server.fresh=false;
+ const backupEnd={scheduled:false,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'connected',trial:null,canStartTrial:false,backupEnd}]}}));
+ await page.goto('https://portal.test/account/billing');
+ await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
+ await page.getByRole('alert').filter({hasText:c.billingBackupEnrollment}).waitFor();
+ assert.equal(await page.locator('wt-form-actions:has(#billing-backup-open) [data-error]:focus a[href="/account"]').count(),1);
+ assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
+ await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+});
+
+for(const failure of ['read','proof','after code'])test('Billing focuses the failed action: '+failure,async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(4000);
+ const server=await fixture(page),c=translations.en;
+ await page.goto('https://portal.test/account/billing');
+ const button=page.getByRole('button',{name:failure==='read'?c.billingRefresh:c.billingAddCard,exact:true});
+ await button.waitFor();
+ const endpoint=failure==='read'?'billing/read':failure==='proof'?'action-proof':'billing/method/start';
+ await page.route('**/api/account/'+endpoint,route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ server.fresh=false;
+ await button.click();
+ if(failure==='after code'){
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog').waitFor();
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  await step.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
+  await step.locator('[data-confirm]').getByRole('button',{name:c.factorVerify,exact:true}).click();
+ }
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.locator('wt-form-actions').filter({has:button}).locator('[data-error]:focus').count(),1);
 });

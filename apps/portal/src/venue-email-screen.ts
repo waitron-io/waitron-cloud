@@ -1,6 +1,14 @@
+import {focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {sameVenueDnsRecords,type VenueEmailSettings} from './remote-types.ts';
+
+function emailFailure(app:PortalApp,field:'replyTo'|'address'){
+ const r=app.remote;
+ if(r.venueEmailField!==field)return '';
+ if(r.failedAction==='email'&&r.error)return app.copy[r.error];
+ return r.venueEmailResult==='failed'?app.copy[field==='replyTo'?'venueEmailFailed':'venueDomainFailed']:'';
+}
 
 export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='replyTo'?r.venueEmailResult:undefined;
@@ -10,7 +18,8 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
  const replyDescription=result==='invalid'?'venue-email-refusal':defaultReply?'venue-email-reply-default':nothing;
  const persist=async(form:HTMLFormElement,replyTo:string,field:'replyTo'|'reset'='replyTo')=>{
   await app.remote.saveVenueEmail(replyTo,field);
-  if(form.isConnected&&document.activeElement===document.body)form.querySelector('input')?.focus();
+  if(emailFailure(app,'replyTo'))focusRedLine(form);
+  else if(form.isConnected&&document.activeElement===document.body)form.querySelector('input')?.focus();
  };
  const save=(event:SubmitEvent)=>{
   event.preventDefault();
@@ -30,7 +39,7 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
       autocapitalize="none" autocorrect="off" spellcheck="false" .value=${app.remote.venueEmailDraft} ?readonly=${disabled}
       aria-invalid=${result==='invalid'?'true':nothing} aria-describedby=${replyDescription}
       @input=${(event:Event)=>app.remote.editVenueEmail((event.currentTarget as HTMLInputElement).value)}>
-     <wt-form-actions>
+     <wt-form-actions class="in-place" .error=${emailFailure(app,'replyTo')}>
       <wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
        ${c.venueEmailSave}</wt-button>
       ${settings.replyTo||settings.domain?.address?html`<wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>{
@@ -38,7 +47,7 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
       }}>${c.venueEmailReset}</wt-button>`:nothing}
      </wt-form-actions>
      <p role="status">${result==='saved'?c.venueEmailSaved:result==='cleared'?c.venueEmailCleared:nothing}</p>
-     ${result==='invalid'||result==='failed'?html`<p id="venue-email-refusal" role="alert">${result==='invalid'?c.venueEmailInvalid:c.venueEmailFailed}</p>`:nothing}
+     ${result==='invalid'?html`<p id="venue-email-refusal" role="alert">${c.venueEmailInvalid}</p>`:nothing}
     </form>
     ${settings.domain?domainForm(app,sender?.signing==='verified',disabled):nothing}
    </div>
@@ -54,11 +63,12 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
 
 function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='address'?r.venueEmailResult:undefined;
- return html`<form class="business-choice" method="post" action="/api/account/venue-email/save-domain" aria-labelledby="venue-email-domain" @submit=${(event:SubmitEvent)=>{
+ return html`<form class="business-choice" method="post" action="/api/account/venue-email/save-domain" aria-labelledby="venue-email-domain" @submit=${async(event:SubmitEvent)=>{
   event.preventDefault();
   const form=event.currentTarget as HTMLFormElement;
   const address=new FormData(form).get('address');
-  if(typeof address==='string')void r.saveVenueEmail(address,'address');
+  if(typeof address==='string')await r.saveVenueEmail(address,'address');
+  if(emailFailure(app,'address'))focusRedLine(form);
  }}>
   <h6 id="venue-email-domain">${c.venueDomain}</h6>
   ${verified?nothing:html`<p class="help">${c.venueDomainHelp}</p>`}
@@ -67,10 +77,10 @@ function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
    autocapitalize="none" autocorrect="off" spellcheck="false" .value=${r.venueDomainDraft} ?readonly=${disabled}
    aria-invalid=${result==='invalid'?'true':nothing} aria-describedby=${result==='invalid'?'venue-domain-refusal':nothing}
    @input=${(event:Event)=>r.editVenueEmail((event.currentTarget as HTMLInputElement).value,'address')}>
-  <wt-form-actions><wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
+  <wt-form-actions class="in-place" .error=${emailFailure(app,'address')}><wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
    ${c.venueDomainSave}</wt-button></wt-form-actions>
   <p role="status">${result==='saved'?c.venueDomainSaved:nothing}</p>
-  ${result==='invalid'||result==='failed'?html`<p id="venue-domain-refusal" role="alert">${result==='invalid'?c.venueDomainInvalid:c.venueDomainFailed}</p>`:nothing}
+  ${result==='invalid'?html`<p id="venue-domain-refusal" role="alert">${c.venueDomainInvalid}</p>`:nothing}
  </form>`;
 }
 

@@ -39,6 +39,23 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    }
    await page.setViewportSize({width:375,height:812});await page.emulateMedia({colorScheme:locale==='en'?'light':'dark'});
   }
+  if(!replyDelayMs){
+   const question=section.getByRole('group',{name:c.remoteConfirmTitle});
+   const cancel=question.getByRole('button',{name:c.billingBackupCancel,exact:true});
+   assert.equal(await question.locator('wt-button[slot=cancel]').evaluate(el=>{
+    const range=document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+   }),1,'Cancel fits on one line');
+   await cancel.click();
+   await question.waitFor({state:'detached'});
+   assert.equal(await input.inputValue(),'staff.cafe.example');
+   const review=section.getByRole('button',{name:c.remoteReview,exact:true});
+   assert(await review.evaluate(button=>button.matches(':focus')));
+   await review.click();
+   await question.waitFor();
+   assert.equal((await page.requests()).filter(request=>request.url().endsWith('/remote-access/apply')).length,0);
+  }
   const confirm=page.getByRole('button',{name:locale==='en'?'Check DNS and use this name':'Comprobar DNS y usar este nombre',exact:true});await confirm.click();await section.getByText(locale==='en'?'Name saved. Access remains pending until the certificate and venue settings are ready.':'Nombre guardado. El acceso sigue pendiente hasta que el certificado y la configuración del local estén listos.',{exact:true}).waitFor();
   assert.equal((await f.db.pool.query("SELECT hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='staff'",[v.venueId])).rows[0].hostname,'staff.cafe.example');
   await input.fill(assigned);await page.getByRole('button',{name:locale==='en'?'Review DNS settings':'Revisar DNS',exact:true}).click();

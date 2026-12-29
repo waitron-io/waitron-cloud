@@ -1,3 +1,4 @@
+import {retrySecurityRead} from './page-parts.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
@@ -55,15 +56,18 @@ export function passkeyAccountScreen(app: PortalApp) {
   const message = app.action?.request.name==='passkey-remove'&&app.action.error ? undefined : app.passkeys.error ?? app.passkeys.notice;
   const check = app.passkeys.error === 'passkeyDuplicate' || app.passkeys.error === 'passkeyRegistrationRefused' || app.passkeys.error === 'passkeyRemovalRefused'
     || ['passkeyRequestInterrupted', 'passkeyRequestSize', 'passkeyRequestFormat'].includes(app.passkeys.error ?? '');
+  const addError = app.passkeys.addFailed && app.passkeys.error && app.passkeys.supported !== false
+    ? app.passkeys.error === 'forbidden' ? c.staffHistoryUnverified : c[app.passkeys.error] : '';
+  const retry = app.passkeys.loaded && !app.passkeys.listLoaded && !check;
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
     <h3 id="passkeys-heading">${c.passkeys}</h3>
     <p>${c.passkeyIntro}</p>
-    ${message ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
-    ${check ? html`<wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-      @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button>` : nothing}
+    ${message && !check && (!retry || !app.passkeys.error) && !addError ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
+    ${check ? html`<wt-form-actions class="in-place" .error=${message && !addError ? c[message] : ''}>
+      <wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+      @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button></wt-form-actions>` : nothing}
     ${app.passkeys.listLoaded && !app.passkeys.passkeys.length ? html`<p>${c.passkeyNone}</p>` : nothing}
-    ${app.passkeys.loaded && !app.passkeys.listLoaded && !check ? html`<wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-      @click=${() => {void app.passkeys.load();}}>${c.retry}</wt-button>` : nothing}
+    ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
       return html`<li>
@@ -79,7 +83,7 @@ export function passkeyAccountScreen(app: PortalApp) {
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
         @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
     ${app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing}
-    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place">
+    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place" .error=${retry ? '' : addError}>
       <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
         @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
     </wt-form-actions>`}

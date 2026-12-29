@@ -84,6 +84,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       uncertain = true;
       await save.click();
       await page.getByRole('alert').filter({hasText: c.alertsUncertain}).waitFor();
+      const error = page.locator('wt-form-actions').filter({has: save}).getByRole('alert');
+      assert.equal(await error.filter({hasText: c.alertsUncertain}).count(), 1);
+      assert.ok(await error.evaluate(line => line.matches(':focus')));
       assert.equal(await save.isEnabled(), true, 'an unconfirmed save remains retryable');
       await checkbox.uncheck();
       assert.equal(await save.isEnabled(), true, 'reverting cannot confirm an unknown server outcome');

@@ -59,11 +59,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.factorRegenerate:c.factorActivate;
     await page.getByRole('button',{name:label,exact:true}).click();
     const message=flow.missing==='password'?c.requiredPassword:locale==='en'?'Enter your code.':'Introduce tu código.';
-    const feedback=login?page.locator('.form-message'):page.locator('.authenticator > p[role=alert]');
+    const feedback=login?page.locator('.form-message'):page.locator('.authenticator wt-form-actions [role=alert]');
     // Signing in marks the code's own field; the red line holds only what the server refused.
-    const fieldFeedback=login?page.locator('wt-input[name=factorProof]'):feedback;
+    const fieldFeedback=login?page.locator('wt-input[name=factorProof]'):page.locator('wt-input[name=factorConfirmation]');
     await fieldFeedback.getByText(message,{exact:true}).waitFor();
-    if(login)assert.equal(await feedback.count(),0);
+    assert.equal(await feedback.count(),0);
+    if(!login)assert.equal(await page.getByText(message,{exact:true}).count(),1);
     assert.equal(await fieldFeedback.getByText(message,{exact:true}).count(),1);assert.deepEqual(writes,[]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(process.env.AUTHENTICATOR_REQUIRED_RECEIPT_DIR&&((login)||(flow.action==='begin'&&!flow.active)||(flow.action==='activate'&&!flow.active&&flow.missing==='confirmation'))){

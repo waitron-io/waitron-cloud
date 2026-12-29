@@ -65,9 +65,12 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await check.click();
   await panel.getByRole('alert').getByText(c.remoteDnsWait,{exact:true}).waitFor();
   const explanation = locale === 'en'
-   ? /Cloud may still have the earlier DNS answer.*wait a few minutes/i
-   : /Cloud puede seguir usando la respuesta DNS anterior.*espera unos minutos/i;
-  await panel.getByRole('alert').getByText(explanation).waitFor();
+   ? 'The DNS record does not point to the target yet. Cloud may still have the earlier DNS answer.'
+   : 'El registro DNS todavía no apunta al destino. Cloud puede seguir usando la respuesta DNS anterior.';
+  await panel.getByRole('alert').getByText(explanation,{exact:true}).waitFor();
+  const failure=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.remoteCheckAgain,exact:true})}).getByRole('alert');
+  assert.equal(await failure.filter({hasText:c.remoteDnsWait}).count(),1);
+  assert.ok(await failure.evaluate(line=>line.matches(':focus')));
   assert.equal(await notice.count(),1);
   for(const width of [390,1280])for(const colorScheme of ['light','dark'] as const){
    await page.setViewportSize({width,height:812});

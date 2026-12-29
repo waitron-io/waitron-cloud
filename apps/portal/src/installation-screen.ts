@@ -1,3 +1,4 @@
+import {focusRedLine} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -233,10 +234,18 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
    case 'translation':return translationConsentScreen(app,i.venueId);
    case 'reports':return sentReportsScreen(app,i.venueId);
    case 'requests':return countryFeatureRequestsScreen(app,i.venueId);
-   case 'diagnostics':return html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
-      .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>
-    ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
-`;
+   case 'diagnostics':{
+    const d=app.diagnostics,error=d.errorInstallationId===i.installationId?d.error:undefined;
+    return html`<p class="help">${c.diagnosticHelp}</p>
+     <wt-form-actions class="in-place" .error=${error?c[error]:''}>
+      <wt-button .disabled=${controller.pending||d.pending||!!d.waiting} .loading=${d.pending&&d.selected===i.installationId}
+       @click=${async(event:Event)=>{
+        const row=(event.currentTarget as HTMLElement).closest('article');
+        await d.download(i.installationId);
+        if(row?.isConnected&&d.errorInstallationId===i.installationId)focusRedLine(row);
+       }}>${c.diagnosticDownload}</wt-button>
+     </wt-form-actions>${permissionActions(app,error)}`;
+   }
    case 'remove':return i.canRevoke?html`<wt-button .disabled=${disabled} @click=${(event:Event)=>{
     const id=i.installationId;
     controller.choose(id);

@@ -17,6 +17,7 @@ export class AccountSecurityController {
   // Server delays measure elapsed time, including across account and wall-clock changes.
   #retryUntil = 0;
   get retryAt() { const remaining = this.#retryUntil - performance.now(); return remaining > 0 ? Date.now() + remaining : 0; }
+  sessionErrorId: string | undefined;
   error: keyof Copy | undefined;
   notice: keyof Copy | undefined;
   #account: string | undefined;
@@ -33,7 +34,7 @@ export class AccountSecurityController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
 
-  fence() { this.#generation++; this.fieldError={}; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
+  fence() { this.#generation++; this.fieldError={}; this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
 
   account(id: string | undefined) {
     if (id === this.#account) return;
@@ -57,7 +58,7 @@ export class AccountSecurityController {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
     this.loadAttempted = true;
-    this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const result = await this.#list(generation);
     if (generation !== this.#generation) return;
     this.pending = false;
@@ -72,7 +73,7 @@ export class AccountSecurityController {
     const target = this.sessions.find(session => session.id === id);
     if (!this.#account || this.pending || this.waiting || !target) return;
     const generation = this.#generation;
-    this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const result = await this.#request<void>('/sessions/revoke', {id});
     if (generation !== this.#generation) return;
     if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
@@ -88,6 +89,7 @@ export class AccountSecurityController {
     if (listed.ok && !this.sessions.some(session => session.id === id)) this.notice = 'sessionRevoked';
     else if (!result.ok) this.#failure(result, true, target.current);
     else this.error = 'sessionRevokeUncertain';
+    if (listed.ok && this.error) this.sessionErrorId = id;
     this.#changed();
   }
 

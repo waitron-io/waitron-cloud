@@ -1,3 +1,4 @@
+import {focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
@@ -20,8 +21,13 @@ export function ownerTransferScreen(app:PortalApp){
   })}</ul>`:nothing;
  };
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
-  ${t.error?html`<p role="alert">${c[t.error]}</p>`:nothing}
-  <p><wt-button .disabled=${busy} @click=${()=>{void t.load();}}>${c.transferRefresh}</wt-button></p>
+  <p><wt-form-actions class="in-place" .error=${t.error?c[t.error]:''}>
+   <wt-button .disabled=${busy} @click=${async(event:Event)=>{
+    const section=(event.currentTarget as HTMLElement).closest('section');
+    await t.load();
+    if(section?.isConnected&&t.error)focusRedLine(section);
+   }}>${c.transferRefresh}</wt-button>
+  </wt-form-actions></p>
   ${list(true)}
   ${t.data.organisations.length?html`<p>${c.transferIntro}</p>
    <label class="business-choice">${c.transferBusiness}<select name="ownerTransferOrganisation" aria-label=${c.transferBusiness} .value=${t.organisationId} ?disabled=${busy}

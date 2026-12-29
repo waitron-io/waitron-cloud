@@ -153,6 +153,50 @@ async function assertFieldError(page: Page, name: string, message: string) {
 for (const locale of ['en', 'es'] as const) {
   const c = translations[locale];
 
+  for (const [method, add, check, failure, endpoint] of [
+    ['passkeys', c.passkeyAdd, c.passkeyRefresh, c.passkeyUnavailable, '/passkeys/registration/options'],
+    ['authenticator', c.factorEnable, c.factorRefresh, c.factorUnavailable, '/authenticator/begin'],
+  ] as const)
+    for (const width of [390, 1280]) test(`${locale} ${width}: a failed ${method} check and retry focus the error beside Retry`, async () => {
+      const replies: Replies = {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later}),
+        '/passkeys': ok({passkeys: []}), '/authenticator': ok({active: false, version: 1, available: true, recoveryCodesRemaining: 0}),
+        [endpoint]: {status: 400, json: {error: 'invalid_input'}}};
+      const context = await browser.newContext({locale, viewport: {width, height: 844}});
+      try {
+        const page = await open('/account', locale, replies, width, context);
+        const section = page.locator('.' + method);
+        await press(page, add);
+        await section.getByRole('button', {name: check, exact: true}).waitFor();
+        const action = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: add, exact: true})});
+        await action.locator('[data-error]:focus').filter({hasText: c.requestFailed}).waitFor();
+        assert.ok(await action.getByRole('button', {name: add, exact: true}).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight), 'the button stays in view with its error');
+        const retry = page.getByRole('button', {name: c.retry, exact: true});
+        const line = section.locator('wt-form-actions').filter({has: retry}).locator('[data-error]:focus');
+        replies['/' + method] = unavailable;
+        await press(page, check);
+        await section.getByRole('alert').filter({hasText: failure}).waitFor();
+        assert.equal(await line.count(), 1);
+        replies['/' + method] = {status: 403, json: {error: 'forbidden'}};
+        await section.getByRole('button', {name: c.retry, exact: true}).click();
+        await section.getByRole('alert').filter({hasText: c.staffHistoryUnverified}).waitFor();
+        assert.equal(await line.count(), 1);
+      } finally { await context.close(); }
+    });
+
+  test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
+    const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+    const page = await open('/account', locale, replies);
+    try {
+      const section = page.locator('#owner-transfer-section');
+      await section.locator('#owner-transfer-create').waitFor();
+      replies['/owner-transfers'] = unavailable;
+      await press(page, c.transferRefresh);
+      await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
+      const row = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: c.transferRefresh})});
+      assert.equal(await row.locator('[data-error]:focus').count(), 1);
+    } finally { await page.close(); }
+  });
+
   test(`${locale}: a refused recovery password is marked under its field`, async () => {
     const replies: Record<string, Reply> = {'/owner-recovery/begin': ok({requestId: id, state: 'choose', venues: [], emailRecovery: {state: 'ready', readyAt: later}})};
     const page = await open('/reset-password#token=' + token, locale, replies);
@@ -522,4 +566,68 @@ test('the password eye resets on a new visit even if the field was empty', async
     await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
     assert.equal(await input.getAttribute('type'), 'password');
   } finally { await page.close(); }
+});
+
+test('a late alert refusal leaves the keyboard in the transfer address', async () => {
+  const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+  const page = await open('/account', 'en', replies);
+  try {
+    const load = page.getByRole('button', {name: translations.en.alertsLoad});
+    const row = page.locator('wt-form-actions').filter({has: load});
+    await row.locator('[data-error]').waitFor();
+    const wait = held();
+    replies['/alerts'] = wait.reply;
+    await load.click();
+    const field = page.locator('input[name=ownerTransferEmail]');
+    await field.fill('new.owner@e');
+    wait.release(unavailable);
+    await row.locator('[data-error]').waitFor();
+    await page.keyboard.type('xample.test');
+    assert.equal(await field.inputValue(), 'new.owner@example.test');
+  } finally { await page.close(); }
+});
+
+test('a credential refusal keeps the sessions retry and focuses its own row', async () => {
+  const page = await open('/account', 'en', {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later})});
+  try {
+    const retry = page.locator('.sessions').getByRole('button', {name: translations.en.retry});
+    await retry.waitFor();
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+    await page.locator('#change-email').click();
+    await page.locator('.credential-settings').getByRole('alert').waitFor();
+    assert.equal(await retry.count(), 1);
+    const row = page.locator('wt-form-actions').filter({has: page.locator('#change-email')});
+    assert.equal(await row.locator('[data-error]:focus').filter({hasText: translations.en.unavailable}).count(), 1);
+  } finally { await page.close(); }
+});
+
+for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
+  const page = await open('/account', 'en', {...signedIn(),
+    '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false}),
+    '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
+  });
+  try {
+    const panel = page.locator('#account-businesses');
+    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Save name'}).click();
+    await panel.locator('[data-error]:focus').waitFor();
+    assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
+  } finally { await page.close(); }
+});
+
+for (const method of ['passkeys', 'authenticator']) test('first enrollment refusal focuses the ' + method + ' action', async () => {
+  const c = translations.en, context = await browser.newContext({locale: 'en'});
+  try {
+    const page = await open('/account', 'en', {
+      '/session/activity': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
+      '/session': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
+      '/action-proof': ok({methods: ['email'], freshUntil: later}),
+      '/passkeys': ok({passkeys: []}), '/authenticator': ok({active: false, version: 1, available: true, recoveryCodesRemaining: 0}),
+    }, 390, context);
+    const section = page.locator('.' + method);
+    const button = page.getByRole('button', {name: method === 'passkeys' ? c.passkeyAdd : c.factorEnable, exact: true});
+    await button.click();
+    await section.getByRole('alert').waitFor();
+    await section.locator('wt-form-actions').filter({has: button}).locator('[data-error]:focus').waitFor();
+  } finally { await context.close(); }
 });

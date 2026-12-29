@@ -12,7 +12,11 @@ function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof C
 
 export class BillingController{
  taxInvalid:keyof TaxDraft|undefined;taxSaved=false;readonly #taxDrafts=new Map<string,TaxDraft>();
- venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;error:keyof Copy|undefined;
+ venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;
+ #error:keyof Copy|undefined;
+ errorAction:'trial'|'backup'|'tax'|'start'|'verify'|undefined;
+ get error(){return this.#error;}
+ set error(value:keyof Copy|undefined){this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  backupEndConfirmation:BillingVenue|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
@@ -50,6 +54,7 @@ export class BillingController{
    if(generation!==this.#generation)return;
    if(!this.error)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
+  if(this.error&&this.selected===venueId)this.errorAction='trial';
   this.#changed();
  }
  async prepareBackupEnd(prove:()=>Promise<keyof Copy|undefined>){
@@ -58,6 +63,7 @@ export class BillingController{
   const error=await prove();
   if(generation!==this.#generation||this.venue!==venue||this.pending)return;
   this.error=error;
+  if(error)this.errorAction='backup';
   if(!error)this.backupEndConfirmation=venue;
   this.#changed();
  }
@@ -81,6 +87,7 @@ export class BillingController{
    if(generation!==this.#generation)return;
    if(!this.error&&!this.venue?.backupEnd?.scheduled)this.error=!result.ok&&result.status===409?'billingBackupChanged':'billingBackupUncertain';
   }else this.#failure(result);
+  if(this.error&&this.selected===venueId)this.errorAction='backup';
   this.#changed();
  }
  get taxDraft():TaxDraft|undefined{
@@ -112,6 +119,7 @@ export class BillingController{
     await this.load();if(generation!==this.#generation)return;if(!this.error)this.error='billingTaxUncertain';
    }else if(result.status===400&&result.code!=='malformed_json')this.error='billingTaxInvalid';
    else this.#failure(result);
+   if(this.error&&this.selected===venueId)this.errorAction='tax';
   }
   this.#changed();
  }
@@ -128,6 +136,7 @@ export class BillingController{
    else this.#redirect(result.value.url);
   }else if(!result.ok)this.#methodFailure(result,true);
   else this.error='billingMethodUncertain';
+  if(this.error&&this.venue?.paymentMethods)this.errorAction='start';
   this.#changed();
  }
  async verifyMethod(){
@@ -144,6 +153,7 @@ export class BillingController{
   }else if(!result.ok)this.#methodFailure(result);
   else this.error='billingMethodUncertain';
   if(generation!==this.#generation)return;
+  if(this.error&&this.venue?.paymentMethods)this.errorAction='verify';
   this.#changed();
  }
  #clearMethod(){this.methodCheckout=undefined;this.methodState=undefined;}

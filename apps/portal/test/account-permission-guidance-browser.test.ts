@@ -35,7 +35,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(target!=='installations'&&target!=='remote')await page.evaluate(({target,id})=>(window as any).app.navigate('/account/venues/'+id+(target==='diagnostics'?'/diagnostics':target==='translationConsent'?'/translation':'')),{target,id});
    await page.evaluate(async({target,id})=>{const a=(window as any).app,v=a[target];if(target==='backups'||target==='remote')await v.open(id);else if(target==='diagnostics')await v.download(id);else if(target==='translationConsent')await v.agree(id);else await v.load();}, {target,id});
    const alert=page.getByRole('alert').filter({hasText:c.permissionBusiness});await alert.waitFor().catch(async error=>{console.log('Refusal diagnostic',target,await page.evaluate(target=>{const a=(window as any).app;return {locale:a.locale,path:a.path,session:a.session.state,controller:{error:a[target].error,pending:a[target].pending,loaded:a[target].loaded,waiting:a[target].waiting}};},target));throw error;});assert.equal(await page.locator('.permission-actions').count(),1,'only the refused panel offers an account switch');
-   const actions=alert.locator('..').locator('.permission-actions').filter({has:page.getByRole('link',{name:c.permissionBack,exact:true})}).first();
+   const refusal=target==='diagnostics'
+    ?page.locator('wt-form-actions.in-place').filter({has:page.getByRole('button',{name:c.diagnosticDownload,exact:true})}).filter({has:alert})
+    :alert;
+   const actions=refusal.locator('..').locator('.permission-actions').filter({has:page.getByRole('link',{name:c.permissionBack,exact:true})}).first();
    await actions.getByRole('link',{name:c.permissionBack,exact:true}).waitFor();
    assert.equal(await actions.getByRole('button',{name:c.signout,exact:true}).isEnabled(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

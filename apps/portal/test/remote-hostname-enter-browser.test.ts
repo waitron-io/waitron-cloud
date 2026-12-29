@@ -87,7 +87,20 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await confirmation.waitFor();
       assert.equal(dnsRequests.length, 2, 'Enter still reviews when confirmation is visible');
       assert.deepEqual(applyRequests, [], 'Enter never applies a reviewed change');
-      await confirmation.getByRole('button', {name: c.remoteConfirm, exact: true}).click();
+      const confirm = confirmation.getByRole('button', {name: c.remoteConfirm, exact: true});
+      if (width === 390 && theme === 'dark') {
+        for (const button of [section.locator('#remote-review'), confirmation.locator('wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        }), 1, 'phone action fits on one line');
+      }
+      await page.route('**/remote-access/apply', route => route.fulfill({status: 400, json: {error: 'dns_not_verified'}}), {times: 1});
+      await confirm.click();
+      await section.getByRole('alert').filter({hasText: c.remoteDnsWait}).waitFor();
+      assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
+      assert.ok(await confirmation.getByRole('alert').evaluate(line => line.matches(':focus')));
+      await confirm.click();
       await section.getByText(c.remoteSaved, {exact: true}).waitFor();
       assert.deepEqual(applyRequests, [{installationId: id, kind: 'staff', hostname: 'staff.cafe.example', expectedRevision: '1'}]);
       await input.fill('https://staff.example.es/path'); await input.press('Enter');

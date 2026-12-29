@@ -13,6 +13,7 @@ export class AuthenticatorController {
   status:FactorStatus|undefined;
   password='';proofKind:FactorProof['kind']='totp';proofCode='';confirmation='';
   rememberBrowser=false;
+  setupFailed=false;
   pending=false;loaded=false;loadAttempted=false;error:keyof Copy|undefined;
   requiredField:'password'|'proof'|'confirmation'|undefined;
   // Server delays measure elapsed time, including across account and wall-clock changes.
@@ -40,7 +41,7 @@ export class AuthenticatorController {
       if(result.code==='factor_not_active')this.error='factorNotActive';
     }
   }
-  #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.error=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
+  #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.setupFailed=false;this.error=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
   #required(error:'requiredPassword'|'factorCodeRequired'|'factorCodeInvalid'|'factorConfirmationInvalid'|'connectCodeWrong',field:NonNullable<AuthenticatorController['requiredField']>){if(!this.pending&&!this.waiting){this.error=error;this.requiredField=field;this.#changed();}return false as const;}
   /** Takes up a step that another sign-in call opened. */
   startStep(challenge:FactorChallenge|RecoveryChallenge){this.#stepAt=Date.now();this.proofKind='totp';this.#clearInput();this.challenge=challenge;}
@@ -112,6 +113,7 @@ export class AuthenticatorController {
     const generation=this.#start();if(generation===undefined)return;
     this.#clearInput();const result=await this.#request<FactorEnrolment>('/authenticator/begin',body);
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;
+    this.setupFailed=!result.ok;
     if(result.ok)this.enrolment=result.value;
     else if(result.status===0||result.status>=500){this.#retryUntil=performance.now()+result.retryAfterMs;this.error='requestFailed';}
     else this.#managementFailure(result);this.#changed();}
@@ -130,7 +132,7 @@ export class AuthenticatorController {
       if(action==='regenerate'&&active!==undefined&&result.value.active!==active){this.enrolment=undefined;this.challenge=undefined;this.error='factorChangeUncertain';this.#changed();return 'reconcile';}
       this.fence();this.#changed();return result.value;
     }
-    this.#managementFailure(result,true);
+    this.setupFailed=action==='activate';this.#managementFailure(result,true);
     if(result.status===403&&result.code==='credentials_invalid'){
       this.pending=true;const session=await this.#request<{accountId:string}>('/session');
       if(generation!==this.#generation)return false;this.pending=false;
@@ -143,5 +145,5 @@ export class AuthenticatorController {
   activate(setupPairing?:SetupPairingLink){return this.#change('activate',setupPairing);}remove(){return this.#change('remove');}regenerate(){return this.#change('regenerate');}
   async cancel(){if(!this.#account||!this.enrolment)return;const generation=this.#start();if(generation===undefined)return;
     const pendingToken=this.enrolment.pendingToken;this.#clearInput();const result=await this.#request<void>('/authenticator/cancel',{pendingToken});
-    if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;if(!result.ok)this.#managementFailure(result);this.#changed();}
+    if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;this.setupFailed=!result.ok;if(!result.ok)this.#managementFailure(result);this.#changed();}
 }

@@ -84,6 +84,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await target.click();
           if (action === 'passkey-remove') { await windowButton(page, c.passkeyRemove).click(); await page.locator('.action-window').getByRole('alert').filter({hasText: c.limited}).waitFor(); await windowButton(page, c.billingBackupCancel).click(); }
           await section.getByRole('alert').filter({hasText: c.limited}).waitFor();
+          if (action.startsWith('session')) {
+            const line = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: action === 'session-list' ? c.retry : c.sessionRevoke, exact: true})}).getByRole('alert');
+            assert.equal(await line.count(), 1);
+            assert.ok(await line.evaluate(element => element.matches(':focus')));
+          }
           await t.waitFor(()=>assert.equal(attempts,2,'retry is possible when the wait ends'),{timeout:4000});
         } finally { await page.close(); }
       });
