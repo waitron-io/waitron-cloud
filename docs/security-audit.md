@@ -85,9 +85,9 @@ The [bug status command](local-monitoring.md#set-bug-status-on-a-test-report)
 records `installation.bug_status_changed` in the same transaction that saves
 a changed status. The event names the venue, the signed-in country operator
 and the sending box. It also saves the report's software version and the new
-status, with the fix version when applicable. **Activity history** shows those
-details for changes made during your current ownership. After a transfer, you
-can still see earlier status-change rows and their box references. Later status
+status, with the fix version when applicable. For changes during your current
+ownership, **Activity history** shows the new status and any fix version.
+For earlier changes, you see that the status changed. Later status
 changes leave the saved entries intact. If proof expires after Cloud matches
 the report, Cloud records
 `installation.bug_status_change_refused` with the venue, operator and box.
@@ -122,17 +122,20 @@ may use the same operation UUID safely.
 
 ## Read or export a page
 
-Open **Activity history** in your Cloud account and select an organisation you own.
-You see the newest actions first, including the refusals above. Activity history
-asks Cloud to skip automatic box credential renewals before filling each page.
-The [default export includes those renewals](../packages/account-http/test/security-audit.test.ts). Each row
-shows the venue’s current name or the organisation for an action that covers
-the whole organisation. You can see whether you, another owner, Waitron or
-the box acted and what the action concerned. **Account email shown** records that an operator displayed a
-verified email, and **Sent reports listed** records each box included in the
-operator’s list. **Sent report status changed** and **Sent report status change
-refused** identify the box that sent the affected report. The history omits
-the address and report contents.
+Open **Activity history** in your Cloud account. If you own several
+organisations, choose one above the list. Each entry names the restaurant
+as it is called today, or the organisation when the action covers the group.
+Underneath you see when it happened and who acted — you, a previous owner,
+Waitron or the box. You can see when someone viewed the owner’s email address
+or read a problem report. The address and report contents stay private.
+
+You see the newest actions first. **Show more** takes you to the first
+entry it adds. **Refresh** beside the title returns you to the latest actions
+for the selected organisation. If a refresh fails, the list stays visible
+unless Cloud refuses access. [Browser checks](../apps/portal/test/account-pages-browser.test.ts).
+
+Activity history asks Cloud to skip automatic box credential renewals before
+filling each page. The [default export includes those renewals](../packages/account-http/test/security-audit.test.ts).
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 

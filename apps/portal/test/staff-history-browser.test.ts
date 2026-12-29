@@ -6,38 +6,38 @@ import {signupVerification} from '../../../packages/account-http/test/fixtures.t
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const examples = [
- ['pairing.cloud_approved', 'account', 'pairing_request', 'Cloud pairing approved'],
- ['pairing.local_approved', 'local_authority', 'pairing_request', 'Local pairing approved'],
- ['installation.credentials_renewed', 'installation', 'installation', 'Box credentials renewed'],
- ['installation.revoked', 'account', 'installation', 'Box access revoked'],
- ['recovery.approved', 'account', 'recovery', 'Recovery approved'],
- ['replacement.approved', 'account', 'replacement', 'Replacement approved'],
- ['support.granted', 'account', 'support_grant', 'Support access approved'],
- ['support.revoked', 'account', 'support_grant', 'Support access revoked'],
- ['support.accessed', 'platform_account', 'support_grant', 'Waitron support used its access'],
- ['venue.viewed', 'platform_account', 'venue', 'Venue viewed'],
- ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions stopped'],
- ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions allowed'],
- ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
- ['feature_request.hidden', 'platform_account', 'feature_request', 'Feature request hidden'],
- ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
- ['installation.staff_reports_read', 'platform_account', 'installation', 'Reports and diagnostics viewed'],
- ['installation.staff_reports_listed', 'platform_account', 'installation', 'Sent reports listed'],
- ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed',
+ ['pairing.cloud_approved', 'account', 'pairing_request', 'A box of the organisation Café Group was allowed to connect to Waitron Cloud', 'Se permitió conectar un servidor de la organización Café Group a Waitron Cloud'],
+ ['pairing.local_approved', 'local_authority', 'pairing_request', 'Harbour’s box connected to Waitron Cloud', 'El servidor de Harbour se conectó a Waitron Cloud'],
+ ['installation.credentials_renewed', 'installation', 'installation', 'Box credentials renewed', 'Credenciales del servidor renovadas'],
+ ['installation.revoked', 'account', 'installation', 'Cloud access was stopped for Harbour', 'Se detuvo el acceso de Harbour a Waitron Cloud'],
+ ['recovery.approved', 'account', 'recovery', 'Recovery of Harbour on a replacement box was approved', 'Se autorizó recuperar Harbour en un servidor de sustitución'],
+ ['replacement.approved', 'account', 'replacement', 'Harbour’s box was replaced', 'Se sustituyó el servidor de Harbour'],
+ ['support.granted', 'account', 'support_grant', 'Waitron was given access to Harbour', 'Se dio a Waitron acceso a Harbour'],
+ ['support.revoked', 'account', 'support_grant', 'Waitron’s access to Harbour was ended', 'Se retiró a Waitron el acceso a Harbour'],
+ ['support.accessed', 'platform_account', 'support_grant', 'Waitron used its access to Harbour', 'Waitron usó su acceso a Harbour'],
+ ['venue.viewed', 'platform_account', 'venue', 'Harbour’s details were viewed', 'Se consultaron los datos de Harbour'],
+ ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions were stopped for Harbour', 'Se detuvieron las sugerencias de direcciones de Harbour'],
+ ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions were allowed again for Harbour', 'Se volvieron a permitir las sugerencias de direcciones de Harbour'],
+ ['venue.paid_mail_resumed', 'installation', 'venue', 'Email sending was resumed for Harbour', 'Se reanudó el envío de correos de Harbour'],
+ ['feature_request.hidden', 'platform_account', 'feature_request', 'A feature request from Harbour was hidden', 'Se ocultó una sugerencia de Harbour'],
+ ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'A comment from Harbour on a feature request was hidden', 'Se ocultó un comentario de Harbour en una sugerencia'],
+ ['installation.staff_reports_read', 'platform_account', 'installation', 'Problem reports sent by Harbour were read', 'Se leyeron los informes de problemas enviados por Harbour'],
+ ['installation.staff_reports_listed', 'platform_account', 'installation', 'The list of problem reports sent by Harbour was viewed', 'Se consultó la lista de informes de problemas enviados por Harbour'],
+ ['installation.bug_status_changed', 'platform_account', 'installation', 'A problem report from Harbour was marked “Fixed in version 1.2.4”', 'Un informe de problema de Harbour se marcó como «Corregido en la versión 1.2.4»',
   {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}],
- ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed',
+ ['installation.bug_status_changed', 'platform_account', 'installation', 'A problem report from Harbour was marked “Open”', 'Un informe de problema de Harbour se marcó como «Abierto»',
   {reportVersion: '1.2.2', status: 'open', fixedVersion: null}],
- ['installation.bug_status_change_refused', 'platform_account', 'installation', 'Sent report status change refused'],
- ['account.email_displayed', 'platform_account', 'account', 'Account email shown'],
- ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
- ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
- ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Refused to hide a feature request'],
- ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
- ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
- ['backup.downloaded', 'account', 'venue', 'Backup downloaded'],
- ['backup.deleted', 'account', 'backup', 'Backup deletion requested'],
+ ['installation.bug_status_change_refused', 'platform_account', 'installation', 'A change to the status of a problem report from Harbour was refused', 'Se rechazó un cambio de estado de un informe de problema de Harbour'],
+ ['account.email_displayed', 'platform_account', 'account', 'The email address of Harbour’s owner was viewed', 'Se consultó la dirección de correo del titular de Harbour'],
+ ['venue.address_lookup_refused', 'platform_account', 'venue', 'A change to Harbour’s address suggestions was refused', 'Se rechazó un cambio en las sugerencias de direcciones de Harbour'],
+ ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'A request to resume email sending for Harbour was refused', 'Se rechazó una solicitud para reanudar el envío de correos de Harbour'],
+ ['feature_request.hide_refused', 'platform_account', 'feature_request', 'A request to hide a feature request from Harbour was refused', 'Se rechazó una solicitud para ocultar una sugerencia de Harbour'],
+ ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'A request to hide a comment from Harbour on a feature request was refused', 'Se rechazó una solicitud para ocultar un comentario de Harbour en una sugerencia'],
+ ['venue.view_refused', 'platform_account', 'venue', 'A request to view Harbour’s details was refused', 'Se rechazó una consulta de los datos de Harbour'],
+ ['backup.downloaded', 'account', 'venue', 'A backup of Harbour was downloaded', 'Se descargó una copia de seguridad de Harbour'],
+ ['backup.deleted', 'account', 'backup', 'Deletion of a backup of Harbour was requested', 'Se solicitó eliminar una copia de seguridad de Harbour'],
 ] as const satisfies readonly [
- SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string,
+ SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string, string,
  SecurityAuditInput['bugStatusChange']?,
 ][];
 
@@ -55,7 +55,7 @@ test('an owner reads staff history without a connected box', async () => {
   await f.db.pool.query('INSERT INTO organisation_memberships (account_id,organisation_id,is_owner,can_register_venues) VALUES ($1,$2,true,false)', [owner.accountId, emptyOrg]);
   const recorded = await transaction(f.db.pool, async client => {
    const rows = [];
-   for (const [type, actorKind, subjectKind, label, bugStatusChange] of examples) {
+   for (const [type, actorKind, subjectKind, label, spanish, bugStatusChange] of examples) {
     const actorId = type === 'pairing.cloud_approved' ? owner.accountId : actorKind === 'local_authority' ? receipt : randomUUID();
     const subjectId = subjectKind === 'venue' ? venueId : subjectKind === 'account' ? owner.accountId : randomUUID();
     const row = await recordSecurityAuditEvent(client, {
@@ -65,7 +65,7 @@ test('an owner reads staff history without a connected box', async () => {
      sourceId: randomUUID(),
      ...(bugStatusChange ? {bugStatusChange} : {}),
     });
-    rows.push({...row, type, actorId, subjectId, label});
+    rows.push({...row, type, actorId, subjectId, label, spanish});
    }
    const ordered = await client.query<{id: string}>(
     'SELECT id FROM security_audit_events WHERE organisation_id=$1 ORDER BY occurred_at DESC, id DESC', [owner.organisationId]);
@@ -93,41 +93,24 @@ test('an owner reads staff history without a connected box', async () => {
   await open('en');
   const rows = page.getByRole('listitem').filter({has: page.locator('time')});
   assert.equal(await rows.filter({hasText: 'Box credentials renewed'}).count(), 0);
-  assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.label));
+  const sentences = rows.locator('p:first-child');
+  assert.deepEqual(await sentences.allTextContents(), recorded.map(row => row.label));
+  assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.type === 'pairing.cloud_approved' ? 'Café Group' : 'Harbour'));
   assert.deepEqual(await rows.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
    recorded.map(row => row.occurredAt));
-  assert.match(await rows.filter({hasText: 'Cloud pairing approved'}).innerText(), /Organisation Café Group/);
-  assert.equal(await page.getByText('Who did what in your venues, newest first.', {exact: true}).count(), 1);
-  for (const [action, label] of [['Venue viewed', 'Harbour'], ['Venue view refused', 'Harbour'],
-   ['Venue view refused', 'Waitron'], ['Waitron support used its access', 'Waitron'],
-   ['Local pairing approved', 'The box'],
-   ['Cloud pairing approved', 'You'], ['Box access revoked', 'Another owner']] as const) {
-   assert.equal(await rows.filter({hasText: action}).getByText(label, {exact: true}).count(), 1, action);
+  for (const [type, actor] of [['venue.viewed', 'Waitron'], ['venue.view_refused', 'Waitron'],
+   ['support.accessed', 'Waitron'], ['pairing.local_approved', 'The box'],
+   ['pairing.cloud_approved', 'You'], ['installation.revoked', 'A previous owner']] as const) {
+   assert.equal(await rows.nth(recorded.findIndex(row => row.type === type)).getByText(actor, {exact: true}).count(), 1, type);
   }
-  for (const text of await rows.allInnerTexts()) assert.doesNotMatch(text, /\b[0-9a-f]{8}\b/);
-  const changedEn = rows.filter({hasText: 'Sent report status changed'});
-  assert.equal(await changedEn.getByText('Report 1.2.3 · Fixed in version 1.2.4', {exact: true}).count(), 1);
-  assert.equal(await changedEn.getByText('Report 1.2.2 · Open', {exact: true}).count(), 1);
-  assert.doesNotMatch(await rows.filter({hasText: 'Sent report status change refused'}).innerText(), /Report 1\.2\.|Fixed in version/);
- assert.equal(await rows.filter({hasText: 'Backup deletion requested'}).getByText('Backup', {exact: true}).count(), 1);
- const emailEvent = await rows.filter({hasText: 'Account email shown'}).innerText();
- assert.ok(emailEvent.includes('Cloud account'));
- assert.ok(!emailEvent.includes(email));
-
+  for (const text of await rows.allInnerTexts()) {
+   assert.doesNotMatch(text, /\b[0-9a-f]{8}\b|1\.2\.[23]/);
+   assert.ok(!text.includes(email));
+  }
   await page.goto(f.origin + '/account');
   await open('es');
-  for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
-   'Copia de seguridad descargada', 'Eliminación de copia de seguridad solicitada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
-   'Cambio de estado del informe enviado rechazado',
-   'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
-   'Solicitud de ocultar un comentario rechazada']) {
-   assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
-  }
-  assert.equal(await rows.filter({hasText: 'Eliminación de copia de seguridad solicitada'}).getByText('Copia de seguridad', {exact: true}).count(), 1);
-  const changedEs = rows.filter({hasText: 'Estado del informe enviado cambiado'});
-  assert.equal(await changedEs.getByText('Informe 1.2.3 · Corregido en la versión 1.2.4', {exact: true}).count(), 1);
-  assert.equal(await changedEs.getByText('Informe 1.2.2 · Abierto', {exact: true}).count(), 1);
-  assert.doesNotMatch(await rows.filter({hasText: 'Cambio de estado del informe enviado rechazado'}).innerText(), /Informe 1\.2\.|Corregido en la versión/);
+  assert.deepEqual(await sentences.allTextContents(), recorded.map(row => row.spanish));
+  assert.doesNotMatch((await rows.allInnerTexts()).join(' '), /1\.2\.[23]/);
 
   const screenshots = process.env.STAFF_HISTORY_SCREENSHOTS;
   if (screenshots) for (const locale of ['en', 'es'] as const) {
@@ -145,7 +128,7 @@ test('an owner reads staff history without a connected box', async () => {
   await open('en');
   const choice = page.getByLabel('Organisation', {exact: true});
   await choice.selectOption(emptyOrg);
-  await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
+  await page.getByText('No activity yet.', {exact: true}).waitFor();
   assert.equal(await rows.count(), 0);
   await choice.selectOption(owner.organisationId);
   await rows.first().waitFor();

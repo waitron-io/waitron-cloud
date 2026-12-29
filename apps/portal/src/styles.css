@@ -179,11 +179,21 @@ summary { cursor: pointer; }
 .account-security h3 { font-size: 1.05rem; }
 .sessions, .passkeys { margin-block-start: 1.25rem; }
 .passkeys { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .5rem; }
-.session-list, .passkey-list, .staff-history-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
-.session-list li, .passkey-list li, .staff-history-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
-.staff-history { --wt-form-actions-in-place: true; }
-.staff-history wt-form-actions { margin-block-start: var(--wt-space-2); position: static; }
-.staff-history-list li + li { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .75rem; }
+.session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
+.session-list li, .passkey-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
+.staff-history > .business-choice { margin-block-end: 1.5rem; }
+.history-denied { margin-block: 0 var(--wt-space-3); }
+.history-list { list-style: none; margin: calc(-1 * var(--wt-space-3)) 0; padding: 0; }
+.history-list > * { display: grid; gap: .25rem; padding-block: .75rem; }
+.history-list > * + * { border-block-start: 1px solid var(--wt-color-border); }
+.history-list p { margin: 0; font-size: .875rem; overflow-wrap: anywhere; text-wrap: pretty; }
+.history-list strong { font-weight: 600; }
+.history-list .history-line { color: var(--wt-color-text-muted); font-size: .75rem; }
+.history-line time { white-space: nowrap; }
+.history-more { display: flex; justify-content: end; border-block-start: 1px solid var(--wt-color-border); margin-block-start: var(--wt-space-3); padding-block-start: var(--wt-space-3); }
+.history-empty { margin: 0; padding-block: 2rem; text-align: center; color: var(--wt-color-text-muted); font-size: .875rem; }
+.restaurant-title:has(> h1:only-child) { min-height: 2.75rem; }
+.history-list ~ .first-read-notice { margin-block: var(--wt-space-3) 0; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
 .passkey-list span { min-width: 0; }

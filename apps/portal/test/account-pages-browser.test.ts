@@ -510,19 +510,23 @@ test('staff history appends older activity and drops an outdated reply on Back',
   });
   assert.equal((await page.goto(origin + '/account/staff-history'))?.status(), 200);
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
-  const unknown = activity.filter({hasText: 'Other recorded activity'});
+  const unknown = activity.filter({hasText: 'Other activity: the organisation Unnamed organisation'});
   await unknown.waitFor();
   const unknownText = await unknown.innerText();
   assert.match(unknownText, /Unnamed organisation/);
   assert.ok(!unknownText.includes(event.type) && !unknownText.includes(event.actorId) && !unknownText.includes(event.subjectId));
 
-  const older = page.getByRole('button', {name: 'Older events', exact: true});
+  const older = page.getByRole('button', {name: 'Show more', exact: true});
   await older.press('Enter');
-  await page.getByRole('alert').getByText('Request unsuccessful, please try again.').waitFor();
+  await page.getByText('More activity could not be loaded.').waitFor();
   assert.equal(await unknown.isVisible(), true);
-  await older.press('Enter');
+  await page.getByRole('button', {name: 'Try again'}).press('Enter');
   await activity.nth(1).waitFor();
-  assert.deepEqual(await activity.locator('strong').allTextContents(), ['Other recorded activity', 'Cloud pairing approved']);
+  assert.deepEqual(await activity.locator('p:first-child').allTextContents(), [
+    'Other activity: the organisation Unnamed organisation',
+    'A box of the organisation Unnamed organisation was allowed to connect to Waitron Cloud',
+  ]);
+  assert.ok(await activity.nth(1).evaluate(row => document.activeElement === row));
   assert.equal(olderReads, 2);
   assert.equal(await older.count(), 0);
 
@@ -532,7 +536,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.getByRole('link', {name: 'Account', exact: true}).click();
   await page.goBack();
-  const empty = page.getByText('No recorded activity for this organisation.', {exact: true});
+  const empty = page.getByText('No activity yet.', {exact: true});
   await empty.waitFor();
   assert.equal(firstReads, 3);
   const oldReply = page.waitForResponse(response => response.url().endsWith('/security-audit/read'));
@@ -570,10 +574,27 @@ async function singleHistory(t: TestContext) {
     }],
   }}));
   await page.goto(origin + '/account/staff-history');
-  const row = page.getByText('Cloud pairing approved', {exact: true});
+  const row = page.getByText('A box of the organisation Unnamed organisation was allowed to connect to Waitron Cloud', {exact: true});
   await row.waitFor();
   return {page, row};
 }
+
+test('a failed refresh keeps the list until Cloud refuses access', async t => {
+  const {page, row} = await singleHistory(t);
+  const refresh = page.getByRole('button', {name: 'Refresh', exact: true});
+  await page.route('**/api/account/security-audit/read', route => route.abort(), {times: 1});
+  await refresh.click();
+  await page.getByText('Can’t reach Waitron Cloud.').waitFor();
+  assert.ok(await row.isVisible());
+  const retry = page.getByRole('button', {name: 'Try again'});
+  await page.route('**/api/account/security-audit/read', route => route.fulfill({status: 403, json: {error: 'invalid_csrf'}}), {times: 1});
+  await retry.click();
+  await page.getByText('Your request could not be verified.').waitFor();
+  assert.equal(await row.count(), 0);
+  assert.equal(await refresh.count(), 0);
+  await retry.click();
+  await row.waitFor();
+});
 
 test('staff history clears as soon as sign-out begins', async t => {
   const {page, row} = await singleHistory(t);
@@ -654,9 +675,11 @@ test('staff history explains the audit wait on Back and when the owner changes o
   assert.equal(await error.isVisible(), true);
   assert.deepEqual(reads, [first]);
 
+  const retry = page.getByRole('button', {name: 'Try again'});
+  assert.equal(await retry.count(), 0);
   await page.clock.fastForward(30_001);
-  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
+  await retry.click();
+  await page.getByText('No activity yet.', {exact: true}).waitFor();
   assert.deepEqual(reads, [first, second]);
 });
 
@@ -673,7 +696,7 @@ test('activity history names the venue and actor without depending on billing or
     version: 1, nextCursor: null,
     events: [{
       organisationId, id: venueId, venueId, venueName: 'Olive', isYou: false, occurredAt: new Date().toISOString(),
-      type: 'installation.credentials_renewed', actorKind: 'installation', actorId: installationId,
+      type: 'pairing.local_approved', actorKind: 'local_authority', actorId: installationId,
       subjectKind: 'installation', subjectId: installationId,
     }, {
       organisationId, id: installationId, venueId: null, venueName: null, isYou: true, occurredAt: '2026-09-25T04:00:00.000Z',
@@ -683,12 +706,15 @@ test('activity history names the venue and actor without depending on billing or
   }}));
   await page.goto(origin + '/account/staff-history');
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
-  await activity.first().getByText('Box credentials renewed', {exact: true}).waitFor();
+  await activity.first().getByText('Olive’s box connected to Waitron Cloud', {exact: true}).waitFor();
+  assert.equal(await activity.first().locator('strong').innerText(), 'Olive');
+  assert.equal(await page.locator('header').getByText('Café Group').count(), 1);
+  assert.equal(await page.locator('h1 + wt-button[aria-label="Refresh"]').count(), 1);
   const [venue, organisation] = await activity.allTextContents();
   assert.match(await activity.first().locator('time').innerText(),/^Today /);
   assert.match(venue!, /Olive/);
   assert.match(venue!, /The box/);
-  assert.match(organisation!, /Organisation Café Group/);
+  assert.match(organisation!, /the organisation Café Group/);
   assert.match(organisation!, /You/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
   assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));

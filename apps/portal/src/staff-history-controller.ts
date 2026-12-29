@@ -1,3 +1,4 @@
+import {watchFirstRead, type FirstReadView} from '@waitron-io/ui-core/first-read';
 import {accountRequest} from './api.ts';
 import {staffHistoryLimit, type StaffHistoryPage} from './staff-history-types.ts';
 
@@ -8,6 +9,20 @@ export class StaffHistoryController {
  page: StaffHistoryPage | undefined;
  error: HistoryError | undefined;
  pending = false;
+ older = false;
+ unreachable = false;
+ stage: FirstReadView = 'quiet';
+ #stop: (() => void) | undefined;
+
+ firstRead(loading: boolean) {
+  if (loading) this.#stop ??= watchFirstRead(stage => {this.stage = stage; this.#changed();});
+  else {
+   this.#stop?.();
+   this.#stop = undefined;
+   this.stage = 'quiet';
+  }
+  return this.stage;
+ }
  #accountId: string | undefined;
  #generation = 0;
  #retry: {until: number; error: 'staffHistoryLimited' | 'staffHistoryFailed'} | undefined;
@@ -40,6 +55,8 @@ export class StaffHistoryController {
  }
 
  clear() {
+  this.firstRead(false);
+  this.older = this.unreachable = false;
   this.#generation++;
   this.page = undefined;
   this.error = undefined;
@@ -55,6 +72,8 @@ export class StaffHistoryController {
    return;
   }
   const generation = this.#generation;
+  this.older = older;
+  this.unreachable = false;
   this.pending = true;
   this.error = undefined;
   this.#changed();
@@ -69,6 +88,7 @@ export class StaffHistoryController {
     ? {...reply.value, events: [...this.page.events, ...reply.value.events]}
     : reply.value;
   } else {
+   this.unreachable = reply.status === 0;
    if (reply.retryAfterMs > 0) {
     this.#retry = {
      until: performance.now() + reply.retryAfterMs,

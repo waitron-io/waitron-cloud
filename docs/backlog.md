@@ -135,7 +135,7 @@ and its side of the integration. Start with the [product discussion](product-and
 exposure still needs.
 
 **Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
-shows a named venue and who acted without a connected box. The local
+checks the restaurant or organisation name and who acted in each entry. The local
 [restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
 [guest address check](../packages/account-http/test/installations.test.ts)
