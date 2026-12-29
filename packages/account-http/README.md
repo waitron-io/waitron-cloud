@@ -127,8 +127,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/email-code/password` | `{"token":"<token>","password":"a long unique password","setupPairing":{…}}` | 201 for a new account or 200 for an existing one, with cookies, or 202 app or recovery-code challenge without cookies; see [the contract](../../docs/waitron-integration-contract.md#the-password-after-the-emailed-code) |
 | POST `/signup/complete` | `{"token":"<emailed token>","password":"a long unique password"}` | 201 `{"accountId":"<uuid>"}` |
 | POST `/login` | `{"email":"owner@example.test","password":"a long unique password"}` | 200 `{"accountId":"<uuid>"}` with cookies, or 202 app or email challenge without cookies |
-| GET `/session` | No body; session cookie | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>"}` |
-| POST `/session/activity` | `{}`, session cookie and `X-CSRF-Token` | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>"}` |
+| GET `/session` | No body; session cookie | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>","email":"<the account's own email>"}` |
+| POST `/session/activity` | `{}`, session cookie and `X-CSRF-Token` | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>","email":"<the account's own email>"}` |
 | GET `/sessions` | No body; session cookie | 200 with this account's live session IDs, creation, last-use and expiry times, and current-session marker |
 | POST `/sessions/revoke` | `{"id":"<session uuid>"}`, session cookie and `X-CSRF-Token` | 204 after an account-scoped revocation attempt; clears cookies when you revoke the current session |
 | POST `/logout` | `{}`, session cookie and `X-CSRF-Token` | 204, clearing both cookies |
