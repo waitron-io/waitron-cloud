@@ -52,7 +52,7 @@ export class RecoveryController {
   }
   const check=result.ok&&result.value.requestId===requestId?result.value.snapshotCheck:undefined;
   this.snapshotCheck=check?.venueId===venueId?check:{venueId,status:'unavailable'};
-  if(this.snapshotCheck.status==='live')this.choose(venueId);
+  if(this.snapshotCheck.status==='live'||this.snapshotCheck.status==='months')this.choose(venueId);
   this.#changed();
  }
  approve(){return this.#exchange('approve');}
@@ -85,7 +85,7 @@ export class RecoveryController {
    else this.error='unavailable';
    if(action!=='inspect'&&(result.ok||result.status===0||result.status>=500||result.code==='unexpected_response')){if(action==='approve'){this.stopped=false;this.acceptLoss=false;}this.#confirmedReplacement=undefined;this.uncertain=true;this.error='recoveryUncertain';this.#changed();await this.#exchange('inspect',action);}
   }
-  if(action==='inspect'&&asked==='approve'&&this.snapshotCheck?.status==='live'&&result.ok&&!this.uncertain&&this.view?.state==='awaiting_owner')this.error='recoveryNotAuthorised';
+  if(action==='inspect'&&asked==='approve'&&(this.snapshotCheck?.status==='live'||this.snapshotCheck?.status==='months')&&result.ok&&!this.uncertain&&this.view?.state==='awaiting_owner')this.error='recoveryNotAuthorised';
   this.#changed();
  }
  #refuse(action:RecoveryExchange|'snapshot',result:Extract<ApiResult<unknown>,{ok:false}>){

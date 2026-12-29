@@ -186,6 +186,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await approve();
   await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor({timeout:4000});
   if(live){
+   await page.waitForFunction(()=>(window as any).app.recovery.view.operation.liveApproved);
    await page.getByText(c.recoveryBackupLoss,{exact:true}).waitFor();
    assert.equal(await page.getByText(c.recoveryLiveUnavailable,{exact:true}).count(),0);
    assert.equal(await page.getByText(c.recoverySnapshotLoss,{exact:true}).count(),0);
@@ -198,5 +199,76 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await capture('selected');
   }
   assert.deepEqual(approvals,Array(live?2:1).fill({requestId:request,code:'00123456',source:'snapshot',venueId:venue,oldServerUnavailable:'true',acceptDataLoss:'true'}));
+ }finally{await browser.close();}
+});
+
+for(const locale of ['en','es'] as const)test(`${locale}: approve when only monthly backups remain`,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale,timezoneId:'UTC'});page.setDefaultTimeout(4000);
+  await page.clock.install({time:new Date('2026-11-11T12:00:00Z')});
+  const c=translations[locale],outage=locale==='es',warning=outage?{liveUnavailable:true}:{};
+  const approvals:unknown[]=[];
+  let release!:()=>void;
+  const second=new Promise<void>(resolve=>{release=resolve;});
+  let empty=false,failOnce=outage;
+  await page.route('https://portal.test/**',async route=>{
+   const path=new URL(route.request().url()).pathname;
+   const proof=mockActionProof(route,true);if(proof)return proof;
+   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:expiry}});
+   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[installation]}});
+   if(path.endsWith('/recovery/inspect')){
+    const checking=route.request().postDataJSON().venueId;
+    if(checking&&outage)await second;
+    const snapshotCheck=empty?{venueId:venue,status:'none'}:{venueId:venue,status:'months',...warning};
+    return route.fulfill({json:{...pending,acceptedSource:'snapshot',...(checking?{snapshotCheck}:{})}});
+   }
+   if(path.endsWith('/backups/list')){
+    if(!outage)await second;
+    const points=empty?[]:[{...point,retention:'monthly',verification:'pending',protection:null}];
+    return route.fulfill({json:{venueId:venue,points,nextCursor:null,defaultPointId:null,continuousRecovery:null}});
+   }
+   if(path.endsWith('/recovery/approve')){
+    if(failOnce){failOnce=false;return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});}
+    approvals.push(route.request().postDataJSON());
+    return route.fulfill({json:{...pending,state:'approved',operationId:request,operation:{...warning,id:request,venueId:venue,pointId:null,source:{kind:'snapshot',pointId:null},mode:'failure',status:'pending',expiresAt:expiry}}});
+   }
+   if(path.startsWith('/api/'))return route.fulfill({status:503,json:{error:'unavailable'}});
+   return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
+  });
+  await page.goto(`https://portal.test/recover#request=${request}&lang=${locale}`);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+  await page.waitForFunction(()=>(window as any).app.installations.loaded);
+  await page.locator('wt-input[name="recoveryCode"] input').fill('00123456');
+  await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
+  await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue);
+  await page.waitForFunction(listFirst=>listFirst?!!(window as any).app.recoveryBackups.page:(window as any).app.recovery.snapshotCheck?.status==='months',outage);
+  release();
+  const approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});
+  const message=page.getByText(locale==='en'?/Monthly backups haven’t been checked/:/Las copias mensuales aún no se han comprobado/);
+  await message.waitFor();
+  await page.getByText(c.recoveryBeforeApproval,{exact:true}).waitFor();
+  for(const text of [c.noBackups,c.recoveryNoCheckedSnapshots,c.recoverySnapshotChecked])assert.equal(await page.getByText(text,{exact:true}).count(),0);
+  const checkWarning=async()=>assert.equal(await page.getByText(c.recoveryLiveUnavailable,{exact:true}).count(),Number(outage));
+  await checkWarning();
+  const refresh=page.getByRole('button',{name:c.refreshStatus,exact:true});
+  empty=true;await refresh.click();await page.getByText(c.noBackups,{exact:true}).waitFor();
+  assert.equal(await approve.count(),0);
+  empty=false;await refresh.click();await message.waitFor();
+  const confirm=async()=>{
+   assert(await approve.isDisabled());
+   await page.getByRole('checkbox',{name:c.recoveryStopped,exact:true}).check();
+   assert(await approve.isDisabled());
+   await page.getByRole('checkbox',{name:c.recoveryAcceptSnapshotLoss,exact:true}).check();
+   await approve.click();
+  };
+  if(outage){
+   await confirm();
+   await page.locator('wt-form-actions').getByText(c.recoveryNotAuthorised,{exact:true}).waitFor();
+  }
+  await confirm();
+  await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
+  await page.getByText(c.recoveryBackupLoss,{exact:true}).waitFor();
+  await checkWarning();
+  assert.deepEqual(approvals,[{requestId:request,code:'00123456',source:'snapshot',venueId:venue,oldServerUnavailable:'true',acceptDataLoss:'true'}]);
  }finally{await browser.close();}
 });

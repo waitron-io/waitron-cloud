@@ -60,7 +60,13 @@ from the first approval. Approving again never restarts that clock.
 
 If Cloud cannot read storage or the signed recovery pointer is more than
 60 seconds ahead of Cloud’s clock, you can still approve a checked scheduled
-copy. When the signed time is ahead by more than a minute, the scheduled
+copy or a monthly backup that the replacement box can ask Cloud to check.
+With no live or checked choice, `snapshotCheck.status` is `months` if at
+least one offered month is unchecked, being checked or eligible for retry.
+A damaged month does not qualify. You approve the restaurant in the portal,
+then choose the month on the replacement box. Approval alone gives no
+access to the file. See the [local recovery tests](../packages/backups/test/continuous-recovery.test.ts).
+When the signed time is ahead by more than a minute, the scheduled
 approval lasts 60 minutes. A storage outage allows 150 minutes.
 The check and the approval report `liveUnavailable: true`. The portal
 warns that newer sales may be missing. An invalid signature alone does not
@@ -69,7 +75,7 @@ does not save the warning, so it is absent when you reload an approved
 request. Once the clock catches up or storage recovers, approving again
 before selection can add the live choice.
 
-Without a matching checked scheduled copy, the check reports `unavailable`
+Without either scheduled choice, the check reports `unavailable`
 during that temporary failure and approval fails. If the failure begins after
 live approval, `points` lists only matching scheduled copies. With none, it
 reports a temporary failure. During an active approval, selecting the live
@@ -94,7 +100,10 @@ archive keys. See the [local checks](../packages/backups/test/continuous-recover
 Keep the daily schedule unless the configured `retained_snapshots` service returns
 `configuration.schedule` set to `weekly`. Leave this setting absent until the box
 supports weekly service and independent storage and cleanup protect
-three monthly files (A2330 PRs 11 and 12). Daily backups continue meanwhile.
+three monthly files (A2330 PRs 11 and 12). Before enabling either weekly or
+monthly copying, deploy the worker that checks a selected month first, then
+the server and portal that allow approval with only monthly copies left.
+Daily backups continue meanwhile.
 The [installation settings](../packages/registration/src/installations.ts)
 carry it with the existing storage configuration.
 

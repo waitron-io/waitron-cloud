@@ -1,3 +1,4 @@
+import {admitPointFixture} from './fixtures/verification.ts';
 import {machineTarget,otherTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
 import {requestPayloadV2} from '../src/recovery-v2.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
@@ -506,4 +507,31 @@ test('customer live selection remains visible and closable after a lapse',async(
  const replacements=new ReplacementStore(db.pool,vault,origin,'existing',true,false,true);
  assert.equal(await replacements.inspect(box.id,session.token,session.csrfToken),null);
  assert.equal((await recovery.close(session.token,session.csrfToken,box.id)).status,'closed');
+});
+
+for(const damaged of [false,true])for(const outage of [false,true])test(`only monthly backups remain (live outage: ${outage}, damaged: ${damaged})`,async()=>{
+ const {authority,requests,box,session,venueId,recovery,store}=await liveFixture();
+ const {rows:[{id}]}=await db.pool.query("UPDATE backup_points SET weekly=true,paris_only=true,paris_month='2026-07-01' WHERE venue_id=$1 RETURNING id",[venueId]);
+ await db.pool.query("UPDATE backup_jobs SET status='completed' WHERE target_id=$1",[id]);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+ const inspect=async()=>(await requests.inspect(box.id,box.code,session.token,session.csrfToken,{venueId})).snapshotCheck;
+ const approve=()=>requests.approve(box.id,box.code,session.token,session.csrfToken,
+  {source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ assert.equal((await inspect())?.status,'live');
+ if(outage)authority.read=async()=>{throw Error('offline');};
+ else store(Buffer.from('{}'));
+ if(damaged){
+  await admitPointFixture(db.pool,id,'invalid','archive_invalid');
+  assert.deepEqual(await inspect(),{venueId,status:outage?'unavailable':'none'});
+  if(outage)await assert.rejects(approve(),/temporarily_unavailable/);
+  return;
+ }
+ assert.deepEqual(await inspect(),{venueId,status:'months',...(outage?{liveUnavailable:true}:{})});
+ const first=(await approve()).operation;
+ assert(first);
+ assert.equal(first.liveUnavailable,outage||undefined);
+ assert.equal((await approve()).operation?.expiresAt,first.expiresAt);
+ const list=await recovery.points(box.id,box.envelope('points'));
+ assert.deepEqual(list.points,[]);
+ assert.equal(list.monthsToCheck?.[0]?.id,id);
 });
