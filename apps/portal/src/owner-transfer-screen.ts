@@ -9,10 +9,10 @@ export function ownerTransferScreen(app:PortalApp){
   <p><wt-button .disabled=${busy} @click=${()=>{void t.load();}}>${c.transferRefresh}</wt-button></p>
   ${t.data.organisations.length?html`<label class="business-choice">${c.transferBusiness}<select name="ownerTransferOrganisation" aria-label=${c.transferBusiness} .value=${t.organisationId} ?disabled=${busy}
     @change=${(e:Event)=>{t.organisationId=(e.target as HTMLSelectElement).value;app.draw();}}>${t.data.organisations.map(org=>html`<option value=${org.id}>${org.name}</option>`)}</select></label>
-   <wt-input name="ownerTransferEmail" .label=${c.transferEmail} .type=${'email'} .autocomplete=${'email'} .value=${t.email} .disabled=${busy}
-    @wt-change=${(e:CustomEvent<{value:string}>)=>{t.email=e.detail.value;app.draw();}}
+   <wt-input name="ownerTransferEmail" .label=${c.transferEmail} .type=${'email'} .autocomplete=${'email'} .error=${t.emailError?c[t.emailError]:''} .value=${t.email} .disabled=${busy}
+    @wt-change=${(e:CustomEvent<{value:string}>)=>{t.emailError=undefined;t.email=e.detail.value;app.draw();}}
     @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#owner-transfer-create'))}></wt-input>
-   <wt-button id="owner-transfer-create" .disabled=${busy} @click=${()=>{void app.transferOwnership('create');}}>${c.transferSend}</wt-button>`:nothing}
+   <wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>app.askTransfer(event.currentTarget as HTMLElement)}>${c.transferSend}</wt-button>`:nothing}
   <ul>${t.data.offers.map(offer=>{
    const state=offer.state==='pending'&&Date.parse(offer.expiresAt)<=Date.now()?'expired':offer.state;
    return html`<li class="installation">${offer.organisationName?html`<strong>${offer.organisationName}</strong>`:nothing}

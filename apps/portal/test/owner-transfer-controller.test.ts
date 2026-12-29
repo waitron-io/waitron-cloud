@@ -73,7 +73,7 @@ for (const refreshSucceeds of [true, false]) {
     await controller.load();
     controller.email = 'recipient@example.test';
 
-    const transfer = controller.act('create', 'en');
+    const transfer = controller.act('create', 'en', {organisationId:controller.organisationId,email:controller.email});
     await transferReadStarted.promise;
     phase = 'renamed';
     await controller.load();
@@ -102,4 +102,29 @@ for (const failed of [false, true]) test('an older load cannot replace the busin
   await loading;
   assert.equal(c.data.organisations[0]?.name, failed ? 'Old' : 'New');
   assert.equal(c.pending, false);
+});
+
+test('a lost send reply is settled by the pending offer for the confirmed address', async () => {
+  const email = 'recipient@example.test';
+  const sent: unknown[] = [];
+  const controller = new OwnerTransferController(() => {}, async <T>(path: string, body?: unknown): Promise<ApiResult<T>> => {
+    if (path === '/owner-transfers/create') {
+      sent.push(body);
+      return {ok:false, status:0, code:'unavailable', retryAfterMs:0};
+    }
+    assert.equal(path, '/owner-transfers');
+    const data = list('Sol');
+    if (sent.length) data.offers.push({
+      id:'offer', organisationId, organisationName:'Sol', senderEmail:'owner@example.test',
+      recipientEmail:email, state:'pending', incoming:false, expiresAt:'2099-01-01T00:00:00Z',
+    });
+    return {ok:true, value:data as T};
+  });
+  controller.account('owner');
+  await controller.load();
+  controller.email = 'different@example.test';
+  assert.equal(await controller.act('create', 'en', {organisationId,email}), true);
+  assert.deepEqual(sent, [{organisationId,email,locale:'en'}]);
+  assert.equal(controller.error, undefined);
+  assert.equal(controller.offerPending, true);
 });

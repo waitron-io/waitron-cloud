@@ -1045,3 +1045,29 @@ test('a fresh upload does not clear an open missing verification warning',async 
   await page.getByRole('heading',{name:'Olive'}).waitFor();
   await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
 });
+
+test('a transfer names the venue and requires a valid recipient before asking', async t => {
+  const {page, calls} = await account(t, true, false, [installation('2', 'Market Square')]);
+  const organisations = [{id:first, name:'Cloud Company', canRegister:true}];
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations, offers:[]}}));
+  await page.route('**/api/account/businesses', route => route.fulfill({json:{
+    organisations, canStartOrganisation:false,
+    businesses:[{id:first, organisationId:first, legalName:'Cloud Company SL', countryCode:'ES', taxNumber:null}],
+  }}));
+  await page.goto(origin + '/account');
+  const address = page.getByLabel('Recipient email', {exact:true});
+  await address.fill('invalid');
+  await page.locator('#owner-transfer-create').click();
+  await page.locator('wt-input[name=ownerTransferEmail] input:focus').waitFor();
+  assert.equal(await page.locator('.action-window').count(), 0);
+  await address.fill('new@example.test');
+  await address.press('Enter');
+  const dialog = page.locator('.action-window');
+  await dialog.getByText('Market Square', {exact:true}).waitFor();
+  await dialog.getByText('You will lose access. They have 24 hours to accept.', {exact:true}).waitFor();
+  await dialog.getByText('Each venue’s email settings will be cleared.', {exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  assert.ok(!calls.includes('/owner-transfers/create'));
+});

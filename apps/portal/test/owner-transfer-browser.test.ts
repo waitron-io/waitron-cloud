@@ -25,7 +25,22 @@ test('existing-account handover completes in both languages, themes and widths',
   try{
    for(const [index,actor] of actors.entries()){assert.equal((await contextSignIn(f,contexts[index]!,actor.email,password)).status(),200);await prepareBrowserActionWindow(f,contexts[index]!,actor.accountId);}
    const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account#lang=${locale}`);
+   const address=page.getByLabel(c.email,{exact:true}),question=page.locator('.action-window');
+   const sent:string[]=[];
+   page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
+   await address.fill(recipient.email);
+   await address.press('Enter');
+   await page.locator('.action-window [slot=cancel], #owner-transfer-section li').first().waitFor();
+   assert.deepEqual(sent,[],'Enter asks before sending');
+   await question.getByText('Ana SL',{exact:true}).waitFor();
+   await question.getByText('Sol SL',{exact:true}).waitFor();
+   await page.getByRole('dialog',{name:translations[locale].transferQuestion.replace('{email}',recipient.email),exact:true}).waitFor();
+   await page.keyboard.press('Enter');
+   await question.waitFor({state:'detached'});
+   assert.deepEqual(sent,[]);
    try{await page.getByLabel(c.email,{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
+   await question.getByText("Sol SL",{exact:true}).waitFor();
+   await question.getByRole("button",{name:translations[locale].transferConfirm,exact:true}).click();
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await outgoing.screenshot({path:new URL(`../dist/handover-sender-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});

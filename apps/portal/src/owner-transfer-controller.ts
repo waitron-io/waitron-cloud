@@ -3,6 +3,7 @@ import {validEmail} from './email.ts';
 import type {Copy,Locale} from './locale.ts';
 import type {OwnerTransferList} from './owner-transfer-types.ts';
 export class OwnerTransferController {
+ emailError:keyof Copy|undefined;
  data:OwnerTransferList={organisations:[],offers:[]};organisationId='';email='';loadAttempted=false;error:keyof Copy|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;#operation:'load'|'transfer'|undefined;
  #refreshAfterTransfer=false;#reads=0;#lastRefresh=0;
@@ -13,7 +14,7 @@ export class OwnerTransferController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  /** Sent or received: Cloud cancels both when this account's sign-in changes. */
  get offerPending(){return this.data.offers.some(({state,expiresAt})=>state==='pending'&&Date.parse(expiresAt)>Date.now());}
- account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
+ account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.emailError=undefined;this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
  async #read(generation:number,reportError=true){
   const read=++this.#reads,result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation||read<this.#lastRefresh)return false;
   if(result.ok){this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';return true;}
@@ -44,10 +45,12 @@ export class OwnerTransferController {
   const generation=++this.#generation;this.loadAttempted=true;this.#operation='load';this.error=undefined;this.changed();
   await this.#read(generation);if(generation!==this.#generation)return;this.#operation=undefined;this.changed();
  }
- async act(action:'create'|'accept'|'cancel',locale:Locale,id?:string){
+ async act(action:'create'|'accept'|'cancel',locale:Locale,target:string|{organisationId:string;email:string}){
   if(!this.#account||this.pending||this.waiting)return false;
-  if(action==='create'&&(!this.organisationId||!validEmail(this.email))){this.error='emailError';this.changed();return false;}
-  const generation=this.#generation,organisationId=this.organisationId,email=this.email.trim().toLowerCase();this.#operation='transfer';this.error=undefined;this.changed();
+  const id=typeof target==='string'?target:undefined;
+  const {organisationId,email}=typeof target==='string'?{organisationId:'',email:''}:target;
+  if(action==='create'&&(!organisationId||!validEmail(email))){this.error='emailError';this.changed();return false;}
+  const generation=this.#generation;this.#operation='transfer';this.error=undefined;this.changed();
   const result=await this.request(`/owner-transfers/${action}`,action==='create'?{organisationId,email,locale}:{id});
   if(generation!==this.#generation)return false;
   if(!result.ok)this.#failure(result);

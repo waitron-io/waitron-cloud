@@ -24,7 +24,7 @@ import {ConnectEmailController} from './connect-email-controller.ts';
 import {AccountSecurityController} from './account-security-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
-import { render } from 'lit';
+import { html, render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
@@ -1493,13 +1493,45 @@ export class PortalApp {
         return 'done';
       }});
   }
-  async transferOwnership(action:'create'|'accept'|'cancel',id?:string){
-    const input=this.root.querySelector('wt-input[name=ownerTransferEmail]')?.shadowRoot?.querySelector('input')?.value;if(input!==undefined)this.transfers.email=input;
-    if(!await this.#requireActionProof())return;
-    if(await this.transfers.act(action,this.locale,id)){
+  askTransfer(opener:HTMLElement){
+    const t=this.transfers,organisationId=t.organisationId,venues=this.installations;
+    const field=this.root.querySelector('wt-input[name=ownerTransferEmail]');
+    const email=(field?.shadowRoot?.querySelector('input')?.value??t.email).trim().toLowerCase();
+    if(!validEmail(email)){
+      t.emailError='emailError';this.draw();void focusControl(this.root,'wt-input[name=ownerTransferEmail]');return;
+    }
+    const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
+    const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
+    let listed=ids();
+    void venues.load();
+    const failure=()=>venues.error??this.businesses.error;
+    const ready=()=>!!listed&&!failure()&&venues.loaded&&!venues.pending&&!this.businesses.pending&&!t.pending;
+    void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
+      heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
+      confirm:()=>this.copy.transferConfirm,ready,
+      valid:()=>t.organisationId===organisationId&&t.data.organisations.some(o=>o.id===organisationId)&&(listed===undefined||listed===ids()),
+      body:()=>{
+        const c=this.copy,error=failure();
+        listed??=ids();
+        if(error)return html`<p role="alert">${c[error]}</p>`;
+        if(!ready())return html`<p>${listed===''?c.transferUnavailable:c.wait}</p>`;
+        return html`<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
+          ${venues.installations.filter(v=>v.legalBusinessId===b.id&&!v.portalRemovedAt).map(v=>html`<div>${this.venueTitle(v)}</div>`)}</li>`)}</ul>
+          <p>${c.transferLoss}</p><p>${c.transferSettings}</p>`;
+      },
+      after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
+      run:()=>this.#finishTransfer('create',{organisationId,email})});
+  }
+  async transferOwnership(action:'accept'|'cancel',id:string){
+    if(await this.#requireActionProof())await this.#finishTransfer(action,id);
+  }
+  async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{
+    if(await this.transfers.act(action,this.locale,target)){
       for(const controller of [this.installations,this.backups,this.recoveryBackups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.translationConsent,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
       await this.session.check({fresh:true});
+      return 'done';
     }
+    return this.#refused(this.transfers);
   }
   get routeEntrySessionPending() { return this.#routeEntrySession === this.session; }
   async revokeSession(id: string) {
