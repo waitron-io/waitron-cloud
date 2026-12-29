@@ -245,3 +245,279 @@ test('production requires a private verifier volume and an absolute download dir
    });
  }
 });
+
+test('a failed Paris transfer leaves the first checked weekly file available for retry',async()=>{
+ const expired=await snapshot(45);
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ const paris=new Map<string,Buffer>();
+ let offline=true;
+ const regional=()=>({...storage(),async copyMonthly(key:string){
+  if(offline)throw Error('unavailable');
+  const bytes=await storage().read(key);
+  paris.set(key,bytes);
+  return receipt(bytes);
+ }});
+ const service=new BackupCatalogue(db.pool,vault,regional);
+ const monthly=new BackupWorker(db.pool,service,async()=>assert.fail('unexpected verification'),'worker-fixture');
+ const first=await snapshot(),next=await snapshot();
+ for(const file of [first,next])await verifyPointFixture(db.pool,catalogue,file.id);
+ const bytes=objects.get(first.objectKey);
+ assert.ok(bytes);
+ await only('retention');
+ assert.equal(await monthly.runOnce(),true);
+ assert.ok(objects.has(first.objectKey),'the first checked file must survive a failed transfer');
+ assert(!objects.has(expired.objectKey),'unrelated expired daily file');
+ assert.equal(paris.size,0);
+ offline=false;
+ await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+ assert.equal(await monthly.runOnce(),true);
+ assert.deepEqual(paris,new Map([[first.objectKey,bytes]]));
+ assert(!objects.has(first.objectKey));
+ assert(objects.has(next.objectKey));
+});
+
+test('only a matching fourth Paris receipt retires the oldest confirmed month',async()=>{
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ const paris=new Map<string,Buffer>();
+ let mismatch=false;
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
+  async copyMonthly(key:string){
+   const bytes=await storage().read(key);
+   if(mismatch)return receipt(Buffer.alloc(bytes.length));
+   paris.set(key,bytes);
+   return receipt(bytes);
+  },
+  async remove(key:string,options?:{removeMonthly?:boolean}){
+   if(options?.removeMonthly)paris.delete(key);
+   objects.delete(key);
+  },
+ }));
+ const monthly=new BackupWorker(db.pool,service,async()=>assert.fail('unexpected verification'),'worker-fixture');
+ const run=async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+  assert.equal(await monthly.runOnce(),true);
+ };
+ const keys:string[]=[];
+ await only('retention');
+ for(const days of [105,70,35,0]){
+  const file=await snapshot(days);
+  await verifyPointFixture(db.pool,catalogue,file.id);
+  mismatch=days===0;
+  await run();
+  if(!mismatch)keys.push(file.objectKey);
+  assert.deepEqual([...paris.keys()],keys);
+  if(mismatch)keys.push(file.objectKey);
+ }
+ mismatch=false;
+ await run();
+ assert.deepEqual([...paris.keys()],keys.slice(1));
+ assert.deepEqual([...objects.keys()],[keys[3]]);
+ const active=await db.pool.query('SELECT object_key FROM backup_points WHERE deleted_at IS NULL AND NOT deleting ORDER BY captured_at');
+ assert.deepEqual(active.rows.map(row=>row.object_key),keys.slice(1));
+ await configureVerification(db.pool,'local.waitron-verifier@sha256:'+'5'.repeat(64));
+ const pending=await db.pool.query(`SELECT p.object_key FROM backup_jobs j JOIN backup_points p ON p.id=j.target_id
+  WHERE j.kind='verify' AND j.status='pending'`);
+ assert.deepEqual(pending.rows,[{object_key:keys[3]}]);
+});
+
+test('cleanup refuses to retire a checked week without a monthly transfer adapter',async()=>{
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ const old=await snapshot(7),next=await snapshot();
+ for(const file of [old,next])await verifyPointFixture(db.pool,catalogue,file.id);
+ await assert.rejects(catalogue.cleanupOne(venue.venueId),/second_place_unknown/);
+ assert(objects.has(old.objectKey));
+});
+
+async function weeklyStore(refuseRemoval?:Set<string>){
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+  WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ const paris=new Set<string>();
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
+  async copyMonthly(key:string){
+   const bytes=objects.get(key);
+   if(!bytes)throw Object.assign(Error('missing'),{name:'NoSuchKey'});
+   paris.add(key);
+   return receipt(bytes);
+  },
+  async remove(key:string,options?:{removeMonthly?:boolean}){
+   if(refuseRemoval?.has(key))throw Error('refused');
+   if(options?.removeMonthly)paris.delete(key);
+   objects.delete(key);
+  },
+ }));
+ const monthly=new BackupWorker(db.pool,service,async()=>assert.fail('unexpected verification'),'worker-fixture');
+ await only('retention');
+ const run=async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+  assert.equal(await monthly.runOnce(),true);
+ };
+ const checked=async()=>{
+  const file=await snapshot();
+  await verifyPointFixture(db.pool,catalogue,file.id);
+  return file;
+ };
+ return {paris,run,checked};
+}
+test('a practice month expires in both places and never takes the live month',async()=>{
+ const {paris,run,checked}=await weeklyStore();
+ const practice=await checked();
+ await run();
+ assert(paris.has(practice.objectKey));
+ await db.pool.query("UPDATE backup_points SET practice=true,deleting=true,keep_until=clock_timestamp()-interval '1 day' WHERE id=$1",[practice.id]);
+ const live=await checked();
+ await run();
+ assert.deepEqual([...paris],[live.objectKey]);
+ assert.equal((await db.pool.query('SELECT id FROM backup_points WHERE id=$1 AND deleted_at IS NULL',[practice.id])).rowCount,0);
+});
+test('a missing Spanish source leaves the next checked week eligible for Paris',async()=>{
+ const {paris,run,checked}=await weeklyStore();
+ const missing=await checked(),next=await checked();
+ objects.delete(missing.objectKey);
+ await run();
+ assert.deepEqual([...paris],[next.objectKey]);
+});
+test('a check queued before the Spanish file retires skips the Paris-only month',async()=>{
+ const {run,checked}=await weeklyStore();
+ const month=await checked();
+ await run();
+ await configureVerification(db.pool,'local.waitron-verifier@sha256:'+'5'.repeat(64));
+ await checked();
+ await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind='verify'");
+ await run();
+ assert(!objects.has(month.objectKey));
+ await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='verify'");
+ assert.equal(await worker.runOnce(),true);
+ assert.equal((await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].status,'completed');
+});
+test('daily service expires old Paris months but keeps the newest good file and an eleven-month copy',async()=>{
+ const {paris,run}=await weeklyStore();
+ const files=[];
+ for(const days of [480,420,330,0]){
+  const file=await snapshot(days);
+  await verifyPointFixture(db.pool,catalogue,file.id);
+  await run();
+  files.push(file);
+ }
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ await run();
+ assert.deepEqual([...paris],files.slice(2).map(p=>p.objectKey));
+ assert.deepEqual([...objects.keys()],[files[3]!.objectKey]);
+});
+test('a later failed check lets the next good file replace the month in Paris',async()=>{
+ const {paris,run,checked}=await weeklyStore();
+ const rejected=await checked();
+ await run();
+ assert(paris.has(rejected.objectKey));
+ await verifyPointFixture(db.pool,catalogue,rejected.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
+ const good=await checked();
+ await run();
+ assert.deepEqual([...paris],[good.objectKey]);
+});
+test('a month ordered for deletion cannot displace the oldest good month',async()=>{
+ const refused=new Set<string>();
+ const {paris,run}=await weeklyStore(refused);
+ const keys:string[]=[];
+ for(const days of [105,70,35,0]){
+  const file=await snapshot(days);
+  await verifyPointFixture(db.pool,catalogue,file.id);
+  if(!days){
+   await db.pool.query("UPDATE backup_points SET deleting=true,ordered_at=clock_timestamp() WHERE object_key=$1",[keys[1]]);
+   refused.add(keys[1]!);
+  }
+  keys.push(file.objectKey);
+  await run();
+ }
+ assert(paris.has(keys[0]!));
+});
+for(const when of ['before','after','lost'])test('reservation succeeds during a Paris copy and deletion wins '+when+' reply',async()=>{
+ const deletedFirst=when!=='after';
+ const {checked}=await weeklyStore();
+ const file=await checked(),paris=new Set<string>();
+ let entered!:()=>void,resume!:()=>void;
+ const started=new Promise<void>(r=>{entered=r;}),gate=new Promise<void>(r=>{resume=r;});
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
+  async copyMonthly(key:string){
+   const bytes=await storage().read(key);
+   entered();
+   await gate;
+   paris.add(key);
+   if(when==='lost')throw Error('lost reply');
+   return receipt(bytes);
+  },
+  async remove(key:string,options?:{removeMonthly?:boolean}){
+   objects.delete(key);
+   if(options?.removeMonthly)paris.delete(key);
+  },
+ }));
+ const running=service.cleanupOne(venue.venueId);
+ await started;
+ const reservation=catalogue.reserveCapture(venue.installationId,randomUUID());
+ const timeout=AbortSignal.timeout(3000);
+ try{
+  await Promise.race([reservation,new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(Error('reservation blocked'))))]);
+  await catalogue.order(venue.venueId,[file.id],async()=>{},async()=>{});
+  if(deletedFirst)await service.destroyOrdered(venue.venueId);
+ }finally{resume();if(when==='lost')await assert.rejects(running,/copy_transfer_failed/);else await running;await reservation;}
+ if(!deletedFirst)await service.destroyOrdered(venue.venueId);
+ assert(!objects.has(file.objectKey));
+ assert(!paris.has(file.objectKey));
+});
+
+test('a stuck owner order does not reserve the month for a daily file',async()=>{
+ const daily=await snapshot();
+ const {checked,run,paris}=await weeklyStore(new Set([daily.objectKey]));
+ const file=await checked();
+ await db.pool.query("UPDATE backup_points SET deleting=true,ordered_at=clock_timestamp() WHERE id=$1",[daily.id]);
+ await run();
+ assert(paris.has(file.objectKey));
+});
+test('a refused Paris grant stops routine cleanup and reports the storage refusal',async()=>{
+ const expired=await snapshot(45);
+ const {checked}=await weeklyStore();
+ await checked();
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),async copyMonthly(){
+  throw Object.assign(Error('denied'),{$metadata:{httpStatusCode:403}});
+ }}));
+ await new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce();
+ assert.equal((await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='retention'")).rows[0].last_error,'storage_refused');
+ assert(objects.has(expired.objectKey));
+});
+test('the only good monthly file survives its own expiry on daily service',async()=>{
+ const {paris,run}=await weeklyStore(),file=await snapshot(480);
+ await verifyPointFixture(db.pool,catalogue,file.id);
+ await run();
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ await run();
+ assert(paris.has(file.objectKey)&&objects.has(file.objectKey));
+});
+
+test('retention claim defaults give the worker three renewal intervals',()=>
+ assert.deepEqual(BackupWorker.retentionTiming,{leaseSeconds:120,renewMs:40000}));
+for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer without a failed attempt':'a monthly transfer beyond its first lease keeps the claim against a second worker',async()=>{
+ const controller=new AbortController();
+ const {checked}=await weeklyStore();
+ await checked();
+ let entered!:()=>void,resume!:()=>void,copies=0;
+ const started=new Promise<void>(r=>{entered=r;}),gate=new Promise<void>(r=>{resume=r;});
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),async copyMonthly(key:string,signal?:AbortSignal){
+  if(++copies===1){entered();await gate;signal?.throwIfAborted();}
+  return receipt(objects.get(key)!);
+ }}));
+ const pass=()=>new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture',{retentionTiming:{leaseSeconds:2,renewMs:500}}).runOnce(controller.signal);
+ const first=pass();
+ await started;
+ try{
+  if(stop)controller.abort();
+  else{
+   const lease=await db.pool.query("SELECT lease_until<=clock_timestamp()+interval '2 seconds' AS short FROM backup_jobs WHERE kind='retention'");
+   assert.equal(lease.rows[0].short,true);
+   await new Promise(resolve=>setTimeout(resolve,2500));
+   assert.equal(await pass(),false);
+  }
+ }finally{resume();await first;}
+ assert.equal(copies,1);
+ if(stop)assert.deepEqual((await db.pool.query("SELECT attempts,failures,status,last_success_at FROM backup_jobs WHERE kind='retention'")).rows[0],{attempts:0,failures:'0',status:'pending',last_success_at:null});
+});

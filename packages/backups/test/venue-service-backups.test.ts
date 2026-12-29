@@ -349,3 +349,34 @@ for(const scenario of ['403','404','size','digest','interrupted','timeout','revo
   }finally{await f.close();}
  });
 }
+
+for(const plan of [mode,'existing'] as const) test(plan+': a lost storage reply keeps the schedule used to create the file across a switch to daily',async()=>{
+ const f=await fixture();
+ try{
+  await provision(f);
+  const {reserved,metadata,bytes}=await capture(f),storage=f.storage();
+  const schedules:boolean[]=[];
+  const catalogue=new BackupCatalogue(f.pool,f.vault,()=>({
+   async stage(name){
+    if(!f.objects.has(name))throw Object.assign(Error('missing'),{$metadata:{httpStatusCode:404}});
+    return bufferObject(await storage.read(name));
+   },
+   async putStaged(name,source,_key,options){
+    schedules.push(options?.weekly===true);
+    await storage.put(name,Buffer.concat(await source.open().toArray()));
+    if(schedules.length===1)throw Error('reply lost');
+    return receipt(await storage.read(name));
+   },
+   remove:storage.remove,
+  }),plan);
+  await f.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+   WHERE installation_id=$1 AND service='retained_snapshots'`,[f.installation]);
+  await assert.rejects(catalogue.publish(f.installation,reserved.id,metadata),{message:'reply lost'});
+  assert.deepEqual(f.objects.get('snapshots/'+reserved.id),bytes);
+  await f.pool.query(`UPDATE installation_services SET configuration=configuration-'schedule'
+   WHERE installation_id=$1 AND service='retained_snapshots'`,[f.installation]);
+  await catalogue.publish(f.installation,reserved.id,metadata);
+  assert.deepEqual((await f.pool.query('SELECT weekly FROM backup_points WHERE id=$1',[reserved.id])).rows,[{weekly:true}]);
+  assert.deepEqual(schedules,plan===mode?[true]:[true,true]);
+ }finally{await f.close();}
+});

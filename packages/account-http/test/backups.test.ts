@@ -4,7 +4,7 @@ import {copy} from '../../backups/test/fixtures/backup-copy.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {Pool} from 'pg';
-import {BackupCatalogue} from '../../backups/src/catalogue.ts';
+import {BackupCatalogue,type StageMonth} from '../../backups/src/catalogue.ts';
 import {bufferObject,receipt,stageReadable,type StageOptions} from '../../backups/src/object-transfer.ts';
 import {recoveryFixture} from '../../backups/test/fixtures/recovery-v2.ts';
 import {verifyPointFixture} from '../../backups/test/fixtures/verification.ts';
@@ -162,11 +162,11 @@ function exitClockPool(t:TestContext){
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
  t.after(()=>pool.end());return pool;
 }
-function exitDownload(f:ExitFixture,planMode:PlanMode,stage:(key:string,options:StageOptions|undefined)=>Promise<ReturnType<typeof bufferObject>>,pool=db.pool,exitRanges?:{stageRoot:string;enabled:boolean}){
+function exitDownload(f:ExitFixture,planMode:PlanMode,stage:(key:string,options:StageOptions|undefined)=>Promise<ReturnType<typeof bufferObject>>,pool=db.pool,exitRanges?:{stageRoot:string;enabled:boolean},stageMonth?:StageMonth){
  const server=createAccountApp({pool,outbox:db.outbox,planMode,exitRanges,
   config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
   leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
-  captures:{vault:f.vault,objects:()=>({stage:(key,_streamKey,options)=>stage(key,options),
+  captures:{vault:f.vault,stageMonth,objects:()=>({stage:(key,_streamKey,options)=>stage(key,options),
   async putStaged(){throw Error('unexpected write');},async remove(){throw Error('unexpected delete');}}),
   async grant(){throw Error('unexpected grant');}}});
  const headers={origin,'content-type':'application/json',cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken};
@@ -692,4 +692,25 @@ test('a download being prepared sends an interim answer every ten seconds, then 
  const [ended]=await other.answer;
  ended.resume();
  assert.deepEqual([ended.statusCode,other.interim],[503,[]],'the test download keeps its ten seconds and its single answer');
+});
+
+test('owner export stages a Paris-only file through the regional reader',async t=>{
+ const f=await recoveryFixture(db),{venueId,installationId}=f.installed;
+ const stageRoot=await mkdtemp(join(tmpdir(),'month-export-'));
+ t.after(()=>rm(stageRoot,{recursive:true,force:true}));
+ const capture=await f.catalogue.reserveCapture(installationId,randomUUID());
+ const {source}=copy(undefined,true,capture.keys.recoveryKey);
+ f.objects.set(capture.incomingKey,source);
+ const point=await f.catalogue.publish(installationId,capture.id,{...receipt(source),
+  capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ await db.pool.query("UPDATE backup_locations SET endpoint='https://s3.eu-south-2.amazonaws.com',region='eu-south-2',bucket='waitron-es-snapshot-333333333333-eu-south-2' WHERE venue_id=$1",[venueId]);
+ await db.pool.query('UPDATE backup_points SET weekly=true,paris_only=true,paris_month=current_date WHERE id=$1',[point.id]);
+ const send=exitDownload(f,'existing',async()=>assert.fail('read from Spain'),db.pool,{stageRoot,enabled:true},async(place,key,options)=>{
+  assert.equal(place.region,'eu-west-3');
+  assert.equal(key,point.objectKey);
+  return stageReadable(Readable.from([source]),source.length,options);
+ });
+ const response=await send('export',point.id);
+ assert.equal(response.status,200);
+ assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0,5).toString(),'WBK1\x02');
 });

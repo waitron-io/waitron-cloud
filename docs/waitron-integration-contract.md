@@ -111,7 +111,7 @@ The [reply](../packages/backups/src/captures.ts) contains only `id` and `presenc
   a refused listing and an ID outside this box's weekly files all give `unknown`.
 
 The [local storage test](../packages/backups/test/amazon-rights.test.ts) uses
-imitation storage. The box still needs to send this request.
+imitation storage. See the [box rehearsal](https://github.com/clintongormley/waitron/pull/7720).
 
 The [venue overview](../packages/account-http/src/venue-overview.ts) includes
 `weekly: true` only for configured weekly backups. In the local rehearsal the
@@ -133,13 +133,26 @@ separately on first publication. A retry preserves that choice. See the
 Replacement and reclamation carry the schedule to the new box. Going Live
 starts daily backups even if practice used weekly backups. A practice file
 awaiting automatic removal stays separate for 30 days from the switch.
-On the same box, a weekly file can go as soon as a later weekly upload passes the
+On the same box, a weekly file in Spain can go as soon as a later weekly upload passes the
 [cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
-The owner list's `expiresAt` uses the daily or monthly mark and does not predict
-weekly replacement. Once that file goes you cannot use it to undo a mistake.
+The owner list's `expiresAt` uses the monthly period for confirmed Paris months and otherwise follows the daily or monthly mark. It does not predict weekly replacement.
 If its download was still running, you may need to start again with another file.
 
-Files from a previous box and weekly files after a return to daily follow ordinary
+In the [worker rehearsal](../packages/backups/test/worker.test.ts), Cloud groups weekly
+uploads by the UTC month it reserved them. The worker copies the first checked
+file to Paris and compares the stored size and checksum before removing the
+Spanish file. A failed transfer waits for another pass. A fourth confirmed
+month lets the oldest month go. This exercise uses local storage and does
+not establish that a box can restore from Paris.
+
+The [recovery test](../packages/backups/test/recovery-v2.test.ts) selects three
+months whose Spanish files are gone, then a week stored only in Spain. The
+approved box gets the same snapshot name and the location for that file.
+After a checker change, the [worker test](../packages/backups/test/worker.test.ts)
+queues the Spanish file alone. A Paris-only month without a current pass
+stays unavailable until checking on selection is in place. Keep weekly service off.
+
+Spanish files from a previous box and weekly files after a return to daily follow ordinary
 expiry dates. Returning to daily can trigger the three-day operator warning at
 once if the most recent upload was already over three days ago. See the
 [replacement checks](../packages/backups/test/replacement.test.ts) and

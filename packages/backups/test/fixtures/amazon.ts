@@ -19,12 +19,13 @@ const like=(pattern:string,value:string)=>new RegExp('^'+pattern.split('*').map(
 function holds(right:Right,facts:Record<string,string>){
  return Object.entries(right.Condition??{}).every(([operator,wanted])=>Object.entries(wanted).every(([name,values])=>{
   const fact=facts[name];
+  if(operator==='ForAllValues:StringEquals')return fact!==undefined&&fact.split(',').every(tag=>list(values).includes(tag));
   if(operator==='Null')return (fact===undefined)===(values==='true');
   if(operator!=='StringEquals'&&operator!=='StringLike')throw Error('not imitated: '+operator);
   return fact!==undefined&&list(values).some(value=>operator==='StringLike'?like(value,fact):value===fact);
  }));
 }
-const allowed=(rights:Right[],action:string,resource:string,facts:Record<string,string>)=>rights.some(right=>right.Effect==='Allow'&&list(right.Action).includes(action)&&list(right.Resource).some(pattern=>like(pattern,resource))&&holds(right,facts));
+export const allowed=(rights:Right[],action:string,resource:string,facts:Record<string,string>)=>rights.some(right=>right.Effect==='Allow'&&list(right.Action).includes(action)&&list(right.Resource).some(pattern=>like(pattern,resource))&&holds(right,facts));
 export async function amazon(){
  const {directory,caFile,ca,key:serverKey}=localhostCertificate();
  // The library signs in as its own role through a connection that takes no certificate from us.
@@ -77,6 +78,12 @@ export async function amazon(){
   if(query.has('prefix'))facts['s3:prefix']=query.get('prefix')!;
   const needs=!path.includes('/')||path.endsWith('/')?['s3:ListBucket']:({GET:['s3:GetObject'+version,'kms:Decrypt'],PUT:['s3:PutObject','kms:GenerateDataKey'],DELETE:['s3:DeleteObject'+version]} as Record<string,string[]>)[method];
   if(!needs)throw Error('not imitated: '+method);
+  if(method==='PUT'&&request.headers['x-amz-tagging']){
+   const tags=new URLSearchParams(String(request.headers['x-amz-tagging']));
+   facts['s3:RequestObjectTagKeys']=[...tags.keys()].join(',');
+   for(const [tag,value] of tags)facts['s3:RequestObjectTag/'+tag]=value;
+   needs.push('s3:PutObjectTagging');
+  }
   const may=(action:string,resource:string)=>[state.roles.get(key.role)!.rights,key.narrowed].every(rights=>!rights||allowed(rights,action,resource,facts));
   const listBucket='arn:aws:s3:::'+path.split('/')[0];
   const missing=needs.filter(action=>!path.startsWith('waitron-es-stream-')||!action.startsWith('kms:'))

@@ -27,6 +27,10 @@ import {
 } from "./object-transfer.ts";
 export { receipt, type ObjectReceipt } from "./object-transfer.ts";
 import type { StoredCopy } from "./destroy.ts";
+export function monthlyLocation(account:string):StorageLocation {
+  return {endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-'+account+'-eu-west-3'};
+}
+
 export interface StorageLocation {
   endpoint: string;
   bucket: string;
@@ -413,6 +417,7 @@ export class BackupObjects {
               bodyController.abort(error);
             }),
             ContentLength: expected.size,
+            ...(key.startsWith("snapshots/") && !options.weekly ? { Tagging: "schedule=daily" } : {}),
             IfNoneMatch: "*",
             ...encryption(streamKey),
           }),

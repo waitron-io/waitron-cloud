@@ -1,7 +1,8 @@
 import {Agent} from 'node:https';
-import {S3Client,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
-import type {StageOptions} from './object-transfer.ts';
+import {S3Client,CopyObjectCommand,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
+import {MAX_OBJECT_BYTES,type StageOptions} from './object-transfer.ts';
 import {BackupObjects,type StorageSignIn,type StorageLocation} from './storage.ts';
+export type RemovalOptions=StageOptions & {removeMonthly?:boolean};
 export interface StoredVersion {id:string;marker:boolean;latest:boolean;size:number}
 export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
 /** The second place's address, from the worker's own settings; 'none' only for local stand-in storage. */
@@ -10,7 +11,7 @@ interface Place {client:S3Client;bucket:string}
 const maxClockGapMs=5*60*1000;
 /** One look or removal sends storage nothing after 20 seconds, and each of its requests ends within 10. Waiting for `held` has no limit of its own. */
 const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abortSignal:AbortSignal.any([limit,AbortSignal.timeout(10000)])});
-/** The clean-up worker's storage. Its remove destroys every version of one name in both places, for good. */
+/** Weekly cleanup leaves the independent monthly copy in Paris until rotation or an explicit order. */
 export class CleanupObjects extends BackupObjects {
  readonly #main:Place;readonly #setting:SecondPlace;readonly #secondClient:S3Client|undefined;#second:Place|undefined;
  constructor(main:StorageLocation,second:SecondPlace,credentials:StorageSignIn,ca?:string,stageRoot?:string){
@@ -18,17 +19,38 @@ export class CleanupObjects extends BackupObjects {
   const client=({endpoint,region}:{endpoint:string;region:string})=>new S3Client({endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca})}});
   this.#main={bucket:main.bucket,client:client(main)};this.#setting=second;this.#secondClient=typeof second==='object'?client(second):undefined;
  }
+ async copyMonthly(key:string,signal?:AbortSignal){
+  // Budget the largest file at an assumed 1 MiB/s plus 88 seconds for setup and receipt.
+  const seconds=Math.ceil(MAX_OBJECT_BYTES/(1024*1024))+88;
+  const limit=AbortSignal.any([AbortSignal.timeout(seconds*1000),...signal?[signal]:[]]);
+  const second=await this.#secondPlace(limit);
+  if(!second||!/^snapshots\/[a-zA-Z0-9-]+$/.test(key))throw Error('backup.second_place_unknown');
+  const target={Bucket:second.bucket,Key:key};
+  try{
+   await second.client.send(new CopyObjectCommand({...target,CopySource:this.#main.bucket+'/'+key,
+    IfNoneMatch:'*',StorageClass:'GLACIER_IR',ChecksumAlgorithm:'SHA256'}),{abortSignal:limit});
+  }catch(error){
+   // A previous attempt can have finished without delivering its reply.
+   const code=(error as {$metadata?:{httpStatusCode?:number}}).$metadata?.httpStatusCode;
+   // Without ListBucket a missing source and a denied copy can both return 403.
+   if(code===403&&!(await this.#list(this.#main,key,limit)).some(v=>v.latest&&!v.marker))
+    throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
+   if(code!==412)throw error;
+  }
+  const head=await second.client.send(new HeadObjectCommand({...target,ChecksumMode:'ENABLED'}),within(limit));
+  return {size:head.ContentLength??0,digest:Buffer.from(head.ChecksumSHA256??'','base64').toString('hex')};
+ }
  override async look(key:string):Promise<StoredCopy>{
   const limit=overall(),main=await this.#list(this.#main,key,limit);this.#checkClock();
   const second=await this.#secondPlace(limit);
   return {main,second:second&&await this.#list(second,key,limit)};
  }
  /** Asks `held` before every single deletion. If it fails or answers after the limit, or the signal in `options` aborts, nothing more goes. */
- override async remove(key:string,options?:StageOptions,held?:()=>Promise<unknown>):Promise<void>{
+ override async remove(key:string,options?:RemovalOptions,held?:()=>Promise<unknown>):Promise<void>{
   const limit=AbortSignal.any([overall(),...options?.signal?[options.signal]:[]]),main=await this.#list(this.#main,key,limit);this.#checkClock();
-  const second=key.startsWith('snapshots/')?await this.#secondPlace(limit):null;
+  const second=(!options?.weekly||options.removeMonthly)&&key.startsWith('snapshots/')?await this.#secondPlace(limit):null;
   if(second){
-   for(const v of main)if(!v.marker){
+   if(!options?.weekly)for(const v of main)if(!v.marker){
     const state=await this.#main.client.send(new HeadObjectCommand({Bucket:this.#main.bucket,Key:key,VersionId:v.id}),within(limit))
      // A version that went since the listing answers 404.
      .then(r=>r.ReplicationStatus,error=>{if(error.$metadata?.httpStatusCode!==404)throw error;return undefined;});
@@ -50,7 +72,12 @@ export class CleanupObjects extends BackupObjects {
   if(!this.#secondClient)throw Error('backup.second_place_unknown');
   if(!this.#second){
    const rules=(await this.#main.client.send(new GetBucketReplicationCommand({Bucket:this.#main.bucket}),within(limit))).ReplicationConfiguration?.Rules??[];
-   const names=[...new Set(rules.filter(r=>r.Status==='Enabled'&&!r.Filter?.And&&!r.Filter?.Tag&&'snapshots/'.startsWith(r.Filter?.Prefix??r.Prefix??'')).map(r=>r.Destination?.Bucket))];
+   const names=[...new Set(rules.filter(r=>{
+    if(r.Status!=='Enabled'||r.Filter?.Tag)return false;
+    const all=r.Filter?.And;
+    if(!all)return 'snapshots/'.startsWith(r.Filter?.Prefix??r.Prefix??'');
+    return all.Prefix==='snapshots/'&&all.Tags?.length===1&&all.Tags[0]?.Key==='schedule'&&all.Tags[0].Value==='daily';
+   }).map(r=>r.Destination?.Bucket))];
    const bucket=names.length===1?/^arn:aws:s3:::([a-z0-9.-]+)$/.exec(names[0]??'')?.[1]:undefined;
    if(!bucket)throw Error('backup.second_place_unknown');
    this.#second={bucket,client:this.#secondClient};

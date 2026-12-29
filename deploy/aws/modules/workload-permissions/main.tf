@@ -39,11 +39,15 @@ resource "aws_iam_role_policy" "runtime" {
       { Sid = "SnapshotObjects", Effect = "Allow", Action = each.key == "backup-worker" ? ["s3:GetObject", "s3:GetObjectVersion"] : ["s3:GetObject"], Resource = local.source_objects[1] },
       { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
       ]]), flatten([for enabled in(each.key == "backup-worker" ? [true] : []) : [
+      { Sid = "CreateMonth", Effect = "Allow", Action = ["s3:PutObject"], Resource = local.backup_objects[1], Condition = { StringEquals = { "s3:if-none-match" = "*" }, StringLike = { "s3:x-amz-copy-source" = "${var.storage_refs.snapshot_bucket}/${var.prefixes.snapshot}*" } } },
+      { Sid = "ReadMonth", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.backup_objects[1] },
+      { Sid = "MonthEncryption", Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } },
       { Sid = "ListStoredVersions", Effect = "Allow", Action = ["s3:ListBucketVersions"], Resource = [local.source_buckets[1], "arn:aws:s3:::${var.storage_refs.backup_buckets.snapshot}"], Condition = { StringLike = { "s3:prefix" = ["${var.prefixes.snapshot}*", "incoming/*"] } } },
       { Sid = "ReadCopyRule", Effect = "Allow", Action = ["s3:GetReplicationConfiguration"], Resource = local.source_buckets[1] },
       { Sid = "DestroyVersions", Effect = "Allow", Action = ["s3:DeleteObjectVersion"], Resource = concat(local.server_objects, [local.backup_objects[1]]) }
       ]]), flatten([for enabled in(each.key == "api" ? [true] : []) : [
       { Sid = "StoreNewFiles", Effect = "Allow", Action = ["s3:PutObject"], Resource = local.server_objects, Condition = { Null = { "s3:if-none-match" = "false" } } },
+      { Sid = "MarkDaily", Effect = "Allow", Action = ["s3:PutObjectTagging"], Resource = local.source_objects[1], Condition = { StringEquals = { "s3:RequestObjectTag/schedule" = "daily" }, "ForAllValues:StringEquals" = { "s3:RequestObjectTagKeys" = ["schedule"] } } },
       { Sid = "ReadFiles", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.server_objects },
       { Sid = "ListSnapshots", Effect = "Allow", Action = ["s3:ListBucket"], Resource = local.source_buckets[1], Condition = { StringLike = { "s3:prefix" = "${var.prefixes.snapshot}*" } } },
       { Sid = "HideUploads", Effect = "Allow", Action = ["s3:DeleteObject"], Resource = local.server_objects[1] },
@@ -65,7 +69,9 @@ resource "aws_iam_role_policy" "restore" {
   role     = aws_iam_role.restore[each.key].name
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Sid = "SnapshotObjects", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.source_objects[1] },
-    { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } }
+    { Sid = "SnapshotEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.primary_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.source_objects[1] } } },
+    { Sid = "ReadMonth", Effect = "Allow", Action = ["s3:GetObject"], Resource = local.backup_objects[1] },
+    { Sid = "MonthEncryption", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } }
   ] })
 }
 

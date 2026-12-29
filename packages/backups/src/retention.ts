@@ -1,5 +1,5 @@
 /** Display and deletion use UTC calendar arithmetic, independent of connection time zones. */
-export const retentionExpirySql = "(GREATEST(p.captured_at,(SELECT c.created_at FROM backup_captures c WHERE c.id=p.id)) AT TIME ZONE 'UTC' + CASE p.retention WHEN 'daily' THEN interval '30 days' ELSE interval '12 months' END) AT TIME ZONE 'UTC'";
+export const retentionExpirySql = "(GREATEST(p.captured_at,(SELECT c.created_at FROM backup_captures c WHERE c.id=p.id)) AT TIME ZONE 'UTC' + CASE WHEN p.retention='daily' AND p.paris_month IS NULL THEN interval '30 days' ELSE interval '12 months' END) AT TIME ZONE 'UTC'";
 // A late weekly delivery has its own alarm. Only cleanup needs a recent pass for those files.
 // A checker change can move the due date without a pass, so check both dates.
 export const passedCheckSql = (alias: string, purpose: 'retention' | 'alarm' = 'retention') => `(${alias}.verification='verified' AND NOT EXISTS(SELECT 1 FROM backup_jobs j

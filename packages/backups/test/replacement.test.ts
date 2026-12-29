@@ -30,7 +30,11 @@ const origin='https://cloud.test';let nextSubnet=60;
 function target(version=2){const key=generateKeyPairSync('ed25519');return {id:randomUUID(),code:'12345678',publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),proof(action:'start'|'status',now=Date.now(),at=origin){const b=version===2?requestPayloadV2(at,this.id,action,this.publicKey,this.code,fixtureTarget.digest,now):requestPayload(at,this.id,action,this.publicKey,this.code,now);return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};},sign(bytes:Buffer){return sign(null,bytes,key.privateKey).toString('base64url');},recovery(action:'info'|'read'|'restored',digest=''){const b=version===2?recoveryPayloadV2(origin,this.id,action,digest,fixtureTarget.digest,Date.now()):recoveryPayload(origin,this.id,action,digest,Date.now());return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};}};}
 async function fixture(asReal=false){
  await configureRecoveryVerification(db.pool);
- const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>(),catalogue=new BackupCatalogue(db.pool,vault,()=>({async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}),'existing',undefined,asReal);
+ const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>(),catalogue=new BackupCatalogue(db.pool,vault,()=>({async copyMonthly(k){
+  const bytes=objects.get(k)!;
+  objects.set('paris/'+k,bytes);
+  return receipt(bytes);
+ },async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}),'existing',undefined,asReal);
  const email=randomUUID()+'@example.test',password='a long enough recovery password',signup=new SignupStore(db.pool,db.outbox);
  await signup.request(email);const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);assert('token' in mail);
  const owner=await signup.complete(mail.token,{password,organisationName:email,legalBusinessName:'Recovery SL',countryCode:'ES'}),session=await transaction(db.pool,c=>login(c,{email,password}));
@@ -191,6 +195,7 @@ test('restoring an older copy preserves the weekly schedule and the previous box
   return point;
  }
  await schedule(f.installed.installationId);
+ const month=await send(f.installed.installationId);
  const newer=await send(f.installed.installationId);
  const r=await ready(false,f);
  await r.store.machine('prepare',r.envelope('prepare'));
@@ -199,12 +204,16 @@ test('restoring an older copy preserves the weekly schedule and the previous box
  const id=result.registration.installationId;
  const settings=(await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0];
  await send(id);
- assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),null);
+ const today=new Date(),day=(n:number)=>new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-2,n));
+ for(const [point,date] of [[month,day(1)],[newer,day(8)]] as const){
+  await db.pool.query('UPDATE backup_points SET captured_at=$2 WHERE id=$1',[point.id,date]);
+  await db.pool.query('UPDATE backup_captures SET created_at=$2 WHERE id=$1',[point.id,date]);
+ }
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId,day(8+29)),null);
  assert(f.objects.has(newer.objectKey));
  assert.equal(settings.configuration.schedule,'weekly');
- await db.pool.query("UPDATE backup_points SET captured_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
- await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '31 days' WHERE id=$1",[newer.id]);
- assert.equal(await f.catalogue.cleanupOne(f.installed.venueId),newer.id);
+ assert.equal(await f.catalogue.cleanupOne(f.installed.venueId,day(8+31)),newer.id);
+ assert(f.objects.has('paris/'+month.objectKey));
 });
 test('restored replacement preserves venue and history, retires old authority, and replays one result',async()=>{
  const f=await ready();

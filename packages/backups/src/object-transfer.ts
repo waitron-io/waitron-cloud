@@ -28,6 +28,7 @@ export interface ReplayableObject {
 }
 
 export interface StageOptions {
+  weekly?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
   temporaryRoot?: string;

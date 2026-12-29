@@ -118,14 +118,15 @@ with `--test-name-pattern='snapshot place'` for local checks of these paths.
 
 ## Delete expired copies for good
 
-The backup worker deletes an expired copy from both storage places, the second one first. **Nobody can bring
+On the daily schedule the backup worker deletes an expired copy from both storage places, the second one first. **Nobody can bring
 a deleted copy back.** Whoever takes over the worker, or the account server, which uses the same database user,
 could destroy every venue's Cloud copies.
 
 Give the worker the second place's address with `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
 Amazon's own copy rule on the first storage says which storage there holds the copies: one enabled rule for
-all of `snapshots/`. The worker uses the same key, or the same role, in both places. If a setting or the rule is missing, or the
-rule is off or covers only some copies, the worker still checks copies but deletes none of them. A rule that names
+`snapshots/`, either the whole prefix or the [daily filter](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage).
+The worker uses the same key, or the same role, in both places. If a setting or the rule is missing, or the
+rule is off or uses an unrecognised filter, the worker still checks copies but deletes none of them. A rule that names
 the wrong storage does not stop it: see below. If that key or role may delete versions only in the second place,
 one copy per venue loses its second file and waits, half deleted. Storage in the region `local` has one place. A
 worker with only the ordinary delete right deletes nothing.
@@ -138,16 +139,27 @@ the old storage, [version by version](database-recovery.md#check-the-venues-stor
 the change touches. Take each `id` from `backup_captures` for those venues (`snapshots/<id>` and `incoming/<id>`), never
 everything in the bucket. Then start the worker.
 
-On the weekly schedule, Cloud keeps a file until a later weekly upload from the
+In the weekly rehearsal, Cloud keeps a file in Spain until a later weekly upload from the
 same box passes. Cloud orders these uploads by when it reserved them. Files from a
 previous box, or left after a return to daily, use the usual expiry dates.
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
-See the [weekly replacement test](../packages/backups/test/catalogue.test.ts).
+Keep monthly copying off until the worker records a pending copy before sending it.
+A file that arrives after both a lost reply and a completed deletion can remain in Paris.
+Use two storage locations for the weekly rehearsal. The worker keeps the first
+available checked file of each UTC reservation month in Paris.
+It compares the stored size and checksum before counting a month. After three newer
+months pass, the oldest can go. An explicit deletion order covers both places.
+A deleted month keeps its reservation for that month. Returning to daily gives
+the retained months the usual 12-month expiry. See the [worker checks](../packages/backups/test/worker.test.ts).
+For an approved download or export of a Paris-only month, the account server
+uses the restore role for that file. See the [download check](../packages/backups/test/catalogue.test.ts).
+See the [weekly replacement test](../packages/backups/test/catalogue.test.ts)
+and the [transfer and rotation tests](../packages/backups/test/worker.test.ts).
 
 On the usual schedule a copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
-its next one, and whose file is seen in both places. The pass must be from a check in the last eight days.
+its next one, and whose file is seen in both places for a daily upload or in Spain for a weekly upload. The pass must be from a check in the last eight days.
 
 Practice copies go 30 days after a restaurant goes live, whatever the state of the real copies. They hold practice
 sales only and cannot stand in for the real restaurant's.

@@ -27,7 +27,7 @@ export async function setVerificationPolicy(client:PoolClient,target:BackupVerif
  const row=(await client.query('UPDATE backup_verification_policy SET revision=revision+1,target=$1,verifier_image=$2,release_ready=$3 WHERE id=1 RETURNING revision',[validated,image,releaseReady])).rows[0];
  if(!row||!Number.isSafeInteger(Number(row.revision)))throw Error('backup.verifier_configuration');
  await client.query(`UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp()
-  WHERE kind='verify' AND EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL)`);
+  WHERE kind='verify' AND EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.kind='snapshot' AND NOT p.paris_only AND NOT p.deleting AND p.deleted_at IS NULL)`);
  return Number(row.revision);
 }
 async function lockedPoint(client:PoolClient,claim:VerificationClaim){

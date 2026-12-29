@@ -11,7 +11,12 @@ resource "aws_s3_bucket_replication_configuration" "cold" {
     id       = "cold"
     priority = 1
     status   = "Enabled"
-    filter { prefix = var.prefixes[each.key] }
+    filter {
+      and {
+        prefix = var.prefixes[each.key]
+        tags   = { schedule = "daily" }
+      }
+    }
     delete_marker_replication { status = "Disabled" }
     source_selection_criteria {
       sse_kms_encrypted_objects { status = "Enabled" }

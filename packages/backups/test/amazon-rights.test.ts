@@ -12,13 +12,14 @@ import {database} from '../../account-http/test/fixtures.ts';
 import {BackupCatalogue} from '../src/catalogue.ts';
 import {BackupObjects,receipt,RestoreRole,StreamRole} from '../src/storage.ts';
 import {recoveryFixture} from './fixtures/recovery-v2.ts';
-import {amazon,arn,attempts,everythingRefused,region,upload,withAwsSettings,type Right} from './fixtures/amazon.ts';
+import {allowed,amazon,arn,attempts,everythingRefused,region,upload,withAwsSettings,type Right} from './fixtures/amazon.ts';
 const API='waitron-es-a-api',RESTORE='waitron-es-a-restore',declaredBucket='waitron-es-snapshot-333333333333-eu-south-2';
-const setup=readFileSync(new URL('../../../deploy/aws/modules/workload-permissions/tests/custody.tftest.hcl',import.meta.url),'utf8').split('run "account_server_and_restore_role"')[1]!;
+const policy=readFileSync(new URL('../../../deploy/aws/modules/workload-permissions/tests/custody.tftest.hcl',import.meta.url),'utf8');
+const setup=policy.split('run "account_server_and_restore_role"')[1]!;
 /** The nth list of rights that the set-up's own test compares with what it declares. */
 const declared=(nth:number)=>{
- const text=setup.split('== [for st in [')[nth]!.split('] : jsonencode(st)]')[0]!.trim().replace(/,$/,'');
- return JSON.parse('['+text.replace(/"?([\w:-]+)"? = /g,'"$1": ')+']') as Right[];
+ const text=(nth===0?policy.split('"backup-worker" = [for st in [')[1]!:setup.split('== [for st in [')[nth]!).split('] : jsonencode(st)]')[0]!.trim().replace(/,$/,'');
+ return JSON.parse('['+text.replace(/"?([\w:/-]+)"? = /g,'"$1": ')+']') as Right[];
 };
 const server=declared(1),restore=declared(2),key={accessKeyId:'SERVER',secretAccessKey:'secret'};
 let db:Awaited<ReturnType<typeof database>>,fake:Awaited<ReturnType<typeof amazon>>;
@@ -76,7 +77,7 @@ async function storeCopies(without?:string){
 }
 test('the account server needs every storage right except listing to store copies',async()=>{
  assert.deepEqual(await storeCopies(),[]);
- assert.deepEqual(server.map(right=>right.Sid),['StoreNewFiles','ReadFiles','ListSnapshots','HideUploads','FileEncryption']);
+ assert.deepEqual(server.map(right=>right.Sid),['StoreNewFiles','MarkDaily','ReadFiles','ListSnapshots','HideUploads','FileEncryption']);
  for(const {Sid} of server)if(Sid!=='ListSnapshots')assert.notDeepEqual(await storeCopies(Sid),[],Sid);
 });
 /** The account server as a box meets it, with its storage in the imitation under the declared rights. */
@@ -201,4 +202,16 @@ test('the Spanish listing distinguishes a missing weekly file from refused acces
   rights(bucket,'ListSnapshots');
   assert.equal(await catalogue.weeklyPresence(box,id),'unknown');
  }finally{storage.close();}
+});
+
+test('the worker can only create a new Paris snapshot from a Spanish snapshot',()=>{
+ const worker=declared(0),paris='arn:aws:s3:::waitron-es-snapshot-333333333333-eu-west-3/';
+ const source=declaredBucket+'/snapshots/one';
+ const copy=(name:string,from:string,condition:string)=>allowed(worker,'s3:PutObject',paris+name,
+  {'s3:x-amz-copy-source':from,'s3:if-none-match':condition});
+ assert(copy('snapshots/one',source,'*'));
+ assert(!copy('snapshots/one',source,''));
+ assert(!copy('incoming/one',source,'*'));
+ assert(!copy('snapshots/one',declaredBucket+'/incoming/one','*'));
+ assert(!copy('snapshots/one','other/snapshots/one','*'));
 });

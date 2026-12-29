@@ -7,14 +7,17 @@ import type {DataRestoreVerifier} from './container-verifier.ts';
 import {lockVerificationPolicy} from './verification-admission.ts';
 interface Job {id:string;kind:'verify'|'retention'|'incoming';venue_id:string;target_id:string;claim_id:string;attempts:number;}
 export class BackupWorker {
+ static readonly retentionTiming:Readonly<{leaseSeconds:number;renewMs:number}>=Object.freeze({leaseSeconds:120,renewMs:40000});
+ readonly #retentionTiming:typeof BackupWorker.retentionTiming;
  readonly #pool:Pool;readonly #catalogue:BackupCatalogue;readonly #restore:DataRestoreVerifier;readonly #scope:string;
  readonly #diskBackedVerification:boolean;
  readonly #customerSnapshotsOnly:boolean;
- constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false,customerSnapshotsOnly=false}={}){
+ constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false,customerSnapshotsOnly=false,retentionTiming=BackupWorker.retentionTiming}={}){
   if(typeof controllerScope!=='string'||!controllerScope||controllerScope.length>128)throw Error('backup.verifier_configuration');
   this.#pool=pool;this.#catalogue=catalogue;this.#restore=restore;this.#scope=controllerScope;
   this.#diskBackedVerification=diskBackedVerification;
   this.#customerSnapshotsOnly=customerSnapshotsOnly;
+  this.#retentionTiming=retentionTiming;
  }
  async schedule(){
   let count=0;
@@ -42,12 +45,12 @@ export class BackupWorker {
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#customerSnapshotsOnly])).rows[0] as Job|undefined;
    if(!row)return undefined;
    if(row.kind==='verify'&&row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
-   const leaseSeconds=row.kind==='verify'&&this.#diskBackedVerification?360:120;
+   const leaseSeconds=row.kind==='retention'?this.#retentionTiming.leaseSeconds:row.kind==='verify'&&this.#diskBackedVerification?360:120;
    return (await client.query("UPDATE backup_jobs SET status='running',claim_id=$2,lease_until=clock_timestamp()+$3*interval '1 second',attempts=LEAST(8,attempts+1),runs=runs+1 WHERE id=$1 RETURNING *",[row.id,randomUUID(),leaseSeconds])).rows[0] as Job;
   });
   if(job===undefined)return false;if(job===null)return true;
   if(job.kind==='verify'){
-   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
+   const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT paris_only AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
    if(!available.rowCount){try{await this.#finish(job,true);}catch(error){if(!(error instanceof Error&&error.message==='backup.claim_expired'))throw error;}return true;}
    // Admission owns the entire verification transition; stale work has no worker fallback.
    await this.#catalogue.verifyClaim({id:job.id,venueId:job.venue_id,pointId:job.target_id,claimId:job.claim_id,number:job.attempts,controllerScope:this.#scope,diskBackedVerification:this.#diskBackedVerification,customerSnapshotsOnly:this.#customerSnapshotsOnly},this.#restore,signal);
@@ -72,18 +75,24 @@ export class BackupWorker {
  /** Orders go first. One stuck copy never holds up the others. A wrong clock or an unknown second place ends the pass; a place
      that refuses or does not answer ends routine clean-up only. */
  async #cleanUp(job:Job,signal:AbortSignal){
-  const skip:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
+  const skip:string[]=[],transfers:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
   const fence=(client:PoolClient)=>this.#fence(client,job);
+  const renew=()=>transaction(this.#pool,async client=>{
+   await fence(client);
+   await client.query("UPDATE backup_jobs SET lease_until=clock_timestamp()+$2*interval '1 second' WHERE id=$1",[job.id,this.#retentionTiming.leaseSeconds]);
+  });
   while(!signal.aborted&&Date.now()<end){
    try{
     if(orders){if(!await this.#catalogue.destroyOrdered(job.venue_id,fence,skip))orders=false;continue;}
-    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
+    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip,transfers,{renew,signal,renewMs:this.#retentionTiming.renewMs}):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
    }
    catch(error){
     failed??=error;
     const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
     // Storage may refuse or fail one ordered copy alone; routine clean-up takes either to mean the whole place.
-    if(!copyId||!(reason.startsWith('copy_')||orders&&['storage_refused','operation_failed'].includes(reason)))break;
+    if(!copyId)break;
+    if(error instanceof Error&&error.message==='backup.copy_transfer_failed'&&reason==='operation_failed')transfers.push(copyId);
+    else if(!reason.startsWith('copy_')&&!(orders&&['storage_refused','operation_failed'].includes(reason)))break;
     skip.push(copyId);
    }
   }
@@ -106,7 +115,8 @@ export class BackupWorker {
  async status(){return backupWorkerStatus(this.#pool);}
 }
 const cleanupReasons=['no_checked_copy','too_many_due','clock_wrong','second_place_unknown','copy_on_its_way','copy_state_unknown','copy_still_stored'];
-function cleanupReason(error:unknown){
+function cleanupReason(error:unknown):string{
+ if(error instanceof Error&&error.message==='backup.copy_transfer_failed'&&error.cause)return cleanupReason(error.cause);
  const {name='',message='',$metadata}=error as Error&{$metadata?:{httpStatusCode?:number}},reason=message.replace('backup.','');
  if(cleanupReasons.includes(reason))return reason;
  return name==='RequestTimeTooSkewed'?'clock_wrong':name==='ReplicationConfigurationNotFoundError'?'second_place_unknown':$metadata?.httpStatusCode===403?'storage_refused':'operation_failed';

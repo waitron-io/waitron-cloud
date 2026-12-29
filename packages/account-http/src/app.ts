@@ -189,7 +189,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     await client.query('RELEASE SAVEPOINT reconnect_backup');
   }
   const downloads=options.captures&&['existing','test-free-paid','test-venue-levels'].includes(options.planMode??'existing')
-    ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
+    ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges,false,options.captures.stageMonth):undefined;
   const exitDownloads=options.planMode==='test-free-paid'||options.planMode==='test-venue-levels'?downloads:undefined;
   const exports=options.exitRanges?downloads:undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
