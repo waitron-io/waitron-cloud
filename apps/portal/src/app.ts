@@ -1217,9 +1217,22 @@ export class PortalApp {
     return true;
   }
   /** `passkeyRecovery`: pressed among the passkeys, by an account without an app. */
-  askFactor(action:'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
+  askFactor(action:'begin'|'regenerate'|'remove',passkeyRecovery=false,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.manageFactor(action,passkeyRecovery);return;}
     const remove=action==='remove',f=this.authenticator;
+    if(action==='begin'){
+      void openAction(this,{name:'factor-begin',ask:false,proof:'any',opener,
+        heading:()=>this.copy.actionProofTitle,confirm:()=>f.status?.active?this.copy.factorReplace:this.copy.factorEnable,
+        run:async()=>{
+          if(f.waiting)return {error:'limited'};
+          await f.begin();
+          if(f.enrolment)return 'done';
+          return f.error==='actionProofUnavailable'?this.#refused(f):{error:f.error??'requestFailed'};
+        },
+        failed:error=>{f.error=error;this.draw();void focusControl(this.root,'.authenticator [role=alert]');},
+        after:()=>this.root.querySelector('wt-input[name=factorConfirmation]')});
+      return;
+    }
     this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
       heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
       confirm:()=>remove?this.copy.factorRemove:f.status?.recoveryCodesRemaining===0?this.copy.factorAddCodes:this.copy.factorReplaceCodes,
