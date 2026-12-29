@@ -1433,7 +1433,7 @@ export class PortalApp {
     await this.#continuePasskeyAdd(add, proved);
   }
   async proveWithPasskey(): Promise<boolean> {
-    const current = this.sameView();
+    const current = this.sameView(), action = this.action;
     const add = this.#passkeyAddRequest;
     const address=this.remote.addressProof;
     const result = await this.passkeys.signIn(false, true);
@@ -1441,8 +1441,9 @@ export class PortalApp {
     const {error, notice, waiting} = this.passkeys;
     this.passkeys.error = undefined;
     this.passkeys.notice = undefined;
+    if (action !== this.action) return false;
     await this.actionProof.load();
-    if (!current()) return false;
+    if (!current() || action !== this.action) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
     if(proved&&address)await this.#saveAddress(address);

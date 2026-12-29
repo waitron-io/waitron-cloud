@@ -618,6 +618,37 @@ test('leaving forgets an action that runs without a window', async () => {
   }
 });
 
+test('Cancel during a code check and Escape during a passkey check ignore a late success', async () => {
+  for (const method of ['app', 'passkey'] as const) {
+    let answer!: (reply: {status: number}) => void;
+    const app = await open({methods: [method], checks: [new Promise(resolve => { answer = resolve; })]});
+    const {page, dialog, box, cancel} = app;
+    try {
+      const checking = page.waitForRequest(method === 'app' ? '**/action-proof/factor' : '**/action-proof/passkey/verify');
+      await page.evaluate(() => {
+        const w = window as any;
+        w.finished = w.openAction({ask: false, proof: 'any'});
+      });
+      if (method === 'app') {
+        await box.fill('123456');
+        await page.evaluate(() => { const w = window as any; w.finished = w.submitAction(w.app); });
+      }
+      await checking;
+      assert.equal(await cancel.isEnabled(), true);
+      if (method === 'app') {
+        assert.deepEqual([await box.isDisabled(), await box.inputValue()], [true, '123456']);
+        await cancel.click();
+      } else await page.keyboard.press('Escape');
+      await dialog.waitFor({state: 'detached'});
+      const before = app.calls.length;
+      answer({status: 204});
+      await page.evaluate(() => (window as any).finished);
+      assert.deepEqual(app.calls.slice(before), [], 'a dismissed check must not refresh another window');
+      assert.deepEqual([await app.runs(), await app.closes(), await dialog.count()], [0, 1, 0]);
+    } finally { answer({status: 204}); await app.close(); }
+  }
+});
+
 test('leaving during a check never runs the action', async () => {
   for (const [name, leave] of Object.entries(leaving)) for (const methods of [['app'], ['passkey'], ['email']] as Method[][]) {
     let answer!: (reply: {status: number}) => void;

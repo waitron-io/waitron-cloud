@@ -51,6 +51,7 @@ export type ActionRequest=ActionDetails&({
 });
 export interface OpenAction extends ProofPrompt {
  sent?:{email:string;again:boolean};
+ checking?:{code:string};
  checked?:boolean;
  request:ActionRequest;opener:HTMLElement|null;
  /** Under way with no window drawn. */
@@ -161,6 +162,7 @@ function removeAction(app:PortalApp){
 export function closeAction(app:PortalApp):void{
  const asked=app.action;
  if(!asked)return;
+ if(asked.checking)asked.sending=false;
  removeAction(app);
  void returnKeyboard(app,asked.opener);
 }
@@ -195,17 +197,22 @@ export async function submitAction(app:PortalApp):Promise<void>{
    const automatic=asked.hidden&&!!p.status;
    if(automatic&&p.status){
     if(!p.status.methods.includes('passkey'))break;
-    asked.useCode=false;asked.hidden=false;app.draw();
+    asked.useCode=false;asked.hidden=false;
+   }
+   asked.checking={code:p.code};app.draw();
+   if(automatic){
     // The initial list read holds the same busy flag as the device prompt.
     if(app.passkeys.listRead)await app.passkeys.listRead;
     if(app.action!==asked)return;
    }
-   if(!await proveInWindow(app,asked)){
+   const proved=await proveInWindow(app,asked);
+   asked.checking=undefined;
+   if(app.action!==asked)return;
+   if(!proved){
     if(automatic&&asked.notice==='passkeyCancelled')asked.notice=undefined;
     break;
    }
-   asked.checked=true;
-   if(app.action!==asked)return;
+   asked.checked=true;app.draw();
   }
   if(request.valid?.()===false){asked.sending=false;closeAction(app);return;}
   if(unready(asked))break;
@@ -245,6 +252,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const asked=app.action;
  if(!asked||asked.hidden)return nothing;
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
+ const running=sending&&!asked.checking;
  const pageKey=!request.ask&&p.status?.methods.includes('passkey');
  const passkey=pageKey&&!takesCode(app,asked);
  const codeLabel=p.challengeToken?c.emailCode:!pageKey?c.deleteCode
@@ -264,18 +272,18 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
- return html`<wt-modal size="compact" class="action-window" open .heading=${pageKey?c.actionProofTitle:request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
+ return html`<wt-modal size="compact" class="action-window" open .heading=${pageKey?c.actionProofTitle:request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
   ${pageKey?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
-  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
+  ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${asked.checking?.code??p.code} .error=${asked.codeError?c[asked.codeError]:''}
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
   ${emailOnly(app,asked)?html`<wt-button data-email .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
-   <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
+   <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
    <wt-button data-confirm variant=${!passkey&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:pageKey?c.factorVerify:request.confirm()}</wt-button>
   </wt-form-actions>
  </wt-modal>`;
