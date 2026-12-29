@@ -3,7 +3,7 @@ import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import type {PortalApp} from './app.ts';
-import {formatDate, formatDateTime} from './dates.ts';
+import {formatDate, formatDateTime, formatSentenceDate} from './dates.ts';
 
 export function passkeySignInScreen(app: PortalApp, refusal: string) {
   const c = app.copy;
@@ -35,18 +35,19 @@ function signInAfter({copy: c, passkeys, authenticator}: PortalApp, removed: {pa
 export function afterSecurityChange(app: PortalApp, change: {passkey: string} | 'remove' | 'regenerate', read: SecurityRead | undefined) {
   const c = app.copy;
   return html`<div role="status">${!read ? html`<p>${c.wait}</p>` : [change !== 'regenerate' ? signInAfter(app, change === 'remove' ? 'app' : change, read) : read.app && app.authenticator.status?.recoveryCodesRemaining ? c.factorOldCodes : undefined,
-    typeof change === 'string' ? c.factorSessions : undefined, read.transfers && app.transfers.offerPending ? c.transferWillCancel : undefined]
+    typeof change === 'string' ? c.factorWillSignOut : undefined, read.transfers && app.transfers.offerPending ? c.transferWillCancel : undefined]
     .map(sentence => sentence ? html`<p>${sentence}</p>` : nothing)}</div>`;
 }
 
-function removalName(app: PortalApp, id: string) {
+function removalName(app: PortalApp, id: string, question = false) {
   const keys = app.passkeys.passkeys, index = keys.findIndex(key => key.id === id);
-  const key = keys[index];
+  const key = keys[index], c = app.copy;
   if (!key) return '';
-  if (!key.providerName) return app.copy.passkeyUnnamed.replace('{number}', String(index + 1));
+  if (!key.providerName) return c.passkeyUnnamed.replace('{number}', String(index + 1));
+  const name = question ? c.passkeyNamed.replace('{name}', () => key.providerName!) : key.providerName;
   return keys.some(other => other.id !== id && other.providerName === key.providerName)
-    ? key.providerName + ' · ' + app.copy.passkeyCreated + ' ' + formatDate(key.createdAt, app.locale)
-    : key.providerName;
+    ? name + c.passkeyAddedOn.replace('{date}', formatSentenceDate(key.createdAt, app.locale))
+    : name;
 }
 
 export function passkeyAccountScreen(app: PortalApp) {
@@ -68,8 +69,8 @@ export function passkeyAccountScreen(app: PortalApp) {
       return html`<li>
         <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
           <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
-        <wt-button aria-label=${`${c.passkeyRemove} · ${name}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id), event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
+        <wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
       </li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}

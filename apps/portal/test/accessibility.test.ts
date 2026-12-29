@@ -48,7 +48,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await page.getByText(c.accountIntro, {exact: true}).waitFor();
           await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
           await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();
-          const dialog = page.locator('wt-dialog.action-window');
+          const dialog = page.locator('.action-window');
           await dialog.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           await page.keyboard.press('Escape');

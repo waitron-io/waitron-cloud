@@ -1215,7 +1215,7 @@ export class PortalApp {
     const remove=action==='remove',f=this.authenticator;
     this.#askSecurityChange(action,{name:`factor-${action}`,danger:remove,opener,
       heading:()=>remove?this.copy.factorRemoveAsk:f.status?.recoveryCodesRemaining===0?this.copy.factorCreateCodesAsk:this.copy.factorRegenerateAsk,
-      confirm:()=>remove?this.copy.factorRemove:this.copy.factorRegenerate,
+      confirm:()=>remove?this.copy.factorRemove:f.status?.recoveryCodesRemaining===0?this.copy.factorAddCodes:this.copy.factorReplaceCodes,
       valid:()=>!!f.status?.active||!remove&&!!this.passkeys.passkeys.length,
       run:async()=>{
         if(f.waiting)return {error:'limited'};
@@ -1240,6 +1240,9 @@ export class PortalApp {
   }
   /** What a change that did not happen came to. The caller clears earlier errors, so none means that nothing was sent. */
   #refused(from:{error:keyof Copy|undefined}):ActionResult{
+    if(from.error==='factorRequestInterrupted')return {error:'requestBodyInterrupted'};
+    if(from.error==='factorRequestSize')return {error:'actionRequestSize'};
+    if(from.error==='factorRequestFormat')return {error:'actionRequestFormat'};
     if(from.error!=='actionProofUnavailable')return {error:from.error??'requestFailed'};
     from.error=undefined;return 'proof';
   }
@@ -1484,6 +1487,7 @@ export class PortalApp {
         this.passkeys.error=undefined;
         await this.passkeys.remove(id,'');
         // An earlier removal's notice stays when this one was never sent. The session check can clear the notice.
+        if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())return {error:'requestFailed'};
         if(this.passkeys.notice!=='passkeyRemoved'||listed())return this.#refused(this.passkeys);
         await this.#afterRemoval(current);
         return 'done';

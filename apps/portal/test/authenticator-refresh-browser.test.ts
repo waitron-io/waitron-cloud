@@ -40,7 +40,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      await page.locator('input[name=factorConfirmation]').fill('654321');
     }
     await factor.getByRole('button',{name:flow.action==='activate'?c.factorActivate:c.factorRemove,exact:true}).click();
-    const guidance=locale==='en'?'Check your authenticator settings, then verify security and start again.':'Comprueba la configuración del autenticador, verifica tu seguridad y vuelve a empezar.';
+    const guidance=locale==='en'?'Request unsuccessful, please try again.':'No se ha podido completar la solicitud. Vuelve a intentarlo.';
     if(flow.action==='remove'){await windowButton(page,c.factorRemove).click();await page.locator('.action-window').getByRole('alert').getByText(guidance,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     await factor.getByRole('alert').getByText(guidance,{exact:true}).waitFor();
     assert.equal(await factor.getByText(c.factorUnavailable,{exact:true}).count(),0);

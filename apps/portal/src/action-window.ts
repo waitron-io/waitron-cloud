@@ -1,5 +1,5 @@
 import '@waitron-io/ui-core/components/wt-button';
-import '@waitron-io/ui-core/components/wt-dialog';
+import '@waitron-io/ui-core/components/wt-modal';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {html,nothing,type LitElement,type TemplateResult} from 'lit';
@@ -232,7 +232,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
- return html`<wt-dialog class="action-window" open .heading=${request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
+ return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!sending} @wt-close=${()=>closeAction(app)}>
   ${request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${p.challengeToken?c.emailCode:c.deleteCode} .value=${p.code} .error=${asked.codeError?c[asked.codeError]:''}
@@ -244,5 +244,5 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
    <wt-button data-confirm variant=${request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>
   </wt-form-actions>
- </wt-dialog>`;
+ </wt-modal>`;
 }

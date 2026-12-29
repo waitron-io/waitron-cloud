@@ -97,7 +97,7 @@ async function open({locale = 'en', from = 'select', section = '', methods = ['a
   if (from === 'own') await page.evaluate(() => { const opener = document.createElement('button'); opener.id = 'own'; opener.textContent = 'Own opener'; document.body.append(opener); });
   const opener = from === 'own' ? page.locator('#own') : page.getByRole('button', {name: c.selectFiles, exact: true});
   // The window's words and buttons are slotted into its dialog, which a role locator does not follow.
-  const dialog = page.locator('wt-dialog.action-window'), button = (name: string) => dialog.getByRole('button', {name, exact: true});
+  const dialog = page.locator('.action-window'), button = (name: string) => dialog.getByRole('button', {name, exact: true});
   const said = (name: 'runs' | 'closes') => page.evaluate(name => (window as any)[name] as number, name);
   const focused = () => page.evaluate(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement;
     return e === document.body ? 'nowhere' : (e?.getRootNode() as ShadowRoot).host?.textContent?.trim() ?? e?.textContent?.trim(); });
@@ -172,10 +172,12 @@ test('a double click on the red button runs the action once', async () => {
   await ask({results: ['wait', 'done']}); await confirm.dblclick();
   assert.deepEqual([await confirm.isDisabled(), await cancel.isDisabled(), await runs()], [true, true, 1]);
   await finish('done'); await dialog.waitFor({state: 'detached'}); assert.deepEqual([await runs(), await closes()], [1, 0]);
-  await ask({results: ['done', 'done']}); await confirm.dblclick(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   // Before the page has drawn the button off.
   await ask({results: ['wait', 'done']}); await page.evaluate(() => { const {app, submitAction} = window as any; void submitAction(app); void submitAction(app); });
   assert.equal(await runs(), 1);
+  await finish('done'); await dialog.waitFor({state: 'detached'});
+  // Run the instant close last. The second click can land on Download underneath and open its own window.
+  await ask({results: ['done', 'done']}); await confirm.dblclick(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await close();
 });
 
@@ -346,6 +348,7 @@ test('both languages, themes and widths fit without sideways scrolling and pass 
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
       assert.equal(await dialog.evaluate(e => [...e.shadowRoot!.querySelectorAll('dialog, .body, .footer')].every(part => part.scrollWidth <= part.clientWidth)), true, `${name} ${state}`);
       const frame = (await page.getByRole('dialog').boundingBox())!;
+      if (width === 1280) assert.equal(frame.width, 448, `${name} ${state}`);
       for (const box of [(await confirm.boundingBox())!, (await cancel.boundingBox())!]) assert.ok(box.x >= frame.x && box.x + box.width <= frame.x + frame.width, name);
       if (process.env.ACTION_WINDOW_PICTURES) await page.screenshot({path: `${process.env.ACTION_WINDOW_PICTURES}/${name}-${state}.png`});
     };

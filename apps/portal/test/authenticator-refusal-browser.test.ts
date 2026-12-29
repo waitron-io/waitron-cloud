@@ -42,7 +42,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();
     }else await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
     const message=reason==='408'?c.factorRequestInterrupted:reason==='413'?c.factorRequestSize:reason==='415'?c.factorRequestFormat:reason==='setup_unavailable'?(locale==='en'?'This setup is no longer available. Verify security and start again.':'Esta configuración ya no está disponible. Verifica tu seguridad y vuelve a empezar.')
-     :reason==='factor_not_active'?(locale==='en'?'Your authenticator is no longer active. Check your settings before starting again.':'Tu autenticador ya no está activo. Comprueba la configuración antes de empezar de nuevo.')
+     :reason==='factor_not_active'?(locale==='en'?'Your authenticator is no longer active.':'Tu autenticador ya no está activo.')
      :c.factorRequestFormat;
     if(reason==='factor_not_active'){await page.locator('.action-window').getByRole('alert').getByText(message,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     await page.locator('.authenticator > p[role=alert]').getByText(message,{exact:true}).waitFor();

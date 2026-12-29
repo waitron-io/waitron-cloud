@@ -67,7 +67,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await authority(codes[1]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorReplace,exact:true}).click();const replacement=await page.locator('.factor-secret').textContent();assert.ok(replacement);
     await authority(codes[2]);await page.locator('input[name=factorConfirmation]').fill(totp(replacement));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.getByText(c.factorChanged,{exact:true}).waitFor();assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('regenerate recovery codes');
-    await login();await recovery(codes[3]!);await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorRegenerate).click();codes=await save();
+    await login();await recovery(codes[3]!);await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     stage('check recovery code reuse');
     // A consumed recovery proof cannot complete a fresh password challenge.
     await login();await recovery(codes[0]!);await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();
@@ -87,11 +87,11 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
     stage('lose regeneration reply');
     // Losing the committed reply never fetches old raw codes; fresh authority can regenerate them.
-    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorRegenerate).click();
+    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
     await page.getByText(c.factorChangeUncertain,{exact:true}).waitFor().catch(async error=>{throw new Error(JSON.stringify({factor:(await f.db.pool.query('SELECT version FROM cloud_authenticator_factors WHERE account_id=$1',[owner.id])).rows,endedSessions:(await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[owner.id])).rows,outcomes:outcomes.slice(-8),heading:await page.locator('h1').textContent(),alerts:await page.locator('[role=alert]').allTextContents()}),{cause:error});});assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('sign in and regenerate again');
     await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);await page.getByText(c.factorOn,{exact:true}).waitFor();
-    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorRegenerate).click();codes=await save();
+    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     for(const loss of ['whole','body'] as const){
       stage(`lose login reply: ${loss}`);
       await login(newPassword);await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();f.loseAccountReply('/login/factor',loss);await recovery(codes[loss==='whole'?0:1]!);
@@ -181,17 +181,17 @@ for(const locale of ['en','es'] as const){
    await run({page,posts,active:async()=>(await f.db.pool.query('SELECT secret_envelope IS NOT NULL AS active FROM cloud_authenticator_factors WHERE account_id=$1',[id])).rows[0].active});
   }finally{await context.close();await f.close();}
  }
- const c=translations[locale],heading=locale==='en'?'Remove your authenticator app?':'¿Quitar tu aplicación de autenticación?';
+ const c=translations[locale],heading=locale==='en'?'Remove your authenticator?':'¿Quitar tu autenticador?';
  test(`${locale}: one press on Remove authenticator asks first and sends nothing`,()=>withApp(async({page,posts,active})=>{
   await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await page.getByRole('dialog',{name:heading,exact:true}).waitFor();
-  assert.equal(await page.locator('wt-dialog.action-window wt-button[variant=danger]').count(),1);assert.deepEqual(posts,[]);assert.equal(await active(),true);
+  assert.equal(await page.locator('.action-window wt-button[variant=danger]').count(),1);assert.deepEqual(posts,[]);assert.equal(await active(),true);
   await windowButton(page,c.factorRemove).click();await page.getByText(c.factorRemoved,{exact:true}).waitFor();
-  assert.deepEqual(posts,['/api/account/authenticator/remove']);assert.equal(await active(),false);assert.equal(await page.locator('wt-dialog.action-window').count(),0);
+  assert.deepEqual(posts,['/api/account/authenticator/remove']);assert.equal(await active(),false);assert.equal(await page.locator('.action-window').count(),0);
   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('h1')),true,'the keyboard starts at the sign-in title');
  }));
  test(`${locale}: Cancel leaves the authenticator on`,()=>withApp(async({page,posts,active})=>{
   await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.billingBackupCancel).click();
-  await page.locator('wt-dialog.action-window').waitFor({state:'detached'});await page.getByText(c.factorOn,{exact:true}).waitFor();
+  await page.locator('.action-window').waitFor({state:'detached'});await page.getByText(c.factorOn,{exact:true}).waitFor();
   assert.deepEqual(posts,[]);assert.equal(await active(),true);
  }));
 }

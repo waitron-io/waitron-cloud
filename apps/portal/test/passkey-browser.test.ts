@@ -176,18 +176,18 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   });
   await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
-  const dialog = page.locator('wt-dialog.action-window');
+  const dialog = page.locator('.action-window');
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
   return {page, c, cloud, writes, dialog, removeKey, removeApp: page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}),
     newCodes: page.getByRole('button', {name: c.factorRegenerate, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
     /** What the window says once it has read everything again. */
-    says: async () => { await dialog.waitFor(); await page.waitForFunction(() => (window as any).app.action?.request.ready()); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); }};
+    says: async () => { await page.getByRole('dialog').waitFor(); await page.waitForFunction(() => (window as any).app.action?.request.ready()); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); }};
 }
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: one press on Remove asks first and sends nothing`, () =>
   account({locale, keys: [key(1, 'Apple Passwords'), key(2)], app: false, offers: []}, async ({page, c, writes, dialog, removeKey, press}) => {
     const unnamed = locale === 'en' ? 'Passkey 2' : 'Llave de acceso 2', ask = (name: string) => locale === 'en' ? `Remove ${name}?` : `¿Quitar ${name}?`;
-    await removeKey('Apple Passwords').click(); await page.getByRole('dialog', {name: ask('Apple Passwords'), exact: true}).waitFor();
+    await removeKey('Apple Passwords').click(); await page.getByRole('dialog', {name: ask(locale === 'en' ? 'the passkey Apple Passwords' : 'la llave de acceso Apple Passwords'), exact: true}).waitFor();
     assert.equal(await dialog.locator('wt-button[variant=danger]').count(), 1);
     await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'}); assert.deepEqual(writes, []);
     // Safari does not focus a button that is clicked.
@@ -205,13 +205,13 @@ const signIn = {
   en: {others: 'You can still sign in with your other passkeys.', app: 'This is your last passkey. You will sign in with your password and app code.',
     passkey: 'You will sign in with a passkey, or your password and an emailed code.',
     neither: 'You will sign in with your password. We may also email you a code.', codesEnd: 'Your recovery codes will stop working.',
-    codes: 'The old codes stop working.', transfer: 'Your pending transfer will be cancelled.'},
+    codes: 'The old codes will stop working.', transfer: 'Your pending transfer will be cancelled.'},
   es: {others: 'Podrás seguir entrando con tus otras llaves de acceso.', app: 'Es tu última llave de acceso. Entrarás con tu contraseña y el código de la app.',
     passkey: 'Entrarás con una llave de acceso, o con tu contraseña y un código por correo.',
     neither: 'Entrarás con tu contraseña. Puede que también te enviemos un código por correo.', codesEnd: 'Tus códigos de recuperación dejarán de funcionar.',
     codes: 'Los códigos anteriores dejarán de funcionar.', transfer: 'Se cancelará tu traspaso pendiente.'}};
 for (const locale of ['en', 'es'] as const) test(`${locale}: the window says how you will sign in`, async () => {
-  const w = signIn[locale], sessions = translations[locale].factorSessions;
+  const w = signIn[locale], sessions = locale === 'en' ? 'You will be signed out on every device.' : 'Se cerrarán todas tus sesiones.';
   for (const {keys, app, codes = 3, act, expected} of [
     {keys: [key(1, 'Office'), key(2)], app: true, act: 'key', expected: [w.others]},
     {keys: [key(1, 'Office')], app: true, act: 'key', expected: [w.app]},
@@ -230,8 +230,10 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window says how
     {keys: [key(1, 'Office')], app: undefined, act: 'key', expected: []},
   ]) await account({locale, keys, app, codes, offers: []}, async ({page, writes, removeKey, removeApp, newCodes, says}) => {
     await (act === 'key' ? removeKey('Office') : act === 'app' ? removeApp : newCodes).click();
-    await page.getByRole('dialog', {name: act === 'key' ? (locale === 'en' ? 'Remove Office?' : '¿Quitar Office?') : act === 'app' ? (locale === 'en' ? 'Remove your authenticator app?' : '¿Quitar tu aplicación de autenticación?')
-      : codes ? locale === 'en' ? 'Replace your recovery codes?' : '¿Reemplazar tus códigos de recuperación?' : locale === 'en' ? 'Create recovery codes?' : '¿Crear códigos de recuperación?', exact: true}).waitFor();
+    await page.getByRole('dialog', {name: act === 'key' ? (locale === 'en' ? 'Remove the passkey Office?' : '¿Quitar la llave de acceso Office?') : act === 'app' ? (locale === 'en' ? 'Remove your authenticator?' : '¿Quitar tu autenticador?')
+      : codes ? locale === 'en' ? 'Replace your recovery codes?' : '¿Reemplazar tus códigos de recuperación?' : locale === 'en' ? 'Add recovery codes?' : '¿Añadir códigos de recuperación?', exact: true}).waitFor();
+    if (act === 'codes') assert.equal(await page.locator('.action-window [data-confirm]').innerText().then(text => text.trim()),
+      codes ? locale === 'en' ? 'Replace codes' : 'Reemplazar códigos' : locale === 'en' ? 'Add codes' : 'Añadir códigos');
     assert.deepEqual(await says(), expected, `${act}, ${keys?.length} passkeys, app ${app}`); assert.deepEqual(writes, []);
   });
 });
@@ -243,7 +245,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns th
     {offers: [offer('pending', false, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: [offer('pending', true, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: undefined, warned: false},
   ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({c, removeKey, removeApp, newCodes, press, says, dialog}) => {
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
-      await open.click(); await dialog.waitFor(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
+      await open.click(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
       await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
     }
   });
@@ -256,7 +258,7 @@ test('a lost reply after removal reads as removed', () => account({keys: [key(1,
 }));
 
 test('a passkey that is no longer listed closes the window and sends nothing', () => account({keys: [key(1, 'Office'), key(2)], app: false}, async ({page, cloud, writes, dialog, removeKey}) => {
-  await removeKey('Office').click(); await dialog.waitFor();
+  await removeKey('Office').click(); await page.getByRole('dialog').waitFor();
   cloud.keys = [key(2)]; await page.evaluate(() => (window as any).app.passkeys.load());
   await dialog.waitFor({state: 'detached'}); assert.deepEqual(writes, []);
 }));
@@ -276,7 +278,7 @@ test('the window waits until everything it says has been read again', () => acco
 }));
 
 test('what cannot be read again is left out, and the window still goes on', async () => {
-  const both = {keys: [key(1, 'Office')], app: true, offers: [offer('pending')]}, w = signIn.en, sessions = translations.en.factorSessions;
+  const both = {keys: [key(1, 'Office')], app: true, offers: [offer('pending')]}, w = signIn.en, sessions = 'You will be signed out on every device.';
   for (const {unread, key: passkey, codes} of [
     {unread: 'keys', key: [w.transfer], codes: [w.codes, sessions, w.transfer]},
     {unread: 'app', key: [w.transfer], codes: [sessions, w.transfer]},
@@ -300,16 +302,26 @@ test('a slow first read of the transfers does not hide the warning', () => accou
 test('answers that come after the page or the account changed are dropped', () => account({keys: [key(1, 'Office')], app: true, offers: []}, async ({page, cloud, dialog, removeKey}) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   let release = () => {}; cloud.held = new Promise(resolve => { release = resolve; });
-  await removeKey('Office').click(); await dialog.waitFor();
+  await removeKey('Office').click(); await page.getByRole('dialog').waitFor();
   await page.evaluate(() => { const {app} = window as any; for (const read of [app.passkeys, app.authenticator, app.transfers]) read.account('other'); app.navigate('/account/venues'); });
   release(); await page.waitForTimeout(200);
   assert.deepEqual(await page.evaluate(() => { const {passkeys, authenticator, transfers, action} = (window as any).app; return [passkeys.passkeys.length, authenticator.status ?? null, transfers.data.offers.length, action ?? null]; }), [0, null, 0, null]);
   assert.deepEqual([await dialog.count(), errors], [0, []]);
 }));
 
+test('a refused authenticator removal says only what failed in the window', () =>
+  account({keys: [], app: true}, async ({page, removeApp, dialog, press, c}) => {
+    await removeApp.click();
+    for (const [status, message] of [[408, 'This request was interrupted.'], [413, 'This request’s size wasn’t accepted.'], [415, 'This request arrived in an unsupported format.']] as const) {
+      await page.route('**/authenticator/remove', route => route.fulfill({status, json: {error: 'invalid_input'}}), {times: 1});
+      await press(c.factorRemove);
+      await dialog.getByRole('alert').getByText(message, {exact: true}).waitFor();
+    }
+  }));
+
 test('a press that has to wait says so, not what an earlier try came to', async () => {
   for (const act of ['key', 'app'] as const) await account({keys: [key(1, 'Office')], app: true, offers: [], remove: 'refused'}, async ({page, c, writes, dialog, removeKey, removeApp, press}) => {
-    const [name, first] = act === 'key' ? [c.passkeyRemove, c.passkeyChangeUncertain] : [c.factorRemove, c.factorCheckSettings];
+    const [name, first] = act === 'key' ? [c.passkeyRemove, c.requestFailed] : [c.factorRemove, c.factorCheckSettings];
     await (act === 'key' ? removeKey('Office') : removeApp).click(); await press(name); await dialog.getByRole('alert').getByText(first, {exact: true}).waitFor();
     await press(name); await dialog.getByRole('alert').getByText(c.limited, {exact: true}).waitFor(); assert.equal(writes.length, 1);
     assert.equal(await dialog.getByRole('alert').getByText(first, {exact: true}).count(), 0); assert.equal(await page.locator('.action-window').count(), 1);
@@ -344,7 +356,7 @@ async function realPage(f: Awaited<ReturnType<typeof startPortalFixture>>) {
     [id, randomUUID(), encryptFactorSecret('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', factorKeys, {accountId: id, version: 1, purpose: 'active'})]);
   const recoveryCodes = async () => { const client = await f.db.pool.connect(); try { await createAccountRecoveryCodes(client, id); } finally { client.release(); } };
   const count = async (sql: string) => Number((await f.db.pool.query(`SELECT count(*) FROM ${sql}`, [id])).rows[0].count);
-  const dialog = page.locator('wt-dialog.action-window');
+  const dialog = page.locator('.action-window');
   return {f, c, id, owner, person, context, page, dialog, passkeys, app, recoveryCodes, count,
     go: async () => { await prepareBrowserActionWindow(f, context); await page.goto(`${f.origin}/account#lang=en`); await page.locator('.passkey-list li').first().waitFor(); await page.locator('.authenticator').getByRole('button').first().waitFor(); await prepareBrowserActionWindow(f, context); },
     ask: async (n: number) => { await page.getByRole('button', {name: `${c.passkeyRemove} · Passkey ${n}`, exact: true}).click(); await windowButton(page, c.passkeyRemove).waitFor(); await page.waitForFunction(() => !document.querySelector('.action-window')?.textContent?.includes('Please wait')); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); },
@@ -439,8 +451,9 @@ test('an older passkey list cannot change how the window says you will sign in',
 
 test('two keys from the same provider show the date added in the question', () =>
   account({keys: [key(1, 'Office'), {...key(2, 'Office'), createdAt: '2026-10-25T12:00:00Z'}], app: true}, async ({page, removeKey, says}) => {
-    await removeKey('Office').nth(1).click(); await says();
-    assert.equal(await page.getByRole('dialog', {name: /Office.*25 Oct 2026/}).count(), 1);
+    await page.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'));
+    await removeKey('Office, added 25 Oct').click(); await says();
+    assert.equal(await page.getByRole('dialog', {name: 'Remove the passkey Office, added 25 Oct?', exact: true}).count(), 1);
   }));
 
 test('an unnamed key uses its current number after the list changes', () =>
@@ -484,7 +497,7 @@ test('the question keeps the name while waiting for the session after removal', 
     const check = page.waitForRequest('**/api/account/session');
     try {
       await press(c.passkeyRemove); await check;
-      assert.equal(await page.getByRole('dialog', {name: 'Remove Office?'}).count(), 1);
+      assert.equal(await page.getByRole('dialog', {name: 'Remove the passkey Office?'}).count(), 1);
     } finally { release(); }
     await page.locator('.action-window').waitFor({state: 'detached'});
   }));
