@@ -477,6 +477,10 @@ for(const scenario of ['old renewal','trial blocks lapse','changed level'])test(
   else assert.equal(result.resolution,scenario==='changed level'?'reconcile_level':'retry_after_trial');
   assert.deepEqual(await f.store.venue(f.scope,venueId),before);
   assert.equal((await f.pool.query('SELECT * FROM data_lifecycles')).rowCount,0);
+  if(scenario==='trial blocks lapse'){
+   await clock(f,'2027-03-22T00:00:00');
+   assert.equal((await apply(f)).status,'lapsed');
+  }
  }finally{await f.close();}
 });
 test('a finished or future trial does not delay a scheduled exit',async()=>{
@@ -488,5 +492,31 @@ test('a finished or future trial does not delay a scheduled exit',async()=>{
   await f.store.execute(f.scope,event(),{type:'start_trial',venueId:b,level:'hosted',on:'2027-03-02'});
   await clock(f,'2027-03-01T00:00:00');
   for(const venueId of f.venues)assert.equal((await apply(f,venueId)).deadline,'2027-05-30T00:00:00.000Z');
+ }finally{await f.close();}
+});
+test('an overdue debit still needs the March result on the April run',async()=>{
+ const f=await fixture();try{
+  const bill=await charge(f,march);
+  await schedule(f);
+  await attempt(f,bill.id,debit());
+  await clock(f,'2027-04-01T00:00:00');
+  assert.equal((await f.store.applyRenewal(f.scope,f.venues[0],'2027-04-01',3)).status,'pending');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).level,'connected');
+ }finally{await f.close();}
+});
+for(const paid of [true,false])test('a Connected bill with Hosted days after upgrade, paid '+paid,async()=>{
+ const f=await fixture();try{
+  const venueId=f.venues[0];
+  await day(f,'2027-02-02');
+  const bill=await charge(f,march);
+  const {command}=await attempt(f,bill.id);
+  await observe(f,command.attemptId,paid?'succeeded':'failed',0,'upgrade',event(randomUUID(),'2027-02-22T00:00:00.000Z'));
+  await f.store.execute(f.scope,event(),{type:'set_venue',venueId,expectedRevision:1,
+   value:{level:'hosted',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  await clock(f,'2027-03-31T03:00:00');
+  const result=await apply(f);
+  assert.equal(result.status,paid?'paid':'level_changed');
+  if(paid)assert.equal(result.levelChanged,true);
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'hosted');
  }finally{await f.close();}
 });

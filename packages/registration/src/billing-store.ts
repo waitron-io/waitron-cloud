@@ -182,8 +182,12 @@ export class BillingStore{
    if(venue.connectedFrom&&due<venue.connectedFrom)return {status:'unchanged'};
    const bill=charges.find(({charge})=>charge.kind==='renewal'&&charge.renewalDate===due);
    const connected=bill?.charge.lines.some(line=>line.kind==='connected_month');
-   const relevant=venue.level==='connected'?connected:bill?.hostedDays.length;
-   if(bill&&!relevant&&!scheduled)return {status:'level_changed',resolution:'reconcile_level'};
+   // Hosted days can be arrears on a Connected renewal.
+   const relevant=venue.level==='connected'?connected:!connected&&bill?.hostedDays.length;
+   if(bill&&!relevant&&!scheduled){
+    if(bill.attempts.some(p=>p.state==='succeeded'))return {status:'paid',levelChanged:true};
+    return {status:'level_changed',resolution:'reconcile_level'};
+   }
    const payments=bill&&relevant?await readChargePayments({client,scope},bill.charge.id):[];
    if(payments.some(p=>p.state==='pending'))return {status:'pending',resolution:'confirm_payment'};
    const paid=payments.some(p=>p.state==='succeeded');
