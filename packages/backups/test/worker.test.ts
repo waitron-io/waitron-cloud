@@ -529,6 +529,13 @@ for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer w
  if(stop)assert.deepEqual((await db.pool.query("SELECT attempts,failures,status,last_success_at FROM backup_jobs WHERE kind='retention'")).rows[0],{attempts:0,failures:'0',status:'pending',last_success_at:null});
 });
 
+function retentionPass(service:()=>BackupCatalogue){
+ return async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+  assert(await new BackupWorker(db.pool,service(),async()=>assert.fail(),'worker-fixture').runOnce());
+  return (await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='retention'")).rows[0].last_error;
+ };
+}
 for(const late of [false,true])test('an uncertain copy survives restart and '+(late?'gets a final check seven days after deletion':'is removed before deletion completes'),async t=>{
  const {checked}=await weeklyStore(),file=await checked();
  const other=await snapshot(),key=file.objectKey;
@@ -547,12 +554,7 @@ for(const late of [false,true])test('an uncertain copy survives restart and '+(l
    objects.delete(name);
   },
  }));
- const run=async()=>{
-  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
-  const worker=new BackupWorker(db.pool,service(),async()=>assert.fail(),'worker-fixture');
-  assert(await worker.runOnce());
-  return (await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='retention'")).rows[0].last_error;
- };
+ const run=retentionPass(service);
  const deleted=async()=>!!(await db.pool.query('SELECT deleted_at FROM backup_points WHERE id=$1',[file.id])).rows[0].deleted_at;
  await only('retention');
  await run();
@@ -598,10 +600,7 @@ test('a lost monthly receipt reserves that month until the same file is checked 
   },
   async monthlyReceipt(key:string){return receipt(objects.get(key)!);},
  }));
- const run=async()=>{
-  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
-  assert(await new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce());
- };
+ const run=retentionPass(()=>service);
  await run();await run();
  assert.deepEqual(sent,[file.objectKey]);
  arrived=true;await run();
@@ -634,24 +633,22 @@ test('returning to daily leaves a missing week marked while its transfer is unre
 
 test('after a successful retry only deletion starts the final check for the original transfer',async()=>{
  const {checked}=await weeklyStore(),file=await checked();
- let sends=0,stored=false;
+ let sends=0,stored=false,seenOnRetry:boolean|undefined;
  const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
   async copyMonthly(key:string){
    if(++sends===1)throw Error('lost');
+   seenOnRetry=(await db.pool.query('SELECT paris_seen FROM backup_points WHERE id=$1',[file.id])).rows[0].paris_seen;
    stored=true;return receipt(objects.get(key)!);
   },
   async look(){return {main:[],second:stored?[{id:'original',marker:false,latest:true,size:10}]:[]};},
   async remove(key:string){objects.delete(key);stored=false;},
  }));
- const run=async()=>{
-  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
-  assert(await new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce());
- };
+ const run=retentionPass(()=>service);
  await run();
  await db.pool.query("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '23 hours' WHERE id=$1",[file.id]);
  await run();assert.equal(sends,1);
- await db.pool.query("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[file.id]);
- await run();assert.equal(sends,2);assert(stored);
+ await db.pool.query("UPDATE backup_points SET paris_seen=true,paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[file.id]);
+ await run();assert.equal(sends,2);assert.equal(seenOnRetry,false);assert(stored);
  assert.equal((await db.pool.query('SELECT id FROM backup_points WHERE paris_month IS NOT NULL')).rows[0].id,file.id);
  await run();assert(stored);
  await catalogue.order(venue.venueId,[file.id],async()=>{},async()=>{});

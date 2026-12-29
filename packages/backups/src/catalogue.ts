@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import type {Readable} from 'node:stream';
 import {finished} from 'node:stream/promises';
 import type { Pool, PoolClient } from "pg";
-import { LifecycleStore, readVenuePlan, readVenuePermissions, requireVenueService, type PlanMode, transaction } from "@waitron-cloud/registration";
+import { InstallationError, LifecycleStore, readVenuePlan, readVenuePermissions, requireVenueService, type PlanMode, transaction } from "@waitron-cloud/registration";
 import { BackupKeyVault, type BackupKeys } from "./keys.ts";
 import {
   status as storageStatus,
@@ -833,7 +833,8 @@ export class BackupCatalogue {
       // A COMMIT failure can mean that the record exists. Only a refusal inside the transaction counts.
       let refused=false;
       const published=await transact(client=>finish(client).catch(error=>{
-        refused=error instanceof Error&&/^backup\.(revoked|permission_denied|conflict|capture_expired|unavailable)$/.test(error.message);
+        refused=error instanceof InstallationError?error.code==='permission_denied'||error.code==='revoked':
+          error instanceof Error&&/^backup\.(revoked|permission_denied|conflict|capture_expired|unavailable)$/.test(error.message);
         throw error;
       })).catch(async error=>{
         if(!venueMode&&created&&refused)await transact(async client=>{
@@ -842,7 +843,7 @@ export class BackupCatalogue {
           await client.query(`UPDATE backup_captures SET expired_at=COALESCE(expired_at,clock_timestamp()),
             discard_snapshot=true,cleaned_at=NULL,unrecorded_at=NULL WHERE id=$1 AND installation_id=$2 AND venue_id=$3
             AND NOT EXISTS(SELECT 1 FROM backup_points WHERE id=$1)`,[id,installationId,first.venueId]);
-        });
+        }).catch(()=>console.error('Could not mark a refused backup for removal',id));
         throw error;
       });
       await objects.remove('incoming/'+id,storageOptions());
@@ -1078,7 +1079,7 @@ export class BackupCatalogue {
           if(current?.id!==file.id||current.object_key!==file.object_key)return false;
           if(current.paris_transfer&&(!file.paris_transfer||!current.elapsed))return false;
           // Even a successful retry leaves the original request's address due for a final look.
-          await client.query(`UPDATE backup_points SET paris_recheck=paris_recheck OR paris_transfer IS NOT NULL,
+          await client.query(`UPDATE backup_points SET paris_seen=false,paris_recheck=paris_recheck OR paris_transfer IS NOT NULL,
             paris_transfer=clock_timestamp() WHERE id=$1`,[file.id]);
           return true;
         });

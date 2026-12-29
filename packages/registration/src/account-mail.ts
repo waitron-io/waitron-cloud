@@ -26,7 +26,7 @@ const backupProblems={
     storage_refused:'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.',
     operation_failed:'Backups or uploads due for deletion have not been deleted for over 24 hours.',
     cleanup_not_run:'The clean-up of backups and uploads due for deletion has not run for over 24 hours.',
-    unrecorded:'Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:'},
+    unrecorded:'Cloud has no record of this stored backup and has kept it for review. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:'},
   es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
     unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
     large:'La copia más reciente supera los 256 MB. El límite es de 512 MB.',
@@ -43,7 +43,7 @@ const backupProblems={
     storage_refused:'No se están borrando las copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.',
     operation_failed:'Hace más de 24 horas que no se borran las copias o cargas pendientes de borrar.',
     cleanup_not_run:'La limpieza de copias y cargas pendientes de borrar no se ejecuta desde hace más de 24 horas.',
-    unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
+    unrecorded:'Cloud no tiene registro de esta copia almacenada y la ha conservado para su revisión. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
 };
 const copy = {
   en: {

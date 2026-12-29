@@ -5,7 +5,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Pool} from 'pg';
-import {LifecycleStore,transaction} from '@waitron-cloud/registration';
+import {InstallationError,LifecycleStore,transaction} from '@waitron-cloud/registration';
 import {venueServiceFixture,set} from '../../registration/test/fixtures/venue-service.ts';
 import {BackupCatalogue,pointKeys,type PointMetadata} from '../src/catalogue.ts';
 import {BackupKeyVault} from '../src/keys.ts';
@@ -383,7 +383,7 @@ for(const plan of [mode,'existing'] as const) test(plan+': a lost storage reply 
  }finally{await f.close();}
 });
 
-for(const outcome of ['revoked','recorded','commit'])test('ordinary upload cleanup after '+outcome,async()=>{
+for(const outcome of ['revoked','recorded','commit','reused','disabled','mark-failed'])test('ordinary upload cleanup after '+outcome,async()=>{
  const f=await fixture();
  try{
   await provision(f);
@@ -391,24 +391,27 @@ for(const outcome of ['revoked','recorded','commit'])test('ordinary upload clean
   if(outcome==='commit')await f.pool.query(`
    CREATE FUNCTION stop_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'commit interrupted'; END $$;
    CREATE CONSTRAINT TRIGGER stop_commit AFTER INSERT ON backup_points DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION stop_commit()`);
+  if(outcome==='mark-failed')await f.pool.query('ALTER TABLE backup_captures ADD CHECK (NOT discard_snapshot)');
   const publisher=new BackupCatalogue(f.pool,f.vault,()=>({
    async stage(){return bufferObject(bytes);},remove:f.storage().remove,
    async putStaged(name,source,_key,options){
-    await f.storage().put(name,bytes);options?.created?.();
+    await f.storage().put(name,bytes);if(outcome!=='reused')options?.created?.();
     if(outcome==='recorded')await f.peer.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules)
       SELECT id,venue_id,installation_id,key_version,'snapshot',$2,$3,$4,$5,'daily',$6,'{"core":1}' FROM backup_captures WHERE id=$1`,
       [id,key,metadata.digest,metadata.size,metadata.capturedAt,metadata.sourceNodeId]);
-    if(outcome!=='commit')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
+    if(outcome!=='commit'&&outcome!=='disabled')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
     return source.receipt;
    },
   }));
-  await assert.rejects(publisher.publish(f.installation,id,metadata),outcome==='commit'?/commit interrupted/:/backup.revoked/);
+  const fence=async()=>{if(outcome==='disabled'&&f.objects.has(key))throw new InstallationError('permission_denied');};
+  await assert.rejects(publisher.publish(f.installation,id,metadata,fence),outcome==='commit'?/commit interrupted/:outcome==='disabled'?/permission_denied/:/backup.revoked/);
+  if(outcome==='recorded')await f.pool.query('UPDATE backup_captures SET discard_snapshot=true WHERE id=$1',[id]);
   assert(f.objects.has(key));
   if(outcome==='revoked'){
    await f.peer.query('UPDATE installations SET revoked_at=NULL WHERE id=$1',[f.installation]);
    await assert.rejects(publisher.publish(f.installation,id,metadata),/backup.capture_expired/);
   }else await f.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '2 days' WHERE id=$1",[id]);
   assert.equal(await publisher.cleanupCapture(f.venues[0]!),id);
-  assert.equal(f.objects.has(key),outcome!=='revoked');
+  assert.equal(f.objects.has(key),!['revoked','disabled'].includes(outcome));
  }finally{await f.close();}
 });
