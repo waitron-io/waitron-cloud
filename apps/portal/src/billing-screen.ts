@@ -62,7 +62,7 @@ export function billingScreen(app:PortalApp){
    ${monthlyPrice?html`<p>${monthlyPrice}</p>`:nothing}
    ${price&&price.netCents>0?html`<p>${c.billingFirstCharge}</p>`:nothing}
    ${!venue.canStartTrial&&!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
-  <wt-form-actions class="in-place" .error=${trialError||(controller.error&&!methodError&&!taxError&&!backupError&&controller.error!=='billingBackupProof'?c[controller.error]:'')}>
+  <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${trialError||(controller.error&&!methodError&&!taxError&&!backupError&&controller.error!=='billingBackupProof'?c[controller.error]:'')}>
    <wt-button slot="start" .disabled=${disabled} @click=${()=>runAction(controller.load())}>${c.billingRefresh}</wt-button>
    ${venue?.canStartTrial?html`
     <wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{

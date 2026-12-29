@@ -40,9 +40,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(setup){
      await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').fill('123456');
      if(reason==='confirm'){
-      const left=await page.getByRole('button',{name:c.factorCancel,exact:true}).boundingBox();
-      const right=await page.getByRole('button',{name:c.factorActivate,exact:true}).boundingBox();
-      assert.ok(left&&right&&left.x<right.x);
+      const cancel=await page.getByRole('button',{name:c.factorCancel,exact:true}).boundingBox();
+      const confirm=await page.getByRole('button',{name:c.factorActivate,exact:true}).boundingBox();
+      assert.ok(cancel&&confirm&&(width===390?cancel.y+cancel.height<=confirm.y:cancel.x+cancel.width<=confirm.x));
      }
      await page.getByRole('button',{name:reason==='cancel'?c.factorCancel:c.factorActivate,exact:true}).click();
     }else if(reason==='factor_not_active'){
@@ -66,6 +66,12 @@ await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await wi
     assert.equal(await page.locator('input[name=factorPassword]').count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(reason==='setup_unavailable'){assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);await page.getByRole('button',{name:c.factorEnable,exact:true}).waitFor();}
+  if(width===390&&(reason==='confirm'||reason==='408'))for(const label of reason==='confirm'?[c.factorCancel,c.factorActivate]:[c.factorRefresh]){
+   const lines=await page.locator('wt-button').filter({hasText:label}).first().evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
+   });
+   assert.equal(lines,1,label);
+  }
     if(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR,{recursive:true});await page.locator('.authenticator').scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-${reason}.png`});}
     if(reason==='factor_not_active'||['408','413','415'].includes(reason)){
      await page.getByRole('button',{name:c.factorRefresh,exact:true}).click();await page.getByRole('button',{name:c.factorEnable,exact:true}).waitFor();

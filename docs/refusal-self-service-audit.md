@@ -4,7 +4,7 @@
 >
 > The request and Remote access sections below also describe earlier wording.
 > If an authenticator change, session revocation, session sign-out, alert save or Remote access request is interrupted, you see the cause alone.
-> For size and format errors, only installation and translation consent messages in [the shared list](../apps/portal/src/locale.ts#L10) still name a refresh action.
+> For size and format errors, only installation and translation consent messages in [the shared list](../apps/portal/src/locale.ts#L11) still name a refresh action.
 > Billing keeps your draft and says when it could not read the request.
 > Remote access tells you when the DNS record does not point to the target, the name is reserved or taken, or the setup changed while you were editing.
 
@@ -158,7 +158,7 @@ verification or repair a browser or service restriction.
 An interrupted request (408), unaccepted size (413) or unsupported format (415)
 gets a shared English or Spanish cause. Interruption names the existing action visible in that state.
 The [classifier](../apps/portal/src/body-refusal.ts#L3) requires `invalid_input`;
-[message composition](../apps/portal/src/locale.ts#L10) owns the three causes.
+[message composition](../apps/portal/src/locale.ts#L11) owns the three causes.
 Account signup/reset, password and factor sign-in, sign-out, session revocation,
 authenticator changes, alerts, backups, diagnostics, installation revocation,
 recovery, pairing inspection and approval, remote access and consent use these messages for their JSON requests.
