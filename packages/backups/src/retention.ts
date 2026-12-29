@@ -6,7 +6,7 @@ export const passedCheckSql = (alias: string, purpose: 'retention' | 'alarm' = '
   WHERE j.kind='verify' AND j.target_id=${alias}.id AND j.status<>'completed' AND j.available_at<clock_timestamp()-interval '24 hours')
   AND EXISTS(SELECT 1 FROM backup_verifications c WHERE c.point_id=${alias}.id AND c.outcome='verified' AND (
     ${purpose === 'alarm' ? alias + '.weekly OR ' : ''}c.checked_at>clock_timestamp()-interval '8 days')))`;
-/** A checked weekly file p, uploaded as c, whose month has no copy in the second place. */
+/** A checked weekly file p, uploaded as c, whose month was never copied to the second place, or only as a file that failed its check. */
 export const monthNotCopiedSql = `p.weekly AND p.kind='snapshot' AND NOT p.practice
           AND NOT p.deleting AND p.deleted_at IS NULL AND p.verification='verified'
           AND NOT EXISTS(SELECT 1 FROM backup_points m WHERE m.venue_id=p.venue_id

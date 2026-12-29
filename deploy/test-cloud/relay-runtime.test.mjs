@@ -138,7 +138,7 @@ test('the test Cloud account worker lets an allowlisted owner start Connected be
  }finally{await running.close();}
 });
 
-test('the test Cloud account worker logs a late monthly backup without an operator and queues one email with one',async t=>{
+test('the test Cloud account worker logs a late monthly backup and queues its email only when the action demo is on',async t=>{
  const {db,context}=await setup(t),box=await connectedVenue(db,context.issuer,origin),id=randomUUID();
  await prepareAccount(t,context);
  await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','late-month','local')",[box.venueId,box.installationId]);
@@ -152,8 +152,9 @@ test('the test Cloud account worker logs a late monthly backup without an operat
  const NODE_OPTIONS='--import=data:text/javascript;base64,'+Buffer.from(fastTimer).toString('base64');
  const notices=async()=>(await db.pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE kind='operator_notice'")).rows[0].n;
  const line=`Cloud backup problems ${box.venueId} month_not_copied`;
- for(const [CLOUD_OPERATOR_ACCOUNT_ID,queued] of [['',0],[box.accountId,1]]){
-  const running=await startAccount(db,context,{NODE_OPTIONS,CLOUD_OPERATOR_ACCOUNT_ID});
+ for(const [CLOUD_ACTION_DEMO,queued] of [['0',0],['1',1]]){
+  const running=await startAccount(db,context,{NODE_OPTIONS,CLOUD_ACTION_DEMO,CLOUD_OPERATOR_ACCOUNT_ID:box.accountId,
+   CLOUD_ACTION_DEMO_DIR:join(context.directory,'operator-demo')});
   try{
    const end=Date.now()+5000;
    while(!running.stderr.includes(line)&&Date.now()<end)await delay(20);

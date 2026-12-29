@@ -336,6 +336,17 @@ for (const [name, settle] of settledMonths) test(`no late month is reported for 
   assert.deepEqual(await emails(), []);
 });
 
+test('a late month is judged by its own restaurant\'s copies and its own check', async () => {
+  const copied = await venueWithPlace(), late = await venueWithPlace(), recent = await venueWithPlace();
+  const copiedId = await weeklyPassed(copied, 30);
+  const uncopied = [await weeklyPassed(late, 30), await weeklyPassed(recent, 22)];
+  // One upload time keeps all three in the same month, whatever day this runs.
+  await db.pool.query('UPDATE backup_captures SET created_at=(SELECT created_at FROM backup_captures WHERE id=$1) WHERE id=ANY($2)', [copiedId, uncopied]);
+  await monthCopied(copiedId, copiedId);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: late.venueId, reasons: ['month_not_copied']}]]);
+});
+
 test('the first email about a stuck month names the month, and there is one email a day', async () => {
   const venue = await venueWithPlace(), id = await weeklyPassed(venue, 22.9);
   // The clean-up last succeeded two minutes before the file passed its check.
