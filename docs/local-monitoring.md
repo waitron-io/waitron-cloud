@@ -74,8 +74,8 @@ Once Cloud queues a warning, silence alone neither cancels it nor means recovery
 If a recent copy passes before delivery, Cloud cancels the warning. If it passes
 after delivery while weekly service and alerts remain on, you get a recovery email.
 Switching to daily or turning backups off ends the warning without a recovery email
-when the monitor sees the change. Turning weekly backups back on can warn you again
-immediately if an old copy and renewals already meet both conditions.
+when the monitor sees the change. Turning weekly backups on can warn you
+immediately, even for the first time, if an old copy and renewals already meet both conditions.
 
 There is no reminder. For a temporary
 mail failure the [worker](../packages/registration/src/email-outbox.ts) makes up to
