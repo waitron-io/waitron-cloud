@@ -13,7 +13,7 @@ bilingual portal to verify your email and set your password.
 2. Open the link and set your password. The link lasts 30 minutes and works
    once. Opening it displays the form. Submitting it creates your verified account.
 3. Sign in and enter the code sent to your email. Open **Account** to register
-   a business or accept a handover sent to your verified email.
+   a business or accept a transfer sent to your verified email.
 
 Do not accept a password before proving email ownership. This prevents a third party
 from supplying a password for someone else's signup. Existing email accounts are
@@ -86,13 +86,19 @@ covers business registration and rename.
 
 ## Hand over an existing business
 
-When someone else takes over your business, open **Account → Hand over ownership**.
-Verify it is you, select the organisation and enter the recipient’s email. The offer lasts 24 hours. Either of you can cancel.
+When someone else takes over your business, open **Account → Transfer ownership**.
+Choose the organisation, enter the recipient’s email and press **Send transfer**.
+Check the address, businesses and venues in the window. The transfer includes
+every business in the organisation. If Cloud asks you to verify your identity,
+do it in that window. Press **Send transfer** to send the offer.
+
+The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
+pending offer with **Cancel transfer**. Each choice asks for confirmation.
 The invitation always uses the same wording, including for an unavailable address.
 It does not tell you whether that address has an account.
 
-The recipient signs in, enrolls an app or passkey if needed, verifies it is them
-and reviews the organisation, its businesses and the parties before accepting. Activating an app ends their
+To accept, the recipient signs in and reviews the offer on **Account**.
+They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
 Acceptance gives them sole ownership of the whole organisation and removes your
 membership there. You keep your other organisations. The venue’s paired
@@ -102,7 +108,7 @@ queued or running translation work stop. Handing the business back does not
 restore those approvals. The venues' [email goes on](transactional-email-relay-contract.md#a-connected-box-may-send)
 from the standard sender. Close any unfinished backup recovery or replacement first.
 
-Refresh handovers if a reply is lost. The offer’s saved state shows whether
+Choose **Refresh transfers** if a reply is lost. The offer’s saved state shows whether
 acceptance or cancellation won. Password, email and proof changes cancel pending
 offers, except the recipient’s first required enrollment.
 
@@ -133,17 +139,17 @@ Platform accounts use their existing sign-in policy. The browser tests exercise
 both paths with the local Cloud server.
 [Browser recovery tests](../apps/portal/test/owner-recovery-browser.test.ts)
 
-## Accept a business handover
+## Accept a business transfer
 
-Open the invitation to see what the handover includes and where to accept it.
+Open the invitation to see what the transfer includes and where to accept it.
 Choose **Account** if you are already signed in, or **Sign in** if you have an
 account. If you need an account, choose **Create an account** and verify the
 email address the invitation was sent to.
 Set your password and sign in. Open **Account**, enroll an app or passkey and
-verify it is you before accepting the handover. Creating an account attaches
+verify it is you before accepting the transfer. Creating an account attaches
 live offers sent to your verified address. Accept an offer to get access.
 
-If the handover is cancelled or expires, ask the sender for a new offer and
+If the transfer is cancelled or expires, ask the sender for a new offer and
 accept it from your existing account. You can also register a business you
 own from **Account**. Resetting your password cancels pending offers.
 

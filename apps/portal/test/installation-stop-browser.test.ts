@@ -48,7 +48,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
-  const c=translations[locale],remove=locale==='en'?'Remove venue':'Quitar local',prompt=page.getByRole('group',{name:remove,exact:true});
+  const c=translations[locale],remove=locale==='en'?'Remove venue':'Quitar local',prompt=page.locator('.action-window');
   const nav=page.getByRole('navigation',{name:c.accountNav});
   const billingChoice=page.getByRole('combobox',{name:c.billingVenue,exact:true});
   if(checkBilling){
@@ -59,6 +59,17 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
   }
+  await t.test('the removal window names the venue and Cancel removes nothing',async()=>{
+   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),first);
+   const opener=page.getByRole('button',{name:remove,exact:true});
+   await opener.click();
+   await page.getByRole('dialog',{name:locale==='en'?'Remove First venue?':'¿Quitar First venue?',exact:true}).waitFor();
+   await prompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+   await prompt.waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>(window as any).app.installations.confirming),undefined);
+   assert.deepEqual(writes,[]);
+   assert.ok(await opener.isEnabled());
+  });
   for(const change of ['permission','organisation','fallback','unchanged'] as const)await t.test(`${change}: only the still offered confirmation remains`,async()=>{
    installations=initialRows;
    await page.evaluate(async first=>{const controller=(window as any).app.installations;await controller.load();controller.selectOrganisation(first);},first);
@@ -73,7 +84,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await page.screenshot({path:`${process.env.INSTALLATION_STOP_RECEIPT_DIR}/${locale}-${theme}-${width}-before.png`,fullPage:true});
    }
    installations=initialRows.map((i,index)=>change==='permission'&&!index?{...i,canRevoke:false}:change==='organisation'?{...i,organisationId:index?first:second}:change==='fallback'?{...i,organisationId:second}:i);
-   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.waitForFunction(()=>!(window as any).app.installations.pending);
+   await page.evaluate(()=>(window as any).app.installations.load());
    assert.equal(await prompt.count(),change==='unchanged'?1:0);
    assert.equal(await page.evaluate(()=>(window as any).app.installations.confirming??null),change==='unchanged'?first:null);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -100,8 +111,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),second);
    await page.getByRole('button',{name:remove,exact:true}).click();
    await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
-   await page.getByText(c.removeUncertain,{exact:true}).waitFor();
-   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+   await prompt.waitFor({state:'detached'});
+   assert.deepEqual(writes,[{installationId:first},{installationId:second}]);
    await page.getByRole('link',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
    await page.getByText(c.removedVenuesElsewhere,{exact:true}).waitFor();
    assert.equal(await page.locator('main .venue-link,main .help').count(),0);

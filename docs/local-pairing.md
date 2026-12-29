@@ -170,15 +170,17 @@ health, and shows the last contact and expiry.
 
 Choose **Stop Cloud access** in Waitron to retire the installation's connection.
 As an organisation owner, you can also open the restaurant under **Restaurants** in Cloud and choose
-**More**, then **Remove venue**. This stops its Cloud connection and hides the restaurant, even if you already
-stopped the connection.
+**More**, then **Remove venue**. On the removal page, choose **Remove venue**.
+Check the name in the window before you choose **Remove**. This stops the Cloud
+connection. It also hides the restaurant, even if you already stopped the connection.
 If Cloud cannot take the menu down, you can retry removal from the same page.
 
 Local trading continues and Cloud keeps your saved backups. You can still
 select a removed restaurant in Recovery. The venue disappears from **Billing**
 when you remove it. Any charges continue and a Connected trial keeps its
-original end date. You can retry if you lose the removal reply. Replacement
-recovery issues a fresh installation identity.
+original end date. If you lose the removal reply, the window checks the venue list
+once. If the venue is still there, you can retry. Replacement recovery issues a
+fresh installation identity.
 
 Before public deployment, complete ingress controls and
 operation/pairing audit retention work in the backlog. This local proof does not establish an
