@@ -12,6 +12,10 @@ provider resources, credentials and live delivery need separate owner authority.
 [one pilot owner](../production-email-implementation.md#what-the-owner-allowed). Selecting SES does not prove setup
 or delivery, and does not move venue databases, logs or keys out of Spain.
 
+Recovery codes come only in the answer to switching on the authenticator app or making new codes. Leaving
+the page before that answer loses them, and so does a lost connection (D807). The app or a passkey can then
+make new ones. Showing them again would mean storing them.
+
 ## Requirements and remaining work
 
 Signup, recovery, passkeys, the authenticator app, account sessions, pairing approval, the

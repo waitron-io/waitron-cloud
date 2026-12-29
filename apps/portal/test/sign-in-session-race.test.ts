@@ -7,7 +7,8 @@ import {hashSecret} from '@waitron-cloud/identity';
 import {completeBrowserEmail,addVirtualAuthenticator, contextSignIn, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 import {hearSession, otherAccount} from './connect-dropout-fixture.ts';
-import {password as setupPassword, setup} from './setup-request-fixture.ts';
+import {apps, atFirstMethod, fillAppCode} from './connect-method-fixture.ts';
+import {password as setupPassword, returned, setup} from './setup-request-fixture.ts';
 
 const password = 'A real session race account password';
 const rule = {limit: 1000, windowSeconds: 60};
@@ -194,8 +195,13 @@ for (const path of ['/account', '/login', 'the page for a waiting box'])
     assert.deepEqual([await settled.isVisible(), await page.getByText(c.factorOn, {exact: true}).count()], [true, 0]);
   });
 const codeList = '.factor-codes code';
-/** On the account page, one press away from switching the app on or from making new recovery codes. That request reaches Cloud after `sent`, and its answer the page after `reply`. */
-async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' | 'regenerate') {
+/** The next session check gets this answer. */
+const hearAnswer = async (page: Page, status: 401 | 500) => {
+  await page.route(sessionPath, route => route.fulfill({status, json: {error: status === 401 ? 'session_expired' : 'temporarily_unavailable'}}), {times: 1});
+  await hearSession(page, undefined, status);
+};
+/** On the account page, one press away from the change. Its request reaches Cloud once `sent` is resolved, and `answered` lets the answer reach the page. */
+async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' | 'regenerate' | 'remove') {
   const {f, email, open} = await setup(t), {context, page} = await open(), c = translations.en, sent = latch(), committed = latch(), reply = latch();
   t.after(async () => { sent.resolve(); reply.resolve(); });
   assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
@@ -204,8 +210,9 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
     await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
       SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [email]);
   }
+  if (action === 'remove') await page.route('**/api/account/authenticator', async route => { const response = await route.fetch(); await route.fulfill({response, json: {...await response.json() as object, active: true, version: 1}}); });
   await page.goto(f.origin + '/account');
-  await page.getByText(c.factorOff, {exact: true}).waitFor();
+  await page.getByText(action === 'remove' ? c.factorOn : c.factorOff, {exact: true}).waitFor();
   await prepareBrowserActionWindow(f, page);
   if (action === 'activate') {
     await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
@@ -218,7 +225,7 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
     const response = await route.fetch();
     committed.resolve(); await reply.promise; await route.fulfill({response});
   });
-  const press = () => page.getByRole('button', {name: action === 'activate' ? c.factorActivate : c.factorRegenerate, exact: true}).click();
+  const press = () => page.getByRole('button', {name: {activate: c.factorActivate, regenerate: c.factorRegenerate, remove: c.factorRemove}[action], exact: true}).click();
   const answered = () => Promise.all([page.waitForResponse(`**/api/account/authenticator/${action}`), reply.resolve()]);
   return {f, email, context, page, c, sent, committed, answered, press};
 }
@@ -236,10 +243,7 @@ for (const action of ['activate', 'regenerate'] as const) for (const heard of ['
     } else {
       await press();
       await committed.promise;
-      if (heard.startsWith('after')) {
-        await page.route(sessionPath, route => route.fulfill({status: 500}), {times: 1});
-        await hearSession(page, undefined, 500);
-      } else await hearSession(page, undefined, 401);
+      if (heard.startsWith('after')) await hearAnswer(page, 500); else await hearSession(page, undefined, 401);
     }
     await answered();
     await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
@@ -259,7 +263,8 @@ test('two presses at once on new recovery codes send one request, and its codes 
   assert.deepEqual([await page.locator(codeList).count(), requests.length], [10, 1]);
 });
 test('a session that ended before the app was switched on leaves the sign-in page and nothing of the account', async t => {
-  const {f, email, page, c, sent, answered, press} = await factorChange(t, 'activate');
+  const {f, page, c, sent, answered, press} = await factorChange(t, 'activate'), account = page.getByText(c.accountIntro, {exact: true});
+  assert.equal(await account.isVisible(), true);
   await press();
   await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
   await hearSession(page, undefined, 401);
@@ -267,7 +272,7 @@ test('a session that ended before the app was switched on leaves the sign-in pag
   const [refused] = await answered();
   assert.equal(refused.ok(), false);
   await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
-  assert.deepEqual([await page.locator('.factor-secret').count(), await page.locator(codeList).count(), await page.getByText(email).count()], [0, 0, 0]);
+  assert.deepEqual([await page.locator('.factor-secret').count(), await page.locator(codeList).count(), await account.count()], [0, 0, 0]);
 });
 for (const first of ['at once', 'after the end of the first session'] as const)
   test(`the recovery codes of one account never show once another account is found ${first}`, async t => {
@@ -280,5 +285,101 @@ for (const first of ['at once', 'after the end of the first session'] as const)
     await hearSession(page);
     await answered();
     await page.waitForTimeout(300);
+    assert.equal(await page.getByText(c.factorOff, {exact: true}).isVisible(), true);
     assert.deepEqual([await page.locator(codeList).count(), await page.locator('.factor-secret').count(), await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).count()], [0, 0, 0]);
   });
+const refuse = {status: 400, json: {error: 'setup_unavailable'}};
+for (const later of ['fails', 'finds the account again'] as const)
+  test(`when switching the app on is refused after the session was heard to end, and a later session check ${later}, the page follows ${later === 'fails' ? 'the end of the session' : 'the account'}`, async t => {
+    const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate';
+    await page.route(activate, async route => { await sent.promise; await route.fulfill(refuse); });
+    await press();
+    await hearAnswer(page, 401);
+    if (later === 'fails') await hearAnswer(page, 500); else await hearSession(page);
+    await Promise.all([page.waitForResponse(activate), sent.resolve()]);
+    await page.getByText(later === 'fails' ? c.sessionExpired : c.factorSetupUnavailable, {exact: true}).waitFor();
+    assert.equal(new URL(page.url()).pathname, later === 'fails' ? '/login' : '/account');
+  });
+test('an end of the session heard before the person left the page does not undo the page they went to, when the change is then refused', async t => {
+  const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate', account = page.getByText(c.accountIntro, {exact: true});
+  await page.route(activate, async route => { await sent.promise; await route.fulfill(refuse); });
+  await press();
+  await hearAnswer(page, 401);
+  await Promise.all([page.waitForResponse(sessionPath), page.locator('a[href="/"]').first().click()]);
+  await page.getByText(c.factorOff, {exact: true}).waitFor();
+  await Promise.all([page.waitForResponse(activate), sent.resolve()]);
+  await page.waitForTimeout(300);
+  assert.deepEqual([await account.isVisible(), new URL(page.url()).pathname], [true, '/account']);
+});
+for (const heard of ['before', 'after'] as const)
+  test(`a session that is heard to end ${heard} a change breaks off with an error leads to the sign-in page`, async t => {
+    const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate';
+    await page.route(activate, async route => { await sent.promise; await route.fulfill(refuse); });
+    const broken = page.waitForEvent('pageerror');
+    if (heard === 'before') {
+      await press();
+      await hearAnswer(page, 401);
+      // The account page draws itself once more within a second, and the next time is for the refusal.
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => Object.defineProperty(document, 'title', {configurable: true, set() { delete (document as {title?: string}).title; throw new Error('No title'); }}));
+      sent.resolve();
+    } else {
+      await page.evaluate(() => Object.defineProperty(document, 'cookie', {configurable: true, get() { delete (document as {cookie?: string}).cookie; throw new Error('No cookies'); }}));
+      await press();
+    }
+    assert.match((await broken).message, heard === 'before' ? /No title/ : /No cookies/);
+    if (heard === 'after') await hearAnswer(page, 401);
+    await page.getByText(c.sessionExpired, {exact: true}).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/login');
+  });
+test('a session that is heard to end while the app is being removed leads to the sign-in page at once', async t => {
+  const {page, c, sent, answered, press} = await factorChange(t, 'remove');
+  await Promise.all([page.waitForRequest('**/api/account/authenticator/remove'), press()]);
+  await hearAnswer(page, 401);
+  await page.getByText(c.sessionExpired, {exact: true}).waitFor();
+  sent.resolve();
+  await answered();
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByText(c.sessionExpired, {exact: true}).isVisible(), true);
+});
+/** On the page for a waiting box, Cloud has switched the app on, and its answer reaches the page, or is lost, after `reply`. */
+async function boxAppSaved(t: Parameters<typeof setup>[0], lost = false) {
+  const opened = await atFirstMethod(t), {page} = opened, c = translations.en, committed = latch(), reply = latch(), activate = '**/api/account/authenticator/activate';
+  t.after(async () => reply.resolve());
+  await page.getByRole('button', {name: c.connectUseApp, exact: true}).click();
+  await fillAppCode(page);
+  await page.route(activate, async route => { const response = await route.fetch(); committed.resolve(); await reply.promise; await (lost ? route.abort() : route.fulfill({response})); });
+  await page.getByRole('button', {name: c.continue, exact: true}).click();
+  await committed.promise;
+  return {...opened, c, activate, reply};
+}
+for (const heard of ['got no answer', 'ended'] as const)
+  test(`the recovery codes show on the page for a waiting box although a session check ${heard} first, and their button connects the box while Cloud keeps the session`, async t => {
+    const {f, page, c, activate, reply} = await boxAppSaved(t);
+    await hearAnswer(page, heard === 'ended' ? 401 : 500);
+    const [answer] = await Promise.all([page.waitForResponse(activate), reply.resolve()]);
+    assert.equal(answer.status(), 200);
+    await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
+    assert.deepEqual([await page.locator(codeList).count(), await apps(f)], [10, 1]);
+    await page.getByRole('button', {name: c.factorCodesSaved, exact: true}).click();
+    assert.ok((await returned(page)).get('code'));
+  });
+for (const first of ['at once', 'after the end of the first session'] as const)
+  test(`the page for a waiting box never shows the recovery codes of one account once another account is found ${first}`, async t => {
+    const {f, context, page, c, activate, reply} = await boxAppSaved(t), other = await otherAccount(f);
+    if (first !== 'at once') await hearAnswer(page, 401);
+    assert.equal((await contextSignIn(f, context, other.email, setupPassword)).status(), 200);
+    await hearSession(page);
+    await Promise.all([page.waitForResponse(activate), reply.resolve()]);
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('button', {name: c.connectUseApp, exact: true}).isVisible(), true);
+    assert.deepEqual([await page.locator(codeList).count(), await page.locator('.factor-secret').count()], [0, 0]);
+  });
+test('on the page for a waiting box, a failed session check and then a lost answer leave the page saying that the app is on once the session is read again', async t => {
+  const {page, c, reply} = await boxAppSaved(t, true);
+  await hearAnswer(page, 500);
+  await Promise.all([page.waitForEvent('requestfailed', request => request.url().endsWith('/authenticator/activate')), reply.resolve()]);
+  await page.waitForTimeout(300);
+  await hearSession(page);
+  await page.getByText(c.factorOn, {exact: true}).waitFor();
+});

@@ -250,14 +250,14 @@ export class ConnectController {
   async activate() {
     const app = this.#app, f = app.authenticator, current = app.sameView();
     app.readFields();
-    const result = await f.activate(app.setupPairing);
-    if (!current()) return;
+    const result = await app.changeFactor(() => f.activate(app.setupPairing), answer => typeof answer === 'object');
     if (result && result !== 'reconcile') {
       this.tie();
       app.factorCodes = [...result.recoveryCodes ?? []];
       if (app.factorCodes.length) this.#show(); else await app.returnToSetup();
       return;
     }
+    if (!current()) return;
     // The controller has checked that the session lives, so Cloud refused the code itself.
     if (f.error === 'credentials') { f.error = 'connectCodeWrong'; f.requiredField = 'confirmation'; }
     const error = f.error;
