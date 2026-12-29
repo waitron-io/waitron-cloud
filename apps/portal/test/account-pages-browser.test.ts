@@ -140,7 +140,7 @@ test('restaurant and remote links open only the requested venue in the second bu
   const link = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await link.count(), 1);
   const cards = page.locator('main wt-card');
-  await cards.nth(0).getByRole('heading', {name:'Continuous copy'}).waitFor();
+  await cards.nth(0).getByRole('heading', {name:'Live backup'}).waitFor();
   assert.equal(await cards.count(), 4);
   await cards.nth(1).getByRole('region', {name:'Backups'}).waitFor();
   assert.ok(await cards.nth(2).getByRole('link', {name:/Remote access/}).isVisible());
@@ -974,6 +974,9 @@ test('retry a restaurant link after the first read fails',async t=>{
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
+  const labels=await page.locator('.venue-details dt').allTextContents();
+  assert.ok(labels.includes('Last contact'));
+  assert.ok(!labels.includes('Cloud access expires'));
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 

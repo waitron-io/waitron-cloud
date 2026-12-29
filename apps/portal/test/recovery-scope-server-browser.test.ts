@@ -66,13 +66,15 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     const approvals: {sent: unknown; status: number}[] = [];
     page.on('response', response => {if (response.url().endsWith('/api/account/recovery/approve')) approvals.push({sent: response.request().postDataJSON(), status: response.status()});});
     await page.goto(f.origin + '/recover#request=' + target.id);
-    await page.getByLabel(c.pairCode).fill(target.code); await page.getByRole('button', {name: c.pairInspect, exact: true}).click(); await page.getByLabel(c.recoveryVenue, {exact: true}).waitFor();
-    const offered = await page.getByLabel(c.recoveryVenue, {exact: true}).locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
+    await page.getByLabel(c.pairCode).fill(target.code); await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
+    const chooser = page.getByLabel(c.recoveryVenue, {exact: true});
+    await chooser.and(page.locator('select:enabled')).waitFor();
+    const offered = await chooser.locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
     assert.equal(offered.includes(venue.venueId), source==='snapshot'||journey==='test-venue');
     if (customer || journey==='trial') {
       const fallback=locale==='en'?'Restaurant':'Restaurante';
       assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).locator(`option[value="${venue.venueId}"]`).textContent(),customer?'Café Sol':fallback+' · '+venue.venueId.slice(0,8));
-      if (!customer) assert.doesNotMatch(await page.locator('main').innerText(),/continuous recovery|recuperación continua/i);
+      if (!customer) assert.doesNotMatch(await page.locator('main').innerText(),/continuous recovery|recuperación continua|live backup|copia en directo/i);
       const check=page.waitForResponse(r=>r.url().endsWith('/api/account/recovery/inspect'));
       await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue.venueId);
       const response=await check;

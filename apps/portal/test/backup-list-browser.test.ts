@@ -69,14 +69,27 @@ async function open(points: Point[], options: {snapshots?: boolean; incident?: b
 }
 const idsOf = (points: Point[]) => points.map(p => p.id);
 
-test('the continuous copy stands in a card of its own above the backups', async () => {
+for (const locale of ['en', 'es'] as const) test(locale + ' backup checks and an unknown live recovery time', async () => {
+  const {page} = await open(list(3, n => ({verification: ['pending','failed','verified'][n]})), {locale, answer: {continuousRecovery: null}});
+  assert.equal(await page.locator('.continuous-copy h2').innerText(), locale === 'en' ? 'Live backup' : 'Copia en directo');
+  assert.equal(await page.locator('.continuous-copy b').innerText(), locale === 'en' ? 'Not known' : 'No se sabe');
+  const failed = page.locator('.file-line').nth(1);
+  const words = (await failed.locator('> div').boundingBox())!;
+  const download = (await failed.locator('wt-button').boundingBox())!;
+  assert.ok(download.x >= words.x + words.width && download.y < words.y + words.height, 'Download stays beside a failed check');
+  assert.deepEqual(await page.locator('[data-point] wt-lozenge').allTextContents(), locale === 'en'
+    ? ['Checking', 'Failed its check', 'Checked'] : ['Comprobando', 'Comprobación fallida', 'Comprobada']);
+  await page.close();
+});
+
+test('the live backup stands in a card of its own above the backups', async () => {
   for (const stream of [true, false]) {
     const {page, c} = await open(list(1), {stream});
     const cards = page.locator('.restaurant-cards > wt-card');
-    assert.equal(await cards.first().getByRole('heading').innerText(), c.continuousCopy);
-    assert.equal((await cards.first().innerText()).replace(/\s+/g, ' ').trim(), `Continuous copy ${stream ? 'Today 11:29' : 'Not configured'}`);
+    assert.equal(await cards.first().getByRole('heading').innerText(), c.recoveryLiveBackup);
+    assert.equal((await cards.first().innerText()).replace(/\s+/g, ' ').trim(), `Live backup ${stream ? 'Today 11:29' : 'Off'}`);
     assert.equal(await cards.nth(1).getByRole('heading').innerText(), c.snapshotHistory);
-    assert.equal(await page.locator('.backup-list').getByText(c.continuousCopy).count(), 0);
+    assert.equal(await page.locator('.backup-list').getByText(c.recoveryLiveBackup).count(), 0);
     await page.close();
   }
 });
@@ -100,7 +113,7 @@ test('a failed read keeps the continuous copy, and Try again does not move the B
     await page.route('**/api/account/backups/list', route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
     await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
     await retry.waitFor();
-    assert.equal(await copy.innerText(), stream ? 'Time unavailable' : 'Not configured');
+    assert.equal(await copy.innerText(), stream ? 'Not known' : 'Off');
     assert.equal(await top(), before);
     await page.route('**/api/account/backups/list', () => {}, {times: 1});
     await retry.click();
@@ -117,7 +130,7 @@ test('a venue opened again during a wait shows what is known of the continuous c
   await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
   await page.locator('.backup-list').getByRole('alert').waitFor();
   for (const path of ['/account', `/account/venues/${venue}`]) await page.evaluate(path => (window as any).app.navigate(path), path);
-  assert.equal(await page.locator('.continuous-copy b').innerText(), 'Not configured');
+  assert.equal(await page.locator('.continuous-copy b').innerText(), 'Off');
   await page.close();
 });
 
@@ -160,7 +173,7 @@ test('seven backups are all shown, newest first, each only by its date and time'
   assert.equal(await more.count(), 0);
   const shown = await Promise.all(points.map(async p => (await row(p).innerText()).replace(/\s+/g, ' ').trim()));
   assert.deepEqual(shown, ['Today 03:50', 'Yesterday 03:50', '23 Dec 03:50', '22 Dec 03:50', '21 Dec 03:50', '20 Dec 03:50', '19 Dec 03:50']
-    .map(time => time + ' Verified Download'));
+    .map(time => time + ' Checked Download'));
   await page.close();
 });
 

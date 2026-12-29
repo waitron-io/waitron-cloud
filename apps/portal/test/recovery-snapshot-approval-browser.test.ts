@@ -54,6 +54,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await source.getByRole('alert').waitFor();rejectList=false;
   await source.getByRole('button',{name:c.retry,exact:true}).click();
   await stream.waitFor();
+  assert.equal(c.recoveryContinuous,locale==='en'?'Live backup (recommended)':'Copia en directo (recomendada)');
   await venueChoice.selectOption('');
   for(const unavailable of [[],[{...point,verification:'failed'}]]){
    points=unavailable;

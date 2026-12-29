@@ -30,7 +30,7 @@ export function continuousCopyCard(app:PortalApp,i:AccountInstallation){
  const c=app.copy,b=app.backups,stream=b.page?.continuousRecovery;
  if(i.revokedAt||b.downloadsEnded)return nothing;
  const state=i.services.find(s=>s.service==='continuous_backup')?.state;
- return html`<wt-card><div class="continuous-copy"><h2>${c.continuousCopy}</h2><b>
+ return html`<wt-card><div class="continuous-copy"><h2>${c.recoveryLiveBackup}</h2><b>
   ${b.pending?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
 }
 
