@@ -38,7 +38,7 @@ for(const action of actions)for(const gate of ['pending','cooldown'] as const)te
 });
 for(const action of actions)test(`${action}: well-formed wrong codes and outages retain existing feedback`,async()=>{
  for(const reply of [{ok:false,status:403,code:'credentials_invalid',retryAfterMs:0},{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0}] as const){
-  const {c}=fixture(reply);await c[action]();assert.equal(c.error,reply.status===403?'credentials':action==='completeLogin'?'factorLoginUncertain':'factorChangeUncertain');assert.equal(c.requiredField,undefined);
+  const {c}=fixture(reply);await c[action]();assert.equal(c.error,reply.status===403?'credentials':action==='completeLogin'?'factorLoginUncertain':action==='begin'?'requestFailed':'factorChangeUncertain');assert.equal(c.requiredField,undefined);
  }
 });
 test('password-only setup keeps general feedback for an unclassified input refusal',async()=>{

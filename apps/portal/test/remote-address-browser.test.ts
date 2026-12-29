@@ -258,6 +258,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
           window.dispatchEvent(new PopStateEvent('popstate'));
         });
         await page.locator('.remote-setup').waitFor({state:'hidden'});
+        await page.goBack();
         await page.locator('.action-proof wt-input[name=actionProofCode] input').fill('123456');
         await page.locator('.action-proof').getByRole('button',{name:c.factorTotp}).click();
         await page.getByText(c.actionProofReady,{exact:true}).waitFor();

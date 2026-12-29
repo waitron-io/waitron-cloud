@@ -88,8 +88,10 @@ test('a passkey is added when the page was still reading the identity check as t
   }, {times: 1});
   await page.goto(f.origin + '/login');
   await signIn(page);
+  await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
   await read;
   await prepareBrowserActionWindow(f, page);
+  await page.locator('.action-window wt-button[slot=cancel]').click();
   await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
   await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
 });

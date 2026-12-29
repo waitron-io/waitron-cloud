@@ -175,6 +175,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
       : path === '/owner-transfers' ? cloud.offers && {organisations: [], offers: cloud.offers} : undefined;
     return route.fulfill(json ? {json} : {status: 503, json: {error: 'unavailable'}});
   });
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
   await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
