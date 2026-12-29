@@ -1,5 +1,7 @@
 # Find a way forward after a refusal
 
+> 29 December 2026 · D812 part 3 supersedes the R1 and R2 instructions below to verify security and start again. On Account, setup and passkey registration now ask for the check inside the action. See [the authenticator guide](authenticator-app.md).
+
 If waiting cannot change the reason for a refusal, you need a different action.
 Reloading cannot grant a permission, renew an expired setup or make an already-used
 replacement server fresh. This audit records those gaps before changing product

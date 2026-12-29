@@ -168,7 +168,7 @@ async function emailCode(app:PortalApp){
  if(app.action!==asked)return;
  // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
  if(p.refused){await p.load();if(app.action!==asked)return;}
- if(!p.challengeToken&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
+ if((p.error||!p.challengeToken)&&(!p.status||emailOnly(app,asked)))asked.error=p.waiting?'limited':p.error??'actionProofUnavailable';
  app.draw();
  await focusControl(app.root,nextControl(app,asked));
 }

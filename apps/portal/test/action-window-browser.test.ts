@@ -441,6 +441,19 @@ test('a cancelled passkey prompt says so and can be tried again', async () => {
   await app.close();
 });
 
+test('a failed resend leaves the first emailed code usable', async () => {
+  const app = await open({methods: ['email']}), {page, c, ask, email, box, dialog, confirm, sent, idle} = app;
+  await ask({proof: 'any'}); await email.click(); await box.fill('123456');
+  await page.route('**/action-proof/email', route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}));
+  await dialog.getByRole('button', {name: c.sendNewCode}).click(); await idle();
+  assert.equal(await box.isVisible(), true);
+  assert.equal(await box.inputValue(), '123456');
+  await dialog.getByText(c.requestFailed, {exact: true}).waitFor();
+  await confirm.click(); await dialog.waitFor({state: 'detached'});
+  assert.deepEqual(sent('email/verify'), [{challengeToken: challenge, code: '123456'}]);
+  await app.close();
+});
+
 test('an emailed code works where it is enough, and is not offered where it is not', async () => {
   for (const locale of ['en', 'es'] as const) {
     const app = await open({locale, methods: ['email'], checks: [refused]}), {page, c, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;

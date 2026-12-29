@@ -158,7 +158,7 @@ const enBase = {
   factorNotActive:'Your authenticator is no longer active.',
   factorRefresh:'Check authenticator settings',
   factorUnavailable:'Authenticator settings are temporarily unavailable.', factorLoginUncertain:'We could not confirm sign-in. Your session was checked. Start again if you are still signed out.',
-  factorChangeUncertain:'We could not confirm the change. Sign in again, check your authenticator settings, then create new recovery codes with fresh proof if needed.',
+  factorChangeUncertain:'We could not confirm the change.',
 
   recoveryTitle:"Recover a Cloud backup",
   recoveryIntro:"Enter the matching code shown on your replacement box.",
@@ -730,7 +730,7 @@ const esBase: typeof enBase = {
   factorNotActive:'Tu autenticador ya no está activo.',
   factorRefresh:'Comprobar configuración del autenticador',
   factorUnavailable:'La configuración del autenticador no está disponible temporalmente.', factorLoginUncertain:'No hemos confirmado el acceso. Se ha comprobado tu sesión. Vuelve a empezar si aún no has accedido.',
-  factorChangeUncertain:'No hemos confirmado el cambio. Vuelve a acceder, revisa el autenticador y crea nuevos códigos de recuperación con una prueba nueva si hace falta.',
+  factorChangeUncertain:'No hemos podido confirmar el cambio.',
 
   recoveryTitle:"Recuperar una copia de Cloud",
   recoveryIntro:"Introduce el código que aparece en el servidor de sustitución.",

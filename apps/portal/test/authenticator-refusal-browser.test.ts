@@ -78,3 +78,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   if(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-verify.png`});}
  }finally{await browser.close();}
 });
+
+test('an uncertain authenticator change gives the same short notice as an uncertain password change',()=>{
+ for(const c of Object.values(translations))assert.equal(c.factorChangeUncertain,c.credentialChangeUncertain);
+});
