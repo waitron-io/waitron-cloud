@@ -147,7 +147,7 @@ test('expiry preserves the first page and accounts for the two missing products'
  }
 });
 test('expiry notification must remain visible with partial counts and finish time',()=>{
- const finishedAt='2026-10-20T00:00:00.000Z',alert={key:'content.suggestions_ready',kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',params:{count:1,failed:2},screen:'content-languages',since:finishedAt};
+ const finishedAt='2026-10-20T00:00:00.000Z',alert={key:'content.suggestions_ready',kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',params:{count:1,failed:2},screen:'translations',since:finishedAt};
  assert.equal(typeof module.verifyTranslationNotification,'function','notification verifier is implemented');
  module.verifyTranslationNotification({visible:true,alerts:[alert]},finishedAt);
  for(const response of [{visible:false,alerts:[alert]},{visible:true,alerts:[]},...['key','kind','area','severity','code','params','screen','since'].map(key=>({visible:true,alerts:[{...alert,[key]:key==='params'?{count:3,failed:0}:null}]}))])assert.throws(()=>module.verifyTranslationNotification(response,finishedAt));

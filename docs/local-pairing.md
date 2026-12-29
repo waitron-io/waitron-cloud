@@ -112,12 +112,10 @@ that output as JSON. Each repository's CI remains independent of a sibling check
 ## Prove translation survives interruptions
 
 Use Node 26 or later, local Docker and installed Playwright Chromium. Build the
-Cloud portal and a clean, separately prepared Waitron checkout containing paging
-[#1901](https://github.com/clintongormley/waitron/pull/1901) and the fixture repair
-[#1903](https://github.com/clintongormley/waitron/pull/1903). The proof has passed
-against Waitron `a3be14ba4e59bc8104087624171ddabec4978de2`. Build only a checkout you
-own; the proof refuses uncommitted Waitron changes and a dashboard bundle missing
-the translation-notice markers.
+Cloud portal and a clean Waitron checkout with dependencies installed in both.
+Set `WAITRON_CHECKOUT` to the absolute path of that checkout. Run these commands
+by hand from Cloud. The proof refuses uncommitted Waitron changes and a dashboard
+bundle missing the translation-notice markers.
 
 ```sh
 pnpm portal:build

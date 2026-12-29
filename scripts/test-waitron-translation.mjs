@@ -95,13 +95,25 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   await page.goto(server.origin+'/cloud');await page.getByRole('button',{name:'Connect to Cloud',exact:true}).click();
   const localScreen=page.locator('dashboard-cloud-services-screen');await localScreen.locator('.code').waitFor();
   const code=(await localScreen.locator('.code').innerText()).trim();assert.match(code,/^\d{8}$/);
-  const popupPromise=page.waitForEvent('popup');await page.getByRole('link',{name:'Open Cloud',exact:true}).click();const portal=await popupPromise;portal.setDefaultTimeout(15000);
+  const openCloud=localScreen.getByRole("link",{name:"Open Cloud",exact:true});
+  const link=new URL(await openCloud.getAttribute("href"));
+  assert.equal(link.origin,f.origin);
+  assert.equal(new URLSearchParams(link.hash.slice(1)).get('code'),code);
+  await openCloud.click();
+  const phone=page.locator("[data-phone-dialog]");
+  await phone.getByText(link.href,{exact:true}).waitFor();
+  await phone.locator("wt-button[slot=cancel]").click();
+  const portal=await context.newPage();portal.setDefaultTimeout(15000);
+  await portal.goto(link.href);
   await portal.getByLabel('Email').fill(email);await portal.locator('input[name=password]').fill(password);await portal.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,portal,email);
-  await portal.getByRole('textbox',{name:'Code shown in Waitron',exact:true}).fill(code);await portal.getByRole('button',{name:'Check code',exact:true}).click();
   await portal.getByText('New venue',{exact:true}).waitFor();await prepareBrowserActionWindow(f,portal,owner.accountId);await portal.getByRole('button',{name:'Approve this venue',exact:true}).click();await portal.getByText('Approved in Cloud.',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Check connection',exact:true}).click();await page.getByText('Translation Proof SL',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Connect this venue',exact:true}).click();await page.getByText('Connected',{exact:true}).waitFor();
-  const connected=await request('GET','cloud/status');receipt.installationId=connected.registration.installationId;
+  const [completion]=await Promise.all([
+   page.waitForResponse(response=>response.url()===server.origin+'/management-api/cloud/complete'),
+   page.getByRole('button',{name:'Connect this venue',exact:true}).click()
+  ]);
+  assert.equal(completion.status(),200);
+  const connected=await request('GET','cloud/status');assert.equal(connected.state,'complete');receipt.installationId=connected.registration.installationId;
   stage='consent';await portal.goto(f.origin+'/account/venues/'+ connected.registration.venueId+'/translation');await portal.getByRole('button',{name:'Allow menu translation',exact:true}).click();
   await portal.getByText('Menu translation is allowed for this venue.',{exact:true}).waitFor();
   const consents=await (await context.request.get(f.origin+'/api/account/translation-consent')).json();
@@ -111,8 +123,12 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   // A fresh connection renews its lease before it can request version-2 configuration.
   await request('POST','cloud/refresh',{});
   const configured=await request('GET','cloud/status');receipt.services=configured.installation.services;assert.ok(configured.installation.services.some(row=>row.service==='content_translation'&&row.state==='ready'),'translation_proof_service_ready');
+  await page.reload();
+  await localScreen.getByText("Connected to Waitron Cloud",{exact:true}).waitFor();
   const available=await request('GET','content-suggestions');assert.equal(available.service,'on');assert.equal(available.cloudOrigin,f.origin);
-  stage='content';await request('PUT','content-languages',{defaultLanguage:'es',languages:['es','en']},204);
+  stage='content';
+  const {content:expected}=await request('GET','venue-languages');
+  await request('PUT','venue-languages',{content:{expected,value:{defaultLanguage:'es',languages:['es','en']}}});
   const languages=await request('GET','content-languages');receipt.languages=languages;assert.equal(languages.defaultLanguage,'es');assert.deepEqual(languages.languages,['es','en']);
   await request('GET','content-language-rules');
   const existingMenus=await request('GET','menus');
@@ -121,7 +137,7 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   await request('POST','menus',{name:'Interruption menu',names:{es:'Menú de prueba',en:'Test menu'}},201);
   const expectedProducts=new Map();
   for(let index=1;index<=3;index++){
-   const name=`Proof coffee ${index}`,product=await request('POST','products',{categoryId:null,name,customerName:{es:`Café de prueba ${index}`},pricingUnit:'each',unitPrice:'2.00',vatClass:'general'},201);
+   const name=`Proof coffee ${index}`,product=await request('POST','products',{categoryId:null,name,customerName:{es:`Café de prueba ${index}`},pricingUnit:'each',unitPrice:'2.00'},201);
    expectedProducts.set(product.id,translated(name));
   }
   const gaps=await request('GET','content-translation-gaps');
@@ -280,7 +296,7 @@ export function verifyTranslationExpiry(stored,first,refs){
 export function verifyTranslationNotification(response,finishedAt){
  assert.equal(response.visible,true);const alert=response.alerts.find(row=>row.key==='content.suggestions_ready');
  assert.ok(alert,'partial translation notification');
- for(const [key,value] of Object.entries({kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',screen:'content-languages'}))assert.equal(alert[key],value);
+ for(const [key,value] of Object.entries({kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',screen:'translations'}))assert.equal(alert[key],value);
  assert.deepEqual(alert.params,{count:1,failed:2});assert.ok(alert.since);assert.equal(alert.since,finishedAt);return alert;
 }
 
