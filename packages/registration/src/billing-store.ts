@@ -1,4 +1,7 @@
-import {randomUUID} from 'node:crypto';
+import {facts} from './billing-display-machine.ts';
+import {failureTimeline} from './billing-calendar.ts';
+import {LifecycleStore,lifecycleDownloadDeadline} from './data-lifecycle.ts';
+import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {billingDate,billingRecord,billingWhole} from './billing-config.ts';
 import {BillingError,type BillingCommand,type BillingEvent,type BillingReceipt,type BillingScope,type PermissionCommand,type BusinessBillingView,type ProviderMethod} from './billing-types.ts';
@@ -159,6 +162,65 @@ function billingInput(inputScope:BillingScope,inputEvent:BillingEvent,inputComma
 export class BillingStore{
  private readonly pool:Pool;
  constructor(pool:Pool){this.pool=pool;}
+ async applyRenewal(input:BillingScope,inputVenueId:string,date:string,quietHourUtc:number){
+  const scope=scopeInput(input),venueId=uuid(inputVenueId),renewal=billingDate(date);
+  if(!Number.isInteger(quietHourUtc)||quietHourUtc<0||quietHourUtc>23)invalid();
+  return transaction(this.pool,async client=>{
+   await lockScope(client,scope);
+   const owner=(await client.query('SELECT venue_kind FROM venues WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 FOR UPDATE',
+    [scope.organisationId,scope.legalBusinessId,venueId])).rows[0];
+   if(!owner)throw new BillingError('billing_scope_not_found');
+   if(owner.venue_kind==='preparation')return {status:'unchanged'};
+   const {venue,trials,charges}=await facts(client,scope,venueId);
+   if(venue.scheduledLevel&&(venue.level!=='connected'||venue.scheduledLevel!=='registered'))throw new BillingError('billing_state_conflict');
+   if(venue.level==='registered'||venue.lapsedOn)return {status:'unchanged'};
+   const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
+   const occurredAt=now.toISOString(),today=occurredAt.slice(0,10);
+   const scheduled=venue.scheduledOn===renewal;
+   const bill=charges.find(({charge})=>charge.kind==='renewal'&&charge.renewalDate===renewal);
+   const connected=bill?.charge.lines.some(line=>line.kind==='connected_month');
+   const relevant=venue.level==='connected'?connected:bill?.hostedDays.length;
+   const payments=bill&&relevant?await readChargePayments({client,scope},bill.charge.id):[];
+   if(payments.some(p=>p.state==='pending'))return {status:'pending'};
+   if(payments.some(p=>p.state==='refunded'))return {status:'refunded'};
+   const paid=payments.some(p=>p.state==='succeeded');
+   const event:BillingEvent={key:randomUUID(),occurredAt,source:{kind:'internal'}};
+   if(paid){
+    if(scheduled&&bill?.charge.connectedUntil&&today<bill.charge.connectedUntil){
+     await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
+      value:{level:venue.level,connectedFrom:venue.connectedFrom,lapsedOn:null,scheduledLevel:'registered',scheduledOn:bill.charge.connectedUntil}});
+     return {status:'deferred'};
+    }
+    return {status:'paid'};
+   }
+   if(scheduled){
+    if(today<renewal)return {status:'waiting'};
+   }else{
+    const failures=payments.filter(p=>p.state==='failed').flatMap(p=>p.observations
+     .filter(o=>o.state==='failed').map(o=>({at:o.occurredAt,method:p.method.kind}))).sort((a,b)=>a.at.localeCompare(b.at));
+    const first=failures[0];
+    if(!first)return {status:'missing'};
+    const timeline=failureTimeline(venue.level,first.method,renewal,first.at.slice(0,10));
+    const cutoff=new Date(timeline.servicesStop+'T00:00:00Z');
+    if(venue.level==='hosted')cutoff.setUTCHours(quietHourUtc);
+    if(now<cutoff)return {status:'waiting',...timeline};
+   }
+   const receipt=await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
+    value:{level:'registered',connectedFrom:null,lapsedOn:scheduled?null:today,scheduledLevel:null,scheduledOn:null}});
+   const exit=(await client.query('SELECT revision,deadline_at FROM data_lifecycles WHERE venue_id=$1 FOR UPDATE',[venueId])).rows[0];
+   let deadline:Date|undefined=exit?.deadline_at;
+   if(!deadline){
+    let end=now;
+    if(scheduled)for(const trial of trials){
+     if(trial.state==='active'&&trial.startedOn<=today&&trial.endsOn>end.toISOString().slice(0,10))end=new Date(trial.endsOn+'T00:00:00Z');
+    }
+    await new LifecycleStore(this.pool).requestOn(client,{venueId,kind:'cancel',operationId:receipt.eventId,
+     fingerprint:createHash('sha256').update(receipt.eventId).digest('hex'),expectedRevision:exit?.revision??0,effectiveEndAt:end.toISOString()});
+    deadline=lifecycleDownloadDeadline(end);
+   }
+   return {status:scheduled?'downgraded':'lapsed',deadline:deadline.toISOString()};
+  });
+ }
  async business(input:BillingScope):Promise<BusinessBillingView>{
   const scope=scopeInput(input);
   return transaction(this.pool,async client=>{await lockScope(client,scope);return readBusiness(client,scope,'SHARE');});

@@ -46,7 +46,7 @@ async function freeze(context:BillingContext,command:Extract<PaymentCommand,{typ
  if(duplicate.rowCount)throw new BillingError('billing_charge_conflict');
  const price=await readBillingPrice(client,{on:command.renewalDate});
  if(price.revision!==command.priceRevision)throw new BillingError('billing_price_conflict');
- const views=await readRenewalViews(context,command.window);
+ const views=await readRenewalViews(context,command.window,command.renewalDate);
  // B uses Number arithmetic; refuse before any intermediate loses whole-cent precision.
  for(const view of views){
   const hosted=billingWhole(view.hostedDays*price.prices.hostedMonthlyCents);
