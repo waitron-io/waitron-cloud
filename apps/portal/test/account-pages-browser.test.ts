@@ -178,9 +178,10 @@ test('a live restaurant uses the box report until it expires without a refresh',
   assert.equal(await row.getByText('Unknown',{exact:true}).count(), 1);
 });
 
-test('a preparation restaurant links back to the business picker even when alone in its business', async t => {
+test('a preparation restaurant links back to all businesses even when alone in its business', async t => {
   const prep = installation('3', 'Zest Café');
-  prep.organisationId = prep.venueId;
+  prep.organisationId = prep.legalBusinessId = prep.venueId;
+  prep.overview.businessName = 'Zest SL';
   Object.assign(prep.overview, {preparation: true, organisationName: 'Zest Group'});
   const {page} = await account(t, true, false, [installation('2', 'Alba'), prep]);
   await page.goto(origin + '/account/venues/' + prep.venueId);
@@ -190,9 +191,11 @@ test('a preparation restaurant links back to the business picker even when alone
   assert.equal(await main.locator('a[href="/account/venues"] wt-icon[name="chevron-left"]').count(),1);
   await main.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
-  await page.locator('#venue-organisation').selectOption(first);
-  const inset=await main.locator('.business-choice').evaluate(e=>e.getBoundingClientRect().top-e.closest('wt-card')!.getBoundingClientRect().top);
-  assert.ok(inset>=16, 'Business picker inset '+inset);
+  assert.equal(await main.locator('select').count(),0);
+  assert.equal(await page.locator("header .business").textContent(),"");
+  assert.deepEqual(await main.locator('h2,.venue-link strong').allTextContents(),['Cloud Company SL','Alba','Zest SL','Zest Café']);
+  const inset=await main.locator('h2').first().evaluate(e=>e.getBoundingClientRect().top-e.closest('wt-card')!.getBoundingClientRect().top);
+  assert.ok(inset>=16, 'Business heading inset '+inset);
   await main.getByRole('link', {name: /Alba/}).click();
   await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
   assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
@@ -222,7 +225,44 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.waitForURL(origin + '/account');
 });
 
-test('venue links sort by signed name and show the selected box status before details', async t => {
+test('connected restaurants rank service faults before backup trouble even without monitoring',async t=>{
+  const now='2026-12-29T10:00:00Z',old='2026-12-26T10:00:00Z';
+  const live=(id:string,name:string)=>{
+    const base=installation(id,name);
+    return {...base,environment:'production',lastContactAt:'2026-12-29T09:55:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z',
+      overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:now},
+      monitoring:{enabled:false,fresh:false,checkedAt:null,incidents:[],remoteChecks:null},
+      services:base.services.map(s=>({...s,state:'ready',health:'healthy',observedAt:now}))};
+  };
+  const failed=live('2','Cedar'),remote=live('3','Fir'),copy=live('4','Elm'),late=live('5','Bay');
+  Object.assign(failed.overview,{latestSnapshotVerification:'failed',verifiedSnapshotAt:'2026-12-28T10:00:00Z'});
+  remote.services[1]!.health='degraded';
+  remote.services[0]!.state='failed';
+  copy.services[0]!.health='failed';
+  late.overview.verifiedSnapshotAt=old;
+  const pending=live('6','Ash'),unchecked=live('7','Dune'),fine=live('8','Alba');
+  for(const i of [pending,unchecked])Object.assign(i.overview,{latestSnapshotVerification:'pending',verifiedSnapshotAt:null});
+  Object.assign(unchecked.overview,{verificationOverdue:true,latestSnapshotAt:'2026-12-29T05:00:00Z'});
+  Object.assign(fine.services[1]!,{health:'failed',observedAt:old});
+  const moved={...live('9','Grove'),environment:'test',monitoring:{enabled:true,fresh:false,checkedAt:null,
+    incidents:[{kind:'public_record_moved',openedAt:old,changedAt:old}],remoteChecks:null}};
+  const {page}=await account(t,true,false,[fine,pending,unchecked,failed,late,copy,moved,remote,
+    {...live('a','Hill'),menuBlockedByWaitron:true,lastContactAt:null}]);
+  await page.clock.install({time:new Date('2026-12-29T09:59:00Z')});
+  await page.clock.pauseAt(new Date(now));
+  await page.goto(origin+'/account/venues');
+  const links=page.locator('main .venue-link');
+  await links.first().waitFor();
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.trim())),[
+    'Hill Guest menu blocked by Waitron','Fir Remote access not working','Grove Remote access not working',
+    'Elm Live backup not working','Bay Last verified backup too old','Cedar Latest backup failed its check',
+    'Dune No verified backup','Ash Checking','Alba No problems'
+  ]);
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot[tone=warning]'))),
+    [true,true,true,true,true,true,true,false,false]);
+});
+
+test('venue links rank problems before names and open the selected box', async t => {
   const now = new Date().toISOString(), old = new Date(Date.now()-360000).toISOString();
   const live = {...installation('4','Alba Bakery'), lastContactAt:now, leaseExpiresAt:'2099-01-01T00:00:00Z'};
   const {page,calls}=await account(t,true,false,[
@@ -236,13 +276,13 @@ test('venue links sort by signed name and show the selected box status before de
   assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
   assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
-    'Alba Bakery Box connected','Bay Cloud access stopped','Dune Status out of date',
-    'Venue · 33333333 Waiting for the box','Zest Café Box not connected'
+    'Bay Cloud access stopped','Venue · 33333333 Not connected yet','Zest Café Not connected since '+await links.nth(2).locator('time').innerText(),
+    'Dune Status out of date','Alba Bakery No backups'
   ]);
-  assert.equal(await links.first().locator('dashboard-status-dot').count(),0);
-  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot'))),[false,true,true,false,true]);
+  assert.equal(await links.nth(2).locator('time').getAttribute('datetime'),old);
+  assert.equal(await links.locator('dashboard-status-dot[tone=warning]').count(),5);
   assert.equal(await page.locator('article.installation').count(),0);
-  await links.last().click();
+  await links.nth(2).click();
   const offline=page.locator('main [role="status"]').filter({hasText:'Box not connected'});
   await offline.waitFor();
   assert.match(await offline.locator('time').innerText(),/^(today|yesterday) [0-9]{2}:[0-9]{2}$/);
@@ -252,7 +292,7 @@ test('venue links sort by signed name and show the selected box status before de
   assert.ok(gap>=8, 'backup warning needs space below the button, got '+gap);
   assert.deepEqual(await offline.locator('time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),[old]);
   await page.goBack();
-  await links.first().click();
+  await links.last().click();
   await page.waitForURL(origin+'/account/venues/'+live.venueId);
   const venue=page.locator('article.installation');
   await page.getByText('Box connected',{exact:true}).waitFor();
@@ -379,7 +419,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   const event = {
     organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
     occurredAt: '2026-09-26T04:00:00.000Z', type: 'future.private_event',
-    actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+    venueName: null, isYou: true, actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
     subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
   };
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
@@ -464,7 +504,7 @@ async function singleHistory(t: TestContext) {
     version: 1, nextCursor: null, events: [{
       organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
       occurredAt: '2026-09-26T04:00:00.000Z', type: 'pairing.cloud_approved',
-      actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+      venueName: null, isYou: true, actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
       subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
     }],
   }}));
@@ -559,7 +599,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   assert.deepEqual(reads, [first, second]);
 });
 
-test('activity history shows short venue references without depending on billing or a box', async t => {
+test('activity history names the venue and actor without depending on billing or a box', async t => {
   const {page, calls} = await account(t, false);
   const organisationId = '12345678-0000-4000-8000-000000000001';
   const venueId = '23456789-0000-4000-8000-000000000002';
@@ -571,11 +611,11 @@ test('activity history shows short venue references without depending on billing
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
     events: [{
-      organisationId, id: venueId, venueId, occurredAt: '2026-09-26T04:00:00.000Z',
+      organisationId, id: venueId, venueId, venueName: 'Olive', isYou: false, occurredAt: '2026-09-26T04:00:00.000Z',
       type: 'installation.credentials_renewed', actorKind: 'installation', actorId: installationId,
       subjectKind: 'installation', subjectId: installationId,
     }, {
-      organisationId, id: installationId, venueId: null, occurredAt: '2026-09-25T04:00:00.000Z',
+      organisationId, id: installationId, venueId: null, venueName: null, isYou: true, occurredAt: '2026-09-25T04:00:00.000Z',
       type: 'pairing.cloud_approved', actorKind: 'account', actorId: installationId,
       subjectKind: 'pairing_request', subjectId: installationId,
     }],
@@ -584,10 +624,11 @@ test('activity history shows short venue references without depending on billing
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
   await activity.first().getByText('Box credentials renewed', {exact: true}).waitFor();
   const [venue, organisation] = await activity.allTextContents();
-  assert.match(venue!, /Unknown venue · 23456789/);
-  assert.match(venue!, /Box 98765432/);
+  assert.match(venue!, /Olive/);
+  assert.match(venue!, /The box/);
   assert.match(organisation!, /Organisation Café Group/);
-  for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id));
+  assert.match(organisation!, /You/);
+  for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
   assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
 });
 

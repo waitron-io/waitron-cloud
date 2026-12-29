@@ -262,6 +262,7 @@ section > .venue-link { box-sizing: border-box; }
 .venue-link + .venue-link { border-block-start: 1px solid var(--wt-color-border); }
 .venue-link strong { margin-inline-end: auto; font-weight: 600; }
 .venue-link span { text-align: end; }
+section > .venue-link strong { min-width: min(30%, 9rem); }
 .venue-link wt-icon { flex: none; color: var(--wt-color-text-muted); }
 .venue-link:hover strong { text-decoration: underline; }
 .restaurant-header { margin-block-end: 1.75rem; }

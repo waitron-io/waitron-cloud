@@ -82,7 +82,7 @@ export function screen(app: PortalApp) {
     actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
       <wt-button .loading=${app.pending} .disabled=${app.logoutDisabled || app.diagnostics.pending}
         @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
-    business: accountPage === 'venues' || accountPage === 'remoteAccess'
+    business: accountPage === 'remoteAccess' || (accountPage === 'venues' && (app.venueRoute || app.installations.organisations.length === 1))
       ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
   } : undefined;
   const accountNav = accountPage && signedIn
