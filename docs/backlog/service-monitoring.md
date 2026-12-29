@@ -42,6 +42,9 @@ including any paid service.
 The [silent box warning](../local-monitoring.md#when-a-box-stops-calling-cloud)
 stays off in production. Owners with no saved preference now qualify for warnings,
 including those whose boxes have been silent for months.
+The same switch enables [weekly backup emails](../local-monitoring.md#when-a-weekly-backup-is-overdue)
+for restaurants using weekly backups. Before enabling both, confirm with the owner
+whether Cloud should email owners when the box can also email managers.
 Before enabling it, check the public readiness address from the monitor's network.
 A working readiness page can miss an outage affecting only box calls. Measure the
 quarter-hour history reads with longer histories, decide how to handle old silences

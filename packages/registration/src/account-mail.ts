@@ -382,7 +382,7 @@ ${link.href}`};
       : message.state==='open'?`${issues[message.issue]}\n${status}`
       : (locale==='es'?'La condición que provocó esta alerta ya no está presente. ':'The condition that caused this alert is no longer present. ')+status;
     const when=(value:string,label:string)=>`${label}: ${mailDateTime(value,locale)}.`;
-    return {subject,text:[subject,'',`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
+    return {subject,text:[subject,'',message.venueName??`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
   }
   if (kind === 'password_changed')
     return {subject: text.password_changed, text: [text.changed, '', resetHref()].join('\n')};

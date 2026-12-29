@@ -95,7 +95,7 @@ export async function operationsStatus(pool:Pool,options:OperationsStatusOptions
    count(*) FILTER(WHERE caught_up_at IS NOT NULL AND caught_up_at<=clock_timestamp()-$1*interval '1 second')::integer AS stale,
    min(caught_up_at) AS oldest FROM usage_reconciliation_sources`,[reconciliationStale]),
  ]);
- const incidentCount=Number((await pool.query("SELECT count(*)::integer AS count FROM venue_incidents i JOIN venues v ON v.id=i.venue_id WHERE i.status='open' AND (i.kind<>'disconnected' OR v.environment<>'production')")).rows[0]?.count??0);
+ const incidentCount=Number((await pool.query("SELECT count(*)::integer AS count FROM venue_incidents i JOIN venues v ON v.id=i.venue_id WHERE i.status='open' AND (i.kind NOT IN ('disconnected','snapshot_stale') OR v.environment<>'production')")).rows[0]?.count??0);
  const controlElapsed=Math.max(live.elapsedMs,ready.elapsedMs),controlApi={state:live.ok&&ready.ok?'ready' as const:'unready' as const,code:live.ok&&ready.ok?'ready':'unavailable',live:live.ok,ready:ready.ok,elapsedMs:Number.isFinite(controlElapsed)?controlElapsed:null};
  const m=monitor.rows[0],monitoring=incidentCount?{state:'degraded' as const,code:'incidents_open'}:m.venues===0?{state:'ready' as const,code:'no_targets'}:m.due||m.unknown?{state:'degraded' as const,code:m.unknown?'evidence_stale':'checks_due'}:{state:'ready' as const,code:'current'};
  const emailCounts:QueueCounts={pending:0,processing:0,sent:0,expired:0,cancelled:0,failed:0};let backlogged=0,oldestPendingAt:string|null=null;
