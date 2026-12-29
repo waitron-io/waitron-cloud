@@ -33,8 +33,9 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     ${business ? html`<dt>${c.chooseOrganisation}</dt><dd>${business.organisationName}</dd>
       <dt>${c.pairBusiness}</dt><dd>${business.legalBusinessName}</dd>` : nothing}
   </dl>` : nothing;
-  if(approved)return html`<p role="status">${view.state === 'complete' ? c.pairComplete : c.pairApproved}</p>
-    ${details}
+  if(approved)return html`
+    ${p.error?nothing:html`<p role="status">${view.state === 'complete' ? c.pairComplete : c.pairApproved}</p>
+    ${details}`}
     <p><a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.pairBackToAccount}</a></p>
     ${signoutRow()}`;
   const proofRequested=app.actionProof.loaded||app.actionProof.pending||p.error==='pairEnrollment';

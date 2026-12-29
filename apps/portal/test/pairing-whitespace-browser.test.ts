@@ -19,6 +19,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
+  await page.clock.install({time: new Date('2026-12-29T10:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-12-29T10:01:00Z'));
   const calls:{path:string;body:unknown}[]=[];
   await page.route('https://portal.test/connect',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{

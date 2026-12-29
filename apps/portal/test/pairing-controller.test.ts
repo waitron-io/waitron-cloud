@@ -171,3 +171,51 @@ test('a session outage fences the pending business list and keeps the unchecked 
   assert.deepEqual(inspections, [{requestId, code: '01234567'}]);
   assert.deepEqual(controller.view, view);
 });
+
+test('a final refusal ends completion checks while a temporary failure permits another read',async()=>{
+  let calls=0;
+  const controller=new PairingController(()=>{},async()=>{
+    calls++;
+    return {ok:false,status:calls===1?503:calls===2?408:400,code:'pairing_unavailable',retryAfterMs:0};
+  });
+  controller.open(requestId);controller.account('owner');controller.code='12345678';
+  controller.view={...view,...business,environment:'test',state:'awaiting_local'};
+  await controller.checkCompletion();
+  assert.equal(controller.error,undefined);
+  await controller.checkCompletion();
+  assert.equal(controller.error,undefined);
+  await controller.checkCompletion();
+  assert.equal(controller.error,'pairUnavailable');
+  await controller.checkCompletion();
+  assert.equal(calls,3);
+});
+
+test('a late completion cannot connect a different business or account',async()=>{
+  let release!:()=>void;
+  const approved={...view,...business,environment:'test',state:'awaiting_local'} as const;
+  const controller=new PairingController(()=>{},async<T>()=>{
+    await new Promise<void>(resolve=>{release=resolve;});
+    return {ok:true,value:{...approved,state:'complete',legalBusinessId:controller.view?requestId:business.legalBusinessId} as T};
+  });
+  controller.open(requestId);controller.account('owner');controller.code='12345678';
+  controller.view=approved;
+  const wrong=controller.checkCompletion();release();await wrong;
+  assert.equal(controller.view,approved);
+  const late=controller.checkCompletion();controller.account('second');release();await late;
+  assert.equal(controller.view,undefined);
+});
+
+test('completion checks respect the server retry delay',async()=>{
+  let calls=0;
+  const controller=new PairingController(()=>{},async()=>{
+    calls++;
+    return {ok:false,status:429,code:'rate_limited',retryAfterMs:60000};
+  });
+  controller.open(requestId);controller.account('owner');controller.code='12345678';
+  controller.view={...view,...business,environment:'test',state:'awaiting_local'};
+  await controller.checkCompletion();
+  await controller.checkCompletion();
+  assert.equal(calls,1);
+  assert.equal(controller.error,undefined);
+  assert.ok(controller.waiting>0);
+});

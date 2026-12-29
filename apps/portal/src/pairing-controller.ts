@@ -67,6 +67,24 @@ export class PairingController {
       this.#changed();
     }
   }
+  async checkCompletion(){
+    const approved=this.view;
+    if(this.error||!this.#ready()||approved?.state!=='awaiting_local')return;
+    const result=await this.#request<PairingView>('/pairing/inspect',{requestId:approved.requestId,code:this.code});
+    if(this.view!==approved)return;
+    if(!result.ok){
+      if(result.status>=400&&result.status<500&&result.status!==408&&result.status!==429){
+        this.#failure(result);this.#changed();
+      }else this.#retryUntil=performance.now()+result.retryAfterMs;
+      return;
+    }
+    const v=result.value;
+    if(v.state==='complete'&&v.requestId===approved.requestId&&v.venueId===approved.venueId
+      &&v.organisationId===approved.organisationId&&v.legalBusinessId===approved.legalBusinessId){
+      this.view=v;
+      this.#changed();
+    }
+  }
   async inspect(){await this.#exchange(false);}
   async approve(){await this.#exchange(true);}
   async #exchange(approve:boolean){

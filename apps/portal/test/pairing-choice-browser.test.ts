@@ -185,6 +185,8 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: a single business s
   const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage({locale}); page.setDefaultTimeout(4000);
+    await page.clock.install({time: new Date('2026-12-29T10:00:00Z')});
+    await page.clock.pauseAt(new Date('2026-12-29T10:01:00Z'));
     const existingVenueId = '40000000-0000-4000-8000-000000000001', venueName = 'Café Sol';
     const c = translations[locale], api = await start(page, true, {...view, venueId: existingVenueId, venueName});
     const details = page.locator('.pairing-details');
@@ -201,5 +203,69 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: a single business s
     assert.equal(await nameLabel.locator('+ dd').textContent(), venueName);
     assert.equal(await details.locator('.venue-id').textContent(), existingVenueId);
     assert.deepEqual(api.writes, [{path: '/pairing/inspect', body: {requestId, code: '12345678'}}, {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[0]!.organisationId, legalBusinessId: businesses[0]!.legalBusinessId}}]);
+  } finally { await browser.close(); }
+});
+
+async function approveVenue(page: Page) {
+  const c = translations.en;
+  await page.locator('wt-input[name=pairingCode] input').fill('12345678');
+  await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
+  await page.getByRole('button', {name: c.pairApprove, exact: true}).click();
+  await page.getByText(c.pairApproved, {exact: true}).waitFor();
+  return c;
+}
+
+test('the approved page shows the box completing without a reload or another approval', async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'en'});
+    page.setDefaultTimeout(9000);
+    const api = await start(page, true, {...view, expiresAt: new Date(Date.now()+600000).toISOString()});
+    await page.clock.setFixedTime(new Date(Date.now()+660000));
+    const c = await approveVenue(page);
+    await page.route('**/api/account/pairing/inspect', route =>
+      route.fulfill({json: {...view, ...businesses[0], state: 'complete'}}));
+    await page.getByText(c.pairComplete, {exact: true}).waitFor();
+    assert.equal(api.approvals(), 1);
+  } finally { await browser.close(); }
+});
+
+test('a refused approval check removes the instruction to confirm on the box', async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'en'});
+    page.setDefaultTimeout(7000);
+    await start(page, true);
+    const c = await approveVenue(page);
+    await page.route('**/api/account/pairing/inspect', route =>
+      route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
+    await page.getByText(c.pairUnavailable, {exact: true}).waitFor();
+    assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
+    assert.equal(await page.getByRole('link', {name: c.pairBackToAccount}).count(), 1);
+    await page.evaluate(() => (window as any).app.logout());
+    assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('space out later checks so two waiting pages can share the pairing allowance', async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'en'});
+    page.setDefaultTimeout(4000);
+    await page.clock.install({time: new Date('2026-12-29T10:00:00Z')});
+    await page.clock.pauseAt(new Date('2026-12-29T10:01:00Z'));
+    await start(page, true);
+    const c = await approveVenue(page);
+    let checks = 0;
+    await page.route('**/api/account/pairing/inspect', route =>
+      route.fulfill({json: {...view, ...businesses[0], state: ++checks === 1 ? 'awaiting_local' : 'complete'}}));
+    const first = page.waitForResponse('**/api/account/pairing/inspect');
+    await page.clock.runFor(3000);
+    await (await first).finished();
+    await page.clock.runFor(5999);
+    assert.equal(checks, 1);
+    await page.clock.runFor(1);
+    await page.getByText(c.pairComplete, {exact: true}).waitFor();
+    assert.equal(checks, 2);
   } finally { await browser.close(); }
 });

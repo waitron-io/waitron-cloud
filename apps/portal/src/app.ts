@@ -116,6 +116,21 @@ export class PortalApp {
   /** A change whose answer alone can hold the recovery codes, and the ended session or failed check heard before that answer. */
   #factorChange: {route: number; session: PortalSession; heard: SessionState | undefined} | undefined;
   #routeEntrySession: PortalSession | undefined;
+  #pairTimer: ReturnType<typeof setTimeout> | undefined;
+  #checkingPair = false;
+  #watchPairing(delay = 3000) {
+    const view = this.pairing.view;
+    if (this.path !== '/connect' || view?.state !== 'awaiting_local' || this.pairing.error) {
+      clearTimeout(this.#pairTimer); this.#pairTimer = undefined; return;
+    }
+    if (this.#checkingPair || this.#pairTimer !== undefined) return;
+    this.#pairTimer = setTimeout(async () => {
+      this.#pairTimer = undefined;
+      this.#checkingPair = true;
+      try { await this.pairing.checkCompletion(); }
+      finally { this.#checkingPair = false; this.#watchPairing(6000); }
+    }, Math.max(delay, this.pairing.waiting * 1000));
+  }
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly phoneLayout = matchMedia('(width <= 48rem)');
   constructor(root: HTMLElement) {
@@ -549,6 +564,7 @@ export class PortalApp {
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
     const focusedTitle=document.activeElement?.matches('main h1')?document.activeElement:null;
     render(screen(this), this.root);
+    this.#watchPairing();
     if (this.connect.active) this.connect.settle();
     if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
@@ -734,7 +750,7 @@ export class PortalApp {
       this.passkeys.error = undefined;
       if (!this.authenticator.requiredField) this.authenticator.error = undefined;
     }
-    if (this.path === '/connect' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
+    if (this.path === '/connect' && this.pairing.view?.state !== 'awaiting_local' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
     if (this.path === '/recover' && this.recovery.error !== 'pairCodeError') this.recovery.error = undefined;
   }
   /** After an attempt: the first field it marked, or else the red line. */
