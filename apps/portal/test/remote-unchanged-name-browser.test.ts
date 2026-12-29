@@ -45,8 +45,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    stage='remote navigation and startup';
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-   stage='initial remote setup button';
-   await page.getByRole('button',{name:c.remoteSetup,exact:true}).waitFor();
+   stage='initial remote settings';
+   await page.locator('.remote-setup wt-input[name=remoteHostname] input').waitFor();
    for(const custom of [false,true])for(const kind of ['staff','public'] as const){
     stage='remote saved-name read';
     saved=structuredClone(original);if(custom)saved.names![kind].current=`${kind}.cafe.example`;

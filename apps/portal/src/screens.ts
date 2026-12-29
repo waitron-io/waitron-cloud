@@ -65,7 +65,7 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
-  const restaurant = signedIn && accountPage === 'venues' && app.place?.venueId
+  const restaurant = signedIn && app.place?.venueId
     ? app.installations.visible.find(i => i.venueId === app.place?.venueId) : undefined;
   const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
@@ -110,8 +110,7 @@ export function screen(app: PortalApp) {
     const accountContent = () => {
       switch (accountPage) {
         case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
-        case 'venues': return html`${installationScreen(app)}`;
-        case 'remoteAccess': return installationScreen(app, true);
+        case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return html`${billingScreen(app)}${!app.action && app.billing.venue?.backupEnd?.scheduled === false && !app.actionProof.status?.methods.every(method => method === 'email') ? accountActionProofScreen(app, 2) : nothing}`;
       }

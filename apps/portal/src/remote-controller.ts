@@ -9,11 +9,11 @@ export class RemoteController {
  venueEmailField:'replyTo'|'address'='replyTo';
  venueEmailResult:'saved'|'cleared'|'invalid'|'failed'|undefined;
  #error:keyof Copy|undefined;
- failedAction:'preview'|'domain'|'address'|'check'|'email'|'menu'|'refresh'|RemoteKind|undefined;
+ failedAction:'preview'|'domain'|'address'|'check'|'email'|'menu'|RemoteKind|undefined;
  get previewFailed(){return this.failedAction==='preview';}
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.#error=value;this.failedAction=undefined;}
- notice:keyof Copy|undefined;pending=false;
+ notice:keyof Copy|undefined;pending=false;reading=false;
  #account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){this.#account=id;this.close();}}
@@ -144,10 +144,12 @@ export class RemoteController {
   this.checkingAddress=false;this.#changed();
   return this.checkedAddress;
  }
+ /** Something other than reading the settings waits for its reply. */
+ get changing(){return this.pending&&!this.reading;}
  close(){
   this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
-  this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
+  this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=this.reading=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
  async open(id:string,venueName=''){
   if(!this.#account)return;
   this.close();
@@ -173,19 +175,18 @@ export class RemoteController {
   this.checkedAddress=undefined;this.addressError=value.venueName?.hostname?undefined:this.#unconfirmed;
   this.#unconfirmed=undefined;
   if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
- async load(action?:'refresh'){return this.#load(false,action);}
- async #load(reconcile:boolean,action?:'refresh'){
+ async load(){return this.#load(false);}
+ async #load(reconcile:boolean){
   if(!this.#account||!this.installationId||this.pending||(!reconcile&&this.waiting))return;
-  this.#clearForward();const generation=this.#generation,id=this.installationId;this.pending=true;this.error=undefined;this.confirmation=undefined;this.venueEmailResult=undefined;this.#changed();
+  this.#clearForward();const generation=this.#generation,id=this.installationId;this.pending=this.reading=true;this.error=undefined;this.confirmation=undefined;this.venueEmailResult=undefined;this.#changed();
   const result=await this.#request<RemoteView>('/remote-access/status',{installationId:id});if(generation!==this.#generation)return;
-  this.pending=false;
+  this.pending=this.reading=false;
   if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id){this.#accept(result.value);this.hostname=result.value.names?.[this.kind].current??'';this.venueEmailDraft=result.value.venueEmail?.replyTo??'';this.venueDomainDraft=result.value.venueEmail?.domain?.address??'';}
   else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}
   if(this.#unconfirmed&&this.view){
    this.addressUnknown=true;
    if(this.error==='unavailable')this.error=undefined;
   }
-  if(this.error)this.failedAction=action;
   this.#changed();
   if(result.ok)await this.#checkVenueDns();
   return this.view;

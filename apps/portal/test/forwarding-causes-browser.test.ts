@@ -42,7 +42,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path==='/remote-access/status'){reads++;return route.fulfill({json:saved});}
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
-  await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});await page.getByRole('button',{name:c.remoteSetup,exact:true}).waitFor();
+  await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});await page.locator('.remote-setup section').first().waitFor();
   const heading=locale==='en'?'Last recorded forwarding attempt':'Último intento de conexión registrado';
   for(const [category,text] of Object.entries(outcomes)){
    saved={...original,publicForward:category==='unknown'?null:{category:category==='success'?null:category as any,observedAt:new Date(now-1000).toISOString(),expiresAt:new Date(now+10000).toISOString()}};
@@ -57,8 +57,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(id=>(window as any).app.remote.open(id),id);const before=reads;
   await page.clock.runFor(11000);assert((await page.locator('.remote-setup').textContent())?.includes(outcomes.unknown[language]!), 'the draw timer erases expired evidence');assert.equal(reads,before,'expiry clears without fetching');
   saved={...original,publicForward:{category:null,observedAt:new Date(now+10000).toISOString(),expiresAt:new Date(now+30000).toISOString()}};
-  await page.locator('.remote-setup').getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.getByText(outcomes.success[language]!,{exact:true}).waitFor();assert.equal(reads,before+1);
-  await page.locator('.remote-setup').getByRole('button',{name:c.refreshStatus,exact:true}).focus();assert(await page.locator('.remote-setup').getByRole('button',{name:c.refreshStatus,exact:true}).evaluate(button=>button===document.activeElement||button===document.activeElement?.shadowRoot?.activeElement));
+  await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.getByText(outcomes.success[language]!,{exact:true}).waitFor();assert.equal(reads,before+1);
+  await page.getByRole('button',{name:c.refreshStatus,exact:true}).focus();assert(await page.getByRole('button',{name:c.refreshStatus,exact:true}).evaluate(button=>button===document.activeElement||button===document.activeElement?.shadowRoot?.activeElement));
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));assert(!((await page.locator('#portal').textContent())??'').includes(outcomes.success[language]!), 'pagehide erases private evidence before drawing');
   const stored=await page.evaluate(()=>JSON.stringify({local:{...localStorage},session:{...sessionStorage}}));for(const privateValue of ['upstream_timeout','publicForward','observedAt'])assert(!stored.includes(privateValue));

@@ -48,6 +48,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           assert.deepEqual(route.request().postDataJSON(), {venueId: id});
           return route.fulfill({json: {venueId: id, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null}});
         }
+        if (path.endsWith('/remote-access/status')) return route.fulfill({json: {installationId: id, revision: 1, revoked: false, names: null,
+          service: {state: 'unconfigured', health: 'unknown', observedAt: null, validUntil: null}}});
         if (path.endsWith('/installations')) return route.fulfill({json: {installations: [installation]}});
         if (path.endsWith('/authenticator')) return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}});
         if (path.endsWith('/passkeys')) return route.fulfill({json: {passkeys: []}});
@@ -73,8 +75,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         retry = page.getByRole('button', {name: c.pairInspect, exact: true});
       }
       if (panel === 'remote') {
-        await page.getByRole('button', {name: c.remoteSetup, exact: true}).click();
-        retry = page.getByRole('region', {name: c.remoteSetupTitle, exact: true}).getByRole('button', {name: c.refreshStatus, exact: true});
+        await page.waitForFunction(() => (window as any).app.remote.view);
+        await retry.click();
       } else await retry.click();
       await page.waitForFunction(name => (window as any).app[name].error === 'limited', panel);
       assert.equal(attempts, 1); assert.equal(await retry.isDisabled(), true);

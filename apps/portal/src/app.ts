@@ -103,8 +103,8 @@ export class PortalApp {
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
   #opened = accountPlace(location.pathname, location.hash);
-  #menuNotice = this.#opened?.focus === 'menuNotice';
-  #publicAddressPath = this.#opened?.focus && this.#opened.path;
+  /** The page of a link to one part of Remote access, until its settings are read and the keyboard goes there. */
+  #remoteLink = this.#opened?.focus && this.#opened;
   /** The page this tab was opened on, kept only until somebody reaches it signed in, opens another page or presses Sign out. Only the address is kept. */
   #signInReturn = this.#opened?.returns && this.#opened.path;
   #operatorSignin:{path:string;venueId?:string}|undefined;
@@ -213,7 +213,7 @@ export class PortalApp {
     this.diagnostics = new DiagnosticController(() => this.draw());
     this.cloudActions=new CloudActionsController(()=>this.draw());
     this.operatorVenues=new OperatorVenuesController(()=>this.draw());
-    this.remote = new RemoteController(() => this.draw());
+    this.remote = new RemoteController(() => { this.draw(); this.#focusRemoteLink(); });
     this.recovery = new RecoveryController(() => this.draw());
     this.recovery.open(this.link.recoveryId ?? returned?.recoveryId);
     void clearAbandonedDatabaseDownload();
@@ -234,11 +234,13 @@ export class PortalApp {
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
       const asked = this.action;
+      const {installationId, view} = this.remote;
+      const shown = this.installations.visible.find(i => i.installationId === installationId && i.canRevoke);
+      // Settings read before the venue stopped are out of date. #resolveVenue reads them again.
+      if (installationId && (!shown || shown.revokedAt && view && !view.revoked)) this.remote.close();
       this.#resolveVenue();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
-      if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId
-        &&i.canRevoke&&!i.portalRemovedAt&&(!i.revokedAt||this.remote.view?.revoked)))this.remote.close();
       if(this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke))this.backups.close();
       if(this.recoveryBackups.venueId&&!this.installations.visible.some(i=>i.venueId===this.recoveryBackups.venueId&&i.canRevoke)){this.recoveryBackups.close();this.recovery.choose(undefined);}
       if(this.sentReports.venueId&&!this.installations.visible.some(i=>i.venueId===this.sentReports.venueId&&i.canRevoke))this.sentReports.close();
@@ -557,16 +559,8 @@ export class PortalApp {
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
-      if (this.#publicAddressPath === this.path) {
-        this.#publicAddressPath = undefined;
-        if (target.canRevoke && !target.revokedAt) {
-          const current=this.sameView();
-          void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
-            if(!current()||this.remote.installationId!==target.installationId)return;
-            if(this.#menuNotice)this.root.querySelector<HTMLElement>('#guest-menu-status-'+target.installationId)?.focus();
-            else this.focusPublicAddress();
-          });
-        }
+      if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
+        void this.remote.open(target.installationId, target.overview?.venueName);
       }
       this.#openRestaurantBackups(target);
       return;
@@ -627,7 +621,7 @@ export class PortalApp {
     if (this.path === '/forgot-password') return c.forgot;
     if (this.path === '/reset-password') return this.ownerRecovery.stage==='idle'?c.reset:c.ownerRecoveryTitle;
     const place = this.place;
-    if (place?.page === 'venues' && place.venueId && this.session.state.kind === 'authenticated') {
+    if (place?.venueId && this.session.state.kind === 'authenticated') {
       const venue = this.installations.visible.find(i => i.venueId === place.venueId);
       if (venue) return place.section?sectionNames(this)[place.section]+' · '+this.venueTitle(venue):this.venueTitle(venue);
     }
@@ -650,9 +644,9 @@ export class PortalApp {
     history.replaceState(null, '', path);
     this.navigate(path, false);
   }
-  navigate(path: string, push = true) {
+  navigate(path: string, push = true, hash = '') {
     // Only the browser moving by itself, as Back does, can bring a # with it.
-    const place = accountPlace(path, push ? '' : location.hash);
+    const place = accountPlace(path, push ? hash : location.hash);
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
@@ -677,7 +671,9 @@ export class PortalApp {
     this.staffHistory.account(undefined);
     this.countryFeatureRequests.close();
     const venue=this.place?.venueId;
-    if(!venue||accountPlace(path)?.venueId!==venue)this.backups.close();
+    if(!venue||place?.venueId!==venue){this.backups.close();this.remote.close();}
+    // Opening the page again tries a failed read again.
+    else if(!this.remote.view&&!this.remote.pending&&!this.remote.waiting)this.remote.close();
     this.backups.stopSelecting();
     if(this.place?.section==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
@@ -685,7 +681,8 @@ export class PortalApp {
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
     if(path!=='/login')this.#operatorSignin=undefined;
     // The logo leads through / back to the sign-in page.
-    if(!['/','/login',this.#publicAddressPath].includes(path))this.#publicAddressPath=undefined;
+    if(push&&place?.focus)this.#remoteLink=place;
+    if(!['/','/login',this.#remoteLink?.path].includes(path))this.#remoteLink=undefined;
     if(!['/','/login',this.#signInReturn].includes(path))this.#signInReturn=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
@@ -723,6 +720,7 @@ export class PortalApp {
     if(!beforeProjection?.matches("main h1"))queueMicrotask(()=>{
       if(route===this.#route&&document.activeElement===beforeProjection)this.focusHeading();
     });
+    queueMicrotask(()=>{if(route===this.#route)this.#focusRemoteLink();});
     if (this.routeEntrySessionPending) {
       void session.check().finally(() => {
         if (route !== this.#route || session !== this.session) return;
@@ -733,13 +731,13 @@ export class PortalApp {
     if (path === '/login' && this.#tieUnsure) void this.returnToSetup(false, true);
     this.#offerPasskeys();
   }
-  follow(event: MouseEvent, path: string, skipCurrent = false) {
+  follow(event: MouseEvent, path: string, skipCurrent = false, hash = '') {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const venue=this.#soleVenue;
     const soleVenue=!!venue&&this.path==='/account/venues/'+venue.venueId&&['/','/account','/account/venues'].includes(path);
     if (path === '/' && (soleVenue || ['/account', '/login'].includes(this.path))) this.#replace(path);
-    else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
+    else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path, true, hash);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
       this.focusHeading();
@@ -748,7 +746,8 @@ export class PortalApp {
   openAccountSecurity(event: MouseEvent) {
     this.remote.verificationError=undefined;
     this.follow(event, '/account/settings');
-    if (event.defaultPrevented) this.root.querySelector<HTMLElement>('#account-security-heading')?.focus();
+    // The section is in a new card, which shows it only after its first update.
+    if (event.defaultPrevented) queueMicrotask(() => this.root.querySelector<HTMLElement>('#account-security-heading')?.focus());
   }
   readFields() {
     const ownerPassword=this.root.querySelector('wt-input[name=ownerRecoveryPassword]')?.shadowRoot?.querySelector('input')?.value;if(ownerPassword!==undefined)this.ownerRecovery.password=ownerPassword;
@@ -894,6 +893,13 @@ export class PortalApp {
       if(!proved)return 'billingBackupProof';
     });
     this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
+  }
+  #focusRemoteLink() {
+    const link = this.#remoteLink, id = this.remote.installationId;
+    if (!link || link.path !== this.path || !id || this.remote.pending) return;
+    this.#remoteLink = undefined;
+    if (link.focus === 'menuNotice') this.root.querySelector<HTMLElement>('#guest-menu-status-' + id)?.focus();
+    else this.focusPublicAddress();
   }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();

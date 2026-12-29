@@ -29,7 +29,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
   await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();const section=page.locator('.remote-setup');
+  const section=page.locator('.remote-setup');
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
   const confirm=section.getByRole('button',{name:c.remoteConfirm,exact:true});await confirm.click();
   await section.getByText(c.pairEnrollment,{exact:true}).waitFor();assert.equal(applies,0,'enrollment guidance precedes the write');
@@ -42,7 +42,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venues,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();
-  await confirm.waitFor();
+  assert.equal(await section.locator('wt-input[name=remoteHostname] input').inputValue(),'staff.venue.example','leaving the venue drops what was typed');
+  assert.equal(await confirm.count(),0);
   assert.equal(await section.getByText(c.pairEnrollment,{exact:true}).count(),0);
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
   await section.getByRole('button',{name:c.remoteReview,exact:true}).click();

@@ -67,7 +67,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await openVenueSection(page,'diagnostics');
           await page.getByRole('button', {name: c.diagnosticDownload, exact: true}).waitFor();
         }
-        if (route === remote) await page.getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
+        if (route === remote) await page.locator('.remote-setup').getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
         if (route === '/account/billing') await page.getByRole('heading', {name: c.billingTitle, exact: true}).waitFor();
         await page.evaluate(axe.source);
         const violations=await page.evaluate(async()=> (await window.axe.run(document)).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));

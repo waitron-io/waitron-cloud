@@ -57,7 +57,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const activityCalls = () => page.evaluate(() => (window as typeof window & {sessionActivityCalls: number}).sessionActivityCalls);
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const clicked = page.waitForResponse('**/api/account/session/activity');
-      await page.getByRole('button', {name: translations[locale].remoteSetup, exact: true}).click();
+      await page.getByRole('heading', {name: translations[locale].remoteAccess, exact: true}).click();
       await (await clicked).finished();
       const input = page.locator('.remote-setup wt-input[name=remoteHostname] input');
       await input.fill('cafe.example');

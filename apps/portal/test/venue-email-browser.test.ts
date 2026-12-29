@@ -97,7 +97,6 @@ test('a venue owner can save a reply address from Remote access',async t=>{
     return route.fulfill({status:503,json:{error:'unavailable'}});
    });
    await page.goto(url);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-   await page.getByRole('button',{name:c.open,exact:true}).click();
    const sender=page.getByRole('region',{name:c.title,exact:true}),reply=sender.getByRole('textbox',{name:c.reply,exact:true});
    await reply.waitFor();
    const domainPending=sender.getByText(c.domainPending,{exact:true});
@@ -105,7 +104,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(await domainPending.isVisible(),true,'no signing status is shown yet');
    assert.equal(await sender.getByRole('checkbox').count(),0,'the email form has no tick box');
    registered=true;
-   const refresh=page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true});
+   const refresh=page.getByRole('button',{name:c.refresh,exact:true});
    await refresh.click();
    await page.getByText(c.connectedRequired,{exact:true}).waitFor();
    assert.equal(await sender.count(),0,'a Registered venue has no email form');
@@ -131,7 +130,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await reply.fill('unsaved@example.test');await reply.press('Enter');
    await sender.getByRole('alert').waitFor();
    assert.equal(await sender.locator('form:has(#venue-email-reply) wt-form-actions').getByRole('alert').count(),1);
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await sender.getByRole('alert').waitFor({state:'hidden'});
    await t.waitFor(async()=>assert.equal(await reply.inputValue(),'office@example.test'),{timeout:3000});
    await sender.getByRole('button',{name:c.reset,exact:true}).click();
@@ -158,12 +157,12 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    const fromStatus=sender.getByText(signing.from,{exact:false}).filter({hasText:'relay@example.test'});
    await fromStatus.waitFor();
    checkedSigning='verified';differentDnsChoice=true;
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await list.getByText(c.unknown,{exact:true}).first().waitFor();
    assert.equal(await signingStatus(signing.notStarted).isVisible(),true);
    assert.equal(await fromStatus.isVisible(),true);
    checkedSigning='waiting';differentDnsChoice=false;
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.waiting).waitFor();
    assert.equal(await domainPending.isVisible(),true,'signing is still waiting');
    const rows=[emailAlias,remoteAlias];
@@ -174,7 +173,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(pdfLoads,0);
    checkedSigning='verified';
    delayedDns=deferred();
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await dnsStarted.promise;
    const pendingDownload=page.waitForEvent('download',{timeout:5000});
    await list.getByRole('button',{name:c.pdf,exact:true}).click();
@@ -196,7 +195,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
     await page.screenshot({path:`${receipts}/dns-${locale}-${colorScheme}-${width}.png`,fullPage:true});
    }
    dnsLimited=true;
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await list.getByText(c.unknown,{exact:true}).first().waitFor();
    await reply.fill('desk@example.test');await reply.press('Enter');
    await confirmation.waitFor();
@@ -208,7 +207,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(await list.getByText(emailAlias.name,{exact:true}).isVisible(),true);
    await reply.fill('desk@example.test');await reply.press('Enter');await confirmation.waitFor();
    checkedSigning='failed';
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.failed).waitFor();
    assert.equal(await domainPending.isVisible(),true,'signing failed');
    await list.getByText(signing.aliasStatus,{exact:true}).waitFor();
@@ -225,7 +224,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
    await signingStatus(signing.notStarted).waitFor();
    domainEnabled=false;
-   await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await t.waitFor(async()=>assert.equal(await reply.inputValue(),'bookings@cafe.example.test'),{timeout:3000});
    assert.equal(await sender.getByText(signing.from,{exact:false}).count(),0);
    await reply.fill('');await reply.press('Enter');
@@ -234,7 +233,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(await reply.inputValue(),'');
    assert.equal(await page.locator('.installation').count(),1);
    removed=true;
-   await page.getByRole('button',{name:c.refresh,exact:true}).last().click();
+   await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await page.locator('.installation').waitFor({state:'detached'});
   }finally{await page.close();}
  }

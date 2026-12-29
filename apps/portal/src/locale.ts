@@ -288,7 +288,6 @@ const enBase = {
   forwardCheck:"Check the venue application and its connection.",
   forwardObserved:"Observed",
   forwardExpires:"Expires",
-  remoteSetupTitle:"Remote access",
   guestMenuTitle:'Guest menu',guestMenuPlanRequired:'Guest menus require Connected or Hosted.',guestMenuAllowed:'Menu sharing allowed',guestMenuBlocked:'Menu sharing blocked',guestMenuBlock:'Block sharing',guestMenuEnable:'Allow sharing',
   remoteBlockState:'Blocked by Waitron',menuBlockState:'Blocked by Waitron',menuBlockSince:'Since',menuBlockWhat:'What is blocked',menuBlockEverything:'All your online menus, in every country',
   menuBlockHowLong:'How long',menuBlockUntilLifted:'Until Waitron lifts its block',menuBlockReason:'Reason',
@@ -365,7 +364,6 @@ const enBase = {
   remoteInvalid:"Enter a hostname such as staff.your-cafe.es, without https:// or a path.",
   remoteUncertain:"We could not confirm the change.",
   remoteBoxSwitch:"To stop remote access, turn it off on the box.",
-  remoteClose:"Close details",
 
   serviceAlerts:"Service alerts",
   alertsHelp:"Choose email alerts for venues you own.",
@@ -882,7 +880,6 @@ const esBase: typeof enBase = {
   forwardCheck:"Comprueba la aplicación del local y su conexión.",
   forwardObserved:"Observado",
   forwardExpires:"Caduca",
-  remoteSetupTitle:"Acceso remoto",
   guestMenuTitle:'Carta para clientes',guestMenuPlanRequired:'Las cartas para clientes requieren Connected o Hosted.',guestMenuAllowed:'Se permite compartir la carta',guestMenuBlocked:'Carta bloqueada',guestMenuBlock:'Bloquear la carta',guestMenuEnable:'Permitir compartir',
   remoteBlockState:'Bloqueado por Waitron',menuBlockState:'Bloqueada por Waitron',menuBlockSince:'Desde',menuBlockWhat:'Qué se ha bloqueado',menuBlockEverything:'Todas tus cartas en internet, en todos los países',
   menuBlockHowLong:'Cuánto tiempo',menuBlockUntilLifted:'Hasta que Waitron retire su bloqueo',menuBlockReason:'Motivo',
@@ -959,7 +956,6 @@ const esBase: typeof enBase = {
   remoteInvalid:"Introduce un nombre como personal.tu-cafe.es, sin https:// ni una ruta.",
   remoteUncertain:"No hemos podido confirmar el cambio.",
   remoteBoxSwitch:"Para detener el acceso remoto, desactívalo en el servidor.",
-  remoteClose:"Cerrar detalles",
 
   serviceAlerts:"Alertas de servicio",
   alertsHelp:"Elige las alertas por correo de los locales que administras como propietario.",

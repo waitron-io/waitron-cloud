@@ -41,7 +41,6 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     return route.fulfill({status:503,json:{error:'unavailable'}});
    });
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
    const section=page.locator('.remote-setup'),input=section.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
    const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
    const useAssigned=section.getByRole('button',{name:c.remoteUseAssigned,exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});

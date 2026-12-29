@@ -25,7 +25,6 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await openAccountSettings(page, c);
   await page.goto(f.origin+'/account/venues/'+v.venueId+'/remote-access');
   await prepareBrowserActionWindow(f,context,owner.accountId);
-  await page.getByRole('button',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true}).click();
   const section=page.getByRole('region',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true});await section.waitFor();
   const input=page.getByRole('textbox',{name:locale==='en'?'Hostname':'Nombre de dominio',exact:true});await input.fill('staff.cafe.example');
   await page.getByRole('button',{name:locale==='en'?'Review DNS settings':'Revisar DNS',exact:true}).click();await section.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
@@ -77,17 +76,21 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await section.getByText(locale==='en'?'Name saved. Access remains pending until the certificate and venue settings are ready.':'Nombre guardado. El acceso sigue pendiente hasta que el certificado y la configuración del local estén listos.',{exact:true}).waitFor();
   await page.unroute('**/api/account/remote-access/apply');
   assert.equal((await f.db.pool.query('SELECT count(*) FROM remote_hostname_changes')).rows[0].count,'2');
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await section.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('alert').waitFor();assert.equal(await input.count(),0);
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await section.getByRole('button',{name:c.refreshStatus,exact:true}).click();await input.waitFor();
+  // Refresh reads the list as well. The list from before the change keeps the page open, so the refused settings show.
+  const listed=await page.evaluate(async()=>(await fetch('/api/account/installations')).text());
+  await page.route('**/api/account/installations',route=>route.fulfill({contentType:'application/json',body:listed}));
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('alert').waitFor();assert.equal(await input.count(),0);
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await input.waitFor();
+  await page.unroute('**/api/account/installations');
   await f.db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '2 seconds' WHERE id=$1",[v.installationId]);
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[v.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) SELECT id,'remote_access',configuration_revision,'healthy',clock_timestamp() FROM installations WHERE id=$1",[v.installationId]);
-  await section.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('link',{name:assigned,exact:true}).waitFor();
+  await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('link',{name:assigned,exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelectorAll('.remote-setup a').length===0);await section.getByText(c.remotePending,{exact:true}).waitFor();
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).last().click();await section.waitFor({state:'detached'});assert.equal(new URL(page.url()).pathname,'/account/venues/'+v.venueId);
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).last().click();
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.waitFor({state:'detached'});assert.equal(new URL(page.url()).pathname,'/account/venues/'+v.venueId);
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await page.locator('main a[href$="/remote-access"]').click();
-  await page.getByRole('button',{name:c.remoteSetup,exact:true}).waitFor();assert.equal(await section.count(),0);
+  await input.waitFor();assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
 
  }catch(error){
   // Keep the request sequence and current screen when a browser wait fails; omit cookies and bodies.

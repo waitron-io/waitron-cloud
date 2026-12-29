@@ -27,12 +27,12 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
   if(typeof replyTo==='string')void persist(form,replyTo);
  };
  return html`<section aria-labelledby="venue-email-title">
-  <h5 id="venue-email-title">${c.venueEmailTitle}</h5>
+  <h2 id="venue-email-title">${c.venueEmailTitle}</h2>
   <div class="venue-email-options">
-   <div><h6>${c.venueEmailOwn}</h6><p class="help">${c.venueEmailOwnHelp}</p></div>
+   <div><h3>${c.venueEmailOwn}</h3><p class="help">${c.venueEmailOwnHelp}</p></div>
    <div>
     <form class="business-choice" method="post" action="/api/account/venue-email/save" aria-labelledby="venue-email-waitron" @submit=${save}>
-     <h6 id="venue-email-waitron">${c.venueEmailWaitron}</h6><p class="help">${c.venueEmailWaitronHelp}</p>
+     <h3 id="venue-email-waitron">${c.venueEmailWaitron}</h3><p class="help">${c.venueEmailWaitronHelp}</p>
      <label for="venue-email-reply">${c.venueEmailReply}</label>
      ${defaultReply?html`<p class="help" id="venue-email-reply-default">${c.venueEmailReplyDefault}</p>`:nothing}
      <input id="venue-email-reply" name="replyTo" type="email" autocomplete="email" maxlength="254"
@@ -70,7 +70,7 @@ function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
   if(typeof address==='string')await r.saveVenueEmail(address,'address');
   if(emailFailure(app,'address'))focusRedLine(form);
  }}>
-  <h6 id="venue-email-domain">${c.venueDomain}</h6>
+  <h3 id="venue-email-domain">${c.venueDomain}</h3>
   ${verified?nothing:html`<p class="help">${c.venueDomainHelp}</p>`}
   <label for="venue-email-from">${c.venueDomainAddress}</label>
   <input id="venue-email-from" name="address" type="email" autocomplete="off" required maxlength="254"
@@ -106,7 +106,7 @@ function dnsRecords(app:PortalApp,domain:NonNullable<VenueEmailSettings['domain'
  };
  const emailAlias=domain.records.find(record=>record.name.includes('._domainkey.'));
  return html`<section aria-labelledby="venue-dns-title">
-  <h6 id="venue-dns-title">${c.venueDnsRecords}</h6>
+  <h3 id="venue-dns-title">${c.venueDnsRecords}</h3>
   ${domain.records.map(record=>html`<dl>
    <dt>${record===emailAlias?c.venueDnsEmailAlias:c.remoteRecord}</dt><dd>${record.type}</dd>
    <dt>${c.remoteRecordName}</dt><dd><span>${record.name}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.name)}>${c.venueDnsCopyName}</wt-button></dd>

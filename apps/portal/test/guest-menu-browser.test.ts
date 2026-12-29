@@ -19,7 +19,6 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(portal,page,f.email,locale);
   await openAccountSettings(page, c);
   await page.goto(portal.origin+'/account/venues/'+f.venueId+'/remote-access');
-  const open=async()=>page.getByRole('button',{name:c.remoteSetup,exact:true}).click();await open();
   const region=page.getByRole('region',{name:locale==='en'?'Guest menu':'Carta para clientes',exact:true});
   await region.waitFor();
   assert.equal(await region.getByRole('link').count(),0);
@@ -29,29 +28,25 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   await region.getByRole('button',{name:c.guestMenuBlock,exact:true}).click();
   const enable=region.getByRole('button',{name:locale==='en'?'Allow sharing':'Permitir compartir',exact:true});await enable.waitFor();
   await region.screenshot({path:new URL(`../dist/guest-${locale}-${colorScheme}-${width}-blocked.png`,import.meta.url).pathname});
-  await page.reload();await page.getByRole('heading',{level:1,name:c.remoteAccess,exact:true}).waitFor();await open();await enable.waitFor();await enable.click();
+  await page.reload();await page.getByRole('heading',{level:1,name:c.remoteAccess,exact:true}).waitFor();await enable.waitFor();await enable.click();
   const off=region.getByText(c.guestMenuAllowed,{exact:true});
   await off.waitFor();
   assert.equal(await off.evaluate(element=>element===document.activeElement),true);
-  await page.getByRole('button',{name:locale==='en'?'Close details':'Cerrar detalles',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:locale==='en'?'Close details':'Cerrar detalles',exact:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).evaluate(element=>element.matches(':focus-within')),true);
-  await open();await region.waitFor();
   await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installationId]);
-  const refresh=page.getByRole('region',{name:c.installations,exact:true}).locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true});
+  const refresh=page.getByRole('button',{name:c.refreshStatus,exact:true});
   await refresh.click();
   await page.getByText(c.accessStopped,{exact:true}).waitFor();
-  assert.equal(await region.count(),0);
+  await page.locator('.remote-setup').getByText(c.remoteRevoked,{exact:true}).waitFor();
+  assert.equal(await page.locator('.remote-setup input').count(),0);
   assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
   await page.locator('.installation').screenshot({path:new URL(`../dist/guest-${locale}-${colorScheme}-${width}-revoked-entry.png`,import.meta.url).pathname});
-  await page.getByRole('button',{name:c.guestMenuTitle,exact:true}).click();
   const stopSharing=region.getByRole('button',{name:c.guestMenuBlock,exact:true});
   await stopSharing.waitFor();
   await refresh.click();
   await stopSharing.click();await enable.waitFor();
   await page.reload();
   await page.getByText(c.accessStopped,{exact:true}).waitFor();
-  await page.getByRole('button',{name:c.guestMenuTitle,exact:true}).click();
   await enable.waitFor();
  }finally{await portal.close();}
 });
@@ -78,9 +73,6 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const page=await context.newPage();page.setDefaultTimeout(5000);
   const c=translations[locale];
   await page.goto(portal.origin+'/account/venues/'+venueId+'/remote-access');
-  await page.getByRole('button',{name:c.remoteSetup,exact:true}).click().catch(async error=>{
-   console.error(JSON.stringify({trace:portal.trace.slice(-12),text:await page.locator('body').innerText()}));throw error;
-  });
   const region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
   await region.getByRole('status').getByText(locale==='en'?'Guest menus require Connected or Hosted.':'Las cartas para clientes requieren Connected o Hosted.',{exact:true}).waitFor();
   assert.equal(await region.locator('a[href*="/m/"]').count(),0);
@@ -108,7 +100,6 @@ for (const locale of ['en','es'] as const) for (const colorScheme of ['light','d
    await completeBrowserEmail(portal,page,f.email,locale);
    await openAccountSettings(page, c);
    await page.goto(portal.origin+'/account/venues/'+f.venueId+'/remote-access');
-   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
    const menu=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
    const stop=menu.getByRole('button',{name:locale==='en'?'Block sharing':'Bloquear la carta',exact:true});
    await menu.getByText(c.guestMenuAllowed,{exact:true}).waitFor();

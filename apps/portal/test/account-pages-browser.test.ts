@@ -165,7 +165,8 @@ test('restaurant and remote links open only the requested venue in the second bu
     await page.goto(origin + '/account/venues/' + target.venueId + section);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
-      await page.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
+      await page.getByRole('heading', {level: 1, name: section ? 'Remote access' : 'Zest Café', exact: true}).waitFor();
+      if (section) assert.equal(await page.locator('main').getByRole('link', {name: 'Zest Café', exact: true}).count(), 1);
       assert.equal(await page.locator('header .business').textContent(), 'Zest Group');
       assert.doesNotMatch(await page.locator('main').innerText(), /Alba|Other Café/);
       assert.equal(await page.locator('#venue-organisation').count(), 0);
@@ -326,7 +327,7 @@ test('connected restaurants rank service faults before backup trouble even witho
     service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
   }}));
   delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
-  await panel.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
   await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
   await page.goBack();
   await page.locator('.venue-step').waitFor({state:'detached'});
