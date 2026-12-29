@@ -505,7 +505,8 @@ test('with an app Delete comes before the code, then Enter finishes the order', 
   const verify = dialog.getByRole('button', {name: c.factorVerify});
   const idle = () => page.waitForFunction(() => !(window as any).app.action.sending);
   const field = dialog.locator('wt-input[name=actionProofCode]');
-  await verify.click(); await field.getByText(c.factorCodeRequired, {exact: true}).waitFor(); await idle();
+  await verify.click(); await field.locator('input[aria-invalid=true]').waitFor();
+  assert.equal(await field.getByText(c.factorCodeRequired, {exact: true}).count(), 0); await idle();
   await dialog.locator('[data-confirm] button:disabled').waitFor(); await page.waitForTimeout(100);
   assert.equal(await focused(), 'actionProofCode', 'the cursor stays in the box when Verify goes off');
   await box.press('Enter'); await box.press('1'); assert.equal(await verify.isEnabled(), true);

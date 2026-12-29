@@ -471,7 +471,8 @@ test('a wrong code stays on the field and runs nothing', async () => {
   assert.deepEqual([await inField(app), await runs(), await dialog.count(), sent('factor').length], [true, 0, 1, 1]);
   await page.keyboard.type('1'); assert.equal(await field.getByText(c.connectCodeWrong, {exact: true}).count(), 0, 'typing clears it');
   // An empty field turns the button off until something is typed.
-  await box.fill(''); await confirm.click(); await field.getByText(c.factorCodeRequired, {exact: true}).waitFor(); await idle(); await page.waitForTimeout(50);
+  await box.fill(''); await confirm.click(); await field.locator('input[aria-invalid=true]').waitFor();
+  assert.equal(await field.getByText(c.factorCodeRequired, {exact: true}).count(), 0); await idle(); await page.waitForTimeout(50);
   assert.deepEqual([await inField(app), await confirm.isDisabled(), await runs()], [true, true, 0]);
   await page.keyboard.type('654321'); await page.keyboard.press('Enter'); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await app.close();
