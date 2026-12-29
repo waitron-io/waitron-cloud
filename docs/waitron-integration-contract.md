@@ -727,10 +727,13 @@ When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
 a connected `start` or a `complete` returns `400 backup_settings_missing` and the
 preparation box stays current. On success, Cloud closes the preparation
-recoveries and retires their snapshot points. Keep the setting off after the local rehearsal.
-Before enabling it, check setup import and fresh sales history on a released box,
-open the original HTTPS menu and table links through the deployed gateway and
-verify a real snapshot upload and restore on the released box. On
+recoveries and retires their snapshot points. Keep the setting off on the live machine until the following checks pass
+on a separate test Cloud. With the owner’s permission, enable the switch
+there and use an unmodified Waitron release. Check setup import and fresh
+sales history. Open the original HTTPS menu and table links through the
+deployed gateway, record any HTTP 404 and 503 responses and time the gap
+between successful menu requests. Verify a real snapshot upload and restore
+on the released box. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 That run did not check fresh sales history against a preparation box with sales. The
@@ -762,8 +765,8 @@ terrace on both sides of the switch. It requested `/es/carta/lunch` again
 soup arrived about 9 and 14 seconds after the practice menu stopped in two
 runs. The gate could still serve cached practice pages. The gaps between
 the last practice dish and the first Live dish were about 4 and 6 seconds.
-In a third run, two requests returned HTTP 404 on the old route and 15
-returned HTTP 503 on the new route before lunch reappeared. Check for both
+In a third run, two requests returned HTTP 404 and 15 returned HTTP 503
+before lunch reappeared. Check for both
 responses and measure the gap again on the deployed gateway.
 
 These are local timings. The rehearsal used Cloud’s public gate and permission
