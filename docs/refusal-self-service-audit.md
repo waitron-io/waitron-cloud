@@ -1,6 +1,6 @@
 # Find a way forward after a refusal
 
-> 29 December 2026 · D812 part 4 supersedes the diagnostic wording in the read failure row below. The [English and Spanish messages](../apps/portal/src/locale.ts) now say only that the diagnostic report is temporarily unavailable.
+> 29 December 2026 · D812 part 4 supersedes the diagnostic wording in the read failure row below and the reload instructions for request verification in R5. The [English and Spanish messages](../apps/portal/src/locale.ts) now say only that the diagnostic report is temporarily unavailable or that the request could not be verified.
 
 > 29 December 2026 · D812 part 3 supersedes the R1 and R2 instructions below to verify security and start again. On Account, setup and passkey registration now ask for the check inside the action. An already registered passkey now has its own message, which supersedes the general guidance for InvalidStateError below. See [the authenticator guide](authenticator-app.md).
 

@@ -1228,12 +1228,13 @@ export class PortalApp {
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){
       await this.authenticator[action]();
-      if(route===this.#route)this.#finishSecurityAction(action!=='begin'&&this.authenticator.error?'.authenticator':undefined);
+      if(route===this.#route)this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
       return;
     }
     if(await this.#changeFactor(action)||route!==this.#route||!this.authenticator.error)return;
     if(!passkeyRecovery){
-      if(this.authenticator.setupFailed&&!this.authenticator.requiredField)this.#finishSecurityAction('.authenticator');
+      if(this.authenticator.requiredField==='confirmation')await focusControl(this.root,'wt-input[name=factorConfirmation]');
+      else if(this.authenticator.setupFailed)this.#finishSecurityAction('.authenticator');
       return;
     }
     this.#showFactorErrorInPasskeys();this.draw();
@@ -1542,6 +1543,7 @@ export class PortalApp {
     if (!current()) return;
     if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/connect-box'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
+    if (current() && this.enrollmentPage && this.passkeys.error) this.#finishSecurityAction('.passkeys');
     if (!continued || !current()) return result;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();
     else if (this.passkeys.notice === 'passkeyAdded') this.root.querySelector<HTMLElement>('#passkey-feedback')?.focus();

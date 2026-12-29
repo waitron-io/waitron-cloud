@@ -614,3 +614,20 @@ for (const action of ['rename', 'retry']) test('business refusal focuses the sur
     assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
   } finally { await page.close(); }
 });
+
+for (const method of ['passkeys', 'authenticator']) test('first enrollment refusal focuses the ' + method + ' action', async () => {
+  const c = translations.en, context = await browser.newContext({locale: 'en'});
+  try {
+    const page = await open('/account', 'en', {
+      '/session/activity': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
+      '/session': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
+      '/action-proof': ok({methods: ['email'], freshUntil: later}),
+      '/passkeys': ok({passkeys: []}), '/authenticator': ok({active: false, version: 1, available: true, recoveryCodesRemaining: 0}),
+    }, 390, context);
+    const section = page.locator('.' + method);
+    const button = page.getByRole('button', {name: method === 'passkeys' ? c.passkeyAdd : c.factorEnable, exact: true});
+    await button.click();
+    await section.getByRole('alert').waitFor();
+    await section.locator('wt-form-actions').filter({has: button}).locator('[data-error]:focus').waitFor();
+  } finally { await context.close(); }
+});

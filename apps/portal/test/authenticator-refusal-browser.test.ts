@@ -39,6 +39,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 
     if(setup){
      await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').fill('123456');
+     if(reason==='confirm'){
+      const left=await page.getByRole('button',{name:c.factorCancel,exact:true}).boundingBox();
+      const right=await page.getByRole('button',{name:c.factorActivate,exact:true}).boundingBox();
+      assert.ok(left&&right&&left.x<right.x);
+     }
      await page.getByRole('button',{name:reason==='cancel'?c.factorCancel:c.factorActivate,exact:true}).click();
     }else if(reason==='factor_not_active'){
 await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();
@@ -49,7 +54,7 @@ await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await wi
     if(reason==='factor_not_active'){await page.locator('.action-window').getByRole('alert').getByText(message,{exact:true}).waitFor();await windowButton(page,c.billingBackupCancel).click();}
     const control=reason==='confirm'?page.getByRole('button',{name:c.factorActivate,exact:true}):page.locator('#factor-enable');
     const row=page.locator('.authenticator wt-form-actions').filter({has:control});
-    const refusal=reason==='factor_not_active'?page.locator('.authenticator > p[role=alert]')
+    const refusal=reason==='factor_not_active'?page.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.factorRefresh,exact:true})}).getByRole('alert')
       :row.locator('[role=alert]');
     if(setup){
      await page.locator('.authenticator').getByText(message,{exact:true}).waitFor();

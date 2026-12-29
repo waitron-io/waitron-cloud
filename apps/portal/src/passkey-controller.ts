@@ -256,7 +256,7 @@ export class PasskeyController {
   async enroll(_password?: string, setupPairing?: SetupPairingLink) {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
-    this.addFailed = false;
+    this.addFailed = true;
     const before = new Set(this.passkeys.map(passkey => passkey.id));
     this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const request = setupPairing ? {setupPairing} : {};

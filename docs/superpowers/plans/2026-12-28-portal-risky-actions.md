@@ -115,10 +115,13 @@ Remaining task 7, then tasks 8 and 9. F31 and F32 move to D814.
 At 19:51 the watcher dropped task 9. Keep the two buttons where they are and
 hide the email option when it cannot authorise the action. The four customer
 pages get their own verification windows in a separate change.
+At 20:27 the watcher cleared one round for the two Claude reports and Lane P’s
+M1–M9 within tasks 7 and 8. Keep focus where the person has moved it.
+The ranges below include those fixes.
 
 Land-check:
-product: 80-285
-tests: 100-250
+product: 80-420
+tests: 100-450
 files:
 - apps/portal/src/screens.ts
 - apps/portal/src/*-screen.ts

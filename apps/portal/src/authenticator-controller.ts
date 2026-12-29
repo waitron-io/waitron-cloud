@@ -113,6 +113,7 @@ export class AuthenticatorController {
     const generation=this.#start();if(generation===undefined)return;
     this.#clearInput();const result=await this.#request<FactorEnrolment>('/authenticator/begin',body);
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;
+    this.setupFailed=!result.ok;
     if(result.ok)this.enrolment=result.value;
     else if(result.status===0||result.status>=500){this.#retryUntil=performance.now()+result.retryAfterMs;this.error='requestFailed';}
     else this.#managementFailure(result);this.#changed();}
