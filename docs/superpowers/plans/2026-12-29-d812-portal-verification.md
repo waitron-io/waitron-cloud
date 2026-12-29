@@ -4,7 +4,7 @@
 
 Use #1867’s `openAction` and `proveInWindow` with `proof: 'enrolled'` for each press. Extend the window for a paused transfer. Retire the separate panel here because it loses the original press on three pages. Leave operators, enrolment, /connect-box, recovery replacement, deletion and server permissions alone.
 
-**Current design.** Use [Asking for the code](../specs/2026-12-28-portal-layout-design.md#asking-for-the-code) (owner, 28 December) and Lane P’s d812-verify drawing with the owner’s 29 December changes over the older board. The watcher assigned these pages at 19:51 on 29 December.
+**Current design.** Use [Asking for the code](../specs/2026-12-28-portal-layout-design.md#asking-for-the-code) (owner, 28 December) and Lane P’s d812-verify drawing with the owner’s 29 December changes over the older board. The watcher extended this pattern to the four actions on 29 December at 19:51. The spec excludes billing pages and does not list connect or recover here.
 
 **Pieces used.** Keep the modal, field, buttons, red action row and keyboard return in `action-window.ts`, the payment example in `app.ts`, existing warnings in the screens below and English and Spanish in `locale.ts`. A recent check skips verification. Otherwise open the passkey immediately where available, with retry and the existing app or recovery code choice. Never offer email.
 
@@ -15,9 +15,13 @@ In `apps/portal/src/app.ts` and the files below, finish each action once after v
 1. **End test backups.** Today you verify, press Schedule again and confirm. In `screens.ts`, `billing-screen.ts` and `billing-controller.ts`, confirm the venue, UTC dates and finality warning first, then verify and schedule. Keep the reread after a lost reply. Billing browser tests cover cancellation and expiry, billing methods cover email refusal and payment setup, and account fencing covers a venue change.
 2. **Connect or replace a box.** Approve or Replace needs a second press today. Keep inspection, selection and warnings in `pairing-screen.ts`. Continue for the same request, business and old installation only. Keep the final confirmation on the box. Pairing choice and replacement tests check one exact approval. Retain the lost-reply case without a second write.
 3. **Approve recovery.** Both first and renewed approval wait for another press. In `recovery-screen.ts` verify after both acknowledgements. Recheck request, venue, source, point, acknowledgements and expiry before `RecoveryController.approve()`. Keep its inspection after an uncertain reply. The recovery action proof tests check both bodies and no write on cancellation or a changed choice.
-4. **Download.** Today page callbacks resume the selected file. In `backup-screen.ts` and `backup-controller.ts` keep the failed-copy warning first, deadlines and key name. Bind the check to the venue, list, backup and file. Release the window as transfer starts. Replace the global callbacks in `app.ts`. When the worker asks again, show “Download paused” with the same verification step. Only this transfer’s check escapes cancellation at `action-window.ts:134`. Cancel stops it. Success resumes at the refused byte. Keep the worker’s stop on repeated refusal there. Backup browser tests check saved bytes, resume, cancellation, an unrelated check and deadlines. List, dates and deletion cases retain warning order, focus and code clearing.
+4. **Download.** Today page callbacks resume the file. Replace `pendingDownload` and `resumeDownloadProof` with one enrolled request in `backup-screen.ts` and `backup-controller.ts`. Ask first in that request only for a failed copy. Keep the venue, list, backup, file, deadline and key name. Close as transfer starts.
+   - If the worker asks again, wait for the other window to close. Show “Download paused” and the file name. Focus the heading. Continue starts verification. Exempt only this check from cancelling its transfer. Success resumes at the refused byte. Cancel, leaving the check during a prompt or losing the selection ends the wait and stops the transfer.
+   - On final refusal (including initial export or the same byte twice), clear `downloadProof`. Show the reason beside Download, link to Account security for enrolment and check afresh on retry. Backup browser tests cover saved bytes, overlap, Back, initial focus, cancellation and retry. Preserve the transport test’s enrolment event and reason, replacing the panel flag assertion with the available row and link in the browser.
 
-Build the portal and run the named files below serially, plus accessibility and sign-in-session-race. Typecheck. Update guides and backlog. Inspect all four and the pause at 390 and 1280 in both languages and themes. Lane P reads pictures before push. Two Claude reviews and one read of fixes. List changed checks in the PR.
+For 1–3 return `proof` for `billingBackupProof`, `actionProofUnavailable` and `recoveryProofRequired` respectively. After a reread replaces the choice, finish the window and focus the page error. Remove those four panel calls, their error clearing, “choose again” wording and the old prepare/cancel backup confirmation state.
+
+Remove four backlog rows and correct the separate-check claim and billing methods test. Update guides. Build, typecheck and run the listed tests serially plus pairing (browser, refusal, retry clock, whitespace), recovery (snapshot approval, select, guidance, scope server), backup deletion controller, worker, accessibility and sign-in-session-race. Inspect all four and the pause at 390 and 1280 in both languages and themes. Lane P before push, two Claude reviews and one read of fixes. List changed checks in the PR.
 
 Land-check:
 product: 160-320
@@ -38,6 +42,7 @@ files:
 - apps/portal/test/backup-browser.test.ts
 - apps/portal/test/backup-delete-browser.test.ts
 - apps/portal/test/backup-list-browser.test.ts
+- apps/portal/test/backup-transport-boundary.test.ts
 - apps/portal/test/billing-account-fencing.test.ts
 - apps/portal/test/billing-browser.test.ts
 - apps/portal/test/billing-methods-browser.test.ts
