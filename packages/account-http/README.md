@@ -846,7 +846,9 @@ none remain. A newer failed copy leaves the older verified time visible. With no
 verified copy, `verificationOverdue` appears once the oldest kept copy’s Cloud
 capture is over 24 hours old. `needsPlan` appears when the plan excludes backups
 and remote access. When the current guest domain points away from Cloud,
-`remoteTrouble` flags the problem even during setup. These flags appear only
+`remoteTrouble` flags the problem even during setup. Once the guest address
+has opened, a failed check also raises this warning unless the front page
+returned 404, as it does when you switch off the last menu. These flags appear only
 when true. See the [installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 

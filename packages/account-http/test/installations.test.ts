@@ -76,16 +76,36 @@ test('a moved guest domain counts as trouble even before its first successful ch
  const custom='menu.cafe.example',dns=await remote.hostnameInstructions(id,'public',custom);
  await remote.setHostname(id,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
  assert.equal(await read(),undefined);
- await db.pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE kind='public' AND venue_id=$1",[venueId]);
- const check=()=>checkGuestReadiness(db.pool,{venueId,cellId},new AbortController().signal,async()=>({
+ const check=(failure?:'http'|'timeout')=>checkGuestReadiness(db.pool,{venueId,cellId},new AbortController().signal,async()=>failure?{
+  status:'failed',failure,elapsedMs:1,checkedAt:new Date().toISOString(),...(failure==='http'?{menuOff:true as const}:{})
+ }:({
   status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:1,
   certificate:{notBefore:'2026-01-01T00:00:00Z',notAfter:'2027-01-01T00:00:00Z',fingerprint256:'fixture'}
  }));
+ await check('timeout');
+ assert.equal(await read(),undefined);
+ await db.pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE kind='public' AND venue_id=$1",[venueId]);
  await check();
  assert.equal(await read(),true);
  await remote.recheckHostname(id,'public',async name=>[dns.find(r=>r.name===name)!.value]);
  await check();
  assert.equal(await read(),undefined);
+ const {lease}=await (await request('/api/installations/renew',proof('renew'))).json();
+ const service=async()=>{
+  const result=await (await request('/api/installations/configuration',proof('configuration',lease))).json();
+  return result.services.find((s:{service:string})=>s.service==='remote_access');
+ };
+ const ready=await service();
+ assert.equal(ready.state,'ready');
+ await check('http');
+ assert.equal(await read(),undefined);
+ assert.deepEqual(await service(),{...ready,state:'provisioning'});
+ await check('timeout');
+ assert.equal(await read(),true);
+ assert.deepEqual(await service(),{...ready,state:'provisioning'});
+ await check();
+ assert.equal(await read(),undefined);
+ assert.deepEqual(await service(),ready);
 });
 test('only the authenticated replaced box learns that its venue went live',async()=>{
  const prior=proof('renew'),{lease}=await (await request('/api/installations/renew',prior)).json();

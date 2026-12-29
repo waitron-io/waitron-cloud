@@ -215,10 +215,12 @@ function scopedOptions(options:ProbeOptions):ScopedProbeOptions{
  return {...options,signal:options.signal?AbortSignal.any([options.signal,deadline]):deadline,externalSignal:options.signal,deadlineSignal:deadline};
 }
 
-export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostname'>,options:ProbeOptions={}):Promise<ProbeServiceResult|null>{
- return probePublic(target.publicHostname,scopedOptions(options),async(hostname,connection,scoped)=>{
+export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostname'>,options:ProbeOptions={}):Promise<ProbeSuccess|(ProbeFailureResult&{menuOff?:true})|null>{
+ let menuOff=false;
+ const result=await probePublic(target.publicHostname,scopedOptions(options),async(hostname,connection,scoped)=>{
   // HEAD bypasses the gateway cache so readiness follows the current box.
   let response=await https(hostname,connection,'/','HEAD',scoped);
+  menuOff=response.status===404;
   const location=response.headers.location;
   if(response.status===302&&location&&(location===orderCollectionPath||isGuestPageRedirect(location)))
    response=await https(hostname,connection,location,'HEAD',scoped);
@@ -226,6 +228,7 @@ export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostna
   if(response.status!==200||!contentType(response,'text/html'))throw new ProbeError('http');
   return response.certificate;
  });
+ return menuOff&&result?.status==='failed'?{...result,menuOff:true}:result;
 }
 
 export async function probeTarget(target:RemoteProbeTarget,options:ProbeOptions={}):Promise<RemoteProbeResult> {

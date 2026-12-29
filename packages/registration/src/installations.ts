@@ -106,7 +106,8 @@ async function view(client:PoolClient,id:string,servicesVersion:1|2=1,account=fa
     ${account ? `,i.portal_removed_at AS "portalRemovedAt"` : ''}
     FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1`,[id]);
   const services=await client.query(`SELECT s.service,s.state,
-    CASE WHEN h.hostname IS NOT NULL THEN s.configuration || jsonb_build_object('publicHostnames',ARRAY[h.assigned_hostname,h.hostname])
+    CASE WHEN h.hostname IS NOT NULL THEN (s.configuration-'guestRoot404') || jsonb_build_object('publicHostnames',ARRAY[h.assigned_hostname,h.hostname])
+      WHEN s.service='remote_access' THEN s.configuration-'guestRoot404'
       ELSE s.configuration END AS configuration,
     CASE WHEN o.revision=i.configuration_revision AND o.received_at>clock_timestamp()-interval '5 minutes'
       AND o.observed_at>clock_timestamp()-interval '5 minutes' THEN o.health ELSE 'unknown' END AS health,

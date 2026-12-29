@@ -137,7 +137,9 @@ exposure still needs.
 **Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 shows a named venue and who acted without a connected box. The local
 [restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
-by business and showing the worst problem first. Live backup is still
+by business and showing the worst problem first. The local
+[guest address check](../packages/account-http/test/installations.test.ts)
+distinguishes a timeout after opening from a switched-off menu. Live backup is still
 off for real venues (D779). Check its failure warning there when the service
 becomes available.
 

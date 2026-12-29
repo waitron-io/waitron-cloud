@@ -95,7 +95,9 @@ test('guest menu readiness skips busy replies and refuses unavailable menus, uns
  const check=()=>probeGuestMenu(box,options);
  assert.equal(await check(),null);
  status=404;
- assert.equal((await check())?.status,'failed');
+ const missing=await check();
+ assert.equal(missing?.status,'failed');
+ assert.equal(missing.menuOff,true);
  status=200;
  type='application/json';
  assert.equal((await check())?.status,'failed');
