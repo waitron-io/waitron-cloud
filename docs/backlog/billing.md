@@ -11,6 +11,9 @@ test/UTC use only) and J (the box's billing view) are built, and slice A's
 and provider credentials stay off. The two Connected trial reminders reached the private
 Test Cloud inbox in a local rehearsal. Open:
 
+- Before offering real practice venues a trial, plan or [promotion](spain-pilot.md),
+  make Go live settle any uncharged practice billing link automatically when the
+  company changes. Keep the original company’s billing history with it (A2581).
 - Keep live Cloud backups off until Billing applies Connected downgrades at renewal and Hosted lapses after retries (A2330).
 - Stop BillingStore from starting a Hosted trial for a lapsed Connected venue. A recorded lapse keeps live backups off until Billing clears it.
 - Prices and allowance sizes wait for measurement (the design's §11), except the separately
