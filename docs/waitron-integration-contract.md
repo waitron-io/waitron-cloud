@@ -865,7 +865,10 @@ The first start fixes the displayed name for that request. Unless the reply
 has `replacing` or `keptAddress`, Cloud includes a nonempty name in authenticated browser inspection and
 approval replies as `venueName`. It is display text. The venue ID and installation key still supply
 the binding. Upgrade the box and start again for any pairing in flight at the
-version switch. Existing installations use the separate machine-proof format.
+switch to version 3. Existing installations use the separate machine-proof format.
+
+After the first Waitron release, Cloud must keep accepting every pairing format that a
+released version sends.
 
 Tunnel provisioning can reclaim the same venue's placement from a revoked, superseded
 predecessor, for test and real venues. Operator-run retained-snapshot provisioning can

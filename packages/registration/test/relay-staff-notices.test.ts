@@ -260,6 +260,7 @@ for (const [locale, invitation, reset] of [
     for (const part of [mail.text, mail.html]) {
       assert.ok(part.includes(managementOrigin) && part.includes('014529'));
       assert.match(part, /2026 20:15 GMT-5/);
+      assert.doesNotMatch(part, /in Password at|campo Contraseña|camp Contrasenya|campo Contrasinal/);
     }
     assert.throws(() => relayTemplate({...body, managementOrigin: 'https://other.example.test'}));
   });
@@ -833,7 +834,7 @@ for (const [locale, missing, action] of [
 for (const [locale, stop, upload, start, bank, paused] of [
   ['ca-ES', 'aturat sense avisar', 'interromput l’enviament', 'ha arrencat', 'canviat el compte bancari', 'Apagada en pausa'],
   ['ca-ES-valencia', 'aturat sense avisar', 'interromput l’enviament', 'ha arrancat', 'canviat el compte bancari', 'Apagada en pausa'],
-  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmación', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
+  ['gl-ES', 'detívose sen aviso', 'Detívose o envío', 'arrancou sen confirmar se seguía a ser o principal', 'Cambiouse a conta bancaria', 'Apagado en pausa'],
 ] as const) {
   test('startup, shutdown and bank alerts use the venue language in ' + locale, () => {
     for (const [facts] of paidAlerts) {

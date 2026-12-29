@@ -101,6 +101,10 @@ PACKAGES = [{
     'url': 'https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.191/d4b9430c717fe42b97ae4210bbdfd1a54ebcaf1f',
     'integrity': 'sha512-C2JwPUDnAPUY9WAwlT7+48j455nGXXJtUZggH7wY1FT8UtU6UGbrAcsVm5u4KamRLtuGMHWCqjgX1IgbIa/dRQ=='
 }, {
+    'file': 'ui-core-0.2.195.tgz',
+    'url': 'https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.195/e56da0e5a06ec6ca6644ab1bbf202f4f5ad36697',
+    'integrity': 'sha512-QQCA/SzL6qx0meRPxBVTCAT5ZW8b2gIpuLxMpYRdioLzq88p1ubK4kcBxwQNnDDJ+sSogFEWyUbksz0/sol9Ng=='
+}, {
     'file': 'contract-0.2.9.tgz',
     'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.9/9a5a01d89bf30a5df255f2c22ca0116d99da5508',
     'integrity': 'sha512-L69COV7C5WiqiuyVGfICKwnK0irYLClis8AKCtDnIJtTiOByROrnu8rnbc2YFCFwQ98MdGr5BPeyW9Wk2VRY3g=='
@@ -188,6 +192,10 @@ PACKAGES = [{
     'file': 'contract-0.2.191.tgz',
     'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.191/8aaadcf25ae737a99298d59417758a86bbe38528',
     'integrity': 'sha512-uGaL8xxPDaERR3utxoSRkI4O6NCaOt4BtRhgdYVGd9frsZFPVBuExW0XWn8iTxkaZlkbBl7LHIq3QiPSFcImNQ=='
+}, {
+    'file': 'contract-0.2.195.tgz',
+    'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.195/baef19c5cb4f9e91d20087b81d2100df0a740b62',
+    'integrity': 'sha512-Fd+bOoasHaDwH2KeZxoKmMgAyJs1ClyWRue3S2T4jcZ0Fo5ebcAOd3Mpm5dO37twr+VOkd0kgOySWW3xgp3RjA=='
 }]
 
 

@@ -923,7 +923,7 @@ anything else than what is written here, stop, keep the output, and clean up.**
    `AccessDenied`, and `look` must show what it showed before.
 
    ```sh
-   WORKER=$(aws sts assume-role --region eu-south-2 --role-arn "arn:aws:iam::$account:role/$run-worker" \
+   WORKER=$(aws sts assume-role --region eu-south-2 --role-arn "arn:aws:iam::${account}:role/$run-worker" \
      --role-session-name throwaway --query Credentials --output json)
    as_worker() {
      WORKER="$WORKER" SPAIN="$spain" ID="$id" node --input-type=module -e '
