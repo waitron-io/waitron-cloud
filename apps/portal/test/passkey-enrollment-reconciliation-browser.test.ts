@@ -39,6 +39,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
         const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
         if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
+        if (path === '/owner-transfers') return route.fulfill({json: {organisations: [], offers: [{id: added.id, organisationId: existing.id, organisationName: 'Sol SL', senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', expiresAt: '2099-01-01T00:00:00Z', state: reads > 1 ? 'cancelled' : 'pending', incoming: false}]}});
         if (path === '/installations') return route.fulfill({json: {installations: []}});
         if (path.startsWith('/passkeys/') && request.method() === 'POST') writes.push({path, body: request.postDataJSON()});
         if (path === '/passkeys/registration/options') return route.fulfill({json: {ceremonyId: added.id, options: {
@@ -75,12 +76,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await section.getByRole('button', {name: c.wait, exact: true}).isDisabled(), true);
       release();
       if (outcome === 'new-key') {
+        await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
         await section.getByRole('status').getByText(c.passkeyAdded, {exact: true}).waitFor();
         assert.equal(await rows.count(), 2, 'the successful list retains both the existing and new keys');
         assert.equal(await rows.nth(1).getByText(dates[locale][1]!, {exact: false}).count(), 1);
         assert.equal(await section.getByRole('alert').count(), 0);
       } else {
-        await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
+        await section.getByRole('alert').getByText(c.requestFailed, {exact: true}).waitFor();
         assert.equal(await rows.count(), 1, 'a pre-existing key does not establish a new enrollment');
         assert.equal(await section.getByText(c.passkeyAdded, {exact: true}).count(), 0);
         assert.equal(await section.getByRole('alert').count(), 1);

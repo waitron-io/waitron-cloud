@@ -260,7 +260,7 @@ export class PasskeyController {
       this.pending = false;
       if (error instanceof Error && error.cause instanceof DOMException) error = error.cause;
       if (this.#cancelled(error)) this.notice = 'passkeyCancelled';
-      else this.error = error instanceof DOMException && error.name === 'InvalidStateError' ? 'passkeyRegistrationRefused' : 'passkeyUnavailable';
+      else this.error = error instanceof DOMException && error.name === 'InvalidStateError' ? 'passkeyDuplicate' : 'passkeyUnavailable';
       this.#changed(); return;
     }
     if (generation !== this.#generation) return;

@@ -36,7 +36,9 @@ request new recovery codes. If Cloud needs to check who you are, it asks in the 
 window. When you add a passkey, set up an app or save a password or email,
 Cloud asks for any check it needs as part of that action. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
-use the emailed code. The proof covers security changes for ten minutes in that
+use the emailed code. If it doesn’t arrive, choose **Send a new code**.
+
+The proof covers security changes for ten minutes in that
 signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other
 windows and all pending proof requests. App activation, removal and code
 regeneration still sign you out, unless a first app connects a box. Starting any other app or passkey setup requires freshness;
@@ -53,8 +55,9 @@ recovering, even if you sign in again before enrolling.
 You can use an existing passkey to sign in and verify security changes. To
 manage an authenticator app, the account service needs its app configuration.
 
-If a successful reply is lost, the portal checks your session and asks you to sign
-in or reload account status. While you connect a Waitron box, it first asks Cloud
+If the reply to a password change is lost, Cloud checks whether you’re still
+signed in. If the reply to adding a passkey is lost, Cloud checks the passkey list.
+While you connect a Waitron box, the portal first asks Cloud
 whether that sign-in was tied to the box, and goes on to the box if it was. If not, the
 app-code and recovery-code pages stay open for another try. The portal does not automatically resend a consumed code or
 retrieve previously issued recovery codes. Regenerate codes with fresh authority
@@ -63,9 +66,9 @@ if you need another set.
 ## Change your password or email
 
 Open **Account** and expand **Password and email**. Enter a password of at least
-15 characters or your new email address and save it. If Cloud asks you to verify
-your identity, complete the check in the window that opens. You only need to
-press Save once.
+15 characters and choose **Save new password**, or enter your new email address
+and choose **Send verification link**. If Cloud asks you to verify
+your identity, complete the check in the window that opens.
 
 A password change ends every session and forgets recognised browsers, so
 your next password-only sign-in needs its normal email check. Your enrolled methods
@@ -78,8 +81,7 @@ replacement, and sign in again with the new one. Requests to the same new addres
 share a one-minute wait. Wait a minute before requesting another link to the same
 address, including after a link becomes unusable. Request a new link if you signed
 out or changed security settings meanwhile. An unavailable address gets the same
-accepted answer without replacing it. After an uncertain reply, check your mail
-and try signing in before requesting the change again.
+accepted answer without replacing it. If the reply is lost, check your new inbox for the link.
 
 The focused real-database checks are `node scripts/test-postgres.mjs exec pnpm --dir
 packages/registration exec node --test test/account-security.test.ts` and the account
@@ -171,7 +173,7 @@ Management requests refuse the obsolete `password` and `proof` fields with
 `POST /authenticator/activate` for a setup already expired when checked returns
 `{"error":"setup_unavailable"}` without ending your session or spending an attempt.
 If setup expires after confirmation starts, including while the new-app code is
-checked, you receive the same restart guidance. The attempt is retained while
+checked, you receive the same refusal. The attempt is retained while
 the factor change and proof use roll back.
 
 Unknown pending tokens, tokens belonging to another session or account, malformed

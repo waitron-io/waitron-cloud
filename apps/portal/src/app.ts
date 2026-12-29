@@ -177,6 +177,11 @@ export class PortalApp {
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
       const credentialNotice=this.security.notice;
+      if(credentialNotice==='credentialChangeUncertain'){
+        this.session.dispose();this.session=this.#session();
+        this.#sessionChanged(this.session.state);this.navigate('/login');
+        this.notice=credentialNotice;this.draw();return;
+      }
       if (reason === 'signedOut') this.#signOutCheck = session;
       // Revocation needs a read started after the write, not an older session snapshot.
       try { await session.check({fresh: reason === 'signedOut'}); }
@@ -1461,6 +1466,10 @@ export class PortalApp {
     await this.passkeys.refresh();
     if (route === this.#route) { this.draw(); this.focusHeading(); }
   }
+  get enrollmentCancelsTransfer(){
+    return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||
+      this.transfers.data.offers.some(o=>!o.incoming&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()));
+  }
   async addPasskey(opener?:HTMLElement) {
     this.readFields();
     if (this.session.state.kind !== 'authenticated') return;
@@ -1481,6 +1490,11 @@ export class PortalApp {
     const current = this.sameView();
     await this.passkeys.enrollAfterList();
     if (!current()) return;
+    if(this.passkeys.notice==='passkeyAdded'&&!this.enrollmentPage){
+      this.authenticator.dropEnrolment();
+      void this.transfers.reread();
+    }
+    if(this.passkeys.error==='passkeyChangeUncertain'&&this.passkeys.listLoaded)this.passkeys.error='requestFailed';
     const retry = continued && this.passkeys.notice === 'passkeyCancelled';
     if (retry) { this.passkeys.notice = 'passkeyAddAgain'; this.draw(); }
     await this.actionProof.load();

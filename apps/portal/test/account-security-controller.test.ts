@@ -23,11 +23,13 @@ test('credential changes fence replies after navigation and never replay an unce
   assert.equal(uncertain.error,'credentialChangeUncertain');assert.equal(uncertain.newEmail,'');
 });
 
-for(const [kind,status,code,want] of [['password',503,'password_screening_unavailable','unavailable'],['password',503,'temporarily_unavailable','credentialChangeUncertain'],['verify',403,'proof_required','emailChangeInvalid']] as const)
+for(const [kind,status,code,want] of [['password',503,'password_screening_unavailable','unavailable'],['password',503,'temporarily_unavailable','unavailable'],['email',503,'temporarily_unavailable','unavailable'],['verify',403,'proof_required','emailChangeInvalid']] as const)
   test(`credential ${kind} ${code} gives its own guidance`,async()=>{
     const controller=new AccountSecurityController(()=>{},()=>{},async()=>({ok:false,status,code,retryAfterMs:1000}));
-    controller.account('owner');controller.newPassword='A synthetic replacement password';await controller.change(kind,'en','a'.repeat(43));
+    controller.account('owner');controller.newEmail='new@example.test';controller.newPassword='A synthetic replacement password';await controller.change(kind,'en','a'.repeat(43));
     assert.equal(controller.error,want);
+    if(kind==='email')assert.equal(controller.newEmail,'new@example.test');
+    if(kind==='password')assert.equal(controller.newPassword,'A synthetic replacement password');
   });
 
 const current = {id: '12345678-1234-4234-8234-123456789abc', createdAt: '2026-09-26T00:00:00.000Z',
@@ -168,4 +170,19 @@ test('a compromised password stays in its field with the refusal until edited',a
   c.fence();
   assert.equal(c.fieldError.password,undefined);
   assert.equal(c.newPassword,'');
+});
+
+for(const state of ['live','ended','unknown'] as const)test(`lost password reply when the session is ${state}`,async()=>{
+  const paths:string[]=[],ended:string[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{ended.push(c.notice??'');},async<T>(path:string):Promise<ApiResult<T>>=>{
+    paths.push(path);
+    if(path==='/session'&&state==='live')return {ok:true,value:{accountId:'owner'} as T};
+    return {ok:false,status:path==='/session'&&state==='ended'?401:0,code:'network_error',retryAfterMs:0};
+  });
+  c.account('owner');c.newPassword='A synthetic replacement password';
+  await c.change('password','en');
+  assert.deepEqual(paths,['/security/password','/session']);
+  assert.deepEqual(ended,state==='ended'?['credentialChangeUncertain']:[]);
+  assert.equal(c.error,state==='live'?'requestFailed':state==='unknown'?'credentialChangeUncertain':undefined);
+  assert.equal(c.newPassword,state==='live'?'A synthetic replacement password':'');
 });

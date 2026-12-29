@@ -110,7 +110,7 @@ for (const wrapped of [false, true]) test(`an already-registered browser passkey
     calls.push(path); return {ok: true, value: options as T};
   }, {...browser, register: async () => {throw wrapped ? new Error('Browser refused', {cause}) : cause;}});
   c.account('owner'); await c.enroll('Current password');
-  assert.equal(c.error, 'passkeyRegistrationRefused'); assert.equal(c.notice, undefined); assert.equal(c.pending, false);
+  assert.equal(c.error, 'passkeyDuplicate'); assert.equal(c.notice, undefined); assert.equal(c.pending, false);
   assert.deepEqual(calls, ['/passkeys/registration/options'], 'a browser refusal never submits a verification');
 });
 test('a JavaScript error named InvalidStateError does not claim a browser duplicate', async () => {

@@ -53,12 +53,12 @@ function removalName(app: PortalApp, id: string, question = false) {
 export function passkeyAccountScreen(app: PortalApp) {
   const c = app.copy;
   const message = app.passkeys.error ?? app.passkeys.notice;
-  const check = app.passkeys.error === 'passkeyRegistrationRefused' || app.passkeys.error === 'passkeyRemovalRefused'
+  const check = app.passkeys.error === 'passkeyDuplicate' || app.passkeys.error === 'passkeyRegistrationRefused' || app.passkeys.error === 'passkeyRemovalRefused'
     || ['passkeyRequestInterrupted', 'passkeyRequestSize', 'passkeyRequestFormat'].includes(app.passkeys.error ?? '');
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
     <h3 id="passkeys-heading">${c.passkeys}</h3>
     <p>${c.passkeyIntro}</p>
-    ${message ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${c[message]}</p>` : nothing}
+    ${message ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
     ${check ? html`<wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
       @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button>` : nothing}
     ${app.passkeys.listLoaded && !app.passkeys.passkeys.length ? html`<p>${c.passkeyNone}</p>` : nothing}
@@ -78,6 +78,7 @@ export function passkeyAccountScreen(app: PortalApp) {
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
         @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
+    ${app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing}
     ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place">
       <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
         @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>

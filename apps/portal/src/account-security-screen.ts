@@ -32,7 +32,7 @@ export function accountSecurityScreen(app: PortalApp) {
     </section>
     <details class="credential-settings" ?open=${!!app.link.emailChangeToken}><summary>${c.credentialChanges}</summary>
       <p class="help">${c.credentialChangesHelp}</p>
-      ${app.transfers.offerPending?html`<p>${c.transferWillCancel}</p>`:nothing}
+      ${app.transfers.offerPending?html`<p>${c.credentialTransferWarning}</p>`:nothing}
       ${credentialFeedback==='verify'?feedback:nothing}
       ${app.link.emailChangeToken ? html`<p>${c.emailChangeConfirm}</p><wt-button .disabled=${!app.security.loadAttempted||app.security.pending||!!app.security.waiting}
         @click=${()=>{void app.changeCredentials('verify');}}>${c.emailChangeVerify}</wt-button>`:nothing}
@@ -42,15 +42,15 @@ export function accountSecurityScreen(app: PortalApp) {
         @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-password'))}></wt-input>
       ${fieldError.password==='passwordHelp'?nothing:html`<p class="help">${c.passwordHelp}</p>`}
       ${credentialFeedback==='password'?feedback:nothing}
-      <wt-button id="change-password" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newPassword}
-        @click=${(event:Event)=>{void app.changeCredentials('password',event.currentTarget as HTMLElement);}}>${c.savePassword}</wt-button>
+      <wt-form-actions class="in-place"><wt-button id="change-password" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newPassword}
+        @click=${(event:Event)=>{void app.changeCredentials('password',event.currentTarget as HTMLElement);}}>${c.savePassword}</wt-button></wt-form-actions>
       <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
         .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${app.security.pending||!!app.security.waiting}
         @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.email;app.security.newEmail=e.detail.value;app.draw();}}
         @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-email'))}></wt-input>
       ${credentialFeedback==='email'?feedback:nothing}
-      <wt-button id="change-email" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newEmail}
-        @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button>
+      <wt-form-actions class="in-place"><wt-button id="change-email" .disabled=${app.security.pending||!!app.security.waiting||!app.security.newEmail}
+        @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
     </details>
     ${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}
   </section>`;

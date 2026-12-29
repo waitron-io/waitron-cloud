@@ -11,8 +11,8 @@ const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'ut
 const id = '12345678-1234-4234-8234-123456789abc', addedId = '22345678-1234-4234-8234-123456789abc';
 const key = {id, createdAt: '2026-09-26T00:00:00.000Z', lastUsedAt: null};
 const labels = {
-  en: {check: 'Check passkeys', registration: 'Check your passkeys. To add one, verify security and start a new prompt. Choose another passkey if it is already registered. Password sign-in remains available.', removal: 'Request unsuccessful, please try again.'},
-  es: {check: 'Comprobar llaves de acceso', registration: 'Comprueba tus llaves de acceso. Para añadir una, verifica tu seguridad e inicia una nueva solicitud. Elige otra llave si ya está registrada. Puedes seguir entrando con tu contraseña.', removal: 'No se ha podido completar la solicitud. Vuelve a intentarlo.'},
+  en: {check: 'Check passkeys', registration: 'Request unsuccessful, please try again.', removal: 'Request unsuccessful, please try again.'},
+  es: {check: 'Comprobar llaves de acceso', registration: 'No se ha podido completar la solicitud. Vuelve a intentarlo.', removal: 'No se ha podido completar la solicitud. Vuelve a intentarlo.'},
 };
 const bodyGuidance = {
   en: {408: 'This passkey request was interrupted.', 413: 'This passkey request’s size wasn’t accepted.', 415: 'This passkey request arrived in an unsupported format.'},
@@ -31,7 +31,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       let checking = false, refused = false, refusingAgain = false, reads = 0, added = false, removed = false, optionsCount = 0;
       const writes: {path: string; body: Record<string, unknown>}[] = [];
       const c = translations[locale], text = labels[locale];
-      const expected = status === 400 ? (flow === 'remove' ? text.removal : text.registration) : bodyGuidance[locale][status as 408 | 413 | 415];
+      const expected = status === 400 ? (flow === 'browser-duplicate' ? (locale === 'en' ? 'This passkey is already on your account.' : 'Esta llave de acceso ya está en tu cuenta.') : flow === 'remove' ? text.removal : text.registration) : bodyGuidance[locale][status as 408 | 413 | 415];
       const failureAt = flow === 'failed-list' || flow === 'navigation' || flow === 'missing-handler' ? 'verify' : flow;
       try {
         const virtual = await page.context().newCDPSession(page);

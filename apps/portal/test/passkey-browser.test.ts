@@ -238,12 +238,23 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window says how
   });
 });
 
+test('a recipient keeps the offer when adding the first sign-in method', () =>
+  account({keys: [], app: false, offers: [offer('pending', true)]}, async ({page}) => {
+    assert.equal(await page.getByText('Adding a passkey will cancel your pending transfer.').count(), 0);
+    assert.equal(await page.getByText('Changing your authenticator will cancel your pending transfer.').count(), 0);
+  }));
+
 for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns that a pending transfer will be cancelled, sent or received`, async () => {
   const w = signIn[locale];
   for (const {offers, warned} of [
     {offers: [offer('pending')], warned: true}, {offers: [offer('pending', true)], warned: true}, {offers: [offer('cancelled')], warned: false},
     {offers: [offer('pending', false, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: [offer('pending', true, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: undefined, warned: false},
-  ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({c, removeKey, removeApp, newCodes, press, says, dialog}) => {
+  ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({page, c, removeKey, removeApp, newCodes, press, says, dialog}) => {
+    await page.locator('.credential-settings > summary').click();
+    assert.equal(await page.locator('.credential-settings').getByText(locale === 'en' ? 'Changing either will cancel your pending transfer.' : 'Cambiar cualquiera de los dos cancelará tu traspaso pendiente.', {exact: true}).isVisible(), warned, JSON.stringify(offers));
+    assert.equal(await page.locator('#change-email').innerText().then(text => text.trim()), locale === 'en' ? 'Send verification link' : 'Enviar enlace de verificación');
+    assert.equal(await page.locator('.passkeys').getByText(locale === 'en' ? 'Adding a passkey will cancel your pending transfer.' : 'Añadir una llave de acceso cancelará tu traspaso pendiente.').isVisible(), warned);
+    assert.equal(await page.locator('.authenticator').getByText(locale === 'en' ? 'Changing your authenticator will cancel your pending transfer.' : 'Cambiar el autenticador cancelará tu traspaso pendiente.').isVisible(), warned);
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
       await open.click(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
       await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});

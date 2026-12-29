@@ -242,7 +242,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
-  ${emailOnly(app,asked)&&(!p.challengeToken||p.refused)?html`<wt-button data-email .disabled=${sending||p.pending} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`:nothing}
+  ${emailOnly(app,asked)?html`<wt-button data-email .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
    <wt-button data-confirm variant=${request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>

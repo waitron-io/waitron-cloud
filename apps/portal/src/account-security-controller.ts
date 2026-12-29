@@ -107,6 +107,18 @@ export class AccountSecurityController {
     this.credentialFeedback=kind;this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
     const result=await this.#request<void>(`/security/${kind==='verify'?'email/verify':kind}`,body);
     if(generation!==this.#generation)return;
+    if(kind==='password'&&!result.ok&&result.status===0){
+      const session=await this.#request<{accountId:string}>('/session');
+      if(generation!==this.#generation)return;
+      this.pending=false;
+      if(session.ok&&session.value.accountId===this.#account)this.error='requestFailed';
+      else{
+        this.newPassword='';
+        if(!session.ok&&session.status===401){this.notice='credentialChangeUncertain';this.#sessionEnded('signedOut');}
+        else this.error='credentialChangeUncertain';
+      }
+      this.#changed();return;
+    }
     this.pending=false;
     if(result.ok){
       if(kind==='email')this.notice='emailChangeSent';
@@ -115,7 +127,7 @@ export class AccountSecurityController {
       this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
       if(result.status===401)this.#sessionEnded();
       else if(result.code==='password_compromised')this.fieldError.password='passwordCompromised';
-      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_screening_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'passwordHelp':'emailError'):result.status===403?'staffHistoryUnverified':'credentialChangeUncertain';
+      else this.error=result.code==='proof_required'?(kind==='verify'?'emailChangeInvalid':'actionProofUnavailable'):result.code==='password_screening_unavailable'||result.code==='temporarily_unavailable'?'unavailable':result.code==='link_unavailable'?'emailChangeInvalid':result.status===429?'limited':result.status===400?(kind==='password'?'passwordHelp':'emailError'):result.status===403?'staffHistoryUnverified':'credentialChangeUncertain';
     }
     if(result.ok||this.error==='credentialChangeUncertain'){
       if(kind==='password')this.newPassword='';

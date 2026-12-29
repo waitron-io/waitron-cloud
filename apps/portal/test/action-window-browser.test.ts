@@ -447,10 +447,14 @@ test('an emailed code works where it is enough, and is not offered where it is n
     await ask({proof: 'any'}); await email.waitFor(); await idle(); await app.keyboard(c.actionProofEmail);
     assert.deepEqual([await confirm.isDisabled(), await field.count(), await dialog.getByText(c.pairEnrollment).count()], [true, 0, 0]);
     await email.click(); await field.waitFor(); await idle(); await page.waitForTimeout(50);
-    assert.deepEqual([sent('email'), await field.getByLabel(c.emailCode).count(), await confirm.isDisabled(), await email.count(), await inField(app)], [[{locale}], 1, false, 0, true]);
+    const resend = dialog.getByRole('button', {name: locale === 'en' ? 'Send a new code' : 'Enviar un código nuevo', exact: true});
+    assert.equal(await resend.isVisible(), true);
+    await box.fill('123'); await resend.click(); await idle();
+    assert.deepEqual([sent('email'), await box.inputValue()], [[{locale}, {locale}], '']);
+    assert.deepEqual([sent('email'), await field.getByLabel(c.emailCode).count(), await confirm.isDisabled(), await email.count(), await inField(app)], [[{locale}, {locale}], 1, false, 0, true]);
     await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
-    assert.deepEqual([await runs(), await email.count()], [0, 1], 'a refused code may be dead, so another can be sent');
-    await email.click(); await page.waitForFunction(() => !!(window as any).app.actionProof.challengeToken); await idle();
+    assert.deepEqual([await runs(), await resend.count()], [0, 1], 'a refused code may be dead, so another can be sent');
+    await resend.click(); await page.waitForFunction(() => !!(window as any).app.actionProof.challengeToken); await idle();
     await box.fill('654321'); await confirm.click(); await dialog.waitFor({state: 'detached'});
     assert.deepEqual([sent('email/verify').at(-1), sent('factor'), await runs()], [{challengeToken: challenge, code: '654321'}, [], 1]);
     await app.close();
@@ -644,7 +648,7 @@ test('an account that gained another method meanwhile is asked for that one', as
     const app = await open({methods: ['email'], checks: [refused]}), {page, cloud, c, w, ask, field, box, email, confirm, dialog, runs, sent, idle} = app;
     await ask({proof: 'any'}); await email.click(); await field.waitFor(); cloud.methods = [method];
     await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
-    await email.click(); await email.waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(50);
+    await dialog.getByRole('button',{name:c.sendNewCode,exact:true}).click(); await dialog.locator('[data-email]').waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(50);
     assert.deepEqual([await confirm.isDisabled(), await dialog.getByRole('alert').filter({hasText: /\S/}).count(), await runs()], [false, 0, 0]);
     if (method === 'app') { assert.deepEqual([await inField(app), await field.getByLabel(c.deleteCode).count()], [true, 1]); await box.fill('654321'); }
     else await app.keyboard(w.confirm);
