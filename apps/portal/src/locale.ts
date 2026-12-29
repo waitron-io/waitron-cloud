@@ -998,7 +998,7 @@ const esBase: typeof enBase = {
   historyBugStatusChanged:'Se cambió el estado de un informe de problema de {name}',
   historyBugStatusRefused:'Se rechazó un cambio de estado de un informe de problema de {name}',
   historyEmailDisplayed:'Se consultó la dirección de correo del titular de {name}',
-  historyCredentialsRenewed:'El servidor de {name} renovó su conexión a Waitron Cloud',
+  historyCredentialsRenewed:'El servidor de {name} renovó su conexión con Waitron Cloud',
   historyOther:'Otra actividad: {name}',
   historyGroup:'la organización {name}',
   historyStatus:'Un informe de problema de {name} se marcó como «{status}»',
