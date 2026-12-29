@@ -27,7 +27,7 @@ import {signManifest,verifyManifest} from '../packages/remote-access/src/manifes
 import {BackupRecovery} from '../packages/backups/src/recovery.ts';
 import {BackupKeyVault} from '../packages/backups/src/keys.ts';
 import {BackupObjects,receipt as backupReceipt} from '../packages/backups/src/storage.ts';
-import {BackupCatalogue,venuePoints} from '../packages/backups/src/catalogue.ts';
+import {BackupCatalogue,venuePoints,pointKeys} from '../packages/backups/src/catalogue.ts';
 import {startBackupStorage} from './backup-storage-fixture.mjs';
 import {startAcme,docker,waitFor} from './remote-fixtures.mjs';
 import {measureControlledGate,measureGatewayTraffic,sample,accessCookie} from './public-gateway-limits.mjs';
@@ -286,10 +286,53 @@ async function rehearseGoLive(){
   const testFile=join(scratch,'switch.test.ts');
   try{
    await secret(testFile,`
-import {cp,readFile,writeFile} from 'node:fs/promises';
+import {cp,readFile,writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it,vi} from 'vitest';
-import {sales} from '@waitron/db';
+import {sales,openVenueDatabase} from '@waitron/db';
+import {encodeMasterKeyCode} from '@waitron/shared';
+import {validateArtifact,writeValidated,readArtifactNode,openStagedCopy} from '../restore.js';
+import {dirname} from 'node:path';
+import {createFirstSetupCoordinator} from '@waitron/provisioning';
+import {readRecoveryCopyPreview} from '../recovery-backup-preview.js';
+import {createSelectedRecoveryPreparation} from '../recovery-preparation.js';
+import {createHourTestClock,recoverySelectPastWaits} from '../testing/hour-test-clock.js';
+const codes=vi.hoisted(()=>new Map());
+vi.mock('@waitron/credentials',async original=>{
+ const api=await original();
+ return {...api,makeMasterKey:()=>{
+  const bytes=api.makeMasterKey();
+  codes.set(api.masterKeyId(api.sealingPublicKey(bytes)).toString('hex'),Buffer.from(bytes));
+  return bytes;
+ }};
+});
+const saleIds=db=>db.select({id:sales.id}).from(sales);
+async function restoreCopy(copy){
+ const {environment,masterKey,modules,artifact,recoveryKey}=copy;
+ const stateDir=await mkdtemp(join(box.root,'restore-')),venueDir=join(stateDir,'venue');
+ const deps={stateDir,environment,modules:ALL_MODULES,migrationsRoot:null,stagingDir:join(stateDir,BACKUP_STAGING_DIR)};
+ const checked=await validateArtifact({...deps,masterKey,recoveryKey,artifact});
+ try{
+  expect(checked.manifest.modules).toEqual(modules);
+  await mkdir(venueDir);
+  const {sourceId}=checked,node=await readArtifactNode(checked);
+  const preview=await readRecoveryCopyPreview(checked,sourceId,{...deps,venueDir});
+  const staged=await openStagedCopy(dirname(checked.databasePath));
+  // Restore the next day, past the minutes reserved by the Go live fixture.
+  const testClock=createHourTestClock(Date.now()+86400000);
+  const service=createSelectedRecoveryPreparation({...deps,venueDir,node,testClock,
+   coordinator:createFirstSetupCoordinator(),secret:masterKey,selected:{...preview,activationSourceId:sourceId},
+   binding:{module:preview.fiscalSelection.module,action:'restore',eventId:crypto.randomUUID(),sourceId,targetNodeId:node.nodeId},
+   database:()=>staged.venue,nodeDatabase:()=>staged.node,timeServiceSynchronised:async()=>false,
+   readIsolation:async()=>({oldMachineAbsent:false,oldMachineOffline:true,noParallelRecovery:true})});
+  const selection=await recoverySelectPastWaits(testClock,service,{onBox:false}).finally(()=>staged.close());
+  await writeValidated({...checked,secretEntries:checked.secretEntries.filter(e=>e.name!=='secrets/backup.env')},
+   {...deps,venueDir,modules:service.modules,withModuleOperations:service.runner(selection.input),log:()=>{}});
+  const restored=await openVenueDatabase(venueDir);
+  try{expect(await saleIds(restored.venue)).toEqual(copy.ids);}finally{await restored.close();}
+ }catch(error){console.error(environment,error.code??error.name,error.params?.module??"",error.params?.code??"",error.params?.reason??"");throw error;}
+ finally{await checked.discard();}
+}
 import * as box from '../testing/go-live-box.js';
 import {sell} from '../testing/go-live.js';
 import {startServer} from '../boot.js';
@@ -306,15 +349,19 @@ import {BACKUP_STAGING_DIR} from '../start-space.js';
 async function snapshot(connection,nodeId,environment){
  const {stateDir}=box,store=await box.openBox();
  try{
+  const key=loadBackupKey(await box.boxEnv())!;
   const target=createCloudArchiveTarget({stateDir,sourceNodeId:nodeId,connection,isPrimary:()=>true,
    upload:(grant,file,metadata,signal)=>uploadCloudCaptureFile(grant,file,metadata,{ca:process.env.PAIR_CA,signal})});
   let result;
   await runOnce({nodeId,backends:[],cloud:{target,readClock:async()=>({timeZone:'UTC',dayCutover:'04:00',cutoverChanges:[]})},
    db:store.venue,node:store.node,modules:ALL_MODULES,environment,resolvers:{},stateDir,
-   backupKey:backupKeyFrameInput(loadBackupKey(await box.boxEnv())!),stagingDir:join(stateDir,BACKUP_STAGING_DIR),
+   backupKey:backupKeyFrameInput(key),stagingDir:join(stateDir,BACKUP_STAGING_DIR),
    retain:1,retainDays:1,destinationTimeoutMs:30000,signal:AbortSignal.timeout(30000),
    log:()=>{},onDestinationResult:value=>{result=value;},archive:file=>store.venue.archiveTo(file)});
   expect(result).toMatchObject({stored:true,uploadErrorCode:null});
+  const ids=await saleIds(store.venue);
+  expect(ids).toHaveLength(1);
+  return {environment,ids,masterKey:encodeMasterKeyCode(codes.get(key.masterKeyId))};
  }finally{await store.close();}
 }
 vi.mock('@waitron/composition',async original=>
@@ -341,7 +388,7 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const client=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'test',
   managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
   readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
- await snapshot(client,box.nodeId,'preproduction');
+ const first=await snapshot(client,box.nodeId,'preproduction');
  const {live}=await box.goLive([box.slot],undefined,undefined,client);
  const connection=join(box.stateDir,'cloud/connection.json');
  await writeFile(join(root,'switching'),'');
@@ -363,7 +410,15 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
  const active=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'production',nodeId:live!.nodeId,
   managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
   readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
- await snapshot(active,live!.nodeId,'production');
+ const second=await snapshot(active,live!.nodeId,'production');
+ expect(second.ids).not.toEqual(first.ids);
+ await writeFile(join(root,'uploaded'),'');
+ for(const copy of [first,second]){
+  const file=join(root,copy.environment);
+  await vi.waitFor(()=>readFile(file+'.ready'),{timeout:30000});
+  const metadata=JSON.parse(await readFile(file+'.json','utf8'));
+  await restoreCopy({...copy,...metadata,artifact:await readFile(file)});
+ }
 },180000);
 `);
    const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
@@ -437,7 +492,8 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     checks.push('Neighbour kept its placement and answered each guest probe with its own response');
     await checkMail(restart(),lost,'Live');
     await secret(join(root,'completed'),'');
-    assert.equal(await done,0,'Waitron uploads');
+    await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'uploaded')).then(()=>true),60000);
+    assert.equal(child.exitCode,null,'Waitron uploads');
     assert.deepEqual((await listed()).map(point=>point.installationId),[lost]);
     checks.push('The venue catalogue listed only practice before completion and only Live afterwards');
     const snapshots=await db.pool.query("SELECT installation_id,key_version,practice FROM backup_points WHERE venue_id=$1 AND kind='snapshot' ORDER BY key_version",[source.venueId]);
@@ -448,6 +504,17 @@ it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
     await assert.rejects(recoverPractice(),{message:'backup.unavailable'});
     checks.push('Recovery refused the saved practice snapshot ID as unavailable after Go live');
     checks.push('Cloud kept distinct practice and Live snapshots under successive keys');
+    for(const [environment,copy] of [['preproduction',before[0]],['production',(await listed())[0]]]){
+     const file=join(root,environment);
+     const bytes=await backupObjects(location).read(copy.objectKey);
+     assert.deepEqual(backupReceipt(bytes),{size:copy.size,digest:copy.digest});
+     const {recoveryKey}=await transaction(db.pool,c=>pointKeys(c,backupVault,source.venueId,copy.keyVersion));
+     await secret(file,bytes);
+     await secret(file+'.json',JSON.stringify({recoveryKey,modules:copy.modules}));
+     await secret(file+'.ready','');
+    }
+    assert.equal(await done,0,'Waitron restores');
+    checks.push('Both downloads matched the catalogue and restored only their own sale into fresh venue folders');
     const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
     if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt,null,2));

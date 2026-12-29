@@ -152,8 +152,9 @@ practice and live venues on one gateway. In the local connected Go live rehearsa
 Live started without the practice sale and sold while Cloud was unavailable.
 Both snapshots uploaded and the venue catalogue listed only the Live copy after
 the second upload. Cloud refused recovery by the saved practice snapshot ID
-as unavailable. Before enabling connected Go live, verify both archives, restore
-Live on a clean box and check the printed menu and table links across shutdown.
+as unavailable. Waitron restored each download into a fresh folder with only
+its own sale. The rehearsal read storage directly. Check the printed menu and
+table links across shutdown before enabling connected Go live.
 Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
