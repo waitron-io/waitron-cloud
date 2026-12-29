@@ -153,8 +153,21 @@ The [recovery test](../packages/backups/test/recovery-v2.test.ts) selects three
 months whose Spanish files are gone, then a week stored only in Spain. The
 approved box gets the same snapshot name and the location for that file.
 After a checker change, the [worker test](../packages/backups/test/worker.test.ts)
-queues the Spanish file alone. A Paris-only month without a current pass
-stays unavailable until checking on selection is in place. Keep weekly service off.
+queues the Spanish file alone. Keep weekly service off.
+
+In the local rehearsal, an approved box can also receive `monthsToCheck` on
+the signed `points` request. Each entry contains `id`, `venueId`, `capturedAt`
+and a status of `unchecked`, `checking`, `failed` or `damaged`. The two lists
+share the limit of 50 snapshots. The reply including any continuous copy
+has a 65,536-byte limit. A box reading only `points` sees checked copies.
+
+Selecting an unchecked month queues its check. The same applies if a Paris
+month lost its pass after listing. The reply has `version: 2`, `checking`
+(the snapshot ID) and the original `operationExpiresAt`. It grants no access.
+Read the list again for progress. After a pass, select the copy from `points`.
+A fresh approval can reuse that pass. Select a failed month to retry. A damaged
+month stays unavailable under the same checker. See the [request checks](../packages/account-http/test/recovery-v2.test.ts)
+and the recovery test above. These checks use synthetic files and verifier results.
 
 Spanish files from a previous box and weekly files after a return to daily follow ordinary
 expiry dates. Returning to daily can trigger the three-day operator warning at

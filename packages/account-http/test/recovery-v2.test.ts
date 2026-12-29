@@ -280,3 +280,20 @@ for(const mode of ['existing','test-venue-levels'] as const)for(const identical 
  assert.equal(f.grants(),2);
  assert.deepEqual(f.scopes,[f.point.objectKey,other.objectKey]);
 });
+
+test('pending month replies contain no grant and expired proofs cannot retry',async()=>{
+ const f=await fixture(),t=machineTarget(),id=f.point.id;
+ await f.post('start',t.envelope('start'));
+ const approval=await f.post('approve',{requestId:t.id,code:t.code,source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:'true',acceptDataLoss:'true'},true);
+ const {operation}=await approval.json();
+ await db.pool.query("UPDATE backup_points SET weekly=true,paris_only=true,paris_month='2026-07-01' WHERE id=$1",[id]);
+ await db.pool.query("UPDATE backup_jobs SET status='completed' WHERE target_id=$1",[id]);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+ const pending=await f.post('select',t.envelope('select',id));
+ assert.deepEqual(await pending.json(),{version:2,checking:id,operationExpiresAt:operation.expiresAt});
+ assert.equal((await f.post('read',t.envelope('read'))).status,409);
+ assert.equal(f.grants(),0);
+ await db.pool.query("UPDATE backup_jobs SET status='failed' WHERE target_id=$1",[id]);
+ assert.equal((await f.post('select',t.envelope('select',id,Date.now()-61000))).status,401);
+ assert.equal((await db.pool.query('SELECT status FROM backup_jobs WHERE target_id=$1',[id])).rows[0].status,'failed');
+});

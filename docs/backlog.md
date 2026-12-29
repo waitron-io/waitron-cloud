@@ -441,7 +441,7 @@ implementation or production evidence.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
 
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep [weekly backups](waitron-integration-contract.md#weekly-backups-a2330-local-only) off
-  until a chosen month can be checked again after a checker change, old versions and abandoned uploads are cleaned up, and the timing agrees (A2330).
+  until old versions and abandoned uploads are cleaned up and the timing agrees (A2330). The local recovery test checks a chosen month again after a checker change using synthetic verification results.
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
   unavailable and deployment enforcement off until its gates pass. [Requirements and limits](backlog/data-lifecycle.md)
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's

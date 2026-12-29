@@ -198,6 +198,25 @@ async function offeredPoints(client:PoolClient,venueId:string,box:BackupVerifica
  const checker=(await lockVerificationPolicy(client))?.target;
  return checker&&takesCopyCheckedBy(box,checker)?checkedRecoveryPoints(client,venueId,checker.digest,pointId):[];
 }
+interface MonthToCheck {id:string;venueId:string;capturedAt:string;status:'unchecked'|'checking'|'damaged'|'failed'}
+async function deferredMonths(client:PoolClient,venueId:string,box:BackupVerificationTarget){
+ const policy=await lockVerificationPolicy(client);
+ if(!policy?.release_ready||!policy.target||!takesCopyCheckedBy(box,policy.target))return [];
+ const {rows}=await client.query<MonthToCheck>(`SELECT p.id,p.venue_id AS "venueId",to_char(p.captured_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "capturedAt" ,
+  CASE WHEN a.status='invalid' AND a.policy_revision=$2 THEN 'damaged'
+       WHEN j.status IN ('pending','running') THEN 'checking'
+       WHEN j.status='failed' THEN 'failed' ELSE 'unchecked' END AS status
+  FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id
+  JOIN backup_jobs j ON j.kind='verify' AND j.target_id=p.id
+  LEFT JOIN backup_verification_attempts a ON a.id=p.current_evidence_id
+  WHERE p.venue_id=$1 AND p.kind='snapshot' AND p.paris_only AND p.paris_month IS NOT NULL
+   AND NOT p.deleting AND p.deleted_at IS NULL AND p.ordered_at IS NULL
+   AND p.object_key='snapshots/'||p.id::text AND q.current_verification<>'verified'
+   AND EXISTS(SELECT 1 FROM backup_verification_attempts prior WHERE prior.point_id=p.id
+    AND prior.status='passed' AND prior.admitted_at IS NOT NULL AND prior.request#>>'{archive,sha256}'=p.digest)
+  ORDER BY p.captured_at DESC,p.id DESC LIMIT 50`,[venueId,policy.revision]);
+ return rows;
+}
 /** The recovery keeps the box's own target, which its proofs sign; the reply carries the checker's. */
 export async function snapshotBinding(client:PoolClient,row:Record<string,unknown>,refusal='unverified'):Promise<V2Response>{
  if(row.source_kind==='continuous')return {};
@@ -426,8 +445,9 @@ export class BackupRecovery {
 
   async #pointList(client:PoolClient,venueId:string,operationExpiresAt:string,box:BackupVerificationTarget,digest?:string|null,seen?:LiveObservation) {
     const choices=await offeredPoints(client,venueId,box);
+    const months=await deferredMonths(client,venueId,box);
     const current=digest?await this.#live(client,venueId,seen).catch(error=>{
-      if(!choices.length||error.message!=='backup.temporarily_unavailable')throw error;
+      if((!choices.length&&!months.length)||error.message!=='backup.temporarily_unavailable')throw error;
       return undefined;
     }):undefined;
     const live=current&&current.source.sourceDigest===digest?current.source:undefined;
@@ -438,7 +458,13 @@ export class BackupRecovery {
       if(bytes>65536)break;
       reply.points.push(point);
     }
-    return {reply,choices:choices.slice(0,reply.points.length)};
+    const monthsToCheck:MonthToCheck[]=[];
+    for(const month of months){
+      if(reply.points.length+monthsToCheck.length>=50)break;
+      if(Buffer.byteLength(JSON.stringify({...reply,monthsToCheck:[...monthsToCheck,month]}))>65536)break;
+      monthsToCheck.push(month);
+    }
+    return {reply:{...reply,...(monthsToCheck.length?{monthsToCheck}:{})},choices:choices.slice(0,reply.points.length)};
   }
 
   async points(id:string,proof:RecoveryMachineEnvelope){
@@ -470,10 +496,17 @@ export class BackupRecovery {
         await check();
         return {version:2 as const,source:live.source,operationExpiresAt};
       }
-      const checked=sameChoice
-        ?(await offeredPoints(client,row.venue_id,target,value))[0]
-        :(await this.#pointList(client,row.venue_id,operationExpiresAt,target)).choices.find(choice=>choice.point.id===value);
-      if(!checked)backupFail('invalid_input');
+      const menu=sameChoice?undefined:await this.#pointList(client,row.venue_id,operationExpiresAt,target,row.live_digest,seen);
+      const checked=sameChoice?(await offeredPoints(client,row.venue_id,target,value))[0]:menu?.choices.find(choice=>choice.point.id===value);
+      if(!checked){
+        const month=menu?.reply.monthsToCheck?.find(m=>m.id===value);
+        if(!month||month.status==='damaged')backupFail('invalid_input');
+        await client.query(`UPDATE backup_jobs SET status='pending',attempts=0,last_error=NULL,available_at=clock_timestamp()
+          WHERE kind='verify' AND venue_id=$1 AND target_id=$2 AND status IN ('completed','failed')`,[row.venue_id,value]);
+        await requirePendingConnectionProof(client,row.account_id,row.cloud_session_id??null,row.cloud_security_revision??null);
+        await check();
+        return {version:2 as const,checking:value,operationExpiresAt};
+      }
       // A fresh choice can adopt a new check until read fixes which evidence authorised the grant.
       if(!sameChoice||(row.selection_open===true&&row.verification_attempt_id!==checked.attemptId)){
         await client.query(`UPDATE backup_recoveries SET source_kind='snapshot',stream_configuration_revision=NULL,

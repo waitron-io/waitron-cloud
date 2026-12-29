@@ -14,8 +14,20 @@ const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abort
 /** Weekly cleanup leaves the independent monthly copy in Paris until rotation or an explicit order. */
 export class CleanupObjects extends BackupObjects {
  readonly #main:Place;readonly #setting:SecondPlace;readonly #secondClient:S3Client|undefined;#second:Place|undefined;
+ readonly #openMonth:(bucket:string)=>BackupObjects;
+ async stageMonth(key:string,options:StageOptions={}){
+  if(!/^snapshots\/[a-zA-Z0-9-]+$/.test(key))throw Error('backup.second_place_unknown');
+  const second=await this.#secondPlace(overall());
+  if(!second)throw Error('backup.second_place_unknown');
+  const objects=this.#openMonth(second.bucket);
+  try{return await objects.stage(key,undefined,options);}finally{objects.close();}
+ }
  constructor(main:StorageLocation,second:SecondPlace,credentials:StorageSignIn,ca?:string,stageRoot?:string){
   super(main,credentials,ca,stageRoot);
+  this.#openMonth=bucket=>{
+   if(typeof second!=='object')throw Error('backup.second_place_unknown');
+   return new BackupObjects({...second,bucket},credentials,ca,stageRoot);
+  };
   const client=({endpoint,region}:{endpoint:string;region:string})=>new S3Client({endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca})}});
   this.#main={bucket:main.bucket,client:client(main)};this.#setting=second;this.#secondClient=typeof second==='object'?client(second):undefined;
  }

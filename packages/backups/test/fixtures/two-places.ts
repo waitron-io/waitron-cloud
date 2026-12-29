@@ -64,6 +64,11 @@ export async function twoPlaces(){
    else res.writeHead(404).end('<Error><Code>ReplicationConfigurationNotFoundError</Code></Error>');
    return;
   }
+  if(req.method==='GET'&&name){
+   const file=all.find(v=>v.key===name);
+   if(!file||file.marker){res.writeHead(404).end();return;}
+   res.end(Buffer.alloc(file.size));return;
+  }
   const found=all.filter(x=>x.key.startsWith(url.searchParams.get('prefix')??'')),marker=url.searchParams.get('version-id-marker');
   const start=marker?found.findIndex(x=>x.id===marker)+1:0,page=found.slice(start,start+storage.pageSize),more=start+page.length<found.length;
   res.end('<ListVersionsResult>'+`<IsTruncated>${more}</IsTruncated>`+(more?`<NextKeyMarker>${page.at(-1)!.key}</NextKeyMarker><NextVersionIdMarker>${page.at(-1)!.id}</NextVersionIdMarker>`:'')+page.map(v=>{

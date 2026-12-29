@@ -55,6 +55,7 @@ interface BufferedObjectStore {
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
   /** Only the clean-up's storage asks held, before each single deletion. */
   remove(key: string, options?: RemovalOptions, held?: () => Promise<unknown>): Promise<void>;
+  stageMonth?(key:string,options:StageOptions):Promise<ReplayableObject>;
   monthlyReceipt?(key:string):Promise<ObjectReceipt>;
   copyMonthly?(key:string,signal?:AbortSignal):Promise<ObjectReceipt>;
   newestUpload?(prefix: string): Promise<Date | undefined>;
@@ -854,8 +855,8 @@ export class BackupCatalogue {
     const prepared=await transaction(this.#pool,async client=>{
       const attempt=await prepareVerification(client,claim);
       if(!attempt)return;
-      const row=(await client.query('SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1',[claim.venueId])).rows[0];
-      return {attempt,location:location(row)};
+      const row=(await client.query('SELECT endpoint,bucket,region,paris_only FROM backup_locations l JOIN backup_points p ON p.venue_id=l.venue_id WHERE p.id=$1',[claim.pointId])).rows[0];
+      return {attempt,location:location(row),monthly:row.paris_only};
     });
     if(!prepared)return 'stale' as const;
     const {attempt}=prepared;
@@ -876,7 +877,12 @@ export class BackupCatalogue {
         options.signal=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
         options.timeoutMs=remaining;
       }
-      try{source=await staged(objects,attempt.point.objectKey,options);}
+      try{
+        if(prepared.monthly){
+          if(!objects.stageMonth)throw Error('backup.second_place_unknown');
+          source=await objects.stageMonth(attempt.point.objectKey,options);
+        }else source=await staged(objects,attempt.point.objectKey,options);
+      }
       catch(error){
         if(options.signal?.aborted&&!signal.aborted)throw Error('backup.verifier_timeout');
         throw error;
@@ -1161,8 +1167,8 @@ export class BackupCatalogue {
       else if (!found.main.length && !found.second?.length && !await this.#pending(client,objects,p.id,p.key)) gone.push(p.id);
     }
     if (gone.length) await this.#recordDeleted(client, venueId, gone, due);
-    await client.query(`WITH back AS (UPDATE backup_points SET deleting=false WHERE id=ANY($1::uuid[]) AND deleting RETURNING id)
-      UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE kind='verify' AND status='completed' AND target_id IN(SELECT id FROM back)`, [back]);
+    await client.query(`WITH back AS (UPDATE backup_points SET deleting=false WHERE id=ANY($1::uuid[]) AND deleting RETURNING id,paris_only)
+      UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE kind='verify' AND status='completed' AND target_id IN(SELECT id FROM back WHERE NOT paris_only)`, [back]);
   }
   /** The newest copy, or the one named, that passed its latest check and whose file stands in both places. */
   async #keptCopy(client: PoolClient, venueId: string, objects: ObjectStore, only?: string, replacing?: string): Promise<string | null> {

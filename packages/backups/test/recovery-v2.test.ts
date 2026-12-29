@@ -1,3 +1,7 @@
+import {BackupWorker} from '../src/worker.ts';
+import {bufferObject} from '../src/object-transfer.ts';
+import {setVerificationPolicy} from '../src/verification-admission.ts';
+import {verificationOutput} from './fixtures/verification.ts';
 import {BackupCatalogue} from '../src/catalogue.ts';
 import {receipt} from '../src/storage.ts';
 import {test,before,after} from 'node:test';
@@ -428,7 +432,7 @@ test('live recovery opt-in is signed and cannot change on retry or status',async
  for(const action of ['start','status'] as const)await assert.rejects(requests.machine(action,box.envelope(action)),/conflict/);
 });
 
-test('approved recovery reads each retained month from Paris and the current week from Spain',async()=>{
+async function retainedMonths(){
  const f=await recoveryFixture(db),t=machineTarget();
  const spain={endpoint:'https://s3.eu-south-2.amazonaws.com',region:'eu-south-2',bucket:'waitron-es-snapshot-333333333333-eu-south-2'};
  const paris={endpoint:'https://s3.eu-west-3.amazonaws.com',region:'eu-west-3',bucket:'waitron-es-snapshot-333333333333-eu-west-3'};
@@ -452,6 +456,10 @@ test('approved recovery reads each retained month from Paris and the current wee
  await db.pool.query('UPDATE backup_locations SET endpoint=$2,region=$3,bucket=$4 WHERE venue_id=$1',[f.installed.venueId,spain.endpoint,spain.region,spain.bucket]);
  await f.requests.machine('start',t.envelope('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,{source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ return {f,t,months,week,retained,spain,paris};
+}
+test('approved recovery reads each retained month from Paris and the current week from Spain',async()=>{
+ const {f,t,months,week,retained,spain,paris}=await retainedMonths();
  for(const file of [...months,week]){
   await f.recovery.select(t.id,t.envelope('select',file.id));
   const read=await f.recovery.target(t.id,'read',t.envelope('read',file.digest));
@@ -462,4 +470,54 @@ test('approved recovery reads each retained month from Paris and the current wee
   assert.ok(bytes);
   assert.equal(receipt(bytes).digest,file.digest);
  }
+});
+
+test('after a checker change the oldest chosen month runs once before queued Spanish files and survives approval expiry',async()=>{
+ const {f,t,months,retained,paris}=await retainedMonths(),oldest=months[0]!;
+ const venueId=f.installed.venueId,reads:string[]=[];
+ const list=()=>f.recovery.points(t.id,t.envelope('points'));
+ const {operationExpiresAt}=await list();
+ await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,'local.waitron-verifier@sha256:'+'5'.repeat(64),true));
+ const menu=await list();
+ assert.deepEqual(menu.points,[]);
+ assert.deepEqual(menu.monthsToCheck,[...months].reverse().map(({id,capturedAt})=>({id,capturedAt,venueId,status:'unchecked'})));
+ assert((await db.pool.query("SELECT id FROM backup_jobs WHERE venue_id=$1 AND kind='verify' AND status='pending'",[venueId])).rows.length>0);
+ const select=()=>f.recovery.select(t.id,t.envelope('select',oldest.id));
+ for(const response of await Promise.all([select(),select()]))assert.deepEqual(response,{version:2,checking:oldest.id,operationExpiresAt});
+ assert.equal((await list()).monthsToCheck?.at(-1)?.status,'checking');
+ await assert.rejects(f.recovery.target(t.id,'read',t.envelope('read')),/selection_required/);
+ const worker=new BackupWorker(db.pool,new BackupCatalogue(db.pool,f.vault,()=>({...f.store,async stageMonth(key:string){
+  reads.push(key);return bufferObject(retained.get(key)!);
+ }})),async(_s,_k,r)=>verificationOutput(r),'month');
+ await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[t.id]);
+ assert(await worker.runOnce());
+ assert.deepEqual(reads,[oldest.objectKey]);
+ assert.deepEqual((await db.pool.query("SELECT status FROM backup_jobs WHERE target_id=$1",[oldest.id])).rows,[{status:'completed'}]);
+ await assert.rejects(select(),/unavailable/);
+ const next=machineTarget();
+ await f.requests.machine('start',next.envelope('start'));
+ await f.requests.approve(next.id,next.code,f.session.token,f.session.csrfToken,{source:'snapshot',venueId,oldServerUnavailable:true,acceptDataLoss:true});
+ assert.deepEqual((await f.recovery.points(next.id,next.envelope('points'))).points.map(p=>p.id),[oldest.id]);
+ await f.recovery.select(next.id,next.envelope('select',oldest.id));
+ const grant=await f.recovery.target(next.id,'read',next.envelope('read',oldest.digest));
+ assert('keys' in grant);
+ assert.deepEqual(grant.location,paris);
+});
+
+test('a failed month can be retried explicitly but a damaged one stays refused under the same checker',async()=>{
+ const {f,t,months,retained}=await retainedMonths(),month=months[0]!;
+ await transaction(db.pool,c=>setVerificationPolicy(c,fixtureTarget,'local.waitron-verifier@sha256:'+'5'.repeat(64),true));
+ const select=()=>f.recovery.select(t.id,t.envelope('select',month.id));
+ const state=async()=>(await f.recovery.points(t.id,t.envelope('points'))).monthsToCheck?.at(-1)?.status;
+ const worker=new BackupWorker(db.pool,new BackupCatalogue(db.pool,f.vault,()=>({...f.store,async stageMonth(key:string){
+  return bufferObject(retained.get(key)!);
+ }})),async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'),'month');
+ await select();
+ await db.pool.query("UPDATE backup_jobs SET status='failed',attempts=8 WHERE target_id=$1",[month.id]);
+ assert.equal(await state(),'failed');
+ await select();
+ assert(await worker.runOnce());
+ assert.equal(await state(),'damaged');
+ await assert.rejects(select(),/invalid_input/);
+ assert.equal((await db.pool.query('SELECT status FROM backup_jobs WHERE target_id=$1',[month.id])).rows[0].status,'completed');
 });
