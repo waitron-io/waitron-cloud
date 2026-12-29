@@ -158,7 +158,6 @@ export class PortalApp {
     const entryLocale=this.path===operatorVenuesPath?history.state?.operatorVenueLocale:undefined;
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
-      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.remote?.error==='actionProofUnavailable'||this.remote?.error==='remoteProofRequired'))this.remote.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'||this.billing?.error==='billingBackupProof'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.recovery?.error==='pairEnrollment')this.recovery.error=undefined;
@@ -682,7 +681,6 @@ export class PortalApp {
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
-    this.remote.addressProof=undefined;
     this.actionProof.fence();this.#route++; this.path = path;
     const accountPage = this.accountPage;
     const session = this.session;
@@ -882,33 +880,28 @@ export class PortalApp {
     });
     this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
   }
-  async chooseAddress(){
-    const r=this.remote,hostname=r.checkedAddress,current=this.sameView();
-    if(!hostname||r.pending||this.actionProof.pending)return;
-    const proof={hostname,checking:true};r.addressProof=proof;
-    const proved=await this.actionProof.ensure();
-    if(!current()||r.addressProof!==proof)return;
-    if(proved&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey'))await this.#saveAddress(proof);
-    else {proof.checking=false;this.draw();this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();}
-  }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
-  async #saveAddress(proof:{hostname:string}){
-    const current=this.sameView();
-    await this.remote.claimAddress(proof);
-    if(current())this.focusPublicAddress();
-  }
-  async applyRemote() {
-    const remote=this.remote,change=remote.confirmation,id=remote.installationId;
-    if(!change||remote.pending||remote.waiting)return;
-    remote.addressProof=undefined;
-    const proved=await this.#requireActionProof();
-    if(remote.installationId!==id||remote.confirmation!==change)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))remote.error='pairEnrollment';
-    else if(!proved)remote.error=this.actionProof.error?'actionProofUnavailable':'remoteProofRequired';
-    else {await remote.apply();return;}
-    this.draw();
+  async saveRemote(kind:'address'|'domain',opener:HTMLElement){
+    const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;
+    const choosing=kind==='address';
+    if(!id||r.pending||r.waiting||this.actionProof.pending||(choosing?!hostname:!change))return;
+    r.error=undefined;
+    await openAction(this,{
+      name:'remote-'+kind,ask:false,proof:'enrolled',opener,
+      heading:()=>choosing?this.copy.verifyPublicAddress:this.copy.verifyDomain,
+      confirm:()=>choosing?this.copy.addressChoose:this.copy.remoteConfirm,
+      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&(choosing?r.checkedAddress===hostname:r.confirmation===change),
+      run:async()=>{
+        if(choosing)await r.claimAddress(hostname);
+        else await r.apply();
+        if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{r.error=error;},
+      after:()=>choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null,
+    });
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
   async startEmailRecovery(){const route=this.#route;await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery(route);}
@@ -1430,9 +1423,7 @@ export class PortalApp {
   }
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
-    const address=this.remote.addressProof;
     const proved = await this.actionProof.verify(method);
-    if(proved&&method!=='email'&&route===this.#route&&address)await this.#saveAddress(address);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
@@ -1442,7 +1433,6 @@ export class PortalApp {
   async proveWithPasskey(): Promise<boolean> {
     const current = this.sameView(), action = this.action;
     const add = this.#passkeyAddRequest;
-    const address=this.remote.addressProof;
     const result = await this.passkeys.signIn(false, true);
     if (!current()) return false;
     const {error, notice, waiting} = this.passkeys;
@@ -1453,7 +1443,6 @@ export class PortalApp {
     if (!current() || action !== this.action) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
-    if(proved&&address)await this.#saveAddress(address);
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.

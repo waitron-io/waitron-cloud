@@ -144,21 +144,22 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
       assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       return;
     }
+    const step=page.locator('.action-window');
+    const code=step.locator('wt-input[name=actionProofCode] input');
+    const verify=step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify});
     if(entry==='change action'){
       await field.press('Enter');
       await page.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
-      await panel.locator('.action-proof').waitFor();
+      await step.getByRole('button',{name:c.billingBackupCancel}).click();
       await panel.getByText(c.addressDomain,{exact:true}).click();
       await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
       await panel.getByRole('button',{name:c.addressStopConfirm}).click();
-      await page.locator('.action-proof wt-input[name=actionProofCode] input').fill('123456');
-      await page.getByRole('button',{name:c.factorTotp}).click();
-      await page.getByText(c.actionProofReady,{exact:true}).waitFor();
-      await page.waitForLoadState('networkidle');
-      assert.deepEqual(claims,[]);
-      await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+      await code.fill('123456');
+      assert.deepEqual(applies,[]);
+      await verify.click();
       await panel.getByText(c.remoteSaved).waitFor();
+      assert.deepEqual(claims,[]);
       assert.equal(applies.length,1);
       return;
     }
@@ -236,9 +237,8 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
         assert.equal(await panel.locator('.action-proof').count(),0);
         assert.equal(await panel.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
         finishMail();
-        await panel.getByRole('button',{name:c.actionProofPasskey}).click();
         if(entry==='no passkey support'){
-          await panel.getByText(c.passkeyUnavailable,{exact:true}).waitFor();
+          await step.getByText(c.passkeyUnavailable,{exact:true}).waitFor();
           assert.deepEqual(claims,[]);
           return;
         }
@@ -252,31 +252,32 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
         return;
       }
       if(entry==='leave'){
-        await panel.locator('.action-proof').waitFor();
+        await code.waitFor();
         await page.evaluate(()=>{
           history.pushState(null,'','/account');
           window.dispatchEvent(new PopStateEvent('popstate'));
         });
         await page.locator('.remote-setup').waitFor({state:'hidden'});
         await page.goBack();
-        await page.locator('.action-proof wt-input[name=actionProofCode] input').fill('123456');
-        await page.locator('.action-proof').getByRole('button',{name:c.factorTotp}).click();
-        await page.getByText(c.actionProofReady,{exact:true}).waitFor();
+        await page.locator('.remote-setup').waitFor();
+        assert.equal(await step.count(),0);
+        assert.equal(await page.locator('.action-proof').count(),0);
         await page.waitForLoadState('networkidle');
         assert.deepEqual(claims,[]);
         return;
       }
       if(entry==='verify'){
-        await panel.locator('wt-input[name=actionProofCode] input').fill('123456');
-        assert.equal(await page.locator('.action-proof').count(),1);
-        const cancel=panel.locator('.action-proof wt-button[slot=cancel]');
+        await step.getByRole('dialog',{name:c.verifyPublicAddress}).waitFor();
+        await code.fill('123456');
+        assert.equal(await page.locator('.action-proof').count(),0);
+        const cancel=step.locator('wt-button[slot=cancel]');
         assert.equal(await cancel.evaluate(el=>{
           const range=document.createRange();
           range.selectNodeContents(el);
           return range.getClientRects().length;
         }),1,'Cancel fits on one line');
         assert.deepEqual(claims,[]);
-        await panel.getByRole('button',{name:c.factorTotp}).click();
+        await verify.click();
       }
       if(entry==='lost'){
         await panel.getByText('Waitron Cloud did not answer. The address may already be yours.').waitFor();

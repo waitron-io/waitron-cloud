@@ -224,6 +224,8 @@ use a local stand-in. The [box configuration test](../packages/account-http/test
 checks that the reminder link disappears when a preparation venue chooses a name
 or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-browser.test.ts)
 cover the choice, lost replies, verified links, blocked names and removing a custom domain.
+The [domain checks](../apps/portal/test/remote-action-proof-browser.test.ts) cover
+saving the reviewed name once verification succeeds, without a second press.
 Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 

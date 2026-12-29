@@ -118,7 +118,7 @@ export function screen(app: PortalApp) {
       switch (accountPage) {
         case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
         case 'venues': return html`${installationScreen(app)}`;
-        case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId && !app.remote.addressProof ? accountActionProofScreen(app, 2) : nothing}`;
+        case 'remoteAccess': return installationScreen(app, true);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return html`${billingScreen(app)}${!app.action && app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}`;
       }
