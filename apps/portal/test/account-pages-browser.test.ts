@@ -296,9 +296,16 @@ test('connected restaurants rank service faults before backup trouble even witho
   }}));
   await page.getByRole('link',{name:/Hill/}).click();
   assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Blocked by Waitron/);
+  const remoteDetail=page.locator('.venue-details dt:text-is("Remote access") + dd');
+  await page.goto(page.url()+'/details');
+  const blocked=await remoteDetail.innerText();
+  await page.goBack();
   await page.goBack();
   await page.getByRole('link',{name:/Ivy/}).click();
   assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
+  await page.goto(page.url()+'/details');
+  assert.deepEqual([blocked,await remoteDetail.innerText()],['Blocked by Waitron','Not working']);
+  await page.goBack();
   await page.locator('.venue-step a').click();
   const panel=page.locator('.remote-setup');
   await panel.getByText('Remote access not working',{exact:true}).waitFor();
