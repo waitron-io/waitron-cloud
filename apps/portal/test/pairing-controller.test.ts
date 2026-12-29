@@ -202,3 +202,18 @@ test('a late completion cannot connect a different business or account',async()=
   const late=controller.checkCompletion();controller.account('second');release();await late;
   assert.equal(controller.view,undefined);
 });
+
+test('completion checks respect the server retry delay',async()=>{
+  let calls=0;
+  const controller=new PairingController(()=>{},async()=>{
+    calls++;
+    return {ok:false,status:429,code:'rate_limited',retryAfterMs:60000};
+  });
+  controller.open(requestId);controller.account('owner');controller.code='12345678';
+  controller.view={...view,...business,environment:'test',state:'awaiting_local'};
+  await controller.checkCompletion();
+  await controller.checkCompletion();
+  assert.equal(calls,1);
+  assert.equal(controller.error,undefined);
+  assert.ok(controller.waiting>0);
+});
