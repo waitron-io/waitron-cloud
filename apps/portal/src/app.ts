@@ -1197,7 +1197,8 @@ export class PortalApp {
   }
   /** True once the change has signed the person out and left for the sign-in page. */
   async #changeFactor(action:'activate'|'regenerate'|'remove'):Promise<boolean>{
-    const route=this.#route,result=await this.authenticator[action]();if(route!==this.#route||!result)return false;
+    const route=this.#route,run=()=>this.authenticator[action]();
+    const result=await(action==='remove'?run():this.changeFactor(run));if(route!==this.#route||!result)return false;
     const codes=typeof result==='object'&&result.recoveryCodes?[...result.recoveryCodes]:[];
     this.session.dispose();this.session=this.#session();
     // Clear ended account authority before the login view can start another sign-in.
