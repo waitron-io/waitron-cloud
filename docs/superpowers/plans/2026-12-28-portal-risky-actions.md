@@ -1,16 +1,141 @@
 # Portal risky actions: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+## Reuse search
+
+`rg 'openAction|actionProof|wt-form-actions|reread' apps/portal/src` found the backup deletion check (share it with the confirmation window), the existing identity controller (use unchanged), and the list reads (extend to ignore older replies). Keep backup deletion's own window because it names the backup. Reuse the passkey browser fixture and the controller tests for delayed replies.
+
+**Current design** — The owner answered “y” on 28 December for the portal layout design in the spec below. Use Asking for the code, Account settings and Business ahead of the portal board. The watcher set the four deliveries on 29 December at 07:32.
+
+**Pieces used** — Use the dialog, buttons, code input and form errors in `action-window.ts`, the identity check shared with `backup-delete-window.ts`, the method lists in `passkey-screen.ts` and `authenticator-screen.ts`, and the existing words in `locale.ts`.
+
+## Delivery order
+
+Run task 10 for each delivery with its own guide changes, pictures and accessibility checks. Keep at most two pull requests open. Run sign-in-session-race whenever app.ts changes. The required-enrollment test presses Confirm and keeps its checks. Keep #1849's wait for recovery codes on activation and regeneration.
+
+### PR 1
+
+Tasks 1–3. Confirm removals and replacement codes. Correct the close comment. Controller tests deliver an old load after a new read. The browser loses both removal and list replies, then checks the cancelled setup disappears and removal is reported without a second write. The window tests own methods, expiry, languages, themes and widths.
+
+Land-check:
+product: 420-520
+tests: 1040-1200
+files:
+- apps/portal/src/action-window.ts
+- apps/portal/src/app.ts
+- apps/portal/src/authenticator-controller.ts
+- apps/portal/src/authenticator-screen.ts
+- apps/portal/src/backup-delete-window.ts
+- apps/portal/src/locale.ts
+- apps/portal/src/owner-transfer-controller.ts
+- apps/portal/src/passkey-controller.ts
+- apps/portal/src/passkey-screen.ts
+- apps/portal/src/screens.ts
+- apps/portal/src/styles.css
+- apps/portal/test/accessibility.test.ts
+- apps/portal/test/account-action-proof-browser.test.ts
+- apps/portal/test/account-recovery-codes-browser.test.ts
+- apps/portal/test/account-security-cooldown-browser.test.ts
+- apps/portal/test/action-window-browser.test.ts
+- apps/portal/test/action-window-button.ts
+- apps/portal/test/authenticator-browser.test.ts
+- apps/portal/test/authenticator-controller.test.ts
+- apps/portal/test/authenticator-refresh-browser.test.ts
+- apps/portal/test/authenticator-refusal-browser.test.ts
+- apps/portal/test/owner-transfer-controller.test.ts
+- apps/portal/test/passkey-browser.test.ts
+- apps/portal/test/passkey-refusal-browser.test.ts
+- apps/portal/test/passkey-removal-reconciliation-browser.test.ts
+- apps/portal/test/passkey-remove-password-browser.test.ts
+- apps/portal/test/passkey-retained-list-browser.test.ts
+- apps/portal/test/required-enrollment-browser.test.ts
+- apps/portal/test/sign-in-session-race.test.ts
+- docs/authenticator-app.md
+- docs/backlog.md
+- docs/superpowers/plans/2026-12-28-portal-risky-actions.md
+- docs/superpowers/specs/2026-12-28-portal-layout-design.md
+
+### PR 2
+
+Task 6 and venue removal from task 7. Rebase for #1858 before editing the venue and alert screens.
+
+Land-check:
+product: 150-280
+tests: 200-400
+files:
+- apps/portal/src/action-window.ts
+- apps/portal/src/app.ts
+- apps/portal/src/installation-screen.ts
+- apps/portal/src/locale.ts
+- apps/portal/src/owner-transfer-controller.ts
+- apps/portal/src/owner-transfer-screen.ts
+- apps/portal/test/accessibility.test.ts
+- apps/portal/test/account-pages-browser.test.ts
+- apps/portal/test/action-window-browser.test.ts
+- apps/portal/test/installation-pending-browser.test.ts
+- apps/portal/test/installation-stop-browser.test.ts
+- apps/portal/test/owner-transfer-browser.test.ts
+- apps/portal/test/owner-transfer-controller.test.ts
+- docs/backlog.md
+- docs/superpowers/plans/2026-12-28-portal-risky-actions.md
+
+### PR 3
+
+Tasks 4 and 5. Finish setup and credential changes in place.
+
+Land-check:
+product: 120-230
+tests: 200-400
+files:
+- apps/portal/src/account-security-controller.ts
+- apps/portal/src/account-security-screen.ts
+- apps/portal/src/action-window.ts
+- apps/portal/src/app.ts
+- apps/portal/src/authenticator-screen.ts
+- apps/portal/src/locale.ts
+- apps/portal/src/passkey-screen.ts
+- apps/portal/test/account-action-proof-browser.test.ts
+- apps/portal/test/account-password-stale-browser.test.ts
+- apps/portal/test/account-security-browser.test.ts
+- apps/portal/test/account-security-controller.test.ts
+- apps/portal/test/account-security-cooldown-browser.test.ts
+- apps/portal/test/authenticator-app-links-browser.test.ts
+- apps/portal/test/authenticator-code-*-browser.test.ts
+- apps/portal/test/authenticator-required-browser.test.ts
+- apps/portal/test/passkey-enrollment-*-browser.test.ts
+- docs/authenticator-app.md
+- docs/backlog.md
+- docs/superpowers/plans/2026-12-28-portal-risky-actions.md
+
+### PR 4
+
+Remaining task 7, then tasks 8 and 9. F31 and F32 move to D814.
+
+Land-check:
+product: 80-180
+tests: 100-250
+files:
+- apps/portal/src/*-screen.ts
+- apps/portal/src/app.ts
+- apps/portal/src/locale.ts
+- apps/portal/src/remote-controller.ts
+- apps/portal/test/accessibility.test.ts
+- apps/portal/test/account-businesses-browser.test.ts
+- apps/portal/test/backup-list-browser.test.ts
+- apps/portal/test/billing-methods-browser.test.ts
+- apps/portal/test/red-line-browser.test.ts
+- apps/portal/test/remote-browser.test.ts
+- docs/backlog.md
+- docs/superpowers/plans/2026-12-28-portal-risky-actions.md
 
 **Goal:** No single press in the Cloud portal removes protection or gives a business away, and every protected account action asks for your code in its own window and then finishes.
 
 **Architecture:** One new module, `action-window.ts`, draws a shared `wt-dialog` for whatever action the app is asking about, runs the identity check inside it, and then runs the action. The backup deletion window keeps its own look but uses the same check. The Account page's separate "Verify it's you" section goes. Billing, Remote access, pairing, recovery, operator pages and the forced set-up page keep theirs until their own steps.
 
-**Tech stack:** Lit 3.3.3, `@waitron-io/ui-core` 0.2.191, Playwright 1.63, axe-core 4.13, Node 26 test runner.
+**Tech stack:** Lit 3.3.3, `@waitron-io/ui-core` 0.2.195, Playwright 1.63, axe-core 4.13, Node 26 test runner.
 
-**Spec:** `docs/superpowers/specs/2026-12-28-portal-layout-design.md`, sections "Asking for the code", "Business" and "Build order". This is the "risky actions" pull request. Steps 1 to 3 of the build order each get a plan when the one before has landed, because each builds on code that does not exist yet.
+**Spec:** `docs/superpowers/specs/2026-12-28-portal-layout-design.md`, sections "Asking for the code", "Business" and "Build order". These are the four risky action changes. Steps 1 to 3 of the build order each get a plan when the one before has landed, because each builds on code that does not exist yet.
 
-**Findings covered** (from the 28 December review): F4, F5, F7, F8, F9, F10, F12, F16, F24, F31, F32, F33, F34, F36, F58, F59, F61. **F60 is dropped:** the server already answers "Page not found" for an address like `/account/venues/not-a-venue` (`packages/account-http/src/portal.ts`); the review saw it on a stand-in.
+**Findings covered** (from the 28 December review): F4, F5, F7, F8, F9, F10, F12, F16, F24, F33, F34, F36, F58, F59, F61. **F60 is dropped:** the server already answers "Page not found" for an address like `/account/venues/not-a-venue` (`packages/account-http/src/portal.ts`); the review saw it on a stand-in.
 
 ## Global constraints
 
@@ -22,7 +147,7 @@
 - A test's check changes only where this plan changes the behaviour, at least as strictly, and is listed in the pull request under "Changed test checks". Never delete an assertion about account fencing, stale replies or lost replies: move it to the window.
 - Look at every visual change in English and Spanish, light and dark, 390 and 1280 wide.
 - Commit with `git commit -s`, in plain English, with no attribution lines.
-- These files must pass unedited: `backup-delete-browser`, `required-enrollment-browser`, `passkey-prompt-fencing`, `passkey-account-fencing`, `authenticator-account-fencing`, `session-account-fencing`, and the navigation and uncertain-write cases in `account-security-controller`.
+- These files must pass unedited: `backup-delete-browser`, `passkey-prompt-fencing`, `passkey-account-fencing`, `authenticator-account-fencing`, `session-account-fencing`, and the navigation and uncertain-write cases in `account-security-controller`.
 - **Rebase before Task 4.** #1835 has landed. So has #1849 (D807), which conflicts with Task 3 in `app.ts` and `authenticator-browser.test.ts`. Its public `changeFactor` makes the page wait for the answer that holds the recovery codes. Task 3's private `#changeFactor` must send `activate` and `regenerate` through it, and `remove` directly, as `main` does, or the codes can be lost again. The D807 cases in `sign-in-session-race.test.ts` must pass.
 
 ## Review focus
@@ -209,7 +334,7 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 
 - [ ] **Step 1: Write the failing tests** in `account-action-proof-browser.test.ts`: `'the Account page has no separate identity section'` (count of `.action-proof` is 0) and `'setting up the app asks for a code, then shows the key'` (one press, code, `.factor-secret` visible, keyboard in the confirmation field).
 - [ ] **Step 2: Run them; expected: fail. Step 3: Implement.**
-- [ ] **Step 4: Move that file to the window:** the same eight combinations, the same email, passkey, app and recovery paths, all five Add cases (lost reply, refused, navigation, standalone, retry) and the same database checks. Update the other listed files. Run each. Expected: pass.
+- [ ] **Step 4: Move that file to the window:** one real-server case each for email, passkey, app and recovery, all five Add cases (lost reply, refused, navigation, standalone, retry) and the same database checks. Update the other listed files. Run each. Expected: pass.
 - [ ] **Step 5: Commit** "Ask for the code where you pressed, not elsewhere on the page".
 
 ### Task 5: Password and email change
@@ -220,7 +345,7 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 
 - `check('password')`: fewer than 15 characters (`[...value].length`) gives `'passwordHelp'`; more than 1,024 bytes gives `'passwordLong'`. `check('email')`: `validEmail` false gives `'emailError'`. A failed check keeps the text, marks the field, moves the keyboard to it and sends nothing.
 - `change()` clears the typed value only after a success or an unknown result. After a known refusal it stays. `passwordCompromised` shows on the password field.
-- Both changes use `openAction` with `ask: false, proof: 'any'`, and mention a pending transfer as Task 3 does. The email-change link (`verify`) keeps needing no code.
+- Both changes use `openAction` with `ask: false, proof: 'any'`, and show the pending transfer warning beside the password and email help even after a recent check. The email-change link (`verify`) keeps needing no code.
 - `c.credentialChangesHelp` loses its first sentence in both languages.
 
 - [ ] **Step 1: Write the failing tests.** Controller: `'a 14-character password is refused without a request and stays typed'`, `'15 characters are sent'`, `'a compromised password marks its field and stays typed'`. Browser, in `account-security-browser.test.ts`: `'changing the password asks for a code and then finishes'` (one press on Save password, code, then the sign-in page says `c.passwordChanged`, and the old password no longer signs in).
@@ -264,18 +389,15 @@ The body says what is true afterwards. What sign-in asks for was read in `packag
 - [ ] **Step 3: Implement.** **Step 4:** update the two installation files to use the window and run all four. Expected: pass.
 - [ ] **Step 5: Commit** "Name the venue before removing it, and warn about a failed backup".
 
-### Task 8: Errors, success and loading
+### Task 8: Errors beside the action
 
 **Files:** modify `account-businesses-screen.ts`, `account-businesses-controller.ts`, `account-security-screen.ts`, `passkey-screen.ts`, `authenticator-screen.ts`, `alert-screen.ts`, `owner-transfer-screen.ts`, `billing-screen.ts`, `remote-screen.ts`, `installation-screen.ts`, `locale.ts`; test `account-businesses-browser.test.ts`, `red-line-browser.test.ts`, `accessibility.test.ts`.
 
-**Interfaces:** `AccountBusinessesController` gains `added: string | undefined` (the legal name just registered; cleared by the next request, account change or navigation).
 
 - Replace each plain `<p role="alert">` that reports a failed press on these pages with `<wt-form-actions class="in-place" .error=${…}>` beside the button that was pressed. Notices that are not failures stay as they are.
 - A refused registration shows its error directly above "Register a business" and moves the keyboard to it (`focusRedLine`).
-- After registering: "{name} added." «{name} añadido.» with `role="status"` beside the button, which takes the keyboard.
-- While businesses or alerts load for the first time, show `wt-spinner` with `c.wait`. "Try again" appears only after a failure.
 
-- [ ] **Step 1: Write the failing tests:** `'a refused registration shows its reason beside the button, inside the visible page'` (at 1280×900 the line's box lies within the viewport and holds the keyboard), `'a registered business is confirmed by name'`, `'a slow first load shows no Try again'`, and in `red-line-browser.test.ts` one failed press on each of Account, Billing and Remote access whose computed line colour equals the Venues page's.
+- [ ] **Step 1: Write the failing tests:** `'a refused registration shows its reason beside the button, inside the visible page'` (at 1280×900 the line's box lies within the viewport and holds the keyboard). Check the error beside the failed action on Account, Billing and Remote access.
 - [ ] **Step 2: Run them; expected: fail. Step 3: Implement. Step 4: Run; expected: pass.**
 - [ ] **Step 5: Commit** "Show errors in red beside the button that failed".
 
