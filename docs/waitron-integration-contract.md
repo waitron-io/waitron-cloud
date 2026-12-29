@@ -691,10 +691,10 @@ registration while its successor remains current.
 If a connected `complete` returns `403 permission_denied` because there is no
 active owner, retry once the organisation has an active owner again.
 For `billing_business_change`, keep the attempt and report the billing conflict.
-While Cloud still lists the venue as a practice venue, an owner with access to
-the test billing page can correct the number if that business has only test venues.
-If a live venue shares the business, the billing page refuses that change.
-Once the numbers match, retry `start` or `complete` with the same attempt ID
+The Cloud operator investigates the [practice billing link](../deploy/one-host/README.md#take-a-preparation-venue-live).
+The test billing page is unavailable in the mode required for connected Go live
+(`packages/account-http/src/server-cli.ts:50–56` and `config.ts:163–174`).
+Once the conflict is resolved, retry `start` or `complete` with the same attempt ID
 and a fresh signature.
 
 When an existing snapshot location is present, the switch assigns it to the real
