@@ -131,9 +131,9 @@ The [venue overview](../packages/account-http/src/venue-overview.ts) includes
 accept a six-day-old verified file and warn at 193 hours. Before enabling weekly
 backups, review these limits. The [owner email check](../packages/registration/test/monitoring.test.ts)
 covers eligible test installations only. Operations counts a replacement as missing
-until that box uploads its first file. When the backup service is unconfigured, the portal
-uses the daily warning period even for weekly files. A six-day-old weekly file can then trigger a
-48-hour warning if you register a new box before setting up backups. A
+until that box uploads its first file. The [portal check](../apps/portal/test/backup-list-browser.test.ts)
+shows a six-day-old verified file without an age warning on Backups or Venue details
+when scheduled backups are unconfigured. A
 [recovery replacement](../packages/backups/src/replacement.ts) carries the
 schedule across in the same step. [Ending the plan](../packages/registration/src/organisation-plans.ts)
 clears the weekly setting. [Setting up backups again](../packages/backups/src/catalogue.ts)

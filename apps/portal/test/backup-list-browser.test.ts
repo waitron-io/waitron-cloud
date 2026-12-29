@@ -31,7 +31,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function open(points: Point[], options: {incident?: boolean; locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>; overview?: Record<string, unknown>} = {}) {
+async function open(points: Point[], options: {snapshots?: boolean; incident?: boolean; locale?: 'en' | 'es'; stream?: boolean; answer?: Record<string, unknown>; overview?: Record<string, unknown>} = {}) {
   const {locale = 'en', stream = true} = options;
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}});
   page.setDefaultTimeout(4000);
@@ -41,8 +41,10 @@ async function open(points: Point[], options: {incident?: boolean; locale?: 'en'
     revision: 0, revokedAt: null, lastContactAt: now, leaseExpiresAt: late, canRevoke: true,
     overview: {organisationName: 'Sol SL', businessName: 'Sol SL', venueName: 'Café Sol', countryCode: 'ES',
       latestSnapshotAt: points[0]?.capturedAt ?? null, verifiedSnapshotAt: good?.capturedAt ?? null, ...options.overview},
-    services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service,
-      state: service === 'continuous_backup' && !stream ? 'unconfigured' : 'ready', health: 'healthy', failure: null, observedAt: now})),
+    services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => {
+      const off = (service === 'retained_snapshots' && options.snapshots === false) || (service === 'continuous_backup' && !stream);
+      return {service, state: off ? 'unconfigured' : 'ready', health: off ? 'unknown' : 'healthy', failure: null, observedAt: off ? null : now};
+    }),
     monitoring: options.incident ? {enabled: true, fresh: true, checkedAt: now, remoteChecks: null,
       incidents: [{kind: 'snapshot_stale', openedAt: now, changedAt: now}]} : {enabled: false, fresh: false, checkedAt: null, incidents: [], remoteChecks: null}};
   await page.route('https://portal.test/**', route => {
@@ -193,6 +195,17 @@ test('a verified backup in the list is enough, whatever the older venue summary 
     assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
     await page.close();
   }
+});
+
+test('a retained file stays visible without age warnings until scheduled backups are configured', async () => {
+  const file = point(6);
+  const {page, c, row} = await open([file], {snapshots: false});
+  await row(file).getByText(c.snapshotVerified, {exact: true}).waitFor();
+  const banners = await page.locator('.backup-list wt-banner').count();
+  await openVenueSection(page, 'details');
+  await page.locator('.venue-details').waitFor();
+  assert.deepEqual([banners, await page.getByText(c.snapshotOld, {exact: true}).count()], [0, 0]);
+  await page.close();
 });
 
 test('weekly backup warnings agree on Backups and Venue details', async () => {

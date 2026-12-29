@@ -1025,7 +1025,8 @@ test('trading restaurants show overdue backups without monitoring and hide healt
 
 test('an old unverified first file warns until access stops',async t=>{
   const base=installation('2','Olive'),old=new Date(Date.now()-49*3600000).toISOString();
-  const venue={...base,environment:'production',overview:{...base.overview,latestSnapshotAt:old}};
+  const venue={...base,environment:'production',overview:{...base.overview,latestSnapshotAt:old},
+    services:base.services.map(s=>s.service==='retained_snapshots'?{...s,state:'ready'}:s)};
   const {page}=await account(t,true,false,[venue,{...venue,venueId:first,installationId:first,revokedAt:old}]);
   for(const id of [venue.venueId,first]){
     await page.goto(origin+'/account/venues/'+id);
