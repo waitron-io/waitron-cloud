@@ -137,7 +137,7 @@ exposure still needs.
 **Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 shows a named venue and who acted without a connected box. The local
 [restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
-by business and showing the worst problem first. The local
+by business, showing the worst problem first and giving one next step per venue. The local
 [guest address check](../packages/account-http/test/installations.test.ts)
 distinguishes a timeout after opening from a switched-off menu. The local
 [backup list](../apps/portal/test/backup-list-browser.test.ts) shows check results in

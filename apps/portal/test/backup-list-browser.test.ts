@@ -227,9 +227,12 @@ test('weekly backup warnings agree on Backups and Venue details', async () => {
     const {page, c} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});
     const warning = hours === 193 ? 1 : 0;
     assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
-    const banner = page.locator('.backup-list wt-banner');
+    const banner = page.locator('.venue-step');
     assert.equal(await banner.count(), warning);
-    if (warning) await banner.getByText('No verified backup in eight days', {exact: true}).waitFor();
+    if (warning) {
+      assert.match(await banner.innerText(),/Last verified backup too old/);
+      assert.equal(await banner.locator('time').getAttribute('datetime'),capturedAt);
+    }
     await openVenueSection(page, 'details');
     await page.locator('.venue-details').waitFor();
     assert.equal(await page.getByText(c.snapshotOld, {exact: true}).count(), 0);
@@ -243,7 +246,7 @@ test('a newer listed weekly copy clears the warning from a late overview', async
   const older = new Date(Date.parse(now) - 193 * 3600000).toISOString();
   const {page, c} = await open([point(6)], {overview: {weekly: true, verifiedSnapshotAt: older, latestSnapshotAt: older}});
   assert.equal(await page.getByText(c.noRecentBackup, {exact: true}).count(), 0);
-  assert.equal(await page.locator('.backup-list wt-banner').count(), 0);
+  assert.equal(await page.locator('.venue-step, .backup-list wt-banner').count(), 0);
   await page.close();
 });
 

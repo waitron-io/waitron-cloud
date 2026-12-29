@@ -82,20 +82,23 @@ function addressChoice(app:PortalApp,disabled:boolean){
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions>`;
 }
-export function remoteScreen(app:PortalApp,installation:AccountInstallation){
- const {installationId:id,venueId,revokedAt}=installation;
- const c=app.copy,r=app.remote,triggerId='remote-details-'+id;
- const v=r.installationId===id?r.view:undefined;
- const canStart=!revokedAt&&!v?.revoked&&app.billing.venues.some(venue=>
-   venue.venueId===venueId&&venue.level==='registered'&&venue.canStartTrial);
- const trial=canStart?html`<p><a href="/account/billing" @click=${async(event:MouseEvent)=>{
+export function trialLink(app:PortalApp,venueId:string){
+ return html`<p><a href="/account/billing" @click=${async(event:MouseEvent)=>{
    app.follow(event,'/account/billing');
    if(!event.defaultPrevented)return;
    app.billing.select(venueId);
    const start=app.root.querySelector<LitElement>('#connected-trial-start');
    await start?.updateComplete;
    start?.shadowRoot?.querySelector('button')?.focus();
- }}>${c.billingStart}</a></p>`:nothing;
+ }}>${app.copy.billingStart}</a></p>`;
+}
+export function remoteScreen(app:PortalApp,installation:AccountInstallation){
+ const {installationId:id,venueId,revokedAt}=installation;
+ const c=app.copy,r=app.remote,triggerId='remote-details-'+id;
+ const v=r.installationId===id?r.view:undefined;
+ const canStart=!revokedAt&&!v?.revoked&&app.billing.venues.some(venue=>
+   venue.venueId===venueId&&venue.level==='registered'&&venue.canStartTrial);
+ const trial=canStart?trialLink(app,venueId):nothing;
  if(r.installationId!==id){
   const trigger=html`<wt-button id=${triggerId} .disabled=${app.installations.pending} @click=${()=>{void r.open(id,installation.overview?.venueName);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
   return html`${trial}${installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger}`;

@@ -363,3 +363,5 @@ wt-delete-dialog > p, .action-window > p, .action-window > [role=status] > p { m
 .own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }
 .own-domain::part(header), .own-domain::part(body) { padding-inline: 0; }
 .own-domain wt-button { max-inline-size: 100%; }
+
+.venue-step { display: block; margin-block-end: 1.5rem; }

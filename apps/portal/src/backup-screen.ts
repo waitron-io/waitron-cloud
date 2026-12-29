@@ -1,4 +1,3 @@
-import {backupAlerts} from './alert-screen.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {deleteWindow} from './backup-delete-window.ts';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
@@ -26,15 +25,16 @@ import {formatRecentMinute} from '@waitron-io/ui-core';
 import type {AccountInstallation} from './installation-types.ts';
 import type {BackupDownload} from './backup-types.ts';
 
-export function continuousCopyCard(app:PortalApp,i:AccountInstallation){
+const dot=html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`;
+export function continuousCopyCard(app:PortalApp,i:AccountInstallation,warning:boolean){
  const c=app.copy,b=app.backups,stream=b.page?.continuousRecovery;
  if(i.revokedAt||b.downloadsEnded)return nothing;
  const state=i.services.find(s=>s.service==='continuous_backup')?.state;
- return html`<wt-card><div class="continuous-copy"><h2>${c.recoveryLiveBackup}</h2><b>
+ return html`<wt-card><div class="continuous-copy"><h2>${warning?dot:nothing}${c.recoveryLiveBackup}</h2><b>
   ${b.pending?nothing:stream?html`<time datetime=${stream.recoverableAt}>${formatRecentMinute(stream.recoverableAt,app.locale)}</time>`:state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown}</b></div></wt-card>`;
 }
 
-export function backupScreen(app:PortalApp,i:AccountInstallation){
+export function backupScreen(app:PortalApp,i:AccountInstallation,warning:boolean){
  const c=app.copy,b=app.backups,page=b.page,exit=page?.exitRecovery;
  const points=page?.points??[],ordinary=points.filter(p=>!p.practiceUntil),practice=points.filter(p=>p.practiceUntil);
  const latest=ordinary[0];
@@ -75,14 +75,13 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };
- return html`<section class=${b.selecting?'backup-list selecting':'backup-list'} aria-label=${c.snapshotHistory}><div class="list-head"><h2 tabindex="-1">${c.snapshotHistory}</h2>${selectButton(app)}</div>
+ return html`<section class=${b.selecting?'backup-list selecting':'backup-list'} aria-label=${c.snapshotHistory}><div class="list-head"><h2 tabindex="-1">${warning?dot:nothing}${c.snapshotHistory}</h2>${selectButton(app)}</div>
   ${exit?html`<dl><dt>${c.snapshotServiceEnded}</dt><dd><time datetime=${exit.effectiveEndAt}>${formatDateTime(exit.effectiveEndAt,app.locale,'UTC')} UTC</time></dd>
    <dt>${c.snapshotDownloadDeadline}</dt><dd><time datetime=${exit.deadlineAt}>${formatDateTime(exit.deadlineAt,app.locale,'UTC')} UTC</time></dd></dl>
    ${exit.expired?html`<p><strong>${c.snapshotDownloadsEnded}</strong></p>`:html`<wt-banner tone="warning" .message=${c.snapshotFiscalWarning}></wt-banner>`}`:nothing}
   ${!page&&!b.pending?html`${refusal}
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.retry}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
-  ${backupAlerts(app,i,latest?.verification==='failed'&&!latest.deleting,ordinary[verified]?.capturedAt)}
   ${latest&&verified<0?html`<p>${c.noVerifiedFile}</p>`:nothing}
   ${selectionBar(app)}
   ${latest?ordinary.slice(0,shown).map(row):page?html`<p>${c.noFile}</p>`:nothing}
