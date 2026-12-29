@@ -161,7 +161,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   if(live){
    await page.getByText(locale==='en'?'This request uses a backup.':'Esta solicitud usa una copia de seguridad.',{exact:true}).waitFor();
    assert.equal(await page.getByRole('radio').count(),0);
-   assert.equal(await page.getByText(c.recoverySnapshotLoss,{exact:true}).count(),0);
+   assert.equal(await page.getByText(locale==='en'?/Choose a checked backup/i:/Elige una copia de seguridad verificada/i,{exact:true}).count(),0);
    await page.getByRole('button',{name:c.recoveryApprove,exact:true}).evaluate(button=>button.scrollIntoView({block:'center'}));
    assert.equal(await page.getByText(c.recoverySnapshotChecked,{exact:true}).count(),0);
    assert.equal(await page.getByText(c.recoveryAcceptsSnapshot,{exact:true}).count(),0);
@@ -189,7 +189,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.waitForFunction(()=>(window as any).app.recovery.view.operation.liveApproved);
    await page.getByText(c.recoveryBackupLoss,{exact:true}).waitFor();
    assert.equal(await page.getByText(c.recoveryLiveUnavailable,{exact:true}).count(),0);
-   assert.equal(await page.getByText(c.recoverySnapshotLoss,{exact:true}).count(),0);
+   assert.equal(await page.getByText(locale==='en'?/Choose a checked backup/i:/Elige una copia de seguridad verificada/i,{exact:true}).count(),0);
    await capture('approved');
    selected=true;
    await page.getByRole('button',{name:c.retry,exact:true}).click();
@@ -244,7 +244,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: approve when only mont
   await page.waitForFunction(listFirst=>listFirst?!!(window as any).app.recoveryBackups.page:(window as any).app.recovery.snapshotCheck?.status==='months',outage);
   release();
   const approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});
-  const message=page.getByText(locale==='en'?/Monthly backups haven’t been checked/:/Las copias mensuales aún no se han comprobado/);
+  const message=page.getByText(locale==='en'?/There are only monthly backups to choose from\. They haven’t been checked for this box yet\./:/Solo hay copias mensuales para elegir\. Aún no se han comprobado para este servidor\./);
   await message.waitFor();
   await page.getByText(c.recoveryBeforeApproval,{exact:true}).waitFor();
   for(const text of [c.noBackups,c.recoveryNoCheckedSnapshots,c.recoverySnapshotChecked])assert.equal(await page.getByText(text,{exact:true}).count(),0);
