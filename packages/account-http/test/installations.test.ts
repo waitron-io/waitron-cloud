@@ -187,8 +187,11 @@ test('remove hides the venue from Billing and preserves its active trial',async(
  const {account_id:accountId}=(await db.pool.query('SELECT account_id FROM organisation_memberships')).rows[0];
  app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,planMode:'test-venue-levels',billingAccount:{accountIds:[accountId]}});
  const billing=(action:string,body:unknown)=>request('/api/account/billing/'+action,body,{origin,cookie,'x-csrf-token':csrf});
+ const needsPlan=async()=> (await (await browser('')).json()).installations[0].overview.needsPlan;
+ assert.equal(await needsPlan(),true);
  const started=await billing('start-trial',{venueId});
  assert.equal(started.status,200);
+ assert.equal(await needsPlan(),undefined);
  const plan=await started.json();
  assert.equal(plan.venues[0].trial.state,'active');
  assert.equal((await browser('/revoke',{installationId:id})).status,200);
@@ -267,17 +270,36 @@ test('venue overview includes public business context and verified snapshot time
  const backups=new BackupCatalogue(db.pool,vault,()=>({async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}));
  await backups.provision(id,{endpoint:'https://storage.test',bucket:'venue-snapshots',region:'local'});
  const {configureRecoveryVerification}=await import('../../backups/test/fixtures/verification.ts');await configureRecoveryVerification(db.pool);
+ const overview=async()=> (await (await browser('')).json()).installations[0].overview;
+ assert.equal((await overview()).latestSnapshotVerification,null);
  const dates=[4,3,2,1].map(days=>new Date(Date.now()-days*86400000).toISOString());let secret='';
  for(let n=0;n<4;n++){
   const capture=await backups.reserveCapture(id,randomUUID()),bytes=Buffer.from('archive '+n);secret=capture.keys.recoveryKey;objects.set(capture.incomingKey,bytes);
   const point=await backups.publish(id,capture.id,{...receipt(bytes),capturedAt:dates[n]!,retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
-  if(n===0)await verifyPointFixture(db.pool,backups,point.id);
+  if(n===0){
+   const first=await overview();
+   assert.equal(first.latestSnapshotVerification,'pending');
+   assert.equal(first.verificationOverdue,undefined);
+   await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '25 hours' WHERE id=$1",[point.id]);
+  }
+  if(n===1){
+   assert.equal((await overview()).verificationOverdue,true);
+   const oldest=(await db.pool.query('SELECT id FROM backup_points ORDER BY captured_at LIMIT 1')).rows[0];
+   await verifyPointFixture(db.pool,backups,oldest.id);
+  }
   if(n===1)assert.equal(await verifyPointFixture(db.pool,backups,point.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid')),'failed');
   if(n===2)await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1',[point.id]);
   if(n===3)await db.pool.query('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1',[point.id]);
  }
  const response=await browser('');assert.equal(response.status,200);const json=await response.json();
- assert.deepEqual(json.installations[0].overview,{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:dates[1],verifiedSnapshotAt:dates[0]});
+ assert.deepEqual(json.installations[0].overview,{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:dates[1],verifiedSnapshotAt:dates[0],latestSnapshotVerification:'failed'});
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ const [member]=await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,[{...json.installations[0],needsPlan:true}]);
+ assert.ok(member);
+ assert.equal('needsPlan' in member,false);
+ assert.equal('needsPlan' in member.overview,false);
+ assert.equal('latestSnapshotVerification' in member.overview,false);
+ assert.equal(member.overview.verifiedSnapshotAt,dates[0]);
  assert(!JSON.stringify(json).includes(secret));assert(!JSON.stringify(json).includes('snapshots/'));
  await db.pool.query('DELETE FROM organisation_memberships');assert.deepEqual(await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,json.installations),[]);assert.deepEqual(await (await browser('')).json(),{installations:[]});
 });

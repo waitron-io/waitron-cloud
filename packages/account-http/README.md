@@ -840,6 +840,12 @@ and Spanish by default). `POST` accepts exactly `{enabled: "on" | "off", locale:
 "es"}` with the current session, exact Origin and CSRF proof. Both share a 30-request
 per-account, per-minute allowance and do not renew passive sessions. Venue overview
 responses include bounded monitoring evidence for your current organisation memberships.
+If you own the organisation, `overview.latestSnapshotVerification` gives the newest
+kept backup’s current check result (`pending`, `verified` or `failed`), or `null` if
+none remain. A newer failed copy leaves the older verified time visible. With no
+verified copy, `verificationOverdue` appears once the oldest kept copy’s Cloud
+capture is over 24 hours old. `needsPlan` appears when the plan excludes backups
+and remote access. Both flags appear only when true.
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
 ## Translation consent

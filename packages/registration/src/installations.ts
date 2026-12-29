@@ -23,7 +23,7 @@ export interface InstallationView {
   revision:number;revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;
   demoExpiresAt?:string;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
-  lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
+  lease?:SignedEnvelope;needsPlan?:true;canRevoke?:boolean;portalRemovedAt?:string|null;
   emailRelay?:RelayConfiguration;
 }
 export interface EmergencyHandoverState {
@@ -306,6 +306,7 @@ export class InstallationStore {
         const v=await view(client,i.id,1,true);
         if(this.#planMode==='test-venue-levels'&&(v.venueId!==i.venue_id||v.organisationId!==i.organisation_id||v.legalBusinessId!==i.legal_business_id))fail('permission_denied');
         maskPlan(v,plan,this.#planMode);v.canRevoke=memberships.rows.find(m=>m.organisation_id===i.organisation_id).is_owner;
+        if(v.canRevoke&&!paidInstallationPlan(plan,this.#planMode))v.needsPlan=true;
         // Provisioning values may contain adapter authority; account screens receive status only.
         for(const s of v.services)s.configuration={};result.push(v);}
       await resolveSession(client,token,{touch:false});return result;
