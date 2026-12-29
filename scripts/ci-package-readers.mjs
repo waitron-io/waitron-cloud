@@ -9,7 +9,7 @@ export const reviewedDirectoryReaders = Object.freeze({
   "deploy/test-cloud/storage-authority.mjs": {"mode":"100644","type":"blob","id":"a484d5a7fe1f1161eac6934d955c6d3c97af79d5","nonSourceDirectoryReads":false,"directoryReferences":[".",".."],"sourceReferences":[]},
   "deploy/test-cloud/verifier-controller.mjs": {"mode":"100644","type":"blob","id":"b7cb19257e8afdcbeee8d94bd94ce6e849952171","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/account-http/src/exit-stage.ts": {"mode":"100644","type":"blob","id":"daa9184fdc936a98ef57b2b9a6f74a2825905f8e","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
-  "packages/account-http/test/backups.test.ts": {"mode":"100644","type":"blob","id":"059a9b82b85e646cfa55886818c61bcdd41223eb","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
+  "packages/account-http/test/backups.test.ts": {"mode":"100644","type":"blob","id":"5aba17d7fa1c15467f13fc1d4ebd460ec15d7be6","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/account-http/test/server.test.ts": {"mode":"100644","type":"blob","id":"9f04a5bd7a0cd6c52e8c37a831bc938e781363f6","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/backups/test/backup-export.test.ts": {"mode":"100644","type":"blob","id":"0ff0c01af4c04ccc87dc2360f048406270a729e6","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},
   "packages/backups/test/catalogue.test.ts": {"mode":"100644","type":"blob","id":"415ec176f7231aff1aa70a429cba76d873f47578","nonSourceDirectoryReads":true,"directoryReferences":[],"sourceReferences":[]},

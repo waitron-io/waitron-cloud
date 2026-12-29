@@ -144,8 +144,11 @@ same box passes. Cloud orders these uploads by when it reserved them. Files from
 previous box, or left after a return to daily, use the usual expiry dates.
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
-Keep monthly copying off until the worker records a pending copy before sending it.
-A file that arrives after both a lost reply and a completed deletion can remain in Paris.
+Keep weekly and monthly copying off. In the [local rehearsal](../packages/backups/test/worker.test.ts)
+the worker records the time before it sends a monthly copy. If storage refuses it,
+the worker can try again. If the reply goes missing, the worker looks for the file
+on later passes and checks its size and checksum before it counts the month.
+It does not send another copy of that file while the outcome is unknown.
 Use two storage locations for the weekly rehearsal. The worker keeps the first
 available checked file of each UTC reservation month in Paris.
 It compares the stored size and checksum before counting a month. After three newer
@@ -187,7 +190,7 @@ The daily email gives the reason when copies wait:
 | `too_many_due` | Copies from more than ten days are due. A pass after many failed weekly uploads can release them together. Check the clock and the copies' dates first. If the number is right, allow it once with the command below. |
 | `clock_wrong` | The worker's clock differs from Amazon's or the database's by over five minutes. Correct the wrong one. |
 | `second_place_unknown` | Check the two settings and the copy rule. |
-| `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
+| `copy_on_its_way` | The worker is waiting for a second copy. For a monthly transfer it may have lost the reply. Check both locations for the backup identifier. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
 | `storage_refused` | Amazon refused to sign the worker in under its role, or the worker's key or role lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
 | `operation_failed` | A storage place or the database did not answer, or failed, or the worker has no key in its settings and found no role to sign in with. |
@@ -243,13 +246,21 @@ does. For each copy it destroys every version of three files, in this order: `sn
 `snapshots/<id>` in Spain, then `incoming/<id>` in Spain, the box's original upload. Only then does it record the copy as gone. Until then the owner's list shows it as being deleted, and
 nobody can download or restore it.
 
-- A copy that is not yet in Paris waits, and the others go. So does a copy that storage refuses or fails to delete.
+- If storage refuses a deletion, the other orders can still go ahead.
+- For a monthly transfer with no reply, the worker looks in Paris on each pass.
+  If every look finds nothing, it finishes deletion once 24 hours have passed
+  since it recorded the attempt. We chose 24 hours. Amazon makes no such promise.
+  The worker keeps the address and checks again seven days after deletion.
+  It removes late arrivals and logs the backup identifier. A file arriving after
+  that last check can remain in Paris. See the [restart tests](../packages/backups/test/worker.test.ts).
 - A copy that a restore is using cannot be ordered. The whole order is refused.
 - An order that leaves the venue no listed copy also takes the hidden ones, if one of the copies just ordered had passed
   its check. If none had, a hidden one may be the last good copy, so it stays. The clean-up puts it back on the page if
   its file is whole. While the plan is unpaid or after the service has ended, the clean-up does not run: the copy stays
   stored and hidden, and no email says so. Only the test plan modes know such a plan.
-- An order that has not finished after 24 hours is in the daily email, with the reasons in the table above.
+- The [daily alarm](../packages/account-http/src/backup-alarm.ts) checks for a day
+  without successful clean-up. The [worker](../packages/backups/src/worker.ts)
+  records only the first error of a pass. It can hide a later failure.
 - After a database restore, [ask the owners](database-recovery.md#check-the-venues-stored-backups) what they deleted since.
 
 An order must not look like a box that stopped or a bad backup. So an ordered copy still counts as sent, and still

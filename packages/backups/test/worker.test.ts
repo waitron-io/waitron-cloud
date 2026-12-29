@@ -253,7 +253,7 @@ test('a failed Paris transfer leaves the first checked weekly file available for
  const paris=new Map<string,Buffer>();
  let offline=true;
  const regional=()=>({...storage(),async copyMonthly(key:string){
-  if(offline)throw Error('unavailable');
+  if(offline)throw Object.assign(Error('unavailable'),{copyRefused:true});
   const bytes=await storage().read(key);
   paris.set(key,bytes);
   return receipt(bytes);
@@ -447,6 +447,7 @@ for(const when of ['before','after','lost'])test('reservation succeeds during a 
    if(when==='lost')throw Error('lost reply');
    return receipt(bytes);
   },
+  async look(key:string){return {main:[],second:paris.has(key)?[{id:'1',marker:false,latest:true,size:1}]:[]};},
   async remove(key:string,options?:{removeMonthly?:boolean}){
    objects.delete(key);
    if(options?.removeMonthly)paris.delete(key);
@@ -459,9 +460,12 @@ for(const when of ['before','after','lost'])test('reservation succeeds during a 
  try{
   await Promise.race([reservation,new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(Error('reservation blocked'))))]);
   await catalogue.order(venue.venueId,[file.id],async()=>{},async()=>{});
-  if(deletedFirst)await service.destroyOrdered(venue.venueId);
+  if(deletedFirst){
+   await assert.rejects(service.destroyOrdered(venue.venueId),{message:'backup.copy_on_its_way',copyId:file.id});
+   assert(objects.has(file.objectKey));
+  }
  }finally{resume();if(when==='lost')await assert.rejects(running,/copy_transfer_failed/);else await running;await reservation;}
- if(!deletedFirst)await service.destroyOrdered(venue.venueId);
+ assert.equal(await service.destroyOrdered(venue.venueId),file.id);
  assert(!objects.has(file.objectKey));
  assert(!paris.has(file.objectKey));
 });
@@ -520,4 +524,82 @@ for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer w
  }finally{resume();await first;}
  assert.equal(copies,1);
  if(stop)assert.deepEqual((await db.pool.query("SELECT attempts,failures,status,last_success_at FROM backup_jobs WHERE kind='retention'")).rows[0],{attempts:0,failures:'0',status:'pending',last_success_at:null});
+});
+
+for(const late of [false,true])test('an uncertain copy survives restart and '+(late?'gets a final check seven days after deletion':'is removed before deletion completes'),async t=>{
+ const {checked}=await weeklyStore(),file=await checked();
+ const other=await snapshot(),key=file.objectKey;
+ let sends=0,versions=0,looks=0,fail=false;
+ const service=()=>new BackupCatalogue(db.pool,vault,()=>({...storage(),
+  async copyMonthly(){sends++;throw Error('connection lost');},
+  async look(name:string){
+   assert.equal(name,key);looks++;
+   return {main:[],second:Array.from({length:versions},(_,i)=>({id:String(i),latest:i===0,marker:false,size:7}))};
+  },
+  async remove(name:string,options?:{removeMonthly?:boolean}){
+   if(name===key){
+    assert(options?.removeMonthly);versions=0;
+    if(fail)throw Error('lost removal reply');
+   }
+   objects.delete(name);
+  },
+ }));
+ const run=async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+  const worker=new BackupWorker(db.pool,service(),async()=>assert.fail(),'worker-fixture');
+  assert(await worker.runOnce());
+  return (await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='retention'")).rows[0].last_error;
+ };
+ const deleted=async()=>!!(await db.pool.query('SELECT deleted_at FROM backup_points WHERE id=$1',[file.id])).rows[0].deleted_at;
+ await only('retention');
+ await run();
+ assert.equal(await run(),'copy_on_its_way');
+ assert.equal(sends,1);
+ await catalogue.order(venue.venueId,[file.id,other.id],async()=>{},async()=>{});
+ objects.set('incoming/'+file.id,Buffer.from('unfinished'));
+ await db.pool.query("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '23 hours' WHERE id=$1",[file.id]);
+ assert.equal(await run(),'copy_on_its_way');
+ assert(!await deleted());assert(!objects.has(other.objectKey));
+ if(late){
+  await db.pool.query("UPDATE backup_points SET paris_transfer=clock_timestamp()-interval '24 hours' WHERE id=$1",[file.id]);
+  await run();assert(await deleted());
+  versions=2;
+  const before=looks;
+  await run();assert.equal(looks,before);assert.equal(versions,2);
+  await db.pool.query("UPDATE backup_points SET deleted_at=clock_timestamp()-interval '7 days' WHERE id=$1",[file.id]);
+  const report=t.mock.method(console,'warn',()=>{});
+  await run();
+  assert.deepEqual(report.mock.calls.map(c=>c.arguments),[['Removed a late monthly backup',file.id]]);
+  assert(looks>before);
+ }else{
+  versions=2;fail=true;
+  await run();assert.equal(versions,0);assert(!await deleted());
+  fail=false;await run();assert(await deleted());
+ }
+ assert.equal(versions,0);assert(!objects.has(key));assert(!objects.has('incoming/'+file.id));
+ assert.equal((await db.pool.query('SELECT paris_transfer FROM backup_points WHERE id=$1',[file.id])).rows[0].paris_transfer,null);
+});
+
+test('a lost monthly receipt reserves that month until the same file is checked without resending',async()=>{
+ const {checked}=await weeklyStore();
+ const file=await checked(),next=await checked(),sent:string[]=[];
+ let arrived=false;
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),
+  async copyMonthly(key:string){sent.push(key);throw Error('lost reply');},
+  async look(key:string){
+   const version={id:'1',latest:true,marker:false,size:objects.get(key)!.length};
+   return {main:[version],second:arrived&&key===file.objectKey?[version]:[]};
+  },
+  async monthlyReceipt(key:string){return receipt(objects.get(key)!);},
+ }));
+ const run=async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+  assert(await new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce());
+ };
+ await run();await run();
+ assert.deepEqual(sent,[file.objectKey]);
+ arrived=true;await run();
+ assert.deepEqual(sent,[file.objectKey]);
+ assert.deepEqual((await db.pool.query('SELECT id FROM backup_points WHERE paris_month IS NOT NULL')).rows,[{id:file.id}]);
+ assert(objects.has(next.objectKey));
 });

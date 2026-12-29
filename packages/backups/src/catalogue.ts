@@ -55,6 +55,7 @@ interface BufferedObjectStore {
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
   /** Only the clean-up's storage asks held, before each single deletion. */
   remove(key: string, options?: RemovalOptions, held?: () => Promise<unknown>): Promise<void>;
+  monthlyReceipt?(key:string):Promise<ObjectReceipt>;
   copyMonthly?(key:string,signal?:AbortSignal):Promise<ObjectReceipt>;
   newestUpload?(prefix: string): Promise<Date | undefined>;
   /** What stands under one name in each place. Every real storage has it; only in-memory test storage may not. */
@@ -782,69 +783,6 @@ export class BackupCatalogue {
     if (!uuid(id)) backupFail("unavailable");
     const venueMode=this.#planMode==='test-venue-levels';
     validateMetadata(m,venueMode?MAX_OBJECT_BYTES:MAX_LEGACY_BACKUP_BYTES);
-    if(venueMode)return this.#publishVenue(installationId,id,m,fence,deadline);
-    await transaction(this.#pool, async client => {
-      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly);
-      await fence?.(client);
-      await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
-      await pinSchedule(client, id, installationId);
-    });
-    const published = await transaction(this.#pool, async (client) => {
-      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
-        l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly),
-        capture = (
-          await client.query(
-            "SELECT *,expired_at IS NOT NULL OR created_at+interval '24 hours'<=clock_timestamp() AS expired FROM backup_captures WHERE id=$1 AND installation_id=$2",
-            [id, installationId],
-          )
-        ).rows[0];
-      if (!capture) backupFail("unavailable");
-      await fence?.(client);
-      await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
-      const prior = await point(client, id);
-      if (prior) {
-        if (!sameMetadata(prior, m)) backupFail("conflict");
-        return { point: prior, location: location(l) };
-      }
-      if(capture.expired)backupFail("capture_expired");
-      const objects = this.#objects(location(l)),
-        source = await staged(objects,"incoming/" + id,{maxBytes:MAX_LEGACY_BACKUP_BYTES});
-      try {
-        if (source.receipt.digest !== m.digest || source.receipt.size !== m.size)
-          backupFail("object_mismatch");
-        const objectKey = "snapshots/" + id;
-        await putStaged(objects,objectKey, source,{weekly:capture.weekly});
-        await fence?.(client);
-        const finalCapture=(await client.query("SELECT expired_at IS NOT NULL OR created_at+interval '24 hours'<=clock_timestamp() AS expired FROM backup_captures WHERE id=$1",[id])).rows[0];
-        if(!finalCapture)backupFail("unavailable");
-        if(finalCapture.expired)backupFail("capture_expired");
-        await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
-        await client.query(
-          insertSnapshot,
-          [
-            id,
-            install.venue_id,
-            installationId,
-            capture.key_version,
-            objectKey,
-            m.digest,
-            m.size,
-            m.capturedAt,
-            m.retention,
-            m.sourceNodeId,
-            m.modules,
-            capture.weekly,
-          ],
-        );
-        return { point: (await point(client, id))!, location: location(l) };
-      } finally {
-        await source.dispose();
-      }
-    });
-    await this.#objects(published.location).remove("incoming/" + id);
-    return published.point;
-  }
-  async #publishVenue(installationId:string,id:string,m:PointMetadata,fence?:MutationFence,deadline?:PublicationDeadline):Promise<BackupPoint>{
     const storageOptions=()=>deadline?{signal:deadline.signal,timeoutMs:deadline.remaining()}:undefined;
     return publicationSession(this.#pool,id,deadline,async transact=>{
       const first=await transact(async client=>{
@@ -855,19 +793,19 @@ export class BackupCatalogue {
         const prior=await point(client,id);
         if(prior&&!sameMetadata(prior,m))backupFail('conflict');
         if(!prior&&capture.expired)backupFail('capture_expired');
-        const permission=await readVenuePermissions(client,install.venue_id,'test-venue-levels');
+        const permission=venueMode?await readVenuePermissions(client,install.venue_id,'test-venue-levels'):undefined;
         await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
         const weekly=capture.weekly??(!prior&&await pinSchedule(client,id,installationId));
         if(weekly===undefined)backupFail('capture_expired');
-        return {prior,weekly,venueId:install.venue_id as string,publicKey:install.public_key as string,generation:permission.revision,keyVersion:capture.key_version as number,location:location(l)};
+        return {prior,weekly,venueId:install.venue_id as string,publicKey:install.public_key as string,generation:permission?.revision,keyVersion:capture.key_version as number,location:location(l)};
       });
       const objects=this.#objects(first.location);
       if(first.prior){await objects.remove('incoming/'+id,storageOptions());return first.prior;}
       if(m.size>MAX_LEGACY_BACKUP_BYTES&&!('stage' in objects))backupFail('invalid_metadata');
       // Object I/O holds no authority locks; only the captured generation may admit its result.
       const objectKey='snapshots/'+id;
-      if(!('stage' in objects)||!await retainedMatches(objects,objectKey,m,storageOptions())){
-        const source=await staged(objects,'incoming/'+id,storageOptions());
+      if(!venueMode||!('stage' in objects)||!await retainedMatches(objects,objectKey,m,storageOptions())){
+        const source=await staged(objects,'incoming/'+id,venueMode?storageOptions():{...storageOptions(),maxBytes:MAX_LEGACY_BACKUP_BYTES});
         try{
           if(source.receipt.digest!==m.digest||source.receipt.size!==m.size)backupFail('object_mismatch');
           await putStaged(objects,objectKey,source,{...storageOptions(),weekly:first.weekly});
@@ -876,8 +814,8 @@ export class BackupCatalogue {
       const published=await transact(async client=>{
         const install=await active(client,installationId,this.#planMode,this.#customerSnapshotsOnly),l=await lockBackupLocation(client,install.venue_id,this.#customerSnapshotsOnly);
         await fence?.(client);
-        const permission=await readVenuePermissions(client,install.venue_id,'test-venue-levels');
-        if(permission.revision!==first.generation)backupFail('conflict');
+        const permission=venueMode?await readVenuePermissions(client,install.venue_id,'test-venue-levels'):undefined;
+        if(permission?.revision!==first.generation)backupFail('conflict');
         if(install.venue_id!==first.venueId)backupFail('conflict');
         if(install.public_key!==first.publicKey)backupFail('conflict');
         if(l.endpoint!==first.location.endpoint||l.bucket!==first.location.bucket||l.region!==first.location.region)backupFail('conflict');
@@ -972,22 +910,55 @@ export class BackupCatalogue {
     });
   }
   /** Destroys one copy its owner ordered, with the box's original upload. It asks for no plan, date, ceiling or good copy left. */
+  async #arrived(objects:ObjectStore,key:string){
+    const found=await objects.look?.(key);
+    if(!found?.second)backupFail('second_place_unknown');
+    return found.second.some(version=>!version.marker);
+  }
+  // Commit sight of the copy before removal. A lost removal reply can leave an empty listing.
+  async #pending(client:PoolClient,objects:ObjectStore,id:string,key:string){
+    const {rows:[pending]}=await client.query(`SELECT paris_transfer+interval '24 hours'<=clock_timestamp() AS elapsed
+      FROM backup_points WHERE id=$1 AND paris_transfer IS NOT NULL AND NOT paris_seen`,[id]);
+    if(!pending)return false;
+    if(await this.#arrived(objects,key)){
+      await client.query('UPDATE backup_points SET paris_seen=true WHERE id=$1',[id]);
+      return true;
+    }
+    if(!pending.elapsed)throw Object.assign(Error('backup.copy_on_its_way'),{copyId:id});
+    return false;
+  }
   async destroyOrdered(venueId: string, fence?: MutationFence, skip: string[] = []): Promise<string | null> {
-    return transaction(this.#pool, async client => {
+    const result=await transaction(this.#pool, async client => {
       const l = await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await fence?.(client);
       await expireRecoveries(client, venueId);
-      const {rows: [row]} = await client.query<{id: string; key: string; weekly:boolean}>(`SELECT p.id,p.object_key AS key,p.weekly FROM backup_points p
-        WHERE p.venue_id=$1 AND p.ordered_at IS NOT NULL AND p.deleted_at IS NULL AND p.id<>ALL($2::uuid[])
+      const {rows: [row]} = await client.query<{id:string;key:string;weekly:boolean;recheck:boolean}>(`SELECT p.id,p.object_key AS key,p.weekly,p.deleted_at IS NOT NULL AS recheck FROM backup_points p
+        WHERE p.venue_id=$1 AND p.id<>ALL($2::uuid[]) AND
+          ((p.ordered_at IS NOT NULL AND p.deleted_at IS NULL) OR
+           (p.paris_transfer IS NOT NULL AND p.deleted_at+interval '168 hours'<=clock_timestamp()))
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
-        ORDER BY p.ordered_at,p.captured_at,p.id LIMIT 1`, [venueId, skip]);
+        ORDER BY p.deleted_at NULLS FIRST,p.ordered_at,p.captured_at,p.id LIMIT 1`, [venueId, skip]);
       if (!row) return null;
-      await this.#destroy(client, this.#objects(location(l)), row.id, [row.key, 'incoming/' + row.id],row.weekly,true);
+      const objects=this.#objects(location(l));
+      if(row.recheck){
+        const late=await this.#arrived(objects,row.key);
+        if(late)await this.#destroy(client,objects,row.id,[row.key],true,true);
+        await fence?.(client);
+        await client.query('UPDATE backup_points SET paris_transfer=NULL WHERE id=$1',[row.id]);
+        return {id:row.id,late};
+      }
+      if(await this.#pending(client,objects,row.id,row.key))return {retry:true};
+      await this.#destroy(client, objects, row.id, [row.key, 'incoming/' + row.id],row.weekly,true);
       await fence?.(client);
-      // Not #recordDeleted: an order spends none of the operator's allowance.
-      await client.query('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1', [row.id]);
-      return row.id;
+      // An order spends none of the operator's allowance.
+      await client.query(`UPDATE backup_points SET deleted_at=clock_timestamp(),
+        paris_transfer=CASE WHEN NOT paris_seen THEN paris_transfer END,paris_seen=false WHERE id=$1`, [row.id]);
+      return {id:row.id,late:false};
     });
+    if(!result)return null;
+    if('retry' in result)return this.destroyOrdered(venueId,fence,skip);
+    if(result.late)console.warn('Removed a late monthly backup',result.id);
+    return result.id;
   }
   async #destroy(client: PoolClient, objects: ObjectStore, id: string, keys: string[], weekly=false, removeMonthly=false) {
     // A lost connection has already released the locks: then nothing more may go.
@@ -1008,7 +979,7 @@ export class BackupCatalogue {
       if (!await snapshotServiceActive(client, venueId, this.#planMode)) return null;
       return l;
     };
-    const candidate=(client:PoolClient)=>client.query(`SELECT p.id,p.object_key,p.digest,p.size,
+    const candidate=(client:PoolClient)=>client.query(`SELECT p.id,p.object_key,p.digest,p.size,p.paris_transfer,
         date_trunc('month',c.created_at AT TIME ZONE 'UTC')::date::text AS month
         FROM backup_points p JOIN backup_captures c ON c.id=p.id
         WHERE p.venue_id=$1 AND p.weekly AND p.kind='snapshot' AND NOT p.practice AND p.id<>ALL($2::uuid[]) AND p.id<>ALL($3::uuid[])
@@ -1075,29 +1046,43 @@ export class BackupCatalogue {
       if(!objects.copyMonthly)backupFail('second_place_unknown');
       // Keep the venue available for reservations and owner orders during storage I/O.
       await claim?.renew();
+      if(!file.paris_transfer){
+        const started=await transaction(this.#pool,async client=>{
+          const l=await admitted(client);
+          if(!l||JSON.stringify(location(l))!==JSON.stringify(selected.location))return false;
+          const {rows:[current]}=await candidate(client);
+          if(current?.id!==file.id||current.paris_transfer||current.object_key!==file.object_key)return false;
+          await client.query('UPDATE backup_points SET paris_transfer=clock_timestamp() WHERE id=$1',[file.id]);
+          return true;
+        });
+        if(!started)return null;
+      }else if(!await this.#arrived(objects,file.object_key)){
+        transfers.push(file.id);
+        throw Object.assign(Error('backup.copy_on_its_way'),{copyId:file.id});
+      }
       const lost=new AbortController();
       const timer=claim?setInterval(()=>{void claim.renew().catch(error=>lost.abort(error));},claim.renewMs):undefined;
+      let settled=false;
       try{
-        const result=await objects.copyMonthly(file.object_key,claim?AbortSignal.any([lost.signal,claim.signal]):lost.signal);
-        if(result.digest!==file.digest||result.size!==Number(file.size))backupFail('object_conflict');
+        const result=file.paris_transfer?await objects.monthlyReceipt?.(file.object_key):
+          await objects.copyMonthly(file.object_key,claim?AbortSignal.any([lost.signal,claim.signal]):lost.signal);
+        settled=!!result;
+        if(!result||result.digest!==file.digest||result.size!==Number(file.size))backupFail('object_conflict');
       }catch(error){
-        if((error as Error).name==='NoSuchKey')missing.push(file.id);
+        const cause=error as Error & {copyRefused?:boolean};
+        settled||=!file.paris_transfer&&(!!cause.copyRefused||cause.name==='NoSuchKey');
+        if(settled&&cause.name==='NoSuchKey')missing.push(file.id);
         else failure=Object.assign(Error('backup.copy_transfer_failed',{cause:error}),{copyId:file.id});
       }finally{clearInterval(timer);}
       await transaction(this.#pool,async client=>{
         const l=await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);
-        const row=(await client.query('SELECT deleted_at,ordered_at FROM backup_points WHERE id=$1 AND venue_id=$2',[file.id,venueId])).rows[0];
-        // An order may have finished while storage still had bytes in flight.
-        if(row?.deleted_at&&row.ordered_at){
-          await this.#destroy(client,objects,file.id,[file.object_key],true,true);
-          return;
-        }
+        if(settled&&(failure||missing.includes(file.id)))await client.query('UPDATE backup_points SET paris_transfer=NULL WHERE id=$1 AND deleted_at IS NULL',[file.id]);
         if(failure||missing.includes(file.id))return;
         await fence?.(client);
         const {rows:[current]}=await candidate(client);
         if(current?.id===file.id&&current.object_key===file.object_key&&current.digest===file.digest&&current.size===file.size&&
           current.month===file.month&&JSON.stringify(location(l))===JSON.stringify(selected.location))
-          await client.query('UPDATE backup_points SET paris_month=$2 WHERE id=$1',[file.id,file.month]);
+          await client.query('UPDATE backup_points SET paris_month=$2,paris_transfer=NULL,paris_seen=false WHERE id=$1',[file.id,file.month]);
       });
       claim?.signal.throwIfAborted();
       if(failure)throw failure;
@@ -1112,11 +1097,13 @@ export class BackupCatalogue {
         await this.#unmark(client, venueId, objects, [selected.id], selected.due);
         return 'no_checked_copy';
       }
+      if(await this.#pending(client,objects,selected.id,selected.key))return 'seen';
       await this.#destroy(client, objects, selected.id, [selected.key],selected.weeklyUpload,!selected.monthly);
       await fence?.(client);
       if(selected.monthly)await client.query('UPDATE backup_points SET paris_only=true,deleting=false WHERE id=$1',[selected.id]);
       else await this.#recordDeleted(client, venueId, [selected.id], selected.due);
     });
+    if(refused==='seen')return this.cleanupOne(venueId,now,fence,skip,transfers,claim,missing);
     if (refused === 'no_checked_copy') backupFail(refused);
     return refused ? null : selected.id;
   }
@@ -1130,7 +1117,7 @@ export class BackupCatalogue {
   }
   /** Spends the operator's allowance with the record, so more days than are left need a new answer. */
   async #recordDeleted(client: PoolClient, venueId: string, ids: string[], due: DueCopy[]) {
-    await client.query('UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=ANY($1::uuid[]) AND deleting', [ids]);
+    await client.query('UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()),paris_transfer=CASE WHEN NOT paris_seen THEN paris_transfer END,paris_seen=false WHERE id=ANY($1::uuid[]) AND deleting', [ids]);
     await client.query('UPDATE backup_locations SET cleanup_allowed=CASE WHEN $2::integer>$3 THEN LEAST(cleanup_allowed,$2) END WHERE venue_id=$1 AND cleanup_allowed IS NOT NULL',
       [venueId, dueDays(due.filter(p => !ids.includes(p.id))), maxDueDays]);
   }
@@ -1143,7 +1130,7 @@ export class BackupCatalogue {
       if (Date.now() > end) break;
       const found = await objects.look?.(p.key);
       if (!found || stands(found.main, p.size)) back.push(p.id);
-      else if (!found.main.length && !found.second?.length) gone.push(p.id);
+      else if (!found.main.length && !found.second?.length && !await this.#pending(client,objects,p.id,p.key)) gone.push(p.id);
     }
     if (gone.length) await this.#recordDeleted(client, venueId, gone, due);
     await client.query(`WITH back AS (UPDATE backup_points SET deleting=false WHERE id=ANY($1::uuid[]) AND deleting RETURNING id)

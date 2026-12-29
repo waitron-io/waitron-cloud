@@ -155,3 +155,20 @@ test('a refused monthly copy distinguishes an absent source from a denied grant'
  storage.put(spain,copy,7);
  await assert.rejects(worker.copyMonthly(copy),{name:'AccessDenied'});
 });
+
+test('reading an uncertain Paris receipt never sends another copy',async()=>{
+ storage.put(paris,copy,7);
+ const worker=open();
+ assert.deepEqual(await worker.monthlyReceipt(copy),{digest:'ab'.repeat(32),size:7});
+ assert.equal(storage.log.filter(line=>line.startsWith('PUT ')).length,0);
+});
+
+test('a refused copy and a lost receipt are different even when both answer 403',async()=>{
+ storage.put(spain,copy,7);
+ const worker=open();
+ for(const method of ['PUT','HEAD']){
+  storage.refuse=request=>request.startsWith(method+' ')?{status:403,code:'AccessDenied'}:undefined;
+  await assert.rejects(worker.copyMonthly(copy),(error:{copyRefused?:boolean})=>!!error.copyRefused===(method==='PUT'));
+ }
+ assert.equal(stored().paris,1);
+});

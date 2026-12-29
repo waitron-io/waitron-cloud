@@ -11,7 +11,7 @@
 
 One Cloud PR after #1848, requested by the watcher on 29 December at 00:56 and 01:33. During an ordinary upload, an owner can download and delete listed backups. An order for a monthly copy survives a lost reply, failed removal and worker restart.
 
-**Decision needed.** If the worker stops between recording intent and sending, or loses the reply and the file never appears, an order may stay open indefinitely. Neither elapsed time nor an empty listing proves the transfer ended. Prefer waiting and reporting the delay over leaving a permanent empty object with wider write permissions (`docs/aws-infrastructure.md:715`). Keep weekly and monthly service off. No Amazon access, spending, database deletion, cap change, new job, portal change, checker work or general sweep.
+**Watcher decision, 29 December 01:42.** Record the start time before sending. Inspect uncertain writes on each pass. After 24 hours of empty results, finish deletion and keep the address for one more check after seven days. Remove and report late arrivals. Test both deadlines and a restart. The 24 hours are our choice. Keep weekly and monthly service off. No Amazon access, spending, database deletion, cap change, new job, portal change, checker work or general sweep.
 
 ## Test first, one file at a time with local PostgreSQL and imitation storage
 
@@ -20,12 +20,12 @@ For each case observe the failure, make the smallest change and rerun. Estimates
 1. **Ordinary publication.** In account-http’s backups test hold a 512 MiB write open until a reservation, owner download (200, check bytes) and deletion order (204) for listed files succeed under server timeouts. Drain cleanup and check all copies of the ordered file are gone. Repeat the 16-second delay once locally. Share the two transactions around storage. Keep ordinary admission, staging limits, committed schedule and two writes on retry (`venue-service-backups.test.ts:380`). Only test-venue mode checks permission revisions and reuses a stored file. Test production-mode success and revocation before commit. Recheck authority, capture, destination and metadata. Refresh the reviewed reader digest.
 2. **Transfer.** Migration 147 adds nullable `backup_points.paris_transfer` (pending or seen) beside the existing key. Extend migration history and old-row checks. After checking the adapter and renewing the claim, commit pending before sending. Test in destroy.test.ts that unsent and definite refusal allow retry, arrival survives receipt failure, and unknown outcomes stay pending. Disable hidden copy retries. Never start a second attempt for an unresolved key. Inspect for arrival on retention passes, verify before monthly confirmation and commit seen before removal.
 3. **Deletion.** Guard destroyOrdered, final cleanupOne and #unmark. Replace cleanup after completion with checked removal before completion. Clear the note with completion only. In worker.test.ts revise before/lost at line 462 to assert pending then retry, retaining both absence checks. Exercise an empty listing, another pass without resending, another order progressing, late arrival, failed removal and restart even after removal before commit. Check every version and incoming file. Preserve missing-source and renewal checks. Report copy_on_its_way with copyId through the worker’s skip and retry path. Check the existing 24-hour alarm. Document the first-error limit, local evidence and activation hold.
-**Estimate** — 110–180 added product lines and 180–260 added test lines, including migration checks.
+**Estimate** — 110–200 added product lines and 180–290 added test lines, including migration checks.
 
 ```
 Land-check:
-product: 110-180
-tests: 180-260
+product: 110-200
+tests: 180-290
 files:
 - docs/superpowers/plans/2026-12-29-a2330-pending-copies.md
 - packages/backups/src/destroy.ts

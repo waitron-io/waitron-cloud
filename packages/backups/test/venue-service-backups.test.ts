@@ -209,15 +209,16 @@ test('venue snapshot admitted verification completes after downgrade',async()=>{
   await assert.rejects(f.catalogue.rotate(f.installation),{message:'backup.permission_denied'});
  }finally{blocked.release();await pending?.catch(()=>{});await f.close();}
 });
-for(const changeKind of ['round-trip','downgrade','revocation','key-change','supersession','location-change','capture-expiry'] as const)test(`venue snapshot object wait rejects ${changeKind} without publishing`,async()=>{
+for(const changeKind of ['ordinary-revocation','round-trip','downgrade','revocation','key-change','supersession','location-change','capture-expiry'] as const)test(`venue snapshot object wait rejects ${changeKind} without publishing`,async()=>{
  const f=await fixture(),entered=latch(),blocked=latch();let pending:Promise<unknown>|undefined,change:Promise<unknown>|undefined;
  try{
   await provision(f);const c=await capture(f);f.blockRead(async()=>{entered.release();await blocked.promise;});
-  pending=f.catalogue.publish(f.installation,c.reserved.id,c.metadata);void pending.catch(()=>{});
+  const publisher=changeKind==='ordinary-revocation'?new BackupCatalogue(f.pool,f.vault,f.storage):f.catalogue;
+  pending=publisher.publish(f.installation,c.reserved.id,c.metadata);void pending.catch(()=>{});
   await Promise.race([entered.promise,pending.then(()=>{throw Error('expected blocked object work');})]);
   let settled=false;const peer={...f,store:new f.api.BillingStore(f.peer)};
   change=(async()=>{
-   if(changeKind==='revocation')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
+   if(changeKind==='revocation'||changeKind==='ordinary-revocation')await f.peer.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installation]);
    else if(changeKind==='key-change')await f.peer.query('UPDATE installations SET public_key=$2 WHERE id=$1',[f.installation,randomUUID()]);
    else if(changeKind==='location-change')await f.peer.query('UPDATE backup_locations SET bucket=$2 WHERE venue_id=$1',[f.venues[0],'changed-location']);
    else if(changeKind==='capture-expiry')await f.peer.query('UPDATE backup_captures SET expired_at=clock_timestamp() WHERE id=$1',[c.reserved.id]);

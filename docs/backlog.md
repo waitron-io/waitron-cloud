@@ -436,6 +436,8 @@ implementation or production evidence.
   production custody,
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
   Local checks cover weekly warnings in the portal and operations and the signed file check in Cloud.
+  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
+
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep [weekly backups](waitron-integration-contract.md#weekly-backups-a2330-local-only) off
   until a chosen month can be checked again after a checker change, old versions and abandoned uploads are cleaned up, and the timing agrees (A2330).
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
