@@ -6,7 +6,7 @@ import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {Pool} from 'pg';
 import {BackupCatalogue,type StageMonth} from '../../backups/src/catalogue.ts';
 import {bufferObject,receipt,stageReadable,type StageOptions} from '../../backups/src/object-transfer.ts';
-import {recoveryFixture} from '../../backups/test/fixtures/recovery-v2.ts';
+import {anotherCopy,recoveryFixture} from '../../backups/test/fixtures/recovery-v2.ts';
 import {verifyPointFixture} from '../../backups/test/fixtures/verification.ts';
 import {BackupKeyVault} from '../../backups/src/keys.ts';
 import {serve,type HttpBindings} from '@hono/node-server';
@@ -713,4 +713,48 @@ test('owner export stages a Paris-only file through the regional reader',async t
  const response=await send('export',point.id);
  assert.equal(response.status,200);
  assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0,5).toString(),'WBK1\x02');
+});
+
+test('a slow ordinary 512 MiB write leaves reservations, owner downloads and deletion available',async t=>{
+ const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`,statement_timeout:10000,query_timeout:11000});
+ t.after(()=>pool.end());
+ const f=await recoveryFixture(db),other=await anotherCopy(db.pool,f),{installationId,venueId}=f.installed;
+ const stageRoot=await mkdtemp(join(tmpdir(),'slow-export-'));
+ t.after(()=>rm(stageRoot,{recursive:true,force:true}));
+ const {source}=copy(undefined,true,f.capture.keys.recoveryKey);
+ const archive=await anotherCopy(db.pool,f,{bytes:source,checked:false});
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venueId]);
+ const send=exitDownload(f,'existing',async key=>bufferObject(f.objects.get(key)!),pool,{stageRoot,enabled:true});
+ let enter!:()=>void,resume!:()=>void;
+ const started=new Promise<void>(resolve=>{enter=resolve;}),release=new Promise<void>(resolve=>{resume=resolve;});
+ const chunk=Buffer.alloc(1024*1024,23),hash=createHash('sha256');
+ function* parts(){for(let i=0;i<512;i++)yield chunk;}
+ for(const part of parts())hash.update(part);
+ const expected={digest:hash.digest('hex'),size:512*chunk.length};
+ const catalogue=new BackupCatalogue(pool,f.vault,()=>({
+  async stage(){return {receipt:expected,open:()=>Readable.from(parts()),async dispose(){}};},
+  async putStaged(_key,source){
+   enter();await release;
+   const check=createHash('sha256');for await(const part of source.open())check.update(part);
+   assert.equal(check.digest('hex'),expected.digest);return expected;
+  },remove:f.store.remove
+ }),'existing',undefined,true);
+ const id=randomUUID();await catalogue.reserveCapture(installationId,id);
+ const writing=catalogue.publish(installationId,id,{...expected,capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ try{
+  await Promise.race([started,writing.then(()=>assert.fail('write skipped'))]);
+  const next=randomUUID();
+  const [reservation,download,deletion]=await Promise.all([
+   catalogue.reserveCapture(installationId,next).then(v=>v.id,e=>e.message),
+   send('export',archive.id),
+   send.fetch(new Request(origin+'/api/account/backups/delete',{method:'POST',headers:send.headers,body:JSON.stringify({venueId,pointIds:[other.id]})}),bindings)
+  ]);
+  assert.deepEqual([reservation,download.status,deletion.status],[next,200,204]);
+  const bytes=Buffer.from(await download.arrayBuffer());
+  assert.equal(bytes.length,Number(download.headers.get('content-length')));
+  assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
+ }finally{resume();assert.equal((await writing).size,expected.size);}
+ assert.equal(await catalogue.destroyOrdered(venueId),other.id);
+ assert.equal(f.objects.has(other.objectKey),false);
+ assert.equal(f.objects.has('incoming/'+other.id),false);
 });

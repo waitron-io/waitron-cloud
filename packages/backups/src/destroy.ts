@@ -23,8 +23,8 @@ export class CleanupObjects extends BackupObjects {
   // Budget the largest file at an assumed 1 MiB/s plus 88 seconds for setup and receipt.
   const seconds=Math.ceil(MAX_OBJECT_BYTES/(1024*1024))+88;
   const limit=AbortSignal.any([AbortSignal.timeout(seconds*1000),...signal?[signal]:[]]);
-  const second=await this.#secondPlace(limit);
-  if(!second||!/^snapshots\/[a-zA-Z0-9-]+$/.test(key))throw Error('backup.second_place_unknown');
+  const second=await this.#secondPlace(limit).catch(error=>{throw Object.assign(error,{copyRefused:true});});
+  if(!second||!/^snapshots\/[a-zA-Z0-9-]+$/.test(key))throw Object.assign(Error('backup.second_place_unknown'),{copyRefused:true});
   const target={Bucket:second.bucket,Key:key};
   try{
    await second.client.send(new CopyObjectCommand({...target,CopySource:this.#main.bucket+'/'+key,
@@ -33,10 +33,19 @@ export class CleanupObjects extends BackupObjects {
    // A previous attempt can have finished without delivering its reply.
    const code=(error as {$metadata?:{httpStatusCode?:number}}).$metadata?.httpStatusCode;
    // Without ListBucket a missing source and a denied copy can both return 403.
-   if(code===403&&!(await this.#list(this.#main,key,limit)).some(v=>v.latest&&!v.marker))
-    throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
-   if(code!==412)throw error;
+   if(code===403){
+    const source=await this.#list(this.#main,key,limit).catch(()=>undefined);
+    if(source&&!source.some(v=>v.latest&&!v.marker))
+     throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
+   }
+   if(code!==412)throw Object.assign(error as Error,{copyRefused:code===403||code===404||code===400});
   }
+  return this.monthlyReceipt(key,limit);
+ }
+ async monthlyReceipt(key:string,limit=overall()){
+  const second=await this.#secondPlace(limit);
+  if(!second)throw Error('backup.second_place_unknown');
+  const target={Bucket:second.bucket,Key:key};
   const head=await second.client.send(new HeadObjectCommand({...target,ChecksumMode:'ENABLED'}),within(limit));
   return {size:head.ContentLength??0,digest:Buffer.from(head.ChecksumSHA256??'','base64').toString('hex')};
  }

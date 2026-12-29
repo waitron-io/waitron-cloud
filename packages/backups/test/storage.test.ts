@@ -372,7 +372,7 @@ test("conditional conflicts stream and compare existing bytes", async () => {
   }, async () => {
     const objects = new BackupObjects(location, credentials);
     try {
-      assert.deepEqual(await objects.putStaged("snapshots/one", source), source.receipt);
+      assert.deepEqual(await objects.putStaged("snapshots/one", source, undefined, {created:()=>assert.fail("reused upload")}), source.receipt);
       existing = changed;
       await assert.rejects(
         objects.putStaged("snapshots/one", source),
@@ -612,7 +612,9 @@ test("only daily snapshots request the automatic Paris copy at creation", async 
       return {};
     }, async () => {
       const file = bufferObject(Buffer.from("archive"));
-      await objects.putStaged("snapshots/daily", file);
+      let created = false;
+      await objects.putStaged("snapshots/daily", file, undefined, {created:()=>{created=true;}});
+      assert(created);
       await objects.putStaged("snapshots/weekly", file, undefined, { weekly: true });
       await objects.putStaged("incoming/upload", file);
     });

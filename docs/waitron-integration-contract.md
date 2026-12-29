@@ -128,7 +128,9 @@ clears the weekly setting. [Setting up backups again](../packages/backups/src/ca
 defaults to daily in that case. See the [overview check](../packages/account-http/test/installations.test.ts).
 
 Publication still takes `daily` or `monthly` in `retention`. Cloud records the schedule
-separately on first publication. A retry preserves that choice. See the
+separately on first publication. A retry preserves that choice. During a
+[slow local write](../packages/account-http/test/backups.test.ts), another reservation,
+an owner export and a deletion order for a listed file succeeded. See the
 [publication tests](../packages/backups/test/venue-service-captures.test.ts).
 Replacement and reclamation carry the schedule to the new box. Going Live
 starts daily backups even if practice used weekly backups. A practice file
@@ -141,7 +143,9 @@ If its download was still running, you may need to start again with another file
 In the [worker rehearsal](../packages/backups/test/worker.test.ts), Cloud groups weekly
 uploads by the UTC month it reserved them. The worker copies the first checked
 file to Paris and compares the stored size and checksum before removing the
-Spanish file. A failed transfer waits for another pass. A fourth confirmed
+Spanish file. After a lost reply, the worker checks for arrival before it
+[finishes deletion](authenticated-captures.md#delete-expired-copies-for-good).
+A fourth confirmed
 month lets the oldest month go. This exercise uses local storage and does
 not establish that a box can restore from Paris.
 

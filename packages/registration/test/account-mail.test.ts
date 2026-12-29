@@ -199,13 +199,13 @@ test('the backup email gives each reason the clean-up waits, with the command an
 - Expired backups are being kept: too many days’ backups are due at once.
   Days: 11
   To allow it once: pnpm backup:worker --allow-cleanup ${venueId} 11
-- Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:
+- Cloud has no record of this stored backup and has kept it for review. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:
   snapshots/${file}`);
  assert.equal(mail('es', {reasons: ['too_many_due', 'unrecorded'], dueDays: 11, files: [file]}).text, `ID del local: ${venueId}
 - Se conservan copias caducadas: caducan a la vez las de demasiados días.
   Días: 11
   Para permitirlo una vez: pnpm backup:worker --allow-cleanup ${venueId} 11
-- Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:
+- Cloud no tiene registro de esta copia almacenada y la ha conservado para su revisión. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:
   snapshots/${file}`);
  for (const reason of ['no_checked_copy', 'clock_wrong', 'second_place_unknown', 'copy_on_its_way', 'copy_state_unknown', 'copy_still_stored', 'storage_refused', 'operation_failed', 'cleanup_not_run'])
   for (const locale of ['en', 'es'] as const) assert.match(mail(locale, {reasons: [reason]}).text, /\n- .{40,}\.$/, reason);
@@ -214,6 +214,7 @@ test('the backup email gives each reason the clean-up waits, with the command an
   assert.match(mail('es', {reasons: [reason]}).text, /copias?( (o|y) cargas)? pendientes? de borrar/i, reason);assert.doesNotMatch(mail('es', {reasons: [reason]}).text, /caducad/i, reason);
  }
  for (const [reason, en, es] of [
+  ['copy_on_its_way', 'Cloud is waiting for confirmation of a second copy. This can delay backups due for deletion.', 'Cloud espera la confirmación de una segunda copia. Esto puede retrasar la eliminación de las copias pendientes de borrar.'],
   ['storage_refused', 'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.', 'No se están borrando las copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.'],
   ['copy_still_stored', 'Cloud tried to delete a backup due for deletion, but it is still stored.', 'Cloud ha intentado borrar una copia pendiente de borrar, pero sigue almacenada.'],
   ['cleanup_not_run', 'The clean-up of backups and uploads due for deletion has not run for over 24 hours.', 'La limpieza de copias y cargas pendientes de borrar no se ejecuta desde hace más de 24 horas.'],

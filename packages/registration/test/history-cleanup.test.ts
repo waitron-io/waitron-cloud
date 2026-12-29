@@ -286,6 +286,11 @@ test('backup cleanup preserves work and references while chunks resume across wo
   const policy = parseHistoryCleanupPolicy({cutoffs: {
     backupJobs: cutoff, recoveryHistory: cutoff, backupTombstones: cutoff,
   }, chunkSize: 1});
+  for(const recheck of [true,false]){
+    await pool.query('UPDATE backup_points SET paris_transfer=CASE WHEN NOT $2 THEN clock_timestamp() END,paris_recheck=$2 WHERE id=$1',[pointA,recheck]);
+    assert.equal((await cleanup.run(policy,{apply:false})).categories.backupTombstones?.eligible,0,'keep the address until the last Paris check');
+  }
+  await pool.query('UPDATE backup_points SET paris_transfer=NULL,paris_recheck=false WHERE id=$1',[pointA]);
   const dry = await cleanup.run(policy, {apply: false});
   assert.deepEqual(dry.categories.backupJobs, {cutoff, eligible: 2, blocked: 0, deleted: 0, hasMore: true});
   assert.deepEqual(dry.categories.recoveryHistory, {cutoff, eligible: 1, blocked: 1, deleted: 0, hasMore: true});
