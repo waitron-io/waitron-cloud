@@ -289,7 +289,7 @@ export function verifyTranslationExpiry(stored,first,refs){
 export function verifyTranslationNotification(response,finishedAt){
  assert.equal(response.visible,true);const alert=response.alerts.find(row=>row.key==='content.suggestions_ready');
  assert.ok(alert,'partial translation notification');
- for(const [key,value] of Object.entries({kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',screen:'content-languages'}))assert.equal(alert[key],value);
+ for(const [key,value] of Object.entries({kind:'ongoing',area:'content',severity:'notice',code:'content.suggestions_ready_partly',screen:'translations'}))assert.equal(alert[key],value);
  assert.deepEqual(alert.params,{count:1,failed:2});assert.ok(alert.since);assert.equal(alert.since,finishedAt);return alert;
 }
 
