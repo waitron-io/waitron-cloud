@@ -365,10 +365,9 @@ export class PortalApp {
     // Used up on arrival, so a session that ends in use leads to Account. Required setup has not arrived yet.
     if (ordinary && this.path === this.#signInReturn) this.#signInReturn = undefined;
     // Redirect before starting reads so navigation cannot discard their replies.
-    if (this.path === '/' && state.kind === 'authenticated') this.navigate('/account');
+    if (this.path === '/' && state.kind === 'authenticated') this.#replace('/account');
     if (ordinary && this.accountPage === 'billing' && state.billingTrialAvailable !== true) {
-      history.replaceState(null, '', '/account');
-      this.navigate('/account', false);
+      this.#replace('/account');
     }
     const page = this.accountPage;
     const verificationPage = page === 'remoteAccess' || page === 'billing';
@@ -414,7 +413,7 @@ export class PortalApp {
       const signedOut = this.#signOutCheck === this.session;
       if(this.path==='/operator/actions'||this.path===operatorVenuesPath)
         this.#operatorSignin={path:this.path,venueId:this.link.operatorVenueId};
-      this.navigate('/login');
+      if (this.path === '/') this.#replace('/login'); else this.navigate('/login');
       if (state.expired || signedOut) { this.notice = state.expired ? 'sessionExpired' : 'signedOut'; this.draw(); }
     }
     else this.draw();
@@ -647,6 +646,11 @@ export class PortalApp {
     this.#leaving(true);
     location.assign(path);
   }
+  /** Takes the current history entry, so Back does not land on an address that only leads here again. */
+  #replace(path: string) {
+    history.replaceState(null, '', path);
+    this.navigate(path, false);
+  }
   navigate(path: string, push = true) {
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
@@ -732,7 +736,8 @@ export class PortalApp {
     event.preventDefault();
     const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
       &&this.#soleVenue?.venueId===this.venueRoute[2];
-    if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
+    if (path === '/' && this.path === '/account') this.#replace(path);
+    else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
       this.focusHeading();

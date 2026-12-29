@@ -220,3 +220,46 @@ test('signing out of the required setup gives the kept page up', async t => {
   await signIn();
   await at('/account');
 });
+
+test('Back leaves Cloud after opening / signed in, and signed out', async t => {
+  const {page, state, at, open, nav} = await portal(t, {signedIn: true});
+  await page.route('https://before.test/', route => route.fulfill({contentType: 'text/html', body: 'Before'}));
+  for (const [account, landing] of [['owner', '/account'], [undefined, '/login']] as const) {
+    state.account = account;
+    await page.goto('https://before.test/');
+    await open('/');
+    await at(landing);
+    await (account ? nav : page.locator('input[name=email]')).waitFor();
+    await page.goBack();
+    assert.equal(page.url(), 'https://before.test/');
+  }
+});
+
+for (const address of ['/account/settings', venue]) test(`Back after the logo returns to ${address}`, async t => {
+  const {page, at, open, nav} = await portal(t, {signedIn: true});
+  await open(address);
+  await nav.waitFor();
+  const entries = await page.evaluate(() => history.length);
+  await page.locator('header .brand').click();
+  await at('/account');
+  assert.equal(await page.evaluate(() => history.length), entries + 1);
+  await page.goBack();
+  await at(address);
+  await nav.waitFor();
+  assert.equal(new URL(page.url()).pathname, address);
+});
+
+test('the logo adds nothing to Back when Account is already open', async t => {
+  const {page, at, open, nav} = await portal(t, {signedIn: true});
+  await open(venue);
+  await nav.getByRole('link', {name: 'Account', exact: true}).click();
+  await at('/account');
+  const entries = await page.evaluate(() => history.length);
+  const checked = page.waitForResponse('**/api/account/session');
+  await page.locator('header .brand').click();
+  await checked;
+  await at('/account');
+  assert.equal(await page.evaluate(() => history.length), entries);
+  await page.goBack();
+  await at(venue);
+});
