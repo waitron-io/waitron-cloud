@@ -558,8 +558,26 @@ test('a second refusal stops instead of looping', async () => {
   await app.close();
 });
 
+test('a page action offers only the current verification step beside Cancel', async () => {
+  const app = await open({methods: ['email']}), {dialog, c, email, box} = app;
+  try {
+    await app.start({ask: false, proof: 'any'});
+    await email.waitFor();
+    const footer = dialog.locator('wt-form-actions');
+    const main = footer.locator('wt-button[variant=primary]');
+    assert.equal(await dialog.getByRole('button').count(), 2);
+    assert.deepEqual(await main.allTextContents(), [c.actionProofEmail]);
+    await app.keyboard(c.actionProofEmail);
+    await email.click(); await box.waitFor();
+    assert.deepEqual(await main.allTextContents(), [c.factorVerify]);
+    await box.fill('123456'); await main.click();
+    await dialog.waitFor({state: 'detached'});
+    assert.equal(await app.runs(), 1);
+  } finally { await app.close(); }
+});
+
 test('an action with ask false and a recent check shows no window, and opens one if the server wants a check', async () => {
-  const app = await open({fresh: late, from: 'own'}), {page, cloud, start, dialog, field, box, confirm, runs, closes, failures, finish, idle} = app;
+  const app = await open({fresh: late, from: 'own'}), {page, cloud, start, dialog, field, box, runs, closes, failures, finish, idle} = app;
   await start({ask: false, proof: 'any', results: ['wait']}); await page.waitForFunction(() => (window as any).runs === 1);
   await page.evaluate(() => (window as any).openAction({ask: false, proof: 'any', again: true}));
   assert.deepEqual([await dialog.count(), await runs()], [0, 1]); await app.keyboard('Own opener');
@@ -567,7 +585,8 @@ test('an action with ask false and a recent check shows no window, and opens one
 
   await start({ask: false, proof: 'any', results: ['wait', 'wait']}); await page.waitForFunction(() => (window as any).runs === 1);
   cloud.fresh = null; await finish('proof'); await field.waitFor(); await idle(); assert.equal(await runs(), 1);
-  await box.fill('123456'); await confirm.click(); await page.waitForFunction(() => (window as any).runs === 2);
+  assert.equal(await field.getByLabel(app.c.authOrRecovery).count(), 1);
+  await box.fill('123456'); await dialog.getByRole('button', {name: app.c.factorVerify}).click(); await page.waitForFunction(() => (window as any).runs === 2);
   assert.equal(await dialog.count(), 0, 'once proved it closes, then runs'); await app.keyboard('Own opener');
   await finish('done'); await idle(); await app.keyboard('Own opener'); assert.deepEqual([await closes(), await failures()], [0, []]);
 

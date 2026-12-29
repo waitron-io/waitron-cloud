@@ -255,10 +255,12 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
  const wait=asked.sent?secondsTo(asked.sent.resendAt):0;
  const running=sending&&!asked.checking;
- const pageKey=!request.ask&&p.status?.methods.includes('passkey');
+ const verifying=!request.ask;
+ const sendEmail=verifying&&emailOnly(app,asked)&&!p.challengeToken;
+ const pageKey=verifying&&p.status?.methods.includes('passkey');
  const passkey=pageKey&&!takesCode(app,asked);
- const codeLabel=p.challengeToken?c.emailCode:!pageKey?c.deleteCode
-  :p.status?.methods.includes('app')?c.authOrRecovery:c.factorRecovery;
+ const codeLabel=p.challengeToken?c.emailCode:!verifying?c.deleteCode
+  :p.status?.methods.includes('app')?p.status.methods.includes('recovery')?c.authOrRecovery:c.factorTotp:c.factorRecovery;
  const choice=pageKey&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
  function switchMethod(){
   if(!asked||sending)return;
@@ -275,20 +277,21 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
  return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
-  ${pageKey?nothing:request.body?.()}
+  ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
   ${request.proof!==false&&takesCode(app,asked)?html`<wt-input name="actionProofCode" required wrap-label .label=${codeLabel} .value=${asked.checking?.code??p.code} .error=${asked.codeError?c[asked.codeError]:''}
    .autocomplete=${'one-time-code'} .disabled=${sending}
    @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;asked.codeError=undefined;asked.codeMissing=false;app.draw();}}
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
-  ${emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
+  ${!sendEmail&&emailOnly(app,asked)?html`<div class="verify-other"><wt-button data-email variant=${p.challengeToken?'link':'primary'}
    .disabled=${sending||p.pending||!!p.waiting||!!wait} @click=${()=>void emailCode(app)}>
    ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
-   <wt-button data-confirm variant=${!passkey&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:pageKey?c.factorVerify:request.confirm()}</wt-button>
+   ${sendEmail?html`<wt-button data-email variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
+    :html`<wt-button data-confirm variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
   </wt-form-actions>
  </wt-modal>`;
 }
