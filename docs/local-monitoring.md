@@ -59,7 +59,8 @@ as service alerts in [usage reports](usage-metering.md).
 In the [local rehearsal](../packages/registration/test/monitoring.test.ts), the same switch
 also enables weekly backup alerts for synthetic production restaurants. Leave it off.
 Cloud looks at your restaurant’s newest snapshot that passed its check, even on a previous
-box or after you ordered its deletion. A change of checker alone does not make it late.
+box or after you ordered its deletion. For this email, an inconclusive recheck keeps an
+earlier pass unless a later check found the copy invalid. This does not qualify it for restore.
 An upload still waiting for Cloud to check it does not count. A delay in Cloud
 itself can therefore trigger the warning. Without a passed copy the eight days
 start at the first weekly check and restart if the monitor sees weekly service off.

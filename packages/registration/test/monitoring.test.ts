@@ -962,3 +962,20 @@ for(const reason of ['switch off','revoked','ordered pass'])test('live weekly in
  await scan();
  assert.deepEqual(await kinds(),[]);
 });
+
+test('live weekly recheck keeps an earlier pass through uncertainty but not an invalid result',async()=>{
+ const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ await liveWeekly(268);await renewal(50);
+ const recent=await snapshot('pending',100*3600);
+ await checkSnapshot(recent,false,true);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+ await admitPointFixture(db.pool,recent,'unavailable','deadline',true);
+ await scan();
+ assert.deepEqual(await kinds(),[]);
+ assert.equal((await alerts()).length,0);
+ await checkSnapshot(recent,true,true);
+ await admitPointFixture(db.pool,recent,'unavailable','deadline',true);
+ await scan();
+ assert.deepEqual(await kinds(),['snapshot_stale']);
+ assert.equal((await alerts()).length,1);
+});

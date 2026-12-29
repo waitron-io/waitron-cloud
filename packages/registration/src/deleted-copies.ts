@@ -9,5 +9,9 @@ export const monitoredResultSql=(alias:string)=>`CASE WHEN ${alias}.ordered_at I
 
 // A checker upgrade or deletion order alone must not trigger a weekly owner warning.
 export const lastWeeklyPassSql=(venue:string)=>`(SELECT max(p.captured_at) FROM backup_points p
- WHERE p.venue_id=${venue} AND p.kind='snapshot' AND p.verification='verified'
+ WHERE p.venue_id=${venue} AND p.kind='snapshot'
+ AND (p.verification='verified' OR p.verification='pending' AND
+  (SELECT a.status FROM backup_verification_attempts a WHERE a.point_id=p.id
+   AND a.admitted_at IS NOT NULL AND a.status IN ('passed','invalid')
+   ORDER BY a.admitted_at DESC LIMIT 1)='passed')
  AND (p.ordered_at IS NOT NULL OR NOT p.deleting AND p.deleted_at IS NULL))`;
