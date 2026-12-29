@@ -113,6 +113,8 @@ export class PortalApp {
   #setupReturn: Promise<boolean> | undefined;
   #enrollmentRestricted = false;
   #signOutCheck: PortalSession | undefined;
+  /** A change whose answer alone can hold the recovery codes, and the ended session or failed check heard before that answer. */
+  #factorChange: {route: number; session: PortalSession; heard: SessionState | undefined} | undefined;
   #routeEntrySession: PortalSession | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly phoneLayout = matchMedia('(width <= 48rem)');
@@ -302,6 +304,12 @@ export class PortalApp {
   }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
+    const change = this.#factorChange;
+    if (change?.route === this.#route && change.session === this.session) {
+      // Taken up only if the change does not go through. A failed check does not undo an end already heard.
+      if (state.kind !== 'authenticated') { if (change.heard?.kind !== 'anonymous') change.heard = state; return; }
+      change.heard = undefined;
+    }
     const typed = this.#typing;
     this.#sessionHeard = true;
     this.#resumeSetup(state);
@@ -1124,12 +1132,28 @@ export class PortalApp {
     }
     if (route === this.#route) await this.#factorLoginResult(result, route, previouslyAnonymous, challenge);
   }
+  /** Runs a change whose answer can hold the recovery codes, so an ended session or a failed check waits for that answer. */
+  async changeFactor<T>(run: () => Promise<T>, wentThrough = (result: T) => !!result): Promise<T | false> {
+    // Both presses of a double click get here, and only the first one sends anything.
+    if (this.authenticator.pending) return false;
+    const {session} = this, change = this.#factorChange = {route: this.#route, session, heard: undefined as SessionState | undefined};
+    const same = () => change.route === this.#route && session === this.session;
+    let done = false;
+    try {
+      const result = await run();
+      done = wentThrough(result);
+      return same() && result;
+    } finally {
+      if (this.#factorChange === change) this.#factorChange = undefined;
+      if (!done && change.heard && same()) this.#sessionChanged(change.heard);
+    }
+  }
   async manageFactor(action:'begin'|'activate'|'regenerate'|'remove'|'cancel'|'refresh',passkeyRecovery=false){
     this.readFields();const route=this.#route;
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
-    const result=await this.authenticator[action]();if(route!==this.#route)return;
+    const run=()=>this.authenticator[action](),result=await(action==='remove'?run():this.changeFactor(run));if(route!==this.#route)return;
     if(!result){
       if(passkeyRecovery&&this.authenticator.error){
         this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;this.draw();
