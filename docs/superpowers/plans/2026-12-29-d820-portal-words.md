@@ -4,20 +4,20 @@
 
 - `rg -in 'organis|organiz' apps/portal/src` found nine phrases per language in `locale.ts`. Their keys lead to the screens below. Reuse the nested value check in `locale.test.ts`.
 - `rg -in 'organis|organiz' apps/portal/src/remote-screen.ts packages/remote-access/src/public-unavailable.ts packages/registration/src/{account-mail,relay-paid-templates,relay-staff-notices}.ts` found no matches. Leave those templates alone, including service emails (`account-mail.ts:333`).
-- `rg -in 'organisation' docs/*.md` found Account, pairing, recovery and refusal guidance. Change only the affected instructions.
+- `rg -in 'organisation' docs/*.md` found Account, pairing, recovery and refusal guidance. Update cloud-signup-implementation.md:72–104,123,135 (including the refusal at 76), local-pairing.md:15 (leave Waitron’s step at 17), local-backups.md:440 and refusal-self-service-audit.md:53.
 
 ## Current design
 
-The owner approved the [28 December 2026 layout](../specs/2026-12-28-portal-layout-design.md#business) that day at 18:06. It proposes removing the rename button. Keep it here. On 29 December 2026 at 15:52 the owner approved words only (“Yes, and land it”, campaign J queue D820). Follow Activity history in D813 (#1865, `d51e1f3e1`). A **business** (negocio) is the legal owner with the tax ID. A **venue** (local) is one restaurant.
+The owner approved the [28 December 2026 layout](../specs/2026-12-28-portal-layout-design.md#business) that day at 18:06. It proposes removing the rename button. Keep it here. On 29 December 2026 at 15:52 the owner approved words only (“Yes, and land it (Recommended)”, relayed in campaign J questions.md at 15:52, D820). Follow Activity history in D813 (#1865, `d51e1f3e1`). A **business** (negocio) is the legal owner with the tax ID. A **venue** (local) is one restaurant.
 
 ## Pieces used
 
 Edit English and Spanish values only in `apps/portal/src/locale.ts`. Let names stand alone. Keep stored names, identifiers, database, addresses, controls and permissions unchanged.
 
 - `account-businesses-screen.ts` and `owner-recovery-screen.ts` use **Unnamed / Sin nombre** when the name is missing. Label rename **Name for all your businesses / Nombre para todos tus negocios**.
-- Use **Name / Nombre** for registration, Remote access, box details and recovery (`account-businesses-screen.ts:39`, `installation-screen.ts:267`, `pairing-screen.ts:33`, `recovery-screen.ts:55,67`). Keep the legal business separate. Restaurants already uses business names (`installation-screen.ts:159`).
-- Label the choice in `owner-transfer-screen.ts:27` **Businesses to transfer / Negocios que traspasas**. Tell both sides, including the recipient in `screens.ts:165`, that every business under the chosen name moves together. Keep the invitation, 24 hours, loss of access and acceptance in Account.
-- Say only what failed. For `businessMatchAmbiguous`, Cloud could not identify the business. For `permissionBusiness`, this account cannot perform the action. Keep the controls in `permission-actions.ts`.
+- Reuse **Name for all your businesses / Nombre para todos tus negocios** for registration, Remote access, box details and recovery (`account-businesses-screen.ts:39`, `installation-screen.ts:267`, `pairing-screen.ts:33`, `recovery-screen.ts:55,67`). Keep the legal business separate. Restaurants already uses business names (`installation-screen.ts:159`).
+- Label the choice in `owner-transfer-screen.ts:27` **Businesses to transfer / Negocios que traspasas**. Tell the sender every business under the chosen name moves together. Tell the recipient in `screens.ts:165` the transfer includes every business listed in the offer (owner-transfer-screen.ts:14–15). Keep the invitation, 24 hours, loss of access and acceptance in Account.
+- Say only what failed. For `businessMatchAmbiguous`, these details do not single out one registered business (account-businesses.ts:118–127). For `permissionBusiness`, this account cannot perform the action. Keep the controls in `permission-actions.ts`.
 
 ## One pull request after D813
 
