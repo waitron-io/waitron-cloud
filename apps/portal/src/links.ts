@@ -53,6 +53,13 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
   return result;
 }
 
+export const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(details|translation|reports|requests|diagnostics|remove))?$/;
+const accountAddresses = ['/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history'];
+/** The address to come back to after signing in: a page known here, never what follows a # or ?. The first page is where people go anyway. */
+export function signInReturn(path: string): string | undefined {
+  const venue = venueAddress.exec(path);
+  return accountAddresses.includes(path) || venue && (venue[1] === 'venues' || !venue[3]) ? path : undefined;
+}
 
 export interface SetupPairingLink {requestId: string; state: string; codeChallenge: string}
 const setupStorageKey = 'cloud.setupPairing';

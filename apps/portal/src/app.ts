@@ -29,7 +29,7 @@ import { html, render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, signInReturn, venueAddress, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames,venueStatus} from './installation-screen.ts';
@@ -105,6 +105,8 @@ export class PortalApp {
   #menuNotice = location.hash.startsWith('#guest-menu-status-');
   #publicAddressPath = (location.hash === '#public-address'||this.#menuNotice) && this.venueRoute?.[1] === 'remote-access'
     && !this.venueRoute[3] ? this.path : undefined;
+  /** The page this tab was opened on, until somebody has reached it signed in. Only the address is kept. */
+  #signInReturn = signInReturn(this.path);
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
@@ -360,6 +362,8 @@ export class PortalApp {
     const ordinary = state.kind === 'authenticated' && !state.enrollmentRequired;
     const enrolling = this.enrollmentPage;
     if (state.kind === 'authenticated') this.#passkeyOffered = false;
+    // Used up on arrival, so a session that ends in use leads to Account. Required setup has not arrived yet.
+    if (ordinary && this.path === this.#signInReturn) this.#signInReturn = undefined;
     // Redirect before starting reads so navigation cannot discard their replies.
     if (this.path === '/' && state.kind === 'authenticated') this.navigate('/account');
     if (ordinary && this.accountPage === 'billing' && state.billingTrialAvailable !== true) {
@@ -445,7 +449,7 @@ export class PortalApp {
     void this.signInWithPasskey(true);
   }
   get venueRoute() {
-    return /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(details|translation|reports|requests|diagnostics|remove))?$/.exec(this.path);
+    return venueAddress.exec(this.path);
   }
   get accountPage() {
     const route = this.venueRoute;
@@ -677,6 +681,7 @@ export class PortalApp {
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
     if(path!=='/login')this.#operatorSignin=undefined;
     if(path!=='/login' && path!==this.#publicAddressPath)this.#publicAddressPath=undefined;
+    if(path!=='/login' && path!==this.#signInReturn)this.#signInReturn=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
@@ -991,7 +996,7 @@ export class PortalApp {
     }
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
-  #signedInPath(){return this.#publicAddressPath??this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
+  #signedInPath(){return this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':this.#signInReturn??'/account');}
   get #setupEnded() { return !!this.setupPairing && Date.now() >= this.#setupEndsAt; }
   #watchSetup(delay?: number) {
     clearTimeout(this.#setupTimer);
@@ -1652,6 +1657,7 @@ export class PortalApp {
     if (!success && route !== this.#route) return;
     // A confirmed anonymous session may already have routed to login.
     if (success) {
+      this.#signInReturn = undefined;
       if (this.setupPairing) {
         this.pending = false;
         await this.returnToSetup(true);
