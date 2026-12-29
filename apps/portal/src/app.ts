@@ -1251,7 +1251,7 @@ export class PortalApp {
         if(await this.#changeFactor(action))return 'closed';
         if(passkeyRecovery&&f.error==='credentials')f.error='actionProofUnavailable';
         const refused=this.#refused(f);
-        f.error=undefined;
+        if(typeof refused==='object'&&refused.error==='staffHistoryUnverified')f.error=undefined;
         return refused;
       }});
   }
@@ -1537,7 +1537,7 @@ export class PortalApp {
         if(this.passkeys.notice!=='passkeyRemoved'||listed()){
           if(this.passkeys.listLoaded&&this.passkeys.error==='passkeyChangeUncertain'&&listed())this.passkeys.error='requestFailed';
           const refused=this.#refused(this.passkeys);
-          this.passkeys.error=undefined;
+          if(typeof refused==='object'&&refused.error==='staffHistoryUnverified')this.passkeys.error=undefined;
           return refused;
         }
         await this.#afterRemoval(current);

@@ -52,7 +52,7 @@ function removalName(app: PortalApp, id: string, question = false) {
 
 export function passkeyAccountScreen(app: PortalApp) {
   const c = app.copy;
-  const message = app.passkeys.error ?? app.passkeys.notice;
+  const message = app.action?.request.name==='passkey-remove'&&app.action.error ? undefined : app.passkeys.error ?? app.passkeys.notice;
   const check = app.passkeys.error === 'passkeyDuplicate' || app.passkeys.error === 'passkeyRegistrationRefused' || app.passkeys.error === 'passkeyRemovalRefused'
     || ['passkeyRequestInterrupted', 'passkeyRequestSize', 'passkeyRequestFormat'].includes(app.passkeys.error ?? '');
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">

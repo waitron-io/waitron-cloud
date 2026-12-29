@@ -203,6 +203,19 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
       assert.equal(await input.inputValue(),own);
       assert.ok(await panel.getByRole('button',{name:c.remoteReview}).isDisabled());
       const stop=panel.getByRole('button',{name:'Stop using '+own});
+      if(entry==='domain'){
+        await page.route('**/remote-access/dns',route=>route.fulfill({json:{installationId,kind:'public',hostname:'other.example',records:[{type:'CNAME',name:'other.example',value:assigned}]}}));
+        await input.fill('other.example');
+        await panel.getByRole('button',{name:c.remoteReview}).click();
+        await page.route('**/action-proof',route=>route.abort(),{times:1});
+        await panel.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
+        await panel.getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
+        await stop.click();
+        assert.equal(await panel.getByText(c.requestFailed,{exact:true}).count(),0);
+        await panel.getByRole('button',{name:c.billingBackupCancel}).click();
+        assert.equal(await input.inputValue(),'other.example');
+        await input.fill(own);
+      }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await stop.click();
       const heading=panel.getByRole('heading',{name:c.remoteConfirmTitle});
@@ -214,7 +227,14 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
+      if(entry==='domain pending'){
+        await page.route('**/action-proof',async route=>{await mail;await route.fallback();},{times:1});
+        const reading=page.waitForRequest('**/action-proof');
+        await confirmation.getByRole('button',{name:c.addressStopConfirm}).click();await reading;
+        assert.equal(await confirmation.getByRole('button',{name:c.billingBackupCancel}).isEnabled(),true);
+      }
       await confirmation.getByRole('button',{name:c.billingBackupCancel}).click();
+      finishMail();
       assert.equal(await input.inputValue(),own);
       assert.ok(await stop.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(applies,[]);

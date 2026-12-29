@@ -752,3 +752,21 @@ test('a failed identity read on retry replaces the earlier deletion refusal', as
     assert.equal(sent().length, 1);
   } finally { await page.close(); }
 });
+
+test('Cancel is available during lookup but disabled once deletion starts', async () => {
+  let release!: () => void, finish!: (value: {status:number}) => void;
+  const lookup = new Promise<void>(resolve => { release = resolve; });
+  const order = new Promise<{status:number}>(resolve => { finish = resolve; });
+  const {page, ask, del, cancel} = await open({orders: [order], fresh: inFiveMinutes});
+  try {
+    await ask(1);
+    await page.evaluate(() => (window as any).app.actionProof.fence());
+    await page.route('**/action-proof', async route => { await lookup; await route.fallback(); });
+    const reading = page.waitForRequest('**/action-proof');
+    await del.click(); await reading;
+    assert.equal(await cancel.isEnabled(), true);
+    const deleting = page.waitForRequest('**/backups/delete');
+    release(); await deleting;
+    assert.equal(await cancel.isDisabled(), true);
+  } finally { release(); finish({status:204}); await page.close(); }
+});

@@ -219,7 +219,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
  if(checks&&(p.pending||!p.status)){
   asked.checking={code:p.code};app.draw();
   await p.ensure();
-  asked.checking=undefined;
+  asked.checking=undefined;if(app.action===asked)app.draw();
  }
  // Whatever changes the page or the account has taken this window away.
  while(app.action===asked&&!lacksMethod(app,asked)){
@@ -270,9 +270,9 @@ export async function submitAction(app:PortalApp):Promise<void>{
   // The ten minutes ran out since the check was read. A second refusal is no longer that.
   asked.refused=!asked.refused;
   if(!asked.refused){asked.error='actionProofUnavailable';break;}
-  asked.checking={code:p.code};
+  asked.checking={code:p.code};app.draw();
   await p.load();
-  asked.checking=undefined;
+  asked.checking=undefined;if(app.action===asked)app.draw();
  }
  if(app.action!==asked)return;
  if(asked.hidden){

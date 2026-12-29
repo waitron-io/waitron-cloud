@@ -1,3 +1,4 @@
+import {closeAction} from './action-window.ts';
 import {serviceProblems} from './alert-screen.ts';
 import {focusControl} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
@@ -106,7 +107,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   return html`${trial}${installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger}`;
  }
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
- const disabled=app.installations.pending||r.pending||!!r.waiting||savingDomain,ready=remoteReady(v);
+ const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const menu=v?.guestMenu,waitronBlock=menu?.waitronBlock,menuStatusId='guest-menu-status-'+id;
  const menuPlanRequired=!!menu&&v?.connectedRequired===true;
  const session=app.session.state;
@@ -132,7 +133,8 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   ?html`<h5 id="stop-domain" tabindex="-1">${c.remoteConfirmTitle}</h5><p>${c.remoteInterruption}</p>
    <p><strong>${r.confirmation.hostname}</strong></p><p>${c.addressStopEffect.replace('{a}',own)}</p>
    <wt-form-actions class="in-place" .error=${verificationError(app,'domain')}>
-    <wt-button slot="cancel" .disabled=${disabled} @click=${async()=>{
+    <wt-button slot="cancel" .disabled=${busy} @click=${async()=>{
+     if(savingDomain)closeAction(app);
      r.edit(r.hostname);
      const stop=app.root.querySelector<LitElement>('#stop-domain-button');
      await stop?.updateComplete;
