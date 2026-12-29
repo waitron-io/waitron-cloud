@@ -114,7 +114,6 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   ]);
   assert.equal(completion.status(),200);
   const connected=await request('GET','cloud/status');assert.equal(connected.state,'complete');receipt.installationId=connected.registration.installationId;
-  await localScreen.getByText("Connected to Waitron Cloud",{exact:true}).waitFor();
   stage='consent';await portal.goto(f.origin+'/account/venues/'+ connected.registration.venueId+'/translation');await portal.getByRole('button',{name:'Allow menu translation',exact:true}).click();
   await portal.getByText('Menu translation is allowed for this venue.',{exact:true}).waitFor();
   const consents=await (await context.request.get(f.origin+'/api/account/translation-consent')).json();
@@ -124,6 +123,8 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   // A fresh connection renews its lease before it can request version-2 configuration.
   await request('POST','cloud/refresh',{});
   const configured=await request('GET','cloud/status');receipt.services=configured.installation.services;assert.ok(configured.installation.services.some(row=>row.service==='content_translation'&&row.state==='ready'),'translation_proof_service_ready');
+  await page.reload();
+  await localScreen.getByText("Connected to Waitron Cloud",{exact:true}).waitFor();
   const available=await request('GET','content-suggestions');assert.equal(available.service,'on');assert.equal(available.cloudOrigin,f.origin);
   stage='content';
   const {content:expected}=await request('GET','venue-languages');
