@@ -383,8 +383,8 @@ for(const plan of [mode,'existing'] as const) test(plan+': a lost storage reply 
  }finally{await f.close();}
 });
 
-for(const outcome of ['revoked','recorded','commit','reused','disabled','mark-failed'])test('ordinary upload cleanup after '+outcome,async()=>{
- const f=await fixture();
+for(const outcome of ['revoked','recorded','commit','reused','disabled','mark-failed'])test('ordinary upload cleanup after '+outcome,async t=>{
+ const f=await fixture(),report=t.mock.method(console,'error',()=>{});
  try{
   await provision(f);
   const {reserved:{id},metadata,bytes}=await capture(f),key='snapshots/'+id;
@@ -405,6 +405,7 @@ for(const outcome of ['revoked','recorded','commit','reused','disabled','mark-fa
   }));
   const fence=async()=>{if(outcome==='disabled'&&f.objects.has(key))throw new InstallationError('permission_denied');};
   await assert.rejects(publisher.publish(f.installation,id,metadata,fence),outcome==='commit'?/commit interrupted/:outcome==='disabled'?/permission_denied/:/backup.revoked/);
+  assert.deepEqual(report.mock.calls.map(c=>c.arguments),outcome==='mark-failed'?[['Could not mark a refused backup for removal',id]]:[]);
   if(outcome==='recorded')await f.pool.query('UPDATE backup_captures SET discard_snapshot=true WHERE id=$1',[id]);
   assert(f.objects.has(key));
   if(outcome==='revoked'){
