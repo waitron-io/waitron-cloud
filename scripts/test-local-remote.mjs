@@ -1,3 +1,4 @@
+import {getCACertificates,setDefaultCACertificates} from 'node:tls';
 import {prepareConnectionProof} from '../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
@@ -5,12 +6,12 @@ import {mkdtemp,readFile,writeFile,mkdir,chmod,rm,rename,realpath,access} from '
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createRequire} from 'node:module';
-import {createHash,generateKeyPairSync,randomUUID,randomBytes,sign,X509Certificate} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,randomBytes,X509Certificate} from 'node:crypto';
 import {createServer,request,Agent} from 'node:https';
 import {connect as tlsConnect} from 'node:tls';
 import {setTimeout as delay} from 'node:timers/promises';
 import {startPortalFixture,contextSignIn} from '../apps/portal/test/fixtures.ts';
-import {SignupStore,PairingStore,InstallationStore,MonitorWorker,RegistrationStore,createLeaseIssuer} from '../packages/registration/src/index.ts';
+import {SignupStore,PairingStore,InstallationStore,MonitorWorker,createLeaseIssuer} from '../packages/registration/src/index.ts';
 import {runWorkerLoop} from '../packages/registration/src/worker-loop.ts';
 import {createAccountApp} from '../packages/account-http/src/app.ts';
 import {database,signupVerification} from '../packages/account-http/test/fixtures.ts';
@@ -32,7 +33,7 @@ import {measureControlledGate,measureGatewayTraffic,sample,accessCookie} from '.
 import {verifyPublicGatewayLimitsReceipt} from './verify-public-gateway-limits-receipt.mjs';
 const waitron=resolve(process.env.WAITRON_CHECKOUT??'');
 const goLiveOnly=process.argv.includes('--go-live');
-assert.ok(goLiveOnly||process.env.WAITRON_CHECKOUT,'Set WAITRON_CHECKOUT');
+assert.ok(process.env.WAITRON_CHECKOUT,'Set WAITRON_CHECKOUT');
 const require=createRequire(join(waitron,'apps/server/package.json'));
 const acmeRequire=createRequire(new URL('../packages/remote-access/package.json',import.meta.url));
 const {crypto:acmeCrypto}=acmeRequire('acme-client');
@@ -151,11 +152,43 @@ async function rehearseGoLive(){
   await signup.request(email);const mail=await signupVerification(db,email);
   const owner=await signup.complete(mail.token,{password,organisationName:'Go-live proof',legalBusinessName:'Go-live proof SL',countryCode:'ES'});
   const session=await transaction(db.pool,client=>login(client,{email,password}));await prepareConnectionProof(db.pool,owner.accountId,session.token);
-  const binding={operationId:randomUUID(),installationKey:randomUUID(),venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
-  const registrations=new RegistrationStore(db.pool);await registrations.start(binding);await registrations.approveCloud(binding,owner.accountId);
-  await registrations.approveLocal(binding,randomUUID());const source=await registrations.complete(binding);
+  const {tsImport}=require('tsx/esm/api');
+  const {createCloudConnection,writeCloudConnection}=await tsImport(join(waitron,'apps/server/src/cloud-client.ts'),import.meta.url);
+  const {getRequestListener}=createRequire(new URL('../packages/account-http/package.json',import.meta.url))('@hono/node-server');
+  let drop=false,lost,listener;
+  const localKey=join(root,'local.key'),localCert=join(root,'local.crt');
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1',
+   '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',localKey,'-out',localCert]);
+  const certPem=await readFile(localCert,'utf8');
+  setDefaultCACertificates([...getCACertificates(),certPem]);
+  const account=createServer({key:await readFile(localKey),cert:certPem},(req,res)=>listener(req,res));
+  upstreams.push(account);
+  await new Promise((resolve,reject)=>{account.once('error',reject);account.listen(0,'127.0.0.1',resolve);});
+  const origin='https://127.0.0.1:'+account.address().port;
+  const leaseIssuer=createLeaseIssuer(issuer.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+  const accountApp=captures=>createAccountApp({captures,pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+   leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
+  let app=accountApp(),offline=false;
+  listener=getRequestListener(async(request,env)=>{
+   if(offline)return new Response(null,{status:503});
+   const response=await app.fetch(request,env);
+   if(!response.ok)console.error(new URL(request.url).pathname,response.status,(await response.clone().json()).error);
+   if(drop&&response.ok&&request.url.endsWith('/api/pairing/complete')){
+    lost=(await response.clone().json()).registration.installationId;
+    drop=false;env.incoming.socket.destroy();
+   }
+   return response;
+  });
+  const sourceKey=wgKey(),tunnelDir=join(root,'tunnel'),nodeId=randomUUID(),confirmedBy=randomUUID();
+  await mkdir(tunnelDir);await secret(join(tunnelDir,'public-key'),sourceKey.publicKey);
+  let held=null;
+  const common={origin,tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
+  const practice=createCloudConnection({...common,stateDir:root,environment:'test'});
+  const pairing=await practice.start();
+  await new PairingStore(db.pool).approve(pairing.requestId,pairing.code,owner.organisationId,owner.legalBusinessId,session.token,session.csrfToken);
+  await practice.check();
+  const {registration:source}=await practice.complete({requestId:pairing.requestId,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},async()=>{});
   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[source.venueId]);
-  const sourceKey=wgKey();
   const placed=await store.provision(source.installationId,cellId,sourceKey.publicKey);
   const printAddress=placed.publicHostname;
   const artifacts=new FileReconcilerArtifacts({keyDirectory:join(root,'public-keys'),routes:[{cellId,output:join(input,'manifest.json'),publicCertificates:join(input,'public-certs')}]});
@@ -187,27 +220,49 @@ async function rehearseGoLive(){
    assert.equal(reply.status,200,reply.text);return JSON.parse(reply.text).box;
   };
   await waitFor(async()=>await poll()==='preparation');
-  const origin='https://cloud.example.test',box=generateKeyPairSync('ed25519'),requestId=randomUUID(),nodeId=randomUUID(),code='74639281';
-  const leaseIssuer=createLeaseIssuer(issuer.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
-  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
-   leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
-  const post=async(path,data,headers={})=>{
-   const response=await app.request(origin+path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)},
-    {incoming:{socket:{remoteAddress:'192.0.2.1'}}});assert.equal(response.status,200,await response.clone().text());return response.json();
-  };
-  const machine=(action,args)=>{
-   const bytes=Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1',origin,action,requestId,
-    box.publicKey.export({type:'spki',format:'der'}).toString('base64url'),'production',Date.now(),source.venueId,
-    source.installationId,nodeId,sourceKey.publicKey,args]));
-   return post('/api/pairing/'+action,{payload:bytes.toString('base64url'),signature:sign(null,bytes,box.privateKey).toString('base64url')});
-  };
-  await machine('start',[code,'Go-live proof']);
-  await post('/api/account/pairing/approve',{requestId,code,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},
-   {origin,cookie:`__Host-cloud_session=${session.token}`,'x-csrf-token':session.csrfToken});
+  s3=await startBackupStorage();
+  const captures={vault:backupVault,objects:backupObjects,grant:(location,scope)=>s3.authority.grant(location,scope,s3.ca),customerSnapshotsOnly:true};
+  catalogue=new BackupCatalogue(db.pool,backupVault,backupObjects,'existing',undefined,true);
+  const location=await s3.bucket('go-live-box');
+  await catalogue.provision(source.installationId,location);
+  const backupPlace=async()=> (await db.pool.query('SELECT installation_id,active_key_version,bucket FROM backup_locations WHERE venue_id=$1',[source.venueId])).rows;
+  await practice.refresh();
+  const start=()=>practice.startGoLive({registration:source,nodeId,confirmedBy,business:{country:'ES',taxId:'B12345674',legalName:'Go-live proof SL'}},AbortSignal.timeout(10000));
+  const current=async()=> (await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[source.venueId])).rows;
+  offline=true;
+  await assert.rejects(start,{code:'cloud.unavailable'});
+  offline=false;
+  await assert.rejects(start,{code:'cloud.binding_conflict',reason:'backup_settings_missing'});
+  assert.deepEqual(await current(),[{id:source.installationId}]);
+  assert.deepEqual(await backupPlace(),[{installation_id:source.installationId,active_key_version:1,bucket:location.bucket}]);
+  assert.equal(await poll(),'preparation');
+  checks.push('Cloud outage and missing backup settings kept the practice installation and backup location');
+  app=accountApp(captures);
+  const live=await start();
+  assert.equal(live.view.state,'awaiting_local');
+  const stateDir=join(root,'live');await mkdir(stateDir);await writeCloudConnection(stateDir,live);
+  held=null;
+  const restart=()=>createCloudConnection({...common,stateDir,environment:'production',nodeId,preparation:{nodeId,
+   read:async()=>({...source,nodeId,origin,remoteAccess:true}),
+   finish:async(id,person)=>{assert.equal(person,confirmedBy);held=id;}}});
+  const refresh=()=>restart().refresh(AbortSignal.timeout(10000),undefined,undefined,()=>true);
   const started=performance.now(),pollIntervalMs=250;
   let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
   activation=(async()=>{
-   const {registration}=await machine('complete',[owner.organisationId,owner.legalBusinessId]);
+   offline=true;
+   await assert.rejects(refresh,{code:'cloud.unavailable'});
+   offline=false;
+   assert.deepEqual(await current(),[{id:source.installationId}]);
+   drop=true;
+   await assert.rejects(refresh,error=>error.code==='cloud.unavailable');
+   assert.ok(lost);assert.equal(held,null);
+   const {registration}=await refresh();
+   assert.deepEqual(await current(),[{id:lost}]);
+   assert.deepEqual(await backupPlace(),[{installation_id:lost,active_key_version:2,bucket:location.bucket}]);
+   assert.equal(held,source.venueId);
+   assert.equal(registration.installationId,lost);
+   assert.notEqual(registration.installationId,source.installationId);
+   checks.push('Waitron recovered the same Live installation after losing the completion reply');
    assert.equal(registration.venueId,source.venueId);
    const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
    assert.deepEqual(target,{...placed,installationId:registration.installationId});
@@ -230,7 +285,7 @@ async function rehearseGoLive(){
   }
   assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
   assert.equal(await poll(),'production');
-  const receipt={pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
+  const receipt={upstream:'synthetic',checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
   if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
   console.log(JSON.stringify(receipt,null,2));
  }finally{

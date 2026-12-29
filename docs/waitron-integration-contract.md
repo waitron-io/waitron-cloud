@@ -735,11 +735,17 @@ stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
 Fresh sales history was not checked against a preparation box with sales. The
 paired snapshot upload and restore check remains open.
 
+Set `WAITRON_CHECKOUT` to an installed Waitron checkout with connected Go live.
 Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
-with the local gateway image. The rehearsal keeps one synthetic box connected
-and changes its response after the gateway applies the new installation.
-It checks the printed address through local DNS. Its polling interval and the
-time it takes to see the new response do not measure a real box restart.
+with the local gateway image. The rehearsal uses Waitron’s Cloud client and a
+local account server. It checks which installation holds the backup location
+after a refusal and after a switch, then checks that a fresh client recovers
+the same Live installation when the completion reply is lost.
+
+The gateway serves a synthetic response through local DNS and HTTPS. It changes
+after the new route is applied. The interval between responses measures neither
+a box restart nor how long a guest waits for the menu. The backup location
+check leaves snapshot upload and restore untested.
 
 After the switch, the replaced box's signed `renew`, `configuration`, `report` or
 `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means
