@@ -389,8 +389,10 @@ test('a check queued before the Spanish file retires skips the Paris-only month'
  await configureVerification(db.pool,'local.waitron-verifier@sha256:'+'5'.repeat(64));
  await checked();
  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind='verify'");
+ await db.pool.query("UPDATE backup_jobs SET last_error='verification_unavailable' WHERE kind='verify' AND target_id=$1",[month.id]);
  await run();
  assert(!objects.has(month.objectKey));
+ assert.equal((await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].last_error,null);
  assert.equal((await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[month.id])).rows[0].status,'completed');
  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='verify'");
  assert.equal(await worker.runOnce(),false);
