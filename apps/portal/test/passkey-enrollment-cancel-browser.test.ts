@@ -77,6 +77,17 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await section.getByText(c.passkeyCancelled, {exact: true}).count(), 0);
       assert.equal(await section.getByRole('alert').count(), 1);
       assert.equal(calls.some(path => path.endsWith('/passkeys/registration/verify')), false);
+      if (locale === 'en' && theme === 'light' && width === 390) {
+        await page.route('**/api/account/passkeys', route => route.fulfill({status: 503, json: {error: 'unavailable'}}));
+        await page.reload();
+        await page.addStyleTag({content: styles});
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        const retry = section.getByRole('button', {name: c.retry});
+        await retry.waitFor();
+        await button.click();
+        await section.getByRole('status').filter({hasText: c.passkeyCancelled}).waitFor();
+        assert.equal(await retry.count(), 1);
+      }
       await page.close();
     } finally { await browser.close(); }
   });

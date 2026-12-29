@@ -31,7 +31,9 @@ export function billingScreen(app:PortalApp){
  const runAction=async(action:Promise<void>)=>{
   await action;
   const panel=app.root.querySelector<HTMLElement>('#connected-trial');
-  if(panel)focusRedLine(panel);
+  if(panel&&controller.error==='billingBackupProof'&&document.activeElement===document.body)
+   app.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
+  else if(panel)focusRedLine(panel);
  };
  const trialError=venue?.canStartTrial&&controller.errorAction==='trial'&&controller.error?c[controller.error]:'';
  const draft=controller.taxDraft;

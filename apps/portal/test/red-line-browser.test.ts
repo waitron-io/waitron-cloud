@@ -601,3 +601,16 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
     assert.equal(await row.locator('[data-error]:focus').filter({hasText: translations.en.unavailable}).count(), 1);
   } finally { await page.close(); }
 });
+
+for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
+  const page = await open('/account', 'en', {...signedIn(),
+    '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false}),
+    '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
+  });
+  try {
+    const panel = page.locator('#account-businesses');
+    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Save name'}).click();
+    await panel.locator('[data-error]:focus').waitFor();
+    assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
+  } finally { await page.close(); }
+});

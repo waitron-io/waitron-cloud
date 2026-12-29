@@ -10,12 +10,16 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
   const error = controller.error === 'countryUnavailable' && controller.refusedCountry
     ? c.countryUnavailable.replace('{country}', countryNames.of(controller.refusedCountry)!)
     : controller.error ? c[controller.error] : '';
+  const focusError = () => {
+    const section = app.root.querySelector<HTMLElement>('#account-businesses');
+    if (section && controller.error) focusRedLine(section);
+  };
   const submit = (path: '/businesses' | '/organisations/rename') => async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const body = Object.fromEntries(new FormData(form)) as Record<string, string>;
     if (!await controller.request(path, body)) {
-      if (controller.error) focusRedLine(form);
+      focusError();
       return;
     }
     if (path === '/businesses') form.reset();
@@ -25,7 +29,7 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
   return html`<section id="account-businesses" aria-labelledby="businesses-heading">
     <h2 id="businesses-heading">${c.businessesTitle}</h2>
     ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
-      <wt-button .disabled=${busy} @click=${() => {void controller.request('/businesses');}}>${c.retry}</wt-button>
+      <wt-button .disabled=${busy} @click=${async () => {await controller.request('/businesses'); focusError();}}>${c.retry}</wt-button>
     </wt-form-actions>` : nothing}
     ${data?.organisations.map(group => html`<div class="installation">
       <h3>${group.name || c.unnamedOrganisation}</h3>

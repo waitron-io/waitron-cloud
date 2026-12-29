@@ -204,7 +204,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 });
 
 
-for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and explain how to continue`,async()=>{
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unchanged method`,async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
   const server=await fixture(page),c=translations[locale];await page.goto('https://portal.test/account/billing');
@@ -213,12 +213,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await panel.getByRole('button',{name:c.billingAddCard,exact:true}).click();await panel.locator('iframe').waitFor();
    await page.route('**/api/account/billing/method/verify',route=>route.fulfill({status:403,json:{error:code}}));
    await panel.getByRole('button',{name:c.billingMethodRefresh,exact:true}).click();
-   await panel.getByText(locale==='en'?'This setup can’t continue. Start again. Your previous method stays selected.':'Esta configuración no puede continuar. Empieza de nuevo. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
    const refusal=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.billingMethodRefresh,exact:true})}).getByRole('alert');
    assert.equal(await refusal.count(),1);
    assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
    if(code==='enrollment_required')await page.evaluate(async()=>(window as any).app.actionProof.load());
-   await panel.getByText(locale==='en'?'This setup can’t continue. Start again. Your previous method stays selected.':'Esta configuración no puede continuar. Empieza de nuevo. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
    await page.waitForLoadState('networkidle');
    assert.equal(server.starts,['proof_required','enrollment_required'].indexOf(code)+1,'no automatic new setup');
    assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
