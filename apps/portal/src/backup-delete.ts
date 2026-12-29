@@ -9,12 +9,6 @@ export interface BackupDeletion {
  /** The list as it stood when `ids` was fixed. */
  points:BackupPointView[];
  error?:keyof Copy;
- sending?:boolean;
- notice?:keyof Copy;
- codeError?:keyof Copy;
- /** Delete stays off until the empty code box is filled. */
- codeMissing?:boolean;
- passkeyFailed?:boolean;
  /** Nothing can be ordered: the backups are in use and the list leaves no other, or this account may no longer delete. */
  blocked?:boolean;
  /** The backups Cloud last refused as in use, as far as the list read again shows them. */

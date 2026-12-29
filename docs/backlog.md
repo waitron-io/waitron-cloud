@@ -411,6 +411,9 @@ implementation or production evidence.
   email change keeps the address you typed (D812). The
   [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
   passkey prompt, switching to a code and the address shown after sending one.
+  The [backup deletion tests](../apps/portal/test/backup-delete-browser.test.ts)
+  check that you confirm the selection before verification and that cancelling
+  verification keeps the selection.
   The [account proof tests](../packages/account-http/test/account-action-proof.test.ts)
   check the recipient on success and its absence from refusals and status replies.
   Sign-in, sign-up,

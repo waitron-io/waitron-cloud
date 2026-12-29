@@ -42,7 +42,9 @@ interface ActionDetails {
 }
 export type ActionRequest=ActionDetails&({
  /** The window asks a question, so the keyboard starts on Cancel: a second Enter must not answer it. */
- ask:true;verifyHeading?:()=>string;
+ ask:true;
+ question?:{render:()=>TemplateResult|typeof nothing;focusRetry:()=>Promise<void>;restoreFocus:()=>boolean};
+ verifyHeading?:()=>string;
  /** While false the confirm button is off and nothing is sent. */
  ready?:()=>boolean;failed?:never}|{
  /** No question of its own. With a recent check it runs at once, without a window. */
@@ -135,6 +137,7 @@ async function showWindow(app:PortalApp,asked:OpenAction){
  const {request}=asked,p=app.actionProof;
  asked.hidden=asked.sending=false;app.draw();
  const reading=request.proof!==false&&!p.status?p.load():undefined;
+ if(request.ask&&request.question&&!asked.verifying)return;
  const place=()=>{const next=nextControl(app,asked);return request.ask&&!asked.verifying&&next===confirmButton?cancelButton:next;};
  // The dialog moves the keyboard itself as it opens.
  await app.root.querySelector<LitElement>('.action-window')?.updateComplete;
@@ -167,6 +170,7 @@ export function closeAction(app:PortalApp):void{
  if(!asked)return;
  if(asked.checking)asked.sending=false;
  removeAction(app);
+ if(asked.request.ask&&asked.request.question&&!asked.request.question.restoreFocus())return;
  void returnKeyboard(app,asked.opener);
 }
 
@@ -255,6 +259,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
   return;
  }
  asked.sending=false;app.draw();
+ if(request.ask&&request.question&&!asked.verifying)return request.question.focusRetry();
  await focusControl(app.root,nextControl(app,asked));
  // Not before: a button that goes off as sending ends would take the keyboard with it.
  if(app.action===asked&&asked.codeError==='factorCodeRequired'){asked.codeMissing=true;app.draw();}
@@ -284,6 +289,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
   queueMicrotask(()=>{if(app.action===asked)closeAction(app);});
   return nothing;
  }
+ if(request.ask&&request.question&&!verifying)return request.question.render();
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
