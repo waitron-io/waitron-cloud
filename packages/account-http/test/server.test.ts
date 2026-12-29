@@ -213,6 +213,7 @@ test('the account CLI sends the backup warning, and its failure and the other cl
 test('the account CLI sends the stopped backup warning, and its failure does not stop the daily one', async () => {
   const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const {venueId,installationId,accountId,organisationId} = await connectedVenue(db,issuer,'http://localhost'),copy = randomUUID();
+  await db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='retained_snapshots'",[installationId]);
   await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','stopped','local')",[venueId,installationId]);
   await db.pool.query(`INSERT INTO backup_key_versions(venue_id,version,sealed,created_at) VALUES($1,1,'synthetic',clock_timestamp()-interval '10 days')`,[venueId]);
   await db.pool.query(`INSERT INTO backup_captures(id,venue_id,installation_id,key_version,created_at) VALUES($1,$2,$3,1,clock_timestamp()-interval '4 days')`,[copy,venueId,installationId]);
