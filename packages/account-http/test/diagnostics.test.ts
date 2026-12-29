@@ -154,3 +154,14 @@ test('a leftover open expiry incident is suppressed by the migration and not lis
   assert.deepEqual((await db.pool.query("SELECT status,revision FROM venue_incidents WHERE kind LIKE '%certificate_expiring' ORDER BY kind")).rows,[{status:'suppressed',revision:2},{status:'suppressed',revision:2}]);
  }finally{await old.close();}
 });
+
+test('production diagnostics omit weekly email incidents alongside the hidden monitor time',async()=>{
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venue]);
+ await db.pool.query('INSERT INTO venue_monitors(venue_id,checked_at) VALUES($1,now())',[venue]);
+ await db.pool.query("INSERT INTO venue_incidents(venue_id,kind,status,revision) VALUES($1,'snapshot_stale','open',1)",[venue]);
+ const response=await call({installationId:installation});
+ assert.equal(response.status,200);
+ const {monitoring}=(await response.json()).installation;
+ assert.equal(monitoring.checkedAt,null);
+ assert.deepEqual(monitoring.incidents,[]);
+});

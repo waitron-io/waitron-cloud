@@ -949,3 +949,16 @@ test('live weekly replacement inherits the old copy age but gets its own warning
  await scan();await sendBoxMail();
  assert.deepEqual((await alerts()).map(r=>r.status),['cancelled','sent']);
 });
+
+for(const reason of ['switch off','revoked','ordered pass'])test('live weekly incident stays closed for '+reason,async()=>{
+ await liveWeekly(230);await renewal(25);
+ if(reason==='switch off')monitor=new MonitorWorker(db.pool,db.outbox);
+ if(reason==='revoked')await db.pool.query('UPDATE installations SET revoked_at=now()');
+ if(reason==='ordered pass'){
+  const recent=await snapshot('pending');
+  await checkSnapshot(recent,false,true);
+  await order(recent);
+ }
+ await scan();
+ assert.deepEqual(await kinds(),[]);
+});
