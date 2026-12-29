@@ -1341,7 +1341,8 @@ test('one restaurant goes weekly and back, and nothing else changes',async()=>{
 test('a refused schedule switch says why and changes nothing',async()=>{
   const box=await storedBox(),none=await connectBox(),ended=await storedBox(),moved=await storedBox(),removed=await storedBox(),odd=await storedBox();
   await db.pool.query("UPDATE installation_services SET state='unconfigured',configuration='{}' WHERE installation_id=$1",[ended.installationId]);
-  await connectBox('production',moved.venueId,moved.installationId);
+  const successor=await connectBox('production',moved.venueId,moved.installationId);
+  await db.pool.query("UPDATE installation_services SET state='provisioning' WHERE installation_id=$1",[successor.installationId]);
   await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[removed.installationId]);
   await db.pool.query("UPDATE backup_locations SET bucket='restaurant-one' WHERE venue_id=$1",[odd.venueId]);
   const before=await services();
