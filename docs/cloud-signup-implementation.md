@@ -86,13 +86,19 @@ covers business registration and rename.
 
 ## Hand over an existing business
 
-When someone else takes over your business, open **Account → Hand over ownership**.
-Verify it is you, select the organisation and enter the recipient’s email. The offer lasts 24 hours. Either of you can cancel.
+When someone else takes over your business, open **Account → Transfer ownership**.
+Choose the organisation, enter the recipient’s email and press **Send transfer**.
+Check the address, businesses and venues in the window. The transfer includes
+every business in the organisation. If Cloud asks you to verify your identity,
+do it in that window. Press **Transfer** to send the offer.
+
+The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
+pending offer with **Cancel transfer**. Each choice asks for confirmation.
 The invitation always uses the same wording, including for an unavailable address.
 It does not tell you whether that address has an account.
 
-The recipient signs in, enrolls an app or passkey if needed, verifies it is them
-and reviews the organisation, its businesses and the parties before accepting. Activating an app ends their
+To accept, the recipient signs in and reviews the offer on **Account**.
+They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
 Acceptance gives them sole ownership of the whole organisation and removes your
 membership there. You keep your other organisations. The venue’s paired
@@ -102,7 +108,7 @@ queued or running translation work stop. Handing the business back does not
 restore those approvals. The venues' [email goes on](transactional-email-relay-contract.md#a-connected-box-may-send)
 from the standard sender. Close any unfinished backup recovery or replacement first.
 
-Refresh handovers if a reply is lost. The offer’s saved state shows whether
+Choose **Refresh transfers** if a reply is lost. The offer’s saved state shows whether
 acceptance or cancellation won. Password, email and proof changes cancel pending
 offers, except the recipient’s first required enrollment.
 

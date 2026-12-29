@@ -75,6 +75,7 @@ files:
 - apps/portal/test/installation-stop-browser.test.ts
 - apps/portal/test/owner-transfer-browser.test.ts
 - apps/portal/test/owner-transfer-controller.test.ts
+- docs/cloud-signup-implementation.md
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-28-portal-risky-actions.md
 

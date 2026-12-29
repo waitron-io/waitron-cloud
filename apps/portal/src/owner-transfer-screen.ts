@@ -15,8 +15,8 @@ export function ownerTransferScreen(app:PortalApp){
     ${offer.businessNames?.length?html`<ul>${offer.businessNames.map(name=>html`<li>${name}</li>`)}</ul>`:nothing}<dl><dt>${c.transferFrom}</dt><dd>${offer.senderEmail}</dd><dt>${c.transferTo}</dt><dd>${offer.recipientEmail}</dd></dl>
     ${state==='expired'?nothing:html`<p>${c[state==='pending'?'transferPending':state==='accepted'?'transferAccepted':'transferCancelled']}</p>`}
     ${state==='pending'||state==='expired'?html`<p>${state==='pending'?c.transferExpiry:c.transferExpired} ${formatDateTime(offer.expiresAt,app.locale)}</p>`:nothing}
-    ${state==='pending'?html`<div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${()=>{void app.transferOwnership('accept',offer.id);}}>${c.transferAccept}</wt-button>`:nothing}
-     <wt-button .disabled=${busy} @click=${()=>{void app.transferOwnership('cancel',offer.id);}}>${c.transferCancel}</wt-button></div>`:nothing}</li>`;
+    ${state==='pending'?html`<div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'accept')}>${c.transferAccept}</wt-button>`:nothing}
+     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${offer.incoming?c.transferRefuse:c.transferCancel}</wt-button></div>`:nothing}</li>`;
   })}</ul>`:nothing;
  };
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>

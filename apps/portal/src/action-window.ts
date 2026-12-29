@@ -22,6 +22,7 @@ interface ActionDetails {
  body?:()=>unknown;
  /** The button names the action. */
  confirm:()=>string;
+ cancel?:()=>string;
  /** A red button. */
  danger?:boolean;
  /** The recent identity check the server requires. 'enrolled': a passkey, app or recovery code; an emailed code is refused. */
@@ -241,7 +242,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector<HTMLElement>(confirmButton))}></wt-input>`:nothing}
   ${emailOnly(app,asked)&&(!p.challengeToken||p.refused)?html`<wt-button data-email .disabled=${sending||p.pending} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
-   <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
+   <wt-button slot="cancel" .disabled=${sending} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
    <wt-button data-confirm variant=${request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${request.confirm()}</wt-button>
   </wt-form-actions>
  </wt-modal>`;

@@ -1,5 +1,6 @@
 import {AccountBusinessesController} from './account-businesses-controller.ts';
 import {OwnerRecoveryController} from './owner-recovery-controller.ts';
+import type {OwnerTransfer} from './owner-transfer-types.ts';
 import {OwnerTransferController} from './owner-transfer-controller.ts';
 import type {CloudActionRequest} from './cloud-actions-controller.ts';
 import {CloudActionsController} from './cloud-actions-controller.ts';
@@ -1522,8 +1523,18 @@ export class PortalApp {
       after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
       run:()=>this.#finishTransfer('create',{organisationId,email})});
   }
-  async transferOwnership(action:'accept'|'cancel',id:string){
-    if(await this.#requireActionProof())await this.#finishTransfer(action,id);
+  askTransferDecision(opener:HTMLElement,offer:OwnerTransfer,action:'accept'|'cancel'){
+    const accept=action==='accept',refuse=!accept&&offer.incoming;
+    const businesses=offer.businessNames?.join(', ')||offer.organisationName;
+    void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
+      ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
+      heading:()=>accept?this.copy.transferAcceptQuestion.replace(/\{businesses\}|\{email\}/g,
+        key=>key==='{email}'?offer.senderEmail:businesses):refuse?this.copy.transferRefuseQuestion:this.copy.transferCancelQuestion,
+      confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
+      cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
+      valid:()=>this.transfers.data.offers.some(o=>o.id===offer.id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()),
+      after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
+      run:()=>this.#finishTransfer(action,offer.id)});
   }
   async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{
     if(await this.transfers.act(action,this.locale,target)){

@@ -383,8 +383,10 @@ implementation or production evidence.
 - **Identity and organisations.** Local signup, box and delayed email recovery, passkeys, authenticator
   controls, account sessions, pairing approval and encrypted transactional mail are
   implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
-  cover removing a sign-in method and requesting new recovery codes. Venue removal,
-  transfers, adding sign-in methods and changing a password or email still need the
+  cover removing a sign-in method and requesting new recovery codes. The
+  [transfer tests](../apps/portal/test/owner-transfer-browser.test.ts) cover sending
+  and accepting an offer in the same window as the identity check. Venue removal,
+  adding sign-in methods and changing a password or email still need the
   shared confirmation window (D812). Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both

@@ -620,8 +620,15 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     await page.getByRole('button', {name: 'Save alert preferences'}).click();
     await sent;
   }
+  const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
+  await cancel.click();
+  const question = page.locator('.action-window');
+  await page.getByRole('dialog',{name:'Cancel this transfer?',exact:true}).waitFor();
+  await question.getByRole('button',{name:'Back'}).click();
+  assert.equal(offer.state,'pending');
+  await cancel.click();
   const rechecked = page.waitForResponse('**/api/account/session');
-  await page.getByRole('button', {name: 'Cancel handover'}).click();
+  await question.getByRole('button',{name:'Cancel transfer'}).click();
   await (await rechecked).finished();
   await choice.waitFor();
   release();
@@ -1100,7 +1107,8 @@ test('incoming transfers precede the send form and only open or expired offers s
 });
 
 test('a recipient without a business sees no warning about losing access', async t => {
-  const {page} = await account(t);
+  const {page,calls} = await account(t);
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations:[],offers:[{
     id:first, organisationId:first, organisationName:'Gift Co', incoming:true, state:'pending',
     senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', expiresAt:'2099-01-01T00:00:00Z',
@@ -1109,4 +1117,20 @@ test('a recipient without a business sees no warning about losing access', async
   const section=page.locator('#owner-transfer-section');
   await section.getByText('Gift Co',{exact:true}).waitFor();
   assert.doesNotMatch(await section.innerText(),/lose access/);
+  const buttons=section.locator('.snapshot-actions wt-button');
+  await buttons.first().click();
+  const accept=page.locator('.action-window');
+  await page.getByRole('dialog',{name:'Accept Gift Co from sender@example.test?',exact:true}).waitFor();
+  await accept.getByText('Your account has no passkey or authenticator app.',{exact:false}).waitFor();
+  assert.equal(await accept.getByRole('button',{name:'Accept',exact:true}).isDisabled(),true);
+  await accept.getByRole('button',{name:'Cancel'}).click();
+  assert.ok(!calls.includes('/owner-transfers/accept'));
+  assert.deepEqual(await buttons.allTextContents(),['Accept','Refuse']);
+  await buttons.last().click();
+  const refuse=page.locator('.action-window');
+  await page.getByRole('dialog',{name:'Refuse this transfer?',exact:true}).waitFor();
+  assert.ok(!calls.includes('/owner-transfers/cancel'));
+  const sent=page.waitForRequest('**/api/account/owner-transfers/cancel');
+  await refuse.getByRole('button',{name:'Refuse',exact:true}).click();
+  assert.deepEqual((await sent).postDataJSON(),{id:first});
 });
