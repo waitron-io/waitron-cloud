@@ -27,7 +27,9 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await f.drainMail();const message=await mailFor(email,'Tu código de verificación de Waitron Cloud');const code=message.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);await dialog.locator('input[name=actionProofCode]').fill(code);await dialog.locator('input[name=actionProofCode]').press('Enter');await dialog.waitFor({state:'detached'});
   await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='factorConfirmation');
   await page.locator('.factor-secret').waitFor();await page.getByRole('button',{name:c.factorCancel,exact:true}).click();await page.locator('.factor-secret').waitFor({state:'hidden'});
+  await page.locator('#factor-enable').click();await page.locator('.factor-secret').waitFor();
   await page.getByRole('button',{name:c.passkeyAdd,exact:true}).focus();await page.keyboard.press('Enter');await page.getByText(c.passkeyAdded,{exact:true}).waitFor();
+  assert.equal(await page.locator('.factor-secret').count(),0,'adding the passkey ends the unfinished setup');
   assert.equal((await f.db.pool.query('SELECT action_proved_at IS NOT NULL AS fresh FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[id])).rows[0].fresh,true,'adding a key preserves this session window');
   await f.db.pool.query("UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '11 minutes' WHERE account_id=$1",[id]);await page.reload();
   await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();

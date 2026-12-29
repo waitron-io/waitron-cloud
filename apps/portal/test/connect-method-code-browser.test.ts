@@ -196,6 +196,10 @@ test('a limit on the emailed code keeps its sentence and its wait, and a reload 
   await f.db.pool.query('UPDATE cloud_sign_in_checks SET attempts=attempt_limit WHERE consumed_at IS NULL');
   await press(page, c.factorVerify);
   await field(page, 'actionProofCode').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.route('**/api/account/action-proof/email', route => route.abort(), {times: 1});
+  await press(page, c.actionProofEmail);
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
+  assert.equal(await page.getByRole('button', {name: c.actionProofEmail, exact: true}).isVisible(), true);
   await forgetMail(email);
   await press(page, c.actionProofEmail);
   await page.getByRole('button', {name: c.actionProofEmail, exact: true}).waitFor({state: 'detached'});

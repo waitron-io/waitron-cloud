@@ -26,6 +26,7 @@ export class AccountActionProofController{
   async ensure(){const generation=this.#generation;await(this.#reading??this.load());return generation===this.#generation&&!!this.status?.freshUntil&&!this.pending&&!this.waiting;}
   async email(locale?:'en'|'es'){
     if(!this.#account||this.pending||this.waiting)return;
+    if(this.refused){this.challengeToken=undefined;this.code='';}
     const generation=this.#generation;this.pending=true;this.error=this.notice=undefined;this.refused=false;this.#changed();
     const result=await this.#request<{challengeToken:string}>('/action-proof/email',locale?{locale}:{});
     if(generation!==this.#generation)return;this.pending=false;

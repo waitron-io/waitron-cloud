@@ -193,3 +193,14 @@ test('an unexplained refusal of a password that passed both length checks does n
   await c.change('password','en');
   assert.deepEqual([c.fieldError.password,c.error,c.newPassword],[undefined,'requestFailed','A synthetic rejected password']);
 });
+
+for(const status of [502,503,504])test('an unreadable password reply checks the session once: '+status,async()=>{
+  const paths:string[]=[];
+  const c=new AccountSecurityController(()=>{},()=>{},async path=>{
+    paths.push(path);return {ok:false,status,code:'unexpected_response',retryAfterMs:0};
+  });
+  c.account('owner');c.newPassword='A synthetic replacement password';
+  await c.change('password','en');
+  assert.deepEqual(paths,['/security/password','/session']);
+  assert.equal(c.error,'credentialChangeUncertain');
+});

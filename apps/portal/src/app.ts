@@ -179,7 +179,9 @@ export class PortalApp {
       const credentialNotice=this.security.notice;
       if(credentialNotice==='credentialChangeUncertain'){
         this.session.dispose();this.session=this.#session();
-        this.#sessionChanged(this.session.state);this.navigate('/login');
+        // The password check has already read a 401 for this session.
+        this.session.state={kind:'anonymous'};
+        this.#sessionChanged(this.session.state);
         this.notice=credentialNotice;this.draw();return;
       }
       if (reason === 'signedOut') this.#signOutCheck = session;
@@ -1265,6 +1267,7 @@ export class PortalApp {
   }
   /** What a change that did not happen came to. The caller clears earlier errors, so none means that nothing was sent. */
   #refused(from:{error:keyof Copy|undefined}):ActionResult{
+    if(from.error==='forbidden'&&(from===this.passkeys||from===this.authenticator))return {error:'staffHistoryUnverified'};
     if(from.error==='factorRequestInterrupted')return {error:'requestBodyInterrupted'};
     if(from.error==='factorRequestSize')return {error:'actionRequestSize'};
     if(from.error==='factorRequestFormat')return {error:'actionRequestFormat'};

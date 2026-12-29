@@ -535,3 +535,32 @@ test('a failed passkey refresh keeps the successful list that arrives later', ()
     try { await removeApp.click(); await says(); } finally { release(); await loading; }
     assert.ok((await page.locator('.passkey-list').textContent())?.includes('Office'));
   }));
+
+test('a sender without an app or passkey sees both transfer warnings', () =>
+  account({keys: [], app: false, offers: [offer('pending')]}, async ({page,c}) => {
+    assert.equal(await page.getByText(c.passkeyTransferWarning).isVisible(),true);
+    assert.equal(await page.getByText(c.factorTransferWarning).isVisible(),true);
+  }));
+
+test('a forbidden removal gives the same short refusal in the window and on Account', () =>
+  account({keys: [key(1,'Office')], app: true, offers: []}, async ({page,c,removeKey,removeApp,dialog,press}) => {
+    for(const [button,label,endpoint,section] of [[removeKey('Office'),c.passkeyRemove,'passkeys','.passkeys'],[removeApp,c.factorRemove,'authenticator','.authenticator']] as const){
+      await page.route('**/'+endpoint+'/remove',route=>route.fulfill({status:403,json:{error:'forbidden'}}));
+      await button.click();await press(label);
+      const error=dialog.getByRole('alert').filter({hasText:/\S/});await error.waitFor();
+      assert.equal((await error.innerText()).trim(),c.staffHistoryUnverified);
+      await press(c.billingBackupCancel);await dialog.waitFor({state:'detached'});
+      assert.equal(await page.locator(section).getByText(c.staffHistoryUnverified,{exact:true}).isVisible(),true);
+    }
+  }));
+
+test('a lost password leaves the new sign-in session anonymous after Cloud confirms sign-out', () =>
+  account({keys: [], app: false, offers: []}, async ({page,c}) => {
+    await page.route('**/api/account/security/password',route=>route.abort());
+    await page.route('**/api/account/session',route=>route.fulfill({status:401,json:{error:'unauthenticated'}}));
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+    await page.locator('#change-password').click();
+    await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>(window as any).app.session.state.kind),'anonymous');
+  }));
