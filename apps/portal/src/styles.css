@@ -365,3 +365,11 @@ wt-delete-dialog > p, .action-window > p, .action-window > [role=status] > p { m
 .own-domain wt-button { max-inline-size: 100%; }
 
 .venue-step { display: block; margin-block-end: 1.5rem; }
+
+.venue-step > :first-child { margin-block-start: 0; font-size: 1rem; font-weight: 600; }
+.venue-step > :last-child { margin-block-end: 0; }
+.business-name { font-size: .875rem; font-weight: 600; margin-block: 1.5rem .5rem; }
+.venue-group .venue-link { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .25rem .5rem; padding-block: .75rem; min-height: 0; }
+.venue-group .venue-link span { grid-column: 1; text-align: start; }
+.venue-group time { white-space: nowrap; }
+.venue-group wt-icon { grid-column: 2; grid-row: 1 / 3; }

@@ -25,7 +25,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
   await page.setViewportSize({width:390,height:900});
   await openVenueSection(page,'details');
-  await page.getByText(locale==='en'?'There is no verified backup from the last 48 hours. Check the box’s backups.':'No hay ninguna copia verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'There is no checked backup from the last 48 hours. Check the box’s backups.':'No hay ninguna copia comprobada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
   const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
   await picture('alert');
   await page.unroute("**/api/account/installations");

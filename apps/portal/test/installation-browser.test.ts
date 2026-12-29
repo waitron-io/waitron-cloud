@@ -26,7 +26,7 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await page.locator('main a[href$="/'+installed.venueId+'"]').click();
   await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).waitFor();
   await openVenueSection(page,'details');
-  await page.getByText(locale==='en'?'No verified backup':'No hay ninguna copia verificada',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'No checked backup':'No hay ninguna copia comprobada',{exact:true}).waitFor();
   await page.getByText(locale==='en'?'Live backup':'Copia en directo',{exact:true}).waitFor();
   await page.getByText(locale==='en'?'Latest backup':'Última copia',{exact:true}).waitFor();
   await page.goBack();await openVenueSection(page,'diagnostics');

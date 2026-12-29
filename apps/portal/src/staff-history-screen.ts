@@ -1,7 +1,7 @@
 import {html, nothing} from 'lit';
 import type {SecurityAuditActorKind, SecurityAuditEventType, SecurityAuditSubjectKind} from '@waitron-cloud/registration';
 import type {PortalApp} from './app.ts';
-import {formatDateTime} from './dates.ts';
+import {formatRecentMinute} from '@waitron-io/ui-core';
 import {permissionActions} from './permission-actions.ts';
 import {sentReportStatus, type Copy} from './locale.ts';
 import type {StaffHistoryEvent} from './staff-history-types.ts';
@@ -58,7 +58,7 @@ function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: 
  const report = event.bugStatusChange;
  return html`<li><div class="security-details">
   <strong>${action ?? c.historyOther}</strong>
-  <time datetime=${event.occurredAt}>${formatDateTime(event.occurredAt, app.locale)}</time>
+  <time datetime=${event.occurredAt}>${formatRecentMinute(event.occurredAt, app.locale)}</time>
   ${event.venueId
    ? html`<span>${event.venueName === null ? c.historyUnknownVenue : event.venueName || c.venueTitle}</span>`
    : html`<span><span class="security-label">${c.chooseOrganisation}</span> ${organisationName}</span>`}

@@ -63,7 +63,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await stream.isChecked(),true);
    assert.equal(await snapshot.count(),0);
    const empty=unavailable.length
-    ?locale==='en'?'There are no verified backups of this restaurant.':'No hay copias verificadas de este restaurante.'
+    ?locale==='en'?'There are no checked backups of this restaurant.':'No hay copias comprobadas de este restaurante.'
     :locale==='en'?'There are no backups of this restaurant.':'No hay copias de seguridad de este restaurante.';
    assert.equal(await source.locator('p').first().innerText(),empty);
    await venueChoice.selectOption('');

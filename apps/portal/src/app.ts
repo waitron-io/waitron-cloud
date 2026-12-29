@@ -102,7 +102,8 @@ export class PortalApp {
   operatorVenues:OperatorVenuesController;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
-  #publicAddressPath = location.hash === '#public-address' && this.venueRoute?.[1] === 'remote-access'
+  #menuNotice = location.hash.startsWith('#guest-menu-status-');
+  #publicAddressPath = (location.hash === '#public-address'||this.#menuNotice) && this.venueRoute?.[1] === 'remote-access'
     && !this.venueRoute[3] ? this.path : undefined;
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
@@ -529,7 +530,7 @@ export class PortalApp {
   }
   #openRestaurantBackups(venue: AccountInstallation) {
     if (!venue.canRevoke || this.path !== '/account/venues/' + venue.venueId) return;
-    if (venue.overview?.needsPlan && venueStatus(venue)[1]==='noSnapshot' && !this.billing.loadAttempted
+    if (venue.overview?.needsPlan && venueStatus(venue)[0]===8 && !this.billing.loadAttempted
         && this.session.state.kind==='authenticated' && this.session.state.billingTrialAvailable) void this.billing.load();
     if (this.backups.venueId !== venue.venueId) {
       void this.backups.open(venue.venueId);
@@ -552,7 +553,9 @@ export class PortalApp {
         if (target.canRevoke && !target.revokedAt) {
           const current=this.sameView();
           void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
-            if(current()&&this.remote.installationId===target.installationId)this.focusPublicAddress();
+            if(!current()||this.remote.installationId!==target.installationId)return;
+            if(this.#menuNotice)this.root.querySelector<HTMLElement>('#guest-menu-status-'+target.installationId)?.focus();
+            else this.focusPublicAddress();
           });
         }
       }

@@ -159,7 +159,7 @@ export function screen(app: PortalApp) {
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      ${restaurant ? form : signedIn&&accountPage==='venues'&&!app.venueRoute ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${app.installations.loaded?restaurantRefresh(app):nothing}</div><wt-card>${form}</wt-card>` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${restaurant ? form : signedIn&&accountPage==='venues'&&!app.venueRoute ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${app.installations.loaded?restaurantRefresh(app):nothing}</div>${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>
