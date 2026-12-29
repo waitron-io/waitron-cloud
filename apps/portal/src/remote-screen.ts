@@ -1,6 +1,6 @@
 import {closeAction} from './action-window.ts';
 import {serviceProblems} from './alert-screen.ts';
-import {focusControl} from './page-parts.ts';
+import {focusControl,focusRedLine} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -118,9 +118,16 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const state=!v?undefined:v.revoked?c.remoteRevoked:v.connectedRequired?c.remoteConnectedRequired:ready?c.remoteReady
   :trouble&&!v.names?.public.recordMoved&&!v.names?.staff.recordMoved?c.remoteTrouble
   :!v.names?c.remoteNotPlaced:staffFixed?undefined:c.remotePending;
- const confirmation=()=>html`<div role="group" aria-label=${c.remoteConfirmTitle}><h5>${c.remoteConfirmTitle}</h5>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${staffFixed?nothing:' '+c.remoteInterruptionLan}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
+ const confirmation=()=>html`<div class="remote-confirmation" role="group" aria-label=${c.remoteConfirmTitle}><h5>${c.remoteConfirmTitle}</h5>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${staffFixed?nothing:' '+c.remoteInterruptionLan}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
      ${r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl><dt>${c.remoteRecord}</dt><dd>CNAME</dd><dt>${c.remoteRecordName}</dt><dd>${record.name}</dd><dt>${c.remoteRecordValue}</dt><dd>${record.value}</dd></dl>`)}<p class="help">${c.remoteDnsApex}</p>`:html`<p>${c.remoteAssignedHelp}</p>`}
-     <wt-form-actions class="in-place" .error=${verificationError(app,'domain')}><wt-button .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${kinds.includes(r.confirmation!.kind)?c.remoteConfirm:c.remoteUseAssigned}</wt-button></wt-form-actions></div>`;
+     <wt-form-actions class="in-place" .error=${verificationError(app,'domain')}>
+      <wt-button slot="cancel" .disabled=${disabled||app.actionProof.pending} @click=${()=>{
+       const kind=r.confirmation!.kind;
+       r.edit(r.hostname);
+       const trigger=app.root.querySelector<LitElement>(kinds.includes(kind)?'#remote-review':'#remote-assigned-'+kind);
+       trigger?.shadowRoot?.querySelector('button')?.focus();
+      }}>${c.billingBackupCancel}</wt-button>
+      <wt-button .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${kinds.includes(r.confirmation!.kind)?c.remoteConfirm:c.remoteUseAssigned}</wt-button></wt-form-actions></div>`;
  const publicPanel=staffFixed&&v?.venueName?.eligible;
  const pub=v?.names?.public,own=pub&&pub.current!==pub.assigned?pub.current:undefined;
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
@@ -129,6 +136,12 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   <dd>${v?.openedAddresses?.includes(address)?html`<a href=${'https://'+address} target="_blank" rel="noopener noreferrer">${address}</a>`:address}</dd>`)}
  </dl>`;
  const focusStop=()=>app.root.querySelector<HTMLElement>('#stop-domain')?.focus();
+ const review=async(event:Event)=>{
+  const row=(event.currentTarget as HTMLElement).closest<HTMLElement>('.snapshot-actions');
+  await r.preview();
+  if(r.previewFailed&&row)focusRedLine(row);
+  else focusStop();
+ };
  const domainForm=()=>publicPanel&&own&&r.confirmation?.kind==='public'&&!r.confirmation.records.length
   ?html`<h5 id="stop-domain" tabindex="-1">${c.remoteConfirmTitle}</h5><p>${c.remoteInterruption}</p>
    <p><strong>${r.confirmation.hostname}</strong></p><p>${c.addressStopEffect.replace('{a}',own)}</p>
@@ -145,12 +158,16 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
   :html`
     <wt-input name="remoteHostname" .label=${kinds.length>1?c.remoteHostname:c.remotePublic} .required=${true} .error=${r.error==='remoteInvalid'?c.remoteInvalid:''} .value=${r.hostname} .disabled=${disabled} @wt-change=${(e:CustomEvent<{value:string}>)=>r.edit(e.detail.value)}
       @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#remote-review'))}></wt-input>
-    <div class="snapshot-actions"><wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${async()=>{await r.preview();focusStop();}}>${c.remoteReview}</wt-button>
-     ${publicPanel?own?html`<wt-button id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
-      :html`<wt-button .disabled=${disabled} @click=${()=>r.edit(v!.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button>`}</div>
+    <div class="snapshot-actions">
+     <wt-form-actions class="in-place" .error=${r.previewFailed&&r.error?c[r.error]:''}>
+      <wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${review}>${c.remoteReview}</wt-button>
+     ${publicPanel?own?html`<wt-button slot="cancel" id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
+      :html`<wt-button slot="cancel" .disabled=${disabled} @click=${()=>r.edit(v!.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button>`}
+     </wt-form-actions>
+    </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
  return html`${menuPlanRequired?nothing:trial}<section class="remote-setup" aria-label=${c.remoteSetupTitle}><h4>${c.remoteSetupTitle}</h4>
-  ${r.error?html`<p role="alert">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
+  ${r.error&&!r.failedAction?html`<p role="alert">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
   ${r.error==='pairEnrollment'?html`<a href="/account" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
   ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{void app.installations.load();}}>${c.remoteRefreshInstallations}</wt-button>`:nothing}
@@ -160,12 +177,15 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}
    ${menuPlanRequired?html`${menu.state==='blocked'?html`<p>${c.guestMenuPlanRequired}</p>`:nothing}${canStart?trial:billingLink}`:nothing}
-   ${waitronBlock?nothing:html`<wt-button .disabled=${disabled} @click=${async()=>{
+   ${waitronBlock?nothing:html`<wt-form-actions class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
+    <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
+     const row=(event.currentTarget as HTMLElement).closest('section');
      const block=menu.state!=='blocked';
      await r.setGuestMenuBlocked(block);
      const changed=r.installationId===id?r.view?.guestMenu:undefined;
-     if(changed?.waitronBlock||!block&&changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
-   }}>${menu.state==='blocked'?c.guestMenuEnable:c.guestMenuBlock}</wt-button>`}
+     if(row&&r.failedAction==='menu')focusRedLine(row);
+     else if(changed?.waitronBlock||!block&&changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
+   }}>${menu.state==='blocked'?c.guestMenuEnable:c.guestMenuBlock}</wt-button></wt-form-actions>`}
   </section>`:nothing}
   ${v?html`<section aria-label=${c.forwardTitle}><h5>${c.forwardTitle}</h5>
    <p>${!v.publicForward?c.forwardUnknown:v.publicForward.category===null?c.forwardSuccess:c[forwardCopy[v.publicForward.category]]}</p>
@@ -180,11 +200,14 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
      ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd><dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd></dl>`}
      ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
-      <wt-button .disabled=${disabled} @click=${async()=>{if(await r.recheck(kind)){
-       app.root.querySelector<HTMLElement>('#'+heading)?.focus();
-       void app.installations.load();
-      }}}>${c.remoteCheckAgain}</wt-button>`:nothing}
-     ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?html`<wt-button .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.remoteUseAssigned}</wt-button>
+      <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>
+       <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
+        const row=(event.currentTarget as HTMLElement).closest<HTMLElement>('.snapshot-actions');
+        if(await r.recheck(kind)){app.root.querySelector<HTMLElement>('#'+heading)?.focus();void app.installations.load();}
+        else if(row&&r.failedAction===kind)focusRedLine(row);
+       }}>${c.remoteCheckAgain}</wt-button>
+      </wt-form-actions></div>`:nothing}
+     ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?html`<wt-button id=${'remote-assigned-'+kind} .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.remoteUseAssigned}</wt-button>
       ${r.confirmation?.kind===kind?confirmation():nothing}`:nothing}`;
    })}
    ${staffFixed?nothing:html`<details><summary>${c.remoteLan}</summary><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></details>`}
@@ -192,12 +215,22 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
     ${domainForm()}</wt-disclosure>`:html`<h5>${c.remoteCustom}</h5>${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
     ${domainForm()}`}`:nothing}
   ${v&&!v.revoked&&!v.connectedRequired?html`<p class="help">${c.remoteBoxSwitch}</p>`:nothing}
-  <div class="snapshot-actions"><wt-button .disabled=${disabled} @click=${()=>{void r.load();if(trouble)void app.installations.load();}}>${c.refreshStatus}</wt-button><wt-button @click=${async()=>{
+  <div class="snapshot-actions">
+   <wt-form-actions class="in-place" .error=${r.failedAction==='refresh'&&r.error?c[r.error]:''}>
+    <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
+     const row=(event.currentTarget as HTMLElement).closest<HTMLElement>('.snapshot-actions');
+     if(trouble)void app.installations.load();
+     await r.load('refresh');
+     if(row&&r.failedAction==='refresh')focusRedLine(row);
+    }}>${c.refreshStatus}</wt-button>
+    <wt-button slot="cancel" @click=${async()=>{
     r.close();
     app.draw();
     const trigger=app.root.querySelector<LitElement>('#'+triggerId);
     await trigger?.updateComplete;
     trigger?.shadowRoot?.querySelector('button')?.focus();
-  }}>${c.remoteClose}</wt-button></div>
+  }}>${c.remoteClose}</wt-button>
+   </wt-form-actions>
+  </div>
  </section>`;
 }

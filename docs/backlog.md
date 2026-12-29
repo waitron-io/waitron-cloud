@@ -238,6 +238,12 @@ or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-
 cover the choice, lost replies, verified links, blocked names and removing a custom domain.
 The [domain checks](../apps/portal/test/remote-action-proof-browser.test.ts) cover
 saving the reviewed name once verification succeeds, without a second press.
+The [address confirmation tests](../apps/portal/test/remote-browser.test.ts) check that
+Cancel keeps the name you typed and returns focus to Review DNS settings without applying the change.
+The [DNS recheck tests](../apps/portal/test/remote-record-moved-browser.test.ts) check that
+a failed check moves focus to the reason beside Check again for the affected address.
+The [menu tests](../apps/portal/test/menu-block-browser.test.ts) check that a refusal to stop sharing
+or refresh the status moves focus to the error beside the button you pressed.
 Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
 then add the reminder approved on 28 December.
 
@@ -431,6 +437,29 @@ implementation or production evidence.
   verification keeps the selection.
   The [account proof tests](../packages/account-http/test/account-action-proof.test.ts)
   check the recipient on success and its absence from refusals and status replies.
+  The
+  [sign-out](../apps/portal/test/current-session-signout-browser.test.ts) and
+  [retry tests](../apps/portal/test/account-security-cooldown-browser.test.ts)
+  check that a failed sign-out, session revocation or list retry focuses the error
+  beside the button you pressed. The [Account error tests](../apps/portal/test/red-line-browser.test.ts)
+  check that a failed transfer refresh, passkey addition or authenticator setup
+  moves focus to the error above the button you pressed.
+  The [authenticator tests](../apps/portal/test/authenticator-refusal-browser.test.ts)
+  check that an interrupted confirmation focuses the error above Confirm and Cancel.
+  When you cancel first-time setup and the request is interrupted, the same tests
+  check that the error appears above Set up authenticator.
+  The [business form tests](../apps/portal/test/account-businesses-browser.test.ts)
+  check that a refused registration or shared name moves keyboard focus
+  to the error beside the button you pressed. The
+  [service alert tests](../apps/portal/test/alert-save-unchanged-browser.test.ts)
+  check that an unconfirmed save focuses the error above Save and leaves your choices editable.
+  The [Billing tests](../apps/portal/test/billing-tax-details-browser.test.ts)
+  check the same focus after a refused tax details save. The
+  [payment method tests](../apps/portal/test/billing-methods-browser.test.ts)
+  check that a refused card setup, saved method check, trial start or request to
+  end test backups focuses the error beside the relevant button. They also check
+  that if you only have email, scheduling the end of test backups shows a link to
+  Account security and offers no email code.
   Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
@@ -519,7 +548,8 @@ implementation or production evidence.
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
   The [operator check](../packages/account-http/test/backup-alarm.test.ts) covers silence after the plan ends.
   When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
-  The [portal check](../apps/portal/test/backup-list-browser.test.ts) covers a retained file without an age warning while scheduled backups are unconfigured.
+  The [portal checks](../apps/portal/test/backup-list-browser.test.ts) cover a retained file without an age warning while scheduled backups are unconfigured.
+  They also check that you see a warning before downloading a backup that failed its check (D812).
   Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
   The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.

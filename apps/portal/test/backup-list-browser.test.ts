@@ -323,3 +323,23 @@ test('a quiet re-read while the identity check is read does not stop the downloa
   assert.equal(await row(point(0)).getByText(c.wait).count(), 0);
   await page.close();
 });
+
+test('a failed backup warns before downloading and a good one does not', async () => {
+  const failed = point(0, {verification: 'failed'}), good = point(1);
+  const {page, row} = await open([failed, good]);
+  const download = (p: Point) => row(p).locator('[data-download="download"]').click();
+  const warning = page.locator('.action-window');
+  await download(failed);
+  await warning.getByText('It may not restore.').waitFor();
+  await warning.locator('[slot=cancel]').click();
+  await warning.waitFor({state: 'detached'});
+  assert.equal(await row(failed).locator('.action-proof').count(), 0);
+  await download(failed);
+  await warning.getByRole('button', {name: 'Download', exact: true}).click();
+  await row(failed).locator('.action-proof').waitFor();
+  await row(failed).locator('.action-proof [slot=cancel]').click();
+  await download(good);
+  await row(good).locator('.action-proof').waitFor();
+  assert.equal(await warning.count(), 0);
+  await page.close();
+});

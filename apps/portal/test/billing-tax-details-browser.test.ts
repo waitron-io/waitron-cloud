@@ -46,6 +46,10 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': tax fo
   await page.route(savePath,route=>route.continue({postData:'{"venueId":'}),{times:1});
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
   await page.getByRole('alert').filter({hasText:/could not read the request|no se ha podido leer la solicitud/i}).waitFor();
+  const refusal=form.locator('wt-form-actions').filter({has:page.locator('#billing-tax-save')}).getByRole('alert');
+  assert.equal(await refusal.count(),1,'a refused tax save appears beside Save');
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+  if(process.env.BILLING_TAX_RECEIPT_DIR)await form.screenshot({path:process.env.BILLING_TAX_RECEIPT_DIR+'/save-'+locale+'-'+theme+'-'+width+'.png'});
   assert.equal(await form.locator('[aria-invalid="true"]').count(),0);
   assert.equal(await name.inputValue(),'Synthetic café');
   assert.equal(await address.inputValue(),'Synthetic street 1');

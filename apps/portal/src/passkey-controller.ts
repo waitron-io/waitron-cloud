@@ -47,6 +47,7 @@ export class PasskeyController {
   get retryAt() { const remaining = this.#retryUntil - performance.now(); return remaining > 0 ? Date.now() + remaining : 0; }
   loaded = false;
   listLoaded = false;
+  addFailed = false;
   error: keyof Copy | undefined;
   notice: keyof Copy | undefined;
   #account: string | undefined;
@@ -154,6 +155,7 @@ export class PasskeyController {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
     this.pending = true; this.error = undefined; this.notice = undefined;
+    this.addFailed = false;
     const read = this.#list(generation).then(() => {
       if (generation !== this.#generation) return;
       this.pending = false; this.#changed();
@@ -254,6 +256,7 @@ export class PasskeyController {
   async enroll(_password?: string, setupPairing?: SetupPairingLink) {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
+    this.addFailed = false;
     const before = new Set(this.passkeys.map(passkey => passkey.id));
     this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const request = setupPairing ? {setupPairing} : {};
@@ -288,6 +291,7 @@ export class PasskeyController {
     if (!this.#account || this.pending || this.waiting || !this.passkeys.some(passkey => passkey.id === id)) return;
     const generation = this.#generation;
     this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.addFailed = false;
     const result = await this.#request<void>('/passkeys/remove', {id});
     if (generation !== this.#generation) return;
     if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);

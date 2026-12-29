@@ -52,9 +52,9 @@ async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: nu
  writes.length = 0;
  const field = page.locator(`wt-input[name=${flow === 'proof'?'actionProofCode':flow === 'activate' ? 'factorConfirmation' : 'factorProof'}]`), input = field.locator('input');
  const submit = page.getByRole('button', {name: flow==='proof'?c.factorTotp:login ? c.factorVerify : flow === 'remove' ? c.factorRemove : c.factorActivate, exact: true});
- const feedback = flow==='proof'?page.locator('.action-proof > wt-form-actions p[role=alert]'):login ? page.locator('.form-message') : page.locator('.authenticator > p[role=alert]');
+ const feedback = flow==='proof'?page.locator('.action-proof > wt-form-actions p[role=alert]'):login ? page.locator('.form-message') : page.locator('.authenticator wt-form-actions [role=alert]');
  // Signing in marks the code's own field; the red line holds only what the server refused.
- const formatFeedback = login ? field : feedback;
+ const formatFeedback = login ? field : page.locator('.authenticator > p[role=alert]');
  const message = flow === 'activate' ? c.factorConfirmationInvalid : c.factorCodeInvalid;
  async function enter(code: string) {await input.fill(code);}
  return {page, c, field, input, submit, feedback, formatFeedback, message, writes, errors, enter};

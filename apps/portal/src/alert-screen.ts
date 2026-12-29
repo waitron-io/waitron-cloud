@@ -1,16 +1,24 @@
+import {focusRedLine} from './page-parts.ts';
 import {formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import type {AccountInstallation,RemoteCheck} from './installation-types.ts';
 export function alertScreen(app:PortalApp){
  const a=app.alerts,c=app.copy,disabled=a.pending||!!a.waiting;
+ const submit=async(event:Event)=>{
+  const section=(event.currentTarget as HTMLElement).closest('section');
+  if(a.loaded)await a.save();else await a.load();
+  if(a.error&&section)focusRedLine(section);
+ };
  return html`<section aria-label=${c.serviceAlerts}><h2>${c.serviceAlerts}</h2><p>${c.alertsHelp}</p>
-  ${a.error?html`<p role="alert">${c[a.error]}</p>`:nothing}
   ${a.saved?html`<p role="status">${c.alertsSaved}</p>`:nothing}
-  ${!a.loaded?html`<wt-button .disabled=${disabled} @click=${()=>{void a.load();}}>${c.alertsLoad}</wt-button>`:html`
+  ${!a.loaded?nothing:html`
    <label class="alert-choice"><input id="service-alerts-enabled" type="checkbox" .checked=${a.enabled} ?disabled=${disabled} @change=${(e:Event)=>a.choose((e.target as HTMLInputElement).checked,a.locale)}>${c.alertsReceive}</label>
    <div class="business-choice"><label for="alert-language">${c.alertsLanguage}</label><select id="alert-language" ?disabled=${disabled} @change=${(e:Event)=>a.choose(a.enabled,(e.target as HTMLSelectElement).value==='es'?'es':'en')}><option value="en" .selected=${a.locale==='en'}>English</option><option value="es" .selected=${a.locale==='es'}>Español</option></select></div>
-   <wt-form-actions class="in-place"><wt-button .disabled=${disabled||!a.dirty} @click=${()=>{void a.save();}}>${c.alertsSave}</wt-button></wt-form-actions>`}
+  `}
+  <wt-form-actions class="in-place" .error=${a.error?c[a.error]:''}>
+   <wt-button .disabled=${disabled||(a.loaded&&!a.dirty)} @click=${submit}>${a.loaded?c.alertsSave:c.alertsLoad}</wt-button>
+  </wt-form-actions>
  </section>`;
 }
 export function recentCheck(check:RemoteCheck|null,cutoff:number){

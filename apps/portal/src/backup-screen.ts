@@ -1,3 +1,4 @@
+import {openAction} from './action-window.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
 import {permissionActions} from './permission-actions.ts';
@@ -53,10 +54,19 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
   const action=(kind:BackupDownload,label:string)=>{
    if(proof||exit?.expired||!b.canDownload(kind,p.id))return nothing;
    const loading=selected&&b.exporting&&!proof&&kind==='download';
+   const download=()=>{b.select(p.id);void app.downloadBackup(kind);};
    return html`<wt-button data-download=${kind} icon=${kind==='download'?'download':nothing}
     aria-label=${label+' '+type+' '+capture} .loading=${loading}
     .disabled=${!loading&&(disabled||(kind==='download-manifest'&&(!selected||!b.exportManifest)))}
-    @click=${()=>{b.select(p.id);void app.downloadBackup(kind);}}>${label}</wt-button>`;
+    @click=${(event:Event)=>{
+     if(p.verification!=='failed')return download();
+     void openAction(app,{
+      name:'download-failed',ask:true,proof:false,opener:event.currentTarget as HTMLElement,
+      heading:()=>app.copy.downloadFailedQuestion,body:()=>html`<p>${app.copy.mayNotRestore}</p>`,
+      confirm:()=>app.copy.saveFile,valid:()=>b.canDownload(kind,p.id),
+      run:async()=>{download();return 'done';}
+     });
+    }}>${label}</wt-button>`;
   };
   const why=`why-${p.id}`,held=p.protection==='recovery'&&(!p.practiceUntil||b.selecting);
   const words=html`<div>

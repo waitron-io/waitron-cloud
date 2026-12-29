@@ -63,11 +63,25 @@ export async function focusControl(root: HTMLElement, selector: string) {
   await control?.updateComplete;
   control?.focus();
 }
-export function focusRedLine(root: HTMLElement) {
+export function focusRedLine(root: HTMLElement, showButtons = false) {
   queueMicrotask(async () => {
     const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
     await row?.updateComplete;
     const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
     if (line) { line.tabIndex = -1; line.focus(); }
+    if (line && showButtons) row?.scrollIntoView({block: 'nearest'});
   });
+}
+
+export function retrySecurityRead(c: Copy, method: {
+  pending: boolean; waiting: number; error?: keyof Copy; load(): Promise<void>;
+}) {
+  const error = method.error;
+  return html`<wt-form-actions class="in-place" .error=${error === 'forbidden' ? c.staffHistoryUnverified : error ? c[error] : ''}>
+    <wt-button .disabled=${method.pending || !!method.waiting} @click=${async (event: Event) => {
+      const section = (event.currentTarget as HTMLElement).closest('section');
+      await method.load();
+      if (section?.isConnected && method.error) focusRedLine(section);
+    }}>${c.retry}</wt-button>
+  </wt-form-actions>`;
 }

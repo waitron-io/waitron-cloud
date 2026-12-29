@@ -8,7 +8,12 @@ export class RemoteController {
  venueEmailDraft='';venueDomainDraft='';
  venueEmailField:'replyTo'|'address'='replyTo';
  venueEmailResult:'saved'|'cleared'|'invalid'|'failed'|undefined;
- error:keyof Copy|undefined;notice:keyof Copy|undefined;pending=false;
+ #error:keyof Copy|undefined;
+ failedAction:'preview'|'menu'|'refresh'|RemoteKind|undefined;
+ get previewFailed(){return this.failedAction==='preview';}
+ get error(){return this.#error;}
+ set error(value:keyof Copy|undefined){this.#error=value;this.failedAction=undefined;}
+ notice:keyof Copy|undefined;pending=false;
  #account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){this.#account=id;this.close();}}
@@ -18,7 +23,7 @@ export class RemoteController {
   const result=await this.#request<GuestMenuView>('/guest-menu/'+(blocked?'takedown':'enable'),{venueId:menu.venueId});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&validGuestMenuView(result.value)&&result.value.venueId===menu.venueId&&this.view){this.view={...this.view,guestMenu:result.value};}
-  else if(!result.ok){this.#failure(result);if(result.status===0||result.status>=500)await this.#load(true);}
+  else if(!result.ok){this.#failure(result);if(result.status===0||result.status>=500)await this.#load(true);else if(this.view?.guestMenu)this.failedAction='menu';}
   else{this.view=undefined;this.error='unavailable';}
   this.#changed();
  }
@@ -156,8 +161,8 @@ export class RemoteController {
   this.checkedAddress=undefined;this.addressError=value.venueName?.hostname?undefined:this.#unconfirmed;
   this.#unconfirmed=undefined;
   if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
- async load(){return this.#load(false);}
- async #load(reconcile:boolean){
+ async load(action?:'refresh'){return this.#load(false,action);}
+ async #load(reconcile:boolean,action?:'refresh'){
   if(!this.#account||!this.installationId||this.pending||(!reconcile&&this.waiting))return;
   this.#clearForward();const generation=this.#generation,id=this.installationId;this.pending=true;this.error=undefined;this.confirmation=undefined;this.venueEmailResult=undefined;this.#changed();
   const result=await this.#request<RemoteView>('/remote-access/status',{installationId:id});if(generation!==this.#generation)return;
@@ -168,6 +173,7 @@ export class RemoteController {
    this.addressUnknown=true;
    if(this.error==='unavailable')this.error=undefined;
   }
+  if(this.error)this.failedAction=action;
   this.#changed();
   if(result.ok)await this.#checkVenueDns();
   return this.view;
@@ -199,6 +205,7 @@ export class RemoteController {
    return result.value.names?.[kind].recordMoved===false;
   }
   if(!result.ok)this.#failure(result);else this.error='unavailable';
+  if(this.view)this.failedAction=kind;
   this.#changed();
   return false;
  }
@@ -215,12 +222,13 @@ export class RemoteController {
   if(!this.#account||!this.view?.names||this.view.revoked||!this.installationId||this.pending||this.waiting||!this.hostnameChanged)return;
   const hostname=this.hostname.trim().toLowerCase().replace(/\.$/,''),kind=this.kind,revision=this.view.revision,id=this.installationId,generation=this.#generation;
   this.confirmation=undefined;this.verificationError=undefined;this.error=undefined;this.notice=undefined;
-  if(!remoteHostname(hostname)){this.error='remoteInvalid';this.#changed();return;}
+  if(!remoteHostname(hostname)){this.error='remoteInvalid';this.failedAction='preview';this.#changed();return;}
   this.hostname=hostname;
   if(hostname===this.view.names[kind].assigned||kind==='public'&&hostname===this.openChoice){this.useAssigned(kind);return;}
   this.pending=true;this.#changed();const result=await this.#request<RemoteDns>('/remote-access/dns',{installationId:id,kind,hostname});if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&validRemoteDns(result.value)&&result.value.installationId===id&&result.value.kind===kind&&result.value.hostname===hostname&&result.value.records[0]?.value===this.view?.names?.[kind].assigned)this.confirmation={kind,hostname,revision,records:result.value.records};
-  else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}this.#changed();
+  else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}
+  if(this.view&&this.error)this.failedAction='preview';this.#changed();
  }
  async apply(){
   const change=this.confirmation,id=this.installationId;

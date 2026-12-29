@@ -1,3 +1,4 @@
+import {focusRedLine} from './page-parts.ts';
 import {authenticatorAccountScreen} from './authenticator-screen.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-button';
@@ -12,13 +13,21 @@ export function accountSecurityScreen(app: PortalApp) {
   const saving=app.action?.hidden?app.action.request.name:undefined;
   const busy=app.security.pending||!!app.security.waiting||saving==='change-password'||saving==='change-email';
   const {fieldError,credentialFeedback}=app.security;
+  const sessionError = !credentialFeedback && app.security.error ? c[app.security.error] : '';
+  const sessionAction = async (event: Event, id?: string) => {
+    const section = (event.currentTarget as HTMLElement).closest('.sessions');
+    if (id === undefined) await app.security.load();
+    else await app.revokeSession(id);
+    if (section instanceof HTMLElement && app.security.error) focusRedLine(section);
+  };
   const feedback=message?html`<p tabindex="-1" role=${app.security.error?'alert':'status'}>${c[message]}</p>`:nothing;
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
     <section class="sessions" aria-labelledby="sessions-heading">
-      ${app.security.credentialFeedback?nothing:feedback}
-      ${app.security.error && !app.security.loaded ? html`<wt-button .disabled=${app.security.pending || !!app.security.waiting}
-        @click=${() => {void app.security.load();}}>${c.retry}</wt-button>` : nothing}
+      ${credentialFeedback || sessionError ? nothing : feedback}
+      ${sessionError && !app.security.loaded ? html`<wt-form-actions class="in-place" .error=${sessionError}>
+        <wt-button .disabled=${app.security.pending || !!app.security.waiting}
+        @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
       <details><summary id="sessions-heading">${c.activeSessions}</summary>
       <p class="help">${c.sessionsIntro}</p>
       <ul class="session-list">${app.security.sessions.map(session => html`<li>
@@ -28,8 +37,10 @@ export function accountSecurityScreen(app: PortalApp) {
           <span><span class="security-label">${c.sessionLastUsed}</span> ${formatDateTime(session.lastUsedAt, app.locale)}</span>
           <span><span class="security-label">${c.sessionExpires}</span> ${formatDateTime(session.expiresAt, app.locale)}</span>
         </div>
-        <wt-button .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
-          @click=${() => {void app.revokeSession(session.id);}}>${session.current ? c.sessionSignOut : c.sessionRevoke}</wt-button>
+        <wt-form-actions class="in-place" .error=${app.security.sessionErrorId === session.id ? sessionError : ''}>
+          <wt-button .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
+            @click=${(event: Event) => sessionAction(event, session.id)}>${session.current ? c.sessionSignOut : c.sessionRevoke}</wt-button>
+        </wt-form-actions>
       </li>`)}</ul></details>
     </section>
     <details class="credential-settings" ?open=${!!app.link.emailChangeToken}><summary>${c.credentialChanges}</summary>

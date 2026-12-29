@@ -26,6 +26,7 @@ export class AccountBusinessesController {
   attempted = false;
   pending = false;
   error: keyof Copy | undefined;
+  refusedRename: string | undefined;
   refusedCountry: string | undefined;
   #account: string | undefined;
   #generation = 0;
@@ -42,14 +43,14 @@ export class AccountBusinessesController {
     this.#generation++;
     this.data = undefined;
     this.attempted = this.pending = false;
-    this.error = this.refusedCountry = undefined;
+    this.error = this.refusedRename = this.refusedCountry = undefined;
   }
 
   async request(path: '/businesses' | '/organisations/rename', body?: Record<string, string>) {
     if (!this.#account || this.pending || this.waiting) return false;
     const generation = this.#generation;
     this.pending = this.attempted = true;
-    this.error = this.refusedCountry = undefined;
+    this.error = this.refusedRename = this.refusedCountry = undefined;
     this.#changed();
     const result = await accountRequest<BusinessData>(path, body);
     if (generation !== this.#generation) return false;
@@ -58,6 +59,7 @@ export class AccountBusinessesController {
     else {
       this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
       if (result.status === 401 || result.status === 403) this.data = undefined;
+      if (path === '/organisations/rename') this.refusedRename = body?.organisationId;
       this.error = result.code === 'country_unavailable' ? 'countryUnavailable'
         : result.code === 'business_match_ambiguous' ? 'businessMatchAmbiguous'
         : result.status === 400 ? 'businessInvalid'

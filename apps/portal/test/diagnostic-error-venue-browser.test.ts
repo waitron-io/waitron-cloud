@@ -41,6 +41,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await visit(second);await rows.getByRole('button',{name:c.diagnosticDownload,exact:true}).click();
    await page.waitForFunction(()=>!(window as any).app.diagnostics.pending);
    assert.deepEqual(requests,[{installationId:second}]);
+   const line=rows.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.diagnosticDownload,exact:true})}).getByRole('alert');
+   assert.equal(await line.count(),1);
+   assert.ok(await line.evaluate(element=>element.matches(':focus')));
    assert.equal(await diagnosticAlerts.count(),1);assert.equal(await rowAlerts().count(),1);await visit(first);assert.equal(await rowAlerts().count(),0);await visit(second);
    assert.equal(await list.locator(':scope > [role="alert"]').filter({hasText:c.diagnosticUnavailable}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

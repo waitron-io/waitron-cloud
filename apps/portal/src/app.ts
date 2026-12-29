@@ -1213,12 +1213,21 @@ export class PortalApp {
     this.readFields();const route=this.#route;
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
-    if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
-    if(await this.#changeFactor(action)||route!==this.#route||!passkeyRecovery||!this.authenticator.error)return;
+    if(action==='begin'||action==='cancel'||action==='refresh'){
+      await this.authenticator[action]();
+      if(route===this.#route)this.#finishSecurityAction(action!=='begin'&&this.authenticator.error?'.authenticator':undefined);
+      return;
+    }
+    if(await this.#changeFactor(action)||route!==this.#route||!this.authenticator.error)return;
+    if(!passkeyRecovery){
+      if(this.authenticator.setupFailed&&!this.authenticator.requiredField)this.#finishSecurityAction('.authenticator');
+      return;
+    }
     this.#showFactorErrorInPasskeys();this.draw();
     const alert=this.root.querySelector<HTMLElement>('.passkeys [role=alert]');if(alert){alert.tabIndex=-1;alert.focus();}
   }
   #showFactorErrorInPasskeys(){
+    this.passkeys.addFailed=false;
     this.passkeys.error=this.authenticator.error==='credentials'?'actionProofUnavailable':this.authenticator.error;this.authenticator.error=undefined;
   }
   /** True once the change has signed the person out and left for the sign-in page. */
@@ -1247,7 +1256,7 @@ export class PortalApp {
           if(f.enrolment)return 'done';
           return f.error==='actionProofUnavailable'?this.#refused(f):{error:f.error??'requestFailed'};
         },
-        failed:error=>{f.error=error;this.draw();void focusControl(this.root,'.authenticator [role=alert]');},
+        failed:error=>{f.error=error;f.setupFailed=true;this.#finishSecurityAction('.authenticator');},
         after:()=>this.root.querySelector('wt-input[name=factorConfirmation]')});
       return;
     }
@@ -1476,7 +1485,13 @@ export class PortalApp {
   async refreshPasskeys() {
     const route = this.#route;
     await this.passkeys.refresh();
-    if (route === this.#route) { this.draw(); this.focusHeading(); }
+    if (route === this.#route) this.#finishSecurityAction(this.passkeys.error ? '.passkeys' : undefined);
+  }
+  #finishSecurityAction(failedSection?: string) {
+    this.draw();
+    const section = failedSection && this.root.querySelector<HTMLElement>(failedSection);
+    if (section) focusRedLine(section, true);
+    else this.focusHeading();
   }
   get enrollmentCancelsTransfer(){
     return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||
@@ -1493,9 +1508,10 @@ export class PortalApp {
       heading:()=>this.copy.verifyAddPasskey, confirm:()=>this.copy.passkeyAdd,
       run:async checked=>{
         const result=await this.#enrollPasskey(checked);
-        return result==='proof'?this.#refused(this.passkeys):'done';
+        if(result==='proof')return this.#refused(this.passkeys);
+        return this.passkeys.error?{error:this.passkeys.error}:'done';
       },
-      failed:error=>{this.passkeys.error=error;this.draw();void focusControl(this.root,'#passkey-feedback');},
+      failed:error=>{this.passkeys.error=error;this.passkeys.addFailed=true;this.#finishSecurityAction('.passkeys');},
     });
   }
   async #enrollPasskey(continued = false) {

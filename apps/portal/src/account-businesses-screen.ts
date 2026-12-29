@@ -1,4 +1,5 @@
 import {html, nothing} from 'lit';
+import {focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 
 export function accountBusinessesScreen(app: PortalApp, countries: {code: string; name: string}[], countryNames: Intl.DisplayNames) {
@@ -6,20 +7,26 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
+  const error = controller.error === 'countryUnavailable' && controller.refusedCountry
+    ? c.countryUnavailable.replace('{country}', countryNames.of(controller.refusedCountry)!)
+    : controller.error ? c[controller.error] : '';
   const submit = (path: '/businesses' | '/organisations/rename') => async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const body = Object.fromEntries(new FormData(form)) as Record<string, string>;
-    if (!await controller.request(path, body)) return;
+    if (!await controller.request(path, body)) {
+      if (controller.error) focusRedLine(form);
+      return;
+    }
     if (path === '/businesses') form.reset();
     void app.transfers.load();
   };
 
   return html`<section id="account-businesses" aria-labelledby="businesses-heading">
     <h2 id="businesses-heading">${c.businessesTitle}</h2>
-    ${controller.error ? html`<p role="alert">${controller.error === 'countryUnavailable' && controller.refusedCountry
-      ? c.countryUnavailable.replace('{country}', countryNames.of(controller.refusedCountry)!) : c[controller.error]}</p>` : nothing}
-    ${!data ? html`<wt-button .disabled=${busy} @click=${() => {void controller.request('/businesses');}}>${c.retry}</wt-button>` : nothing}
+    ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
+      <wt-button .disabled=${busy} @click=${() => {void controller.request('/businesses');}}>${c.retry}</wt-button>
+    </wt-form-actions>` : nothing}
     ${data?.organisations.map(group => html`<div class="installation">
       <h3>${group.name || c.unnamedOrganisation}</h3>
       <ul>${data.businesses.filter(b => b.organisationId === group.id).map(b => html`<li>
@@ -32,7 +39,9 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
         <p class="help" id=${'group-hint-' + group.id}>${c.businessGroupHint}</p>
         <input type="text" id=${'group-name-' + group.id} name="name" .value=${group.name ?? ''} maxlength="200" required
           aria-describedby=${'group-hint-' + group.id} ?disabled=${busy}>
-        <button class="text-button" type="submit" ?disabled=${busy}>${c.businessSaveName}</button>
+        <wt-form-actions class="in-place" .error=${controller.refusedRename === group.id ? error : ''}>
+          <button class="text-button" type="submit" ?disabled=${busy}>${c.businessSaveName}</button>
+        </wt-form-actions>
       </form>
     </div>`)}
     ${groups.length || data?.canStartOrganisation ? html`<form class="business-choice" aria-label=${c.businessRegister} @submit=${submit('/businesses')}>
@@ -52,7 +61,9 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
         <option value="">${c.chooseBusinessCountry}</option>
         ${countries.map(country => html`<option value=${country.code}>${country.name}</option>`)}
       </select>
-      <button class="text-button" type="submit" ?disabled=${busy}>${c.businessRegister}</button>
+      <wt-form-actions class="in-place" .error=${controller.refusedRename ? '' : error}>
+        <button class="text-button" type="submit" ?disabled=${busy}>${c.businessRegister}</button>
+      </wt-form-actions>
     </form>` : nothing}
   </section>`;
 }

@@ -153,6 +153,50 @@ async function assertFieldError(page: Page, name: string, message: string) {
 for (const locale of ['en', 'es'] as const) {
   const c = translations[locale];
 
+  for (const [method, add, check, failure, endpoint] of [
+    ['passkeys', c.passkeyAdd, c.passkeyRefresh, c.passkeyUnavailable, '/passkeys/registration/options'],
+    ['authenticator', c.factorEnable, c.factorRefresh, c.factorUnavailable, '/authenticator/begin'],
+  ] as const)
+    for (const width of [390, 1280]) test(`${locale} ${width}: a failed ${method} check and retry focus the error beside Retry`, async () => {
+      const replies: Replies = {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later}),
+        '/passkeys': ok({passkeys: []}), '/authenticator': ok({active: false, version: 1, available: true, recoveryCodesRemaining: 0}),
+        [endpoint]: {status: 400, json: {error: 'invalid_input'}}};
+      const context = await browser.newContext({locale, viewport: {width, height: 844}});
+      try {
+        const page = await open('/account', locale, replies, width, context);
+        const section = page.locator('.' + method);
+        await press(page, add);
+        await section.getByRole('button', {name: check, exact: true}).waitFor();
+        const action = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: add, exact: true})});
+        await action.locator('[data-error]:focus').filter({hasText: c.requestFailed}).waitFor();
+        assert.ok(await action.getByRole('button', {name: add, exact: true}).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight), 'the button stays in view with its error');
+        const retry = page.getByRole('button', {name: c.retry, exact: true});
+        const line = section.locator('wt-form-actions').filter({has: retry}).locator('[data-error]:focus');
+        replies['/' + method] = unavailable;
+        await press(page, check);
+        await section.getByRole('alert').filter({hasText: failure}).waitFor();
+        assert.equal(await line.count(), 1);
+        replies['/' + method] = {status: 403, json: {error: 'forbidden'}};
+        await section.getByRole('button', {name: c.retry, exact: true}).click();
+        await section.getByRole('alert').filter({hasText: c.staffHistoryUnverified}).waitFor();
+        assert.equal(await line.count(), 1);
+      } finally { await context.close(); }
+    });
+
+  test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
+    const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+    const page = await open('/account', locale, replies);
+    try {
+      const section = page.locator('#owner-transfer-section');
+      await section.locator('#owner-transfer-create').waitFor();
+      replies['/owner-transfers'] = unavailable;
+      await press(page, c.transferRefresh);
+      await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
+      const row = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: c.transferRefresh})});
+      assert.equal(await row.locator('[data-error]:focus').count(), 1);
+    } finally { await page.close(); }
+  });
+
   test(`${locale}: a refused recovery password is marked under its field`, async () => {
     const replies: Record<string, Reply> = {'/owner-recovery/begin': ok({requestId: id, state: 'choose', venues: [], emailRecovery: {state: 'ready', readyAt: later}})};
     const page = await open('/reset-password#token=' + token, locale, replies);

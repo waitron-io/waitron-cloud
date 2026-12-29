@@ -68,6 +68,9 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
    ? /Cloud may still have the earlier DNS answer.*wait a few minutes/i
    : /Cloud puede seguir usando la respuesta DNS anterior.*espera unos minutos/i;
   await panel.getByRole('alert').getByText(explanation).waitFor();
+  const failure=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.remoteCheckAgain,exact:true})}).getByRole('alert');
+  assert.equal(await failure.filter({hasText:c.remoteDnsWait}).count(),1);
+  assert.ok(await failure.evaluate(line=>line.matches(':focus')));
   assert.equal(await notice.count(),1);
   for(const width of [390,1280])for(const colorScheme of ['light','dark'] as const){
    await page.setViewportSize({width,height:812});

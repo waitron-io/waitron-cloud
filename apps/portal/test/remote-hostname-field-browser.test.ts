@@ -65,6 +65,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(dnsRequests, [{installationId: id, kind: 'staff', hostname: 'staff.cafe.example'}]);
       await input.fill('staff.other.example'); dnsStatus = 503; await review.click();
       await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
+      const failure = section.locator('wt-form-actions').filter({has: page.locator('#remote-review')}).getByRole('alert');
+      assert.equal(await failure.filter({hasText: c.unavailable}).count(), 1);
+      assert.ok(await failure.evaluate(line => line.matches(':focus')));
       assert.equal(await input.getAttribute('aria-invalid'), 'false', 'an outage is not a hostname error');
       assert.equal(await field.getByText(c.remoteInvalid, {exact: true}).count(), 0);
     } finally { await browser.close(); }

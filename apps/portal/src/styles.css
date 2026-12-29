@@ -160,7 +160,7 @@ summary { cursor: pointer; }
 .remote-closed { display: flex; align-items: center; gap: .75rem; }
 .remote-closed wt-button { flex: none; }
 .remote-closed strong { display: inline-block; }
-.remote-setup .action-proof wt-button[slot=cancel] { min-inline-size: max-content; }
+.remote-setup :is(.action-proof, .remote-confirmation) wt-button[slot=cancel] { min-inline-size: max-content; }
 #address-question, #stop-domain, .own-domain::part(heading) { font-size: 1rem; }
 .remote-setup :is(#remote-name-public, #address-question, #stop-domain):focus { outline: none; }
 .remote-setup details { margin-block: 1rem; }
@@ -194,6 +194,7 @@ summary { cursor: pointer; }
 .history-empty { margin: 0; padding-block: 2rem; text-align: center; color: var(--wt-color-text-muted); font-size: .875rem; }
 .restaurant-title:has(> h1:only-child) { min-height: 2.75rem; }
 .history-list ~ .first-read-notice { margin-block: var(--wt-space-3) 0; }
+.session-list wt-form-actions { flex: 1 1 0%; min-width: 0; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
 .passkey-list span { min-width: 0; }
