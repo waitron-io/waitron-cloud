@@ -48,7 +48,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const before=writes.length;active=flow.nowActive;
     const receipt=process.env.AUTHENTICATOR_REFRESH_RECEIPT_DIR;
     if(receipt){await mkdir(receipt,{recursive:true});await factor.scrollIntoViewIfNeeded();await factor.screenshot({path:`${receipt}/${locale}-${theme}-${width}-${flow.name.replaceAll(' ','-')}-refused.png`});}
-    await factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar configuración del autenticador',exact:true}).click();
+    await factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar autenticador',exact:true}).click();
     await factor.getByText(flow.nowActive?c.factorOn:c.factorOff,{exact:true}).waitFor();
     assert.equal(await page.locator('h1').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
     assert.equal(reads,2+windowReads);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
@@ -60,7 +60,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(receipt){await factor.scrollIntoViewIfNeeded();await factor.screenshot({path:`${receipt}/${locale}-${theme}-${width}-${flow.name.replaceAll(' ','-')}-restarted.png`});}
     responseWait=60;await page.locator('input[name=factorConfirmation]').fill('654321');
     await factor.getByRole('button',{name:c.factorActivate,exact:true}).click();await factor.getByRole('alert').getByText(guidance,{exact:true}).waitFor();
-    const refresh=factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar configuración del autenticador',exact:true});
+    const refresh=factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar autenticador',exact:true});
     assert.equal(await refresh.isDisabled(),true,'status checks respect the response retry delay');
     const after=writes.length;await refresh.evaluate(el=>(el as HTMLButtonElement).click());assert.equal(reads,2+windowReads);assert.equal(writes.length,after);
 

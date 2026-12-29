@@ -767,7 +767,7 @@ const esBase: typeof enBase = {
   factorCheckSettings:'No se ha podido completar la solicitud. Vuelve a intentarlo.',
   factorSetupUnavailable:'Esta configuración ya no está disponible.',
   factorNotActive:'Tu autenticador ya no está activo.',
-  factorRefresh:'Comprobar configuración del autenticador',
+  factorRefresh:'Comprobar autenticador',
   factorUnavailable:'La configuración del autenticador no está disponible temporalmente.', factorLoginUncertain:'No hemos confirmado el acceso. Se ha comprobado tu sesión. Vuelve a empezar si aún no has accedido.',
   factorChangeUncertain:'No hemos podido confirmar el cambio.',
 
