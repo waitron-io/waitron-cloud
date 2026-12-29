@@ -373,9 +373,9 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: with text at twice 
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: the window names what goes and what is left`, async () => {
   const words = locale === 'en' ? {two: 'Delete 2 backups?', one: 'Delete the backup from 24 Dec 03:50?', old: 'Delete the backup from 20 Dec 2025 03:50?', undone: 'This can’t be undone.',
-    left: 'This deletes the newest verified backup. The newest one left will be from 24 Dec 03:50.', none: 'No verified backup will be left in Waitron Cloud.', cancel: 'Cancel', del: 'Delete'}
+    left: 'This deletes the newest checked backup. The newest one left will be from 24 Dec 03:50.', none: 'No checked backup will be left in Waitron Cloud.', cancel: 'Cancel', del: 'Delete'}
     : {two: '¿Eliminar 2 copias de seguridad?', one: '¿Eliminar la copia del 24 dic 03:50?', old: '¿Eliminar la copia del 20 dic 2025 03:50?', undone: 'Esta acción no se puede deshacer.',
-      left: 'Se eliminará la copia verificada más reciente. La más reciente que quedará es la del 24 dic 03:50.', none: 'No quedará ninguna copia verificada en Waitron Cloud.', cancel: 'Cancelar', del: 'Eliminar'};
+      left: 'Se eliminará la copia comprobada más reciente. La más reciente que quedará es la del 24 dic 03:50.', none: 'No quedará ninguna copia comprobada en Waitron Cloud.', cancel: 'Cancelar', del: 'Eliminar'};
   const {page, ask, said, dialog} = await open({locale});
   const close = () => page.evaluate(() => (window as any).app.backups.stopSelecting());
   for (const [ticks, lines] of [[[1, 2], [words.two, words.undone]], [[1], [words.one, words.undone]], [[370], [words.old, words.undone]],

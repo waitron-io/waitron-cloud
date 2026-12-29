@@ -32,7 +32,7 @@ import {OperatorVenuesController} from './operator-venues-controller.ts';
 import { captureLink, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
-import {sectionNames} from './installation-screen.ts';
+import {sectionNames,venueStatus} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusControl, focusRedLine } from './page-parts.ts';
 import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
@@ -102,7 +102,8 @@ export class PortalApp {
   operatorVenues:OperatorVenuesController;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
-  #publicAddressPath = location.hash === '#public-address' && this.venueRoute?.[1] === 'remote-access'
+  #menuNotice = location.hash.startsWith('#guest-menu-status-');
+  #publicAddressPath = (location.hash === '#public-address'||this.#menuNotice) && this.venueRoute?.[1] === 'remote-access'
     && !this.venueRoute[3] ? this.path : undefined;
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
@@ -528,7 +529,10 @@ export class PortalApp {
     return available.length===1&&!controller.error ? available[0] : undefined;
   }
   #openRestaurantBackups(venue: AccountInstallation) {
-    if (venue.canRevoke && this.path === '/account/venues/' + venue.venueId && this.backups.venueId !== venue.venueId) {
+    if (!venue.canRevoke || this.path !== '/account/venues/' + venue.venueId) return;
+    if (venue.overview?.needsPlan && [7,8].includes(venueStatus(venue)[0]) && !this.billing.loadAttempted
+        && this.session.state.kind==='authenticated' && this.session.state.billingTrialAvailable) void this.billing.load();
+    if (this.backups.venueId !== venue.venueId) {
       void this.backups.open(venue.venueId);
     }
   }
@@ -549,7 +553,9 @@ export class PortalApp {
         if (target.canRevoke && !target.revokedAt) {
           const current=this.sameView();
           void this.remote.open(target.installationId,target.overview?.venueName).then(()=>{
-            if(current()&&this.remote.installationId===target.installationId)this.focusPublicAddress();
+            if(!current()||this.remote.installationId!==target.installationId)return;
+            if(this.#menuNotice)this.root.querySelector<HTMLElement>('#guest-menu-status-'+target.installationId)?.focus();
+            else this.focusPublicAddress();
           });
         }
       }

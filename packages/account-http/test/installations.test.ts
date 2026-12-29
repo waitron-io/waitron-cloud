@@ -1,3 +1,4 @@
+import {checkGuestReadiness} from '@waitron-cloud/remote-access/guest-readiness';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {AccountRateLimiter} from '../src/rate-limit.ts';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
@@ -65,6 +66,51 @@ async function refused(action:MachineAction,body:unknown,expected:unknown){
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),expected);
 }
+test('a moved guest domain counts as trouble even before its first successful check',async()=>{
+ const venueId=await venue(),cellId=randomUUID(),remote=new RemoteAccessStore(db.pool);
+ await db.pool.query(goProduction,[venueId]);
+ const peer=()=>randomBytes(32).toString('base64');
+ await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'cell.example.test',subnet:7,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+ await remote.provision(id,cellId,peer());
+ const read=async()=> (await (await browser('')).json()).installations[0].overview.remoteTrouble;
+ const custom='menu.cafe.example',dns=await remote.hostnameInstructions(id,'public',custom);
+ await remote.setHostname(id,'public',custom,1,async name=>[dns.find(r=>r.name===name)!.value]);
+ assert.equal(await read(),undefined);
+ const check=(failure?:'http'|'timeout')=>checkGuestReadiness(db.pool,{venueId,cellId},new AbortController().signal,async()=>failure?{
+  status:'failed',failure,elapsedMs:1,checkedAt:new Date().toISOString(),...(failure==='http'?{menuOff:true as const}:{})
+ }:({
+  status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:1,
+  certificate:{notBefore:'2026-01-01T00:00:00Z',notAfter:'2027-01-01T00:00:00Z',fingerprint256:'fixture'}
+ }));
+ await check('timeout');
+ assert.equal(await read(),undefined);
+ await db.pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE kind='public' AND venue_id=$1",[venueId]);
+ await check();
+ assert.equal(await read(),true);
+ await remote.recheckHostname(id,'public',async name=>[dns.find(r=>r.name===name)!.value]);
+ await check();
+ assert.equal(await read(),undefined);
+ const {lease}=await (await request('/api/installations/renew',proof('renew'))).json();
+ const service=async()=>{
+  const result=await (await request('/api/installations/configuration',proof('configuration',lease))).json();
+  return result.services.find((s:{service:string})=>s.service==='remote_access');
+ };
+ const ready=await service();
+ assert.equal(ready.state,'ready');
+ const menuOff=async()=> (await (await browser('')).json()).installations[0].overview.guestMenuOff;
+ assert.equal(await menuOff(),undefined);
+ await check('http');
+ assert.equal(await menuOff(),true);
+ assert.equal(await read(),undefined);
+ assert.deepEqual(await service(),{...ready,state:'provisioning'});
+ await check('timeout');
+ assert.equal(await menuOff(),undefined);
+ assert.equal(await read(),true);
+ assert.deepEqual(await service(),{...ready,state:'provisioning'});
+ await check();
+ assert.equal(await read(),undefined);
+ assert.deepEqual(await service(),ready);
+});
 test('only the authenticated replaced box learns that its venue went live',async()=>{
  const prior=proof('renew'),{lease}=await (await request('/api/installations/renew',prior)).json();
  const venueId=await venue();
@@ -187,8 +233,11 @@ test('remove hides the venue from Billing and preserves its active trial',async(
  const {account_id:accountId}=(await db.pool.query('SELECT account_id FROM organisation_memberships')).rows[0];
  app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,planMode:'test-venue-levels',billingAccount:{accountIds:[accountId]}});
  const billing=(action:string,body:unknown)=>request('/api/account/billing/'+action,body,{origin,cookie,'x-csrf-token':csrf});
+ const needsPlan=async()=> (await (await browser('')).json()).installations[0].overview.needsPlan;
+ assert.equal(await needsPlan(),true);
  const started=await billing('start-trial',{venueId});
  assert.equal(started.status,200);
+ assert.equal(await needsPlan(),undefined);
  const plan=await started.json();
  assert.equal(plan.venues[0].trial.state,'active');
  assert.equal((await browser('/revoke',{installationId:id})).status,200);
@@ -267,17 +316,36 @@ test('venue overview includes public business context and verified snapshot time
  const backups=new BackupCatalogue(db.pool,vault,()=>({async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}));
  await backups.provision(id,{endpoint:'https://storage.test',bucket:'venue-snapshots',region:'local'});
  const {configureRecoveryVerification}=await import('../../backups/test/fixtures/verification.ts');await configureRecoveryVerification(db.pool);
+ const overview=async()=> (await (await browser('')).json()).installations[0].overview;
+ assert.equal((await overview()).latestSnapshotVerification,null);
  const dates=[4,3,2,1].map(days=>new Date(Date.now()-days*86400000).toISOString());let secret='';
  for(let n=0;n<4;n++){
   const capture=await backups.reserveCapture(id,randomUUID()),bytes=Buffer.from('archive '+n);secret=capture.keys.recoveryKey;objects.set(capture.incomingKey,bytes);
   const point=await backups.publish(id,capture.id,{...receipt(bytes),capturedAt:dates[n]!,retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
-  if(n===0)await verifyPointFixture(db.pool,backups,point.id);
+  if(n===0){
+   const first=await overview();
+   assert.equal(first.latestSnapshotVerification,'pending');
+   assert.equal(first.verificationOverdue,undefined);
+   await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '25 hours' WHERE id=$1",[point.id]);
+  }
+  if(n===1){
+   assert.equal((await overview()).verificationOverdue,true);
+   const oldest=(await db.pool.query('SELECT id FROM backup_points ORDER BY captured_at LIMIT 1')).rows[0];
+   await verifyPointFixture(db.pool,backups,oldest.id);
+  }
   if(n===1)assert.equal(await verifyPointFixture(db.pool,backups,point.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid')),'failed');
   if(n===2)await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1',[point.id]);
   if(n===3)await db.pool.query('UPDATE backup_points SET deleted_at=clock_timestamp() WHERE id=$1',[point.id]);
  }
  const response=await browser('');assert.equal(response.status,200);const json=await response.json();
- assert.deepEqual(json.installations[0].overview,{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:dates[1],verifiedSnapshotAt:dates[0]});
+ assert.deepEqual(json.installations[0].overview,{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:dates[1],verifiedSnapshotAt:dates[0],latestSnapshotVerification:'failed'});
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ const [member]=await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,[{...json.installations[0],needsPlan:true}]);
+ assert.ok(member);
+ assert.equal('needsPlan' in member,false);
+ assert.equal('needsPlan' in member.overview,false);
+ assert.equal('latestSnapshotVerification' in member.overview,false);
+ assert.equal(member.overview.verifiedSnapshotAt,dates[0]);
  assert(!JSON.stringify(json).includes(secret));assert(!JSON.stringify(json).includes('snapshots/'));
  await db.pool.query('DELETE FROM organisation_memberships');assert.deepEqual(await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,json.installations),[]);assert.deepEqual(await (await browser('')).json(),{installations:[]});
 });

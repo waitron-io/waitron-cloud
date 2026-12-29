@@ -134,6 +134,20 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
+**Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
+checks the restaurant or organisation name and who acted in each entry. The local
+[restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
+by business, showing the worst problem first and giving one next step per venue. The local
+[guest address check](../packages/account-http/test/installations.test.ts)
+distinguishes a timeout after opening from a switched-off menu. The restaurant
+page shows **Guest menu off** for a front-page 404 at the current address.
+Venue details show **Configured** once a scheduled backup exists during setup.
+The local
+[backup list](../apps/portal/test/backup-list-browser.test.ts) shows check results in
+English and Spanish and says when the recovery time is unknown. Live backup is still
+off for real venues (D779). Check its failure warning there when the service
+becomes available.
+
 **Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,
 online bookings and orders, and table-QR ordering through Cloud come soon after go-live, not at go-live. The production design is approved, and the hosted
 venue is rehearsed locally only. Open: the production runtime, storage, resource and network limits;

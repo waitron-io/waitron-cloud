@@ -1,9 +1,9 @@
 import {html, nothing} from 'lit';
-import type {SecurityAuditActorKind, SecurityAuditEventType, SecurityAuditSubjectKind} from '@waitron-cloud/registration';
+import type {SecurityAuditActorKind, SecurityAuditEventType} from '@waitron-cloud/registration';
 import type {PortalApp} from './app.ts';
-import {formatDateTime} from './dates.ts';
+import {formatRecentMinute} from '@waitron-io/ui-core';
+import {firstReadNotice, firstReadNoticeStyles, keptRead, listReadShapes} from '@waitron-io/ui-core/first-read-notice';
 import {permissionActions} from './permission-actions.ts';
-import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {sentReportStatus, type Copy} from './locale.ts';
 import type {StaffHistoryEvent} from './staff-history-types.ts';
 
@@ -39,15 +39,10 @@ const activity = {
  'feature_request_comment.hide_refused': 'historyCommentHideRefused',
 } satisfies Record<SecurityAuditEventType, Label>;
 const actors = {
- account: 'historyAccount', installation: 'historyBox', local_authority: 'historyApprovalReceipt',
- platform_account: 'historyStaffAccount',
+ account: 'historyOtherOwner', installation: 'historyTheBox', local_authority: 'historyTheBox',
+ platform_account: 'historyWaitron',
 } satisfies Record<SecurityAuditActorKind, Label>;
-const subjects = {
- pairing_request: 'historyPairing', installation: 'historyBox', recovery: 'historyRecovery',
- replacement: 'historyReplacement', support_grant: 'historySupportGrant',
- feature_request: 'historyFeatureRequest', feature_request_comment: 'historyFeatureComment',
- account: 'historyAccount', backup: 'historyBackup',
-} satisfies Record<Exclude<SecurityAuditSubjectKind, 'venue'>, Label>;
+document.adoptedStyleSheets.push(firstReadNoticeStyles.styleSheet!);
 
 function label(labels: Record<string, Label>, key: string, c: Copy) {
  return Object.hasOwn(labels, key) ? c[labels[key]!] : undefined;
@@ -55,60 +50,75 @@ function label(labels: Record<string, Label>, key: string, c: Copy) {
 
 function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: string) {
  const c = app.copy, action = label(activity, event.type, c);
- const actor = label(actors, event.actorKind, c), subject = label(subjects, event.subjectKind, c);
+ const actor = event.isYou ? c.historyYou : label(actors, event.actorKind, c);
  const report = event.bugStatusChange;
- const reference = (title: string, id: string) => html`<span><span class="security-label">${title}</span> <code class="venue-id">${id.slice(0, 8)}</code></span>`;
- return html`<li><div class="security-details">
-  <strong>${action ?? c.historyOther}</strong>
-  <time datetime=${event.occurredAt}>${formatDateTime(event.occurredAt, app.locale)}</time>
-  ${event.venueId
-   ? html`<span>${venueChoiceLabels([{venueId: event.venueId}], c.historyUnknownVenue)[0]}</span>`
-   : html`<span><span class="security-label">${c.chooseOrganisation}</span> ${organisationName}</span>`}
-  ${action && actor ? reference(actor, event.actorId) : nothing}
-  ${action && subject && (subject !== actor || event.subjectId !== event.actorId)
-   ? reference(subject, event.subjectId) : nothing}
-  ${report ? html`<span><span class="security-label">${c.sentReportBody}</span>&nbsp;${report.reportVersion} · ${sentReportStatus(c, report.status, report.fixedVersion)}</span>` : nothing}
- </div></li>`;
+ const sentence = report ? c.historyStatus.replace('{status}', sentReportStatus(c, report.status, report.fixedVersion))
+  : action ?? c.historyOther;
+ const name = event.venueId === null ? organisationName : event.venueName === null ? c.historyUnknownVenue : event.venueName || c.historyUnnamed;
+ const [before, after] = sentence.split('{name}');
+ return html`<li>
+  <p>${before}<strong>${name}</strong>${after}</p>
+  <p class="history-line"><time datetime=${event.occurredAt}>${formatRecentMinute(event.occurredAt, app.locale)}</time>${actor ? html` · <span>${actor}</span>` : nothing}</p>
+ </li>`;
+}
+
+export function historyRefresh(app: PortalApp) {
+ const history = app.staffHistory;
+ return history.page ? html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
+  .disabled=${history.pending || !!history.waiting || app.pending} .loading=${history.pending && !history.older}
+  @click=${() => void history.load()}></wt-button>` : nothing;
 }
 
 export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
- const names = organisations?.map(org => org.name ?? c.unnamedOrganisation) ?? [];
- const organisationName = organisations?.find(org => org.id === history.organisationId)?.name ?? c.unnamedOrganisation;
+ const names = organisations?.map(org => org.name ?? c.unnamedBusiness) ?? [];
+ const labels = names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name)
+  ? name : `${name} · ${names.slice(0, i + 1).filter(n => n === name).length}`);
+ const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedBusiness;
  const selectionPending = businesses.pending || app.routeEntrySessionPending;
- const busy = history.pending || !!history.waiting || app.pending;
- const denied = history.error === 'permissionBusiness';
  const events = history.page?.events ?? [];
+ const failed = businesses.error || history.error;
+ const stage = history.firstRead(!history.page && !failed && (selectionPending || history.pending));
+ const more = async () => {
+  const scope = history.organisationId;
+  await history.load(true);
+  if (scope !== history.organisationId || !history.page || history.page.events.length <= events.length) return;
+  const line = app.root.querySelectorAll<HTMLElement>('.history-list li')[events.length];
+  if (line) {line.tabIndex = -1; line.focus();}
+ };
+ function panel(older = false, floating = false) {
+  const limited = businesses.error === 'limited' || history.error === 'staffHistoryLimited';
+  const message = limited ? c.staffHistoryLimited : history.error === 'staffHistoryUnverified' ? c.staffHistoryUnverified
+   : older ? c.historyMoreFailed : c.historyFailed;
+  const retry = businesses.error ? () => businesses.request('/businesses') : older ? more : () => history.load();
+  return firstReadNotice(history.unreachable ? 'unreachable' : {failed: message}, copy,
+   (businesses.error ? businesses.waiting : history.waiting) || app.pending ? undefined : retry, !floating);
+ }
+ const copy = {waiting: c.historyWaiting, retry: c.historyRetry, unreachable: c.historyOffline};
+ function content() {
+  if (history.error === 'permissionBusiness') return html`<wt-card><p role="alert" class="history-denied">${c.historyOwnerOnly}</p>
+   ${permissionActions(app, history.error)}</wt-card>`;
+  if (!history.page) {
+   if (failed) return panel();
+   if (!selectionPending && organisations?.length === 0) return html`<wt-card><p class="history-empty">${c.historyNoOrganisations}</p></wt-card>`;
+   return stage === 'quiet' ? nothing : html`<div class="first-content-read">${listReadShapes()}${stage === 'waiting' ? firstReadNotice(stage, copy) : nothing}</div>`;
+  }
+  return keptRead(failed && !history.older ? panel(false, true) : nothing, html`<wt-card>
+   ${events.length ? html`<ol role="list" class="history-list">${events.map(event => historyRow(app, event, organisationName))}</ol>`
+    : html`<p class="history-empty">${c.historyEmpty}</p>`}
+   ${failed && history.older ? panel(true) : history.page.nextCursor ? html`<div class="history-more">
+    <wt-button .loading=${history.pending && history.older} .disabled=${history.pending || !!failed || app.pending}
+     @click=${more}>${c.showMore}</wt-button></div>` : nothing}
+  </wt-card>`);
+ }
  return html`
-  <p class="help">${c.historyCoverage}</p>
-  ${organisations && organisations.length > 1 ? html`<div class="business-choice"><label for="staff-history-organisation">${c.chooseOrganisation}</label>
+  ${organisations && organisations.length > 1 ? html`<div class="business-choice"><label for="staff-history-organisation">${c.historyFor}</label>
    <select id="staff-history-organisation" ?disabled=${selectionPending || app.pending}
     @change=${(event: Event) => history.select((event.target as HTMLSelectElement).value)}>
-    ${organisations.map((org, index) => {
-     const name = names[index]!;
-     return html`<option value=${org.id} .selected=${org.id === history.organisationId}>
-      ${names.indexOf(name) !== names.lastIndexOf(name) ? `${name} · ${org.id.slice(0, 8)}` : name}
-     </option>`;
-    })}
+    ${organisations.map((org, index) => html`<option value=${org.id} .selected=${org.id === history.organisationId}>${labels[index]}</option>`)}
    </select>
-  </div>` : organisations?.length ? html`<p>${names[0]}</p>` : nothing}
-  ${selectionPending || history.pending ? html`<p role="status">${c.historyLoading}</p>` : nothing}
-  ${businesses.error ? html`<p role="alert">${businesses.error === 'limited' ? c.staffHistoryLimited : c.staffHistoryFailed}</p>
-   <wt-button .disabled=${selectionPending || !!businesses.waiting || app.pending}
-    @click=${() => {void businesses.request('/businesses');}}>${c.retry}</wt-button>` : nothing}
-  ${!selectionPending && organisations?.length === 0 ? html`<p>${c.historyNoOrganisations}</p>` : nothing}
-  ${history.error ? html`<p role="alert">${denied ? c.historyOwnerOnly : c[history.error]}</p>
-   ${permissionActions(app, history.error)}` : nothing}
-  ${history.organisationId && !denied ? html`<wt-form-actions>
-   <wt-button .disabled=${busy} @click=${() => {void history.load();}}>${c.refreshSentReports}</wt-button>
-  </wt-form-actions>` : nothing}
-  ${history.page && !events.length && !history.page.nextCursor ? html`<p>${c.historyEmpty}</p>` : nothing}
-  ${events.length ? html`<ol role="list" class="staff-history-list">${events.map(event => historyRow(app, event, organisationName))}</ol>` : nothing}
-  ${history.page?.nextCursor ? html`<wt-form-actions><wt-button .disabled=${busy} @click=${async () => {
-   const scope = history.organisationId;
-   await history.load(true);
-   if (history.organisationId === scope && history.page && !history.page.nextCursor) app.focusHeading();
-  }}>${c.historyOlder}</wt-button></wt-form-actions>` : nothing}
+  </div>` : nothing}
+  ${content()}
  `;
 }

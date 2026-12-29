@@ -16,7 +16,7 @@ export interface SecurityAuditInput {
  organisationId:string;venueId:string|null;type:SecurityAuditEventType;actorKind:SecurityAuditActorKind;actorId:string;
  subjectKind:SecurityAuditSubjectKind;subjectId:string;sourceId:string;bugStatusChange?:BugStatusChange;
 }
-export interface SecurityAuditEvent extends Omit<SecurityAuditInput,'sourceId'>{id:string;occurredAt:string}
+export interface SecurityAuditEvent extends Omit<SecurityAuditInput,'sourceId'>{id:string;occurredAt:string;venueName:string|null;isYou:boolean}
 export interface SecurityAuditPage {version:1;events:SecurityAuditEvent[];nextCursor:string|null}
 export class SecurityAuditError extends Error {
  readonly code:'invalid_input'|'permission_denied'|'security_audit_conflict';
@@ -99,12 +99,15 @@ function decodeCursor(cursor:string|undefined):[string,string]|null{
  }catch{return invalid();}
 }
 const encodeCursor=(row:Row)=>Buffer.from(JSON.stringify([row.occurred_at_cursor,row.id])).toString('base64url');
-function event(row:Row&{during_ownership:boolean|null}):SecurityAuditEvent{return {id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id,
+type HistoryRow=Row&{during_ownership:boolean|null;venue_name:string|null};
+function event(row:HistoryRow,accountId:string):SecurityAuditEvent{return {
+ venueName:row.venue_name,isYou:row.actor_kind==='account'&&row.actor_id===accountId,
+ id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id,
  ...(row.during_ownership&&row.bug_report_version&&row.bug_status?{bugStatusChange:{reportVersion:row.bug_report_version,status:row.bug_status,fixedVersion:row.bug_fixed_version}}:{})};}
 export class SecurityAuditStore {
  readonly #pool:Pool;constructor(pool:Pool){this.#pool=pool;}
- async page(token:string,input:{organisationId:string;limit:number;cursor?:string}):Promise<SecurityAuditPage>{
-  if(!input||typeof input!=='object'||!uuid.test(input.organisationId)||!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>100||Object.keys(input).some(key=>!['organisationId','limit','cursor'].includes(key)))return invalid();
+ async page(token:string,input:{organisationId:string;limit:number;cursor?:string;omitRenewals?:boolean}):Promise<SecurityAuditPage>{
+  if(!input||typeof input!=='object'||!uuid.test(input.organisationId)||!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>100||(input.omitRenewals!==undefined&&typeof input.omitRenewals!=='boolean')||Object.keys(input).some(key=>!['organisationId','limit','cursor','omitRenewals'].includes(key)))return invalid();
   const cursor=decodeCursor(input.cursor);
   return transaction(this.#pool,async client=>{
    const session=await resolveSession(client,token,{touch:false});
@@ -112,12 +115,14 @@ export class SecurityAuditStore {
    if(!membership)throw new SecurityAuditError('permission_denied');
    // Keep PostgreSQL's timestamp precision when an event and a transfer share a millisecond.
    const values:unknown[]=[input.organisationId,input.limit+1,membership.owner_since];let where='organisation_id=$1';
+   if(input.omitRenewals)where+=" AND event_type<>'installation.credentials_renewed'";
    if(cursor){values.push(cursor[0],cursor[1]);where+=' AND (occurred_at,id)<($4::timestamptz,$5::uuid)';}
-   const rows=(await client.query<Row&{during_ownership:boolean|null}>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor,
-    occurred_at >= $3::timestamptz AS during_ownership FROM security_audit_events WHERE ${where} ORDER BY occurred_at DESC,id DESC LIMIT $2`,values)).rows;
+   const rows=(await client.query<HistoryRow>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor,
+    (SELECT COALESCE(v.display_name,'') FROM venues v WHERE v.id=e.venue_id AND v.organisation_id=e.organisation_id) AS venue_name,
+    occurred_at >= $3::timestamptz AS during_ownership FROM security_audit_events e WHERE ${where} ORDER BY occurred_at DESC,id DESC LIMIT $2`,values)).rows;
    await resolveSession(client,token,{touch:false});
    const more=rows.length>input.limit,visible=rows.slice(0,input.limit);
-   return {version:1 as const,events:visible.map(event),nextCursor:more?encodeCursor(visible.at(-1)!):null};
+   return {version:1 as const,events:visible.map(row=>event(row,session.accountId)),nextCursor:more?encodeCursor(visible.at(-1)!):null};
   });
  }
 }

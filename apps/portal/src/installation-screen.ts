@@ -7,8 +7,9 @@ import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
-import {remoteScreen} from './remote-screen.ts';
-import {backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
+import {monthlyPriceText} from './billing-screen.ts';
+import {remoteScreen,trialLink} from './remote-screen.ts';
+import {serviceProblems,backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen,continuousCopyCard} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -24,33 +25,97 @@ function boxState(i:AccountInstallation){
   :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
 }
 
+function backupStatus(i:AccountInstallation,verified=i.overview?.verifiedSnapshotAt){
+ const o=i.overview;
+ if(!o?.latestSnapshotAt&&!verified)return [8,'noSnapshot'] as const;
+ const newer=verified&&o?.latestSnapshotAt&&Date.parse(verified)>Date.parse(o.latestSnapshotAt);
+ const incidents=i.monitoring?.enabled?i.monitoring.incidents.map(x=>x.kind):[];
+ if(!newer&&(o?.latestSnapshotVerification==='failed'||incidents.includes('verification_failed')))return [7,'failedBackup'] as const;
+ if(backupOverdue(i,verified))return [7,'oldBackup'] as const;
+ if(!verified&&(o?.verificationOverdue||incidents.includes('snapshot_stale')))return [7,'noVerifiedSnapshot'] as const;
+ if(i.services.some(s=>s.service==='retained_snapshots'&&s.state==='unconfigured'))return [8,'backupsOff'] as const;
+ if(!verified)return [9,'checkingBackup'] as const;
+ return [10,'noProblems'] as const;
+}
+
+export function venueStatus(i:AccountInstallation,verified=i.overview?.verifiedSnapshotAt){
+ const state=boxState(i);
+ if(state==='accessStopped')return [1,state] as const;
+ if(!i.canRevoke)return [state==='accessOffline'?3:state==='accessStale'?6:10,state] as const;
+ if(i.menuBlockedByWaitron)return [2,'menuTrouble'] as const;
+ if(state==='accessOffline'||state==='accessPending')return [3,state==='accessOffline'?'notSince':'notYet'] as const;
+ const service=serviceProblems(i);
+ if(service.remote)return [4,'remoteTrouble'] as const;
+ if(service.live)return [5,'liveTrouble'] as const;
+ if(state==='accessStale')return [6,state] as const;
+ const backup=backupStatus(i,verified);
+ if(backup[1]!=='noProblems')return backup;
+ if(remoteStatus(i,remoteFaults(i))==='remoteUnknown')return [10,'remoteUnclear'] as const;
+ const live=i.services.find(s=>s.service==='continuous_backup')!;
+ if(live.state==='ready'&&(!live.observedAt||Date.parse(live.observedAt)<=Date.now()-300000||live.health==='unknown'))return [10,'liveUnclear'] as const;
+ return backup;
+}
+
+function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
+ const [rank,key]=venueStatus(i,verified),c=app.copy;
+ if(rank>8)return nothing;
+ const plan=rank>=7&&i.overview?.needsPlan;
+ const offer=plan&&app.billing.venues.find(v=>v.venueId===i.venueId&&v.level==='registered'&&v.canStartTrial);
+ const remote='/account/remote-access/'+i.venueId;
+ const notice=key==='menuTrouble'?'guest-menu-status-'+i.installationId:'';
+ const open=async(event:MouseEvent)=>{
+  app.follow(event,remote);
+  if(!event.defaultPrevented)return;
+  const current=app.sameView();
+  await app.remote.open(i.installationId,i.overview?.venueName);
+  if(current()&&notice)document.getElementById(notice)?.focus();
+ };
+ const advice=key==='notSince'?c.boxAdvice:key==='notYet'?c.connectAdvice:key==='accessStopped'?c.stoppedAdvice
+  :key==='accessStale'?c.staleAdvice:plan?c.planAdvice:rank===8?c.setupAdvice:c.checkAdvice;
+ return html`<wt-card class="venue-step">
+  ${notice||key==='remoteTrouble'?html`<a class="tap-link" href=${remote+(notice?'#'+notice:'')} @click=${open}>${c[key]}</a>`
+   :html`<strong>${rank===5||rank===7?c[key]:advice}</strong>
+   ${rank===5||rank===7||key==='notSince'?html`<p>${key==='notSince'?c.sellingAdvice:advice}</p>`:nothing}`}
+  ${rank===7&&verified?html`<p>${c.verifiedSnapshot} · <time datetime=${verified}>${formatRecentMinute(verified,app.locale)}</time></p>`:nothing}
+  ${offer?html`${monthlyPriceText(app,offer.connectedPrice)}${trialLink(app,i.venueId)}`:nothing}
+  ${!(plan&&rank===8)&&document.querySelector('meta[name="contact-page"]')?html`<a class="tap-link" href=${'/contact#lang='+app.locale}>${c.contactTitle}</a>`:nothing}
+ </wt-card>`;
+}
+
+type VenueRow={venue:AccountInstallation,status:ReturnType<typeof venueStatus>};
+
 function venueRow(app:PortalApp,href:string|undefined,title:string,status:TemplateResult){
  const label=html`<strong>${title}</strong> <span>${status}</span>`;
  return href?html`<a class="venue-link" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>
    ${label}<wt-icon name="chevron-right"></wt-icon></a>`:html`<div class="venue-link">${label}</div>`;
 }
 
-function remoteStatus(app:PortalApp,i:AccountInstallation,faults:ReturnType<typeof remoteFaults>){
- const c=app.copy,m=i.monitoring,service=i.services.find(s=>s.service==='remote_access')!;
+function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFaults>,warning=false){
+ const m=i.monitoring,service=i.services.find(s=>s.service==='remote_access')!;
  const cutoff=Date.now()-300000;
  const fresh=(time:string|null)=>!!time&&Date.parse(time)>cutoff;
- if(i.revokedAt)return c.remoteStopped;
+ if(i.revokedAt)return 'remoteStopped';
  const state=boxState(i);
- if(state==='accessPending'&&service.state==='unconfigured')return c.serviceUnconfigured;
- if(state!=='accessActive')return c.remoteUnknown;
- if(service.state==='unconfigured')return c.serviceUnconfigured;
- if(faults.size)return [...faults.values()].includes('failed')?c.healthFailed:c.healthDegraded;
- if(service.state!=='ready')return {provisioning:c.serviceProvisioning,failed:c.serviceFailed}[service.state];
- if(!fresh(service.observedAt))return c.remoteUnknown;
- if(service.health==='failed')return c.healthFailed;
- if(service.health==='degraded'||i.menuBlockedByWaitron)return c.healthDegraded;
- if(service.health!=='healthy')return c.remoteUnknown;
- if(i.environment==='production')return c.healthHealthy;
- if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return c.healthDegraded;
- if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return c.remoteUnknown;
+ if(i.canRevoke&&i.menuBlockedByWaitron)return 'remoteBlockState';
+ if(warning||i.overview?.remoteTrouble)return 'healthFailed';
+ if(state==='accessPending'&&service.state==='unconfigured')return 'serviceUnconfigured';
+ if(state!=='accessActive')return 'remoteUnknown';
+ if(service.state==='unconfigured')return 'serviceUnconfigured';
+ if(faults.size)return [...faults.values()].includes('failed')?'healthFailed':'healthDegraded';
+ if(service.state==='provisioning'&&i.overview?.guestMenuOff)return 'guestMenuOff';
+ if(service.state!=='ready')return service.state==='failed'?'serviceFailed':'serviceProvisioning';
+ if(service.observedAt!==null||!i.canRevoke){
+  if(!fresh(service.observedAt))return 'remoteUnknown';
+  if(service.health==='failed')return 'healthFailed';
+  if(service.health==='degraded'||i.menuBlockedByWaitron)return 'healthDegraded';
+  if(service.health!=='healthy')return 'remoteUnknown';
+ }
+ if(i.environment==='production')return 'healthHealthy';
+ if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return i.canRevoke?'remoteUnknown':'healthDegraded';
+ if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return 'remoteUnknown';
  const checks=Object.values(m.remoteChecks).map(check=>recentCheck(check,cutoff));
- if(checks.includes('failed'))return c.healthFailed;
- return checks.every(result=>result==='healthy')?c.healthHealthy:c.remoteUnknown;
+ if(checks.includes('failed'))return 'healthFailed';
+ return checks.every(result=>result==='healthy')?'healthHealthy':'remoteUnknown';
 }
 
 export function sectionNames(app:PortalApp):Record<string,string>{
@@ -88,37 +153,80 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
 export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
  const venueId=app.venueRoute?.[2];
- const venues=controller.visible.filter(i=>!venueId||i.venueId===venueId).sort((a,b)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId));
  const list=!remoteOnly&&!venueId;
+ const byName=(a:AccountInstallation,b:AccountInstallation)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId);
+ const venues=list?controller.installations.filter(i=>!i.portalRemovedAt):controller.visible.filter(i=>!venueId||i.venueId===venueId).sort(byName);
+ const business=(i:AccountInstallation)=>i.overview?.businessName??i.legalBusinessId;
+ const groups=new Map<string,VenueRow[]>();
+ if(list)for(const i of venues){
+  const group=groups.get(i.legalBusinessId);
+  const row={venue:i,status:venueStatus(i)};
+  if(group)group.push(row);
+  else groups.set(i.legalBusinessId,[row]);
+ }
+ const byProblem=(a:VenueRow,b:VenueRow)=>a.status[0]-b.status[0]||byName(a.venue,b.venue);
+ const businesses=[...groups.values()].map(group=>group.sort(byProblem)).sort((a,b)=>a[0]!.status[0]-b[0]!.status[0]||business(a[0]!.venue).localeCompare(business(b[0]!.venue),app.locale));
  const refresh=()=>void controller.load();
- const venueLink=(i:AccountInstallation)=>{
-  const href='/account/venues/'+i.venueId, state=boxState(i);
-  const problem=state!=='accessActive'&&state!=='accessPending';
-  return venueRow(app,href,app.venueTitle(i),html`${problem?html`<dashboard-status-dot tone=${state==='accessStopped'?'danger':'warning'}></dashboard-status-dot>`:nothing}${c[state]}`);
+ const since=(time:string)=>{
+  const label=formatRecentMinute(time,app.locale);
+  return app.locale==='es'&&/^\d/.test(label)?'el '+label:label.replace(/^./,first=>first.toLocaleLowerCase(app.locale));
  };
+ const venueLink=({venue:i,status:[rank,key]}:VenueRow)=>
+  venueRow(app,'/account/venues/'+i.venueId,app.venueTitle(i),html`${rank<=8?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[key]}${key==='notSince'&&i.lastContactAt?html` <time datetime=${i.lastContactAt}>${since(i.lastContactAt)}</time>`:nothing}`);
  const consent=app.translationConsent,session=app.session.state;
  const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
  const translationReadError=!remoteOnly&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
  const date=(v:string|null)=>v?html`<time datetime=${v}>${formatDateTime(v,app.locale)}</time>`:c.neverContacted;
- const labels={remote_access:c.remoteAccess,continuous_backup:c.continuousBackup,retained_snapshots:c.retainedSnapshots};
+ const labels={remote_access:c.remoteAccess,continuous_backup:c.recoveryLiveBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
- const health={unknown:c.healthUnknown,healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
+ const health={healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
  const section=app.venueRoute?.[3];
- const remoteSummary=(i:AccountInstallation)=>{
+ const remoteSummary=(i:AccountInstallation,warning:boolean)=>{
   const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
-  return html`${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${remoteStatus(app,i,faults)}`)}
-    ${i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
-    ${faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
+  return html`${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${warning?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[remoteStatus(i,faults,warning)]}`)}
+    ${!i.canRevoke&&i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
+    ${!i.canRevoke&&faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
       const label=route==='public'?c.monitorPublic:c.monitorStaff;
       return html`<div role="group" aria-label=${label}><p>${label} · <span>${reason==='failed'?c.healthFailed:c.monitorRecordMoved}</span></p></div>`;
     })}</div>`:nothing}`;
+ };
+ const summary=(i:AccountInstallation)=>{
+  const page=app.backups.page;
+  const listed=page?.venueId===i.venueId?page.points.find(p=>!p.practiceUntil&&!p.deleting&&p.verification==='verified')?.capturedAt:undefined;
+  const known=i.overview?.verifiedSnapshotAt;
+  const verified=listed&&(!known||Date.parse(listed)>Date.parse(known))?listed:known;
+  const service=serviceProblems(i);
+  const [backupRank,problem]=backupStatus(i,verified);
+  return html`
+    ${i.canRevoke?nextStep(app,i,verified):nothing}
+    <div class="restaurant-cards">
+    ${i.canRevoke?html`${continuousCopyCard(app,i,service.live)}<wt-card>${backupScreen(app,i,!i.revokedAt&&backupRank<=8?c[problem]:undefined)}</wt-card>`:nothing}
+    <wt-card>
+    ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&service.remote)}
+    </wt-card>
+    <wt-card>
+    <wt-disclosure heading=${c.more}>${venueSections(i).map(key=>
+      venueRow(app,'/account/venues/'+i.venueId+'/'+key,sectionNames(app)[key]!,html``))}</wt-disclosure>
+    </wt-card>
+    </div>`;
  };
  const content=(i:AccountInstallation)=>{
   switch(section){
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
-    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd><dt>${c.accessExpires}</dt><dd>${date(i.leaseExpiresAt)}</dd>
-      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
+    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
+      ${i.services.map(s=>{
+        if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){
+          const warning=serviceProblems(i).remote;
+          if(warning||i.overview?.guestMenuOff)
+            return html`<dt>${c.remoteAccess}</dt><dd>${c[remoteStatus(i,remoteFaults(i),warning)]}</dd>`;
+        }
+        const state=s.service==='retained_snapshots'&&(s.state==='ready'||s.state==='provisioning'&&i.overview?.latestSnapshotAt)
+          ?c.snapshotsConfigured
+          :s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state];
+        const current=!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000;
+        return html`<dt>${labels[s.service]}</dt><dd>${state}${current&&s.health!=='unknown'?' · '+health[s.health]:nothing}</dd>`;
+      })}</dl>
     ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
       ${backupOverdue(i,i.overview.verifiedSnapshotAt)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
     ${monitoringScreen(app,i)}</div>`;
@@ -156,23 +264,15 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
-  ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
+  ${!remoteOnly||venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
-  ${list?repeat(venues,i=>i.installationId,venueLink):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
+  ${list?businesses.map(group=>html`
+    ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
+    <wt-card class="venue-group">${repeat(group,row=>row.venue.installationId,venueLink)}</wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
     ${remoteOnly ? html`<h3>${app.venueTitle(i)}</h3>
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
-    ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
-    <div class="restaurant-cards">
-    ${i.canRevoke?html`${continuousCopyCard(app,i)}<wt-card>${backupScreen(app,i)}</wt-card>`:nothing}
-    <wt-card>
-    ${remoteSummary(i)}
-    </wt-card>
-    <wt-card>
-    <wt-disclosure heading=${c.more}>${venueSections(i).map(key=>
-      venueRow(app,'/account/venues/'+i.venueId+'/'+key,sectionNames(app)[key]!,html``))}</wt-disclosure>
-    </wt-card>
-    </div>`}
+    ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${remoteOnly||controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;

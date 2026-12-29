@@ -7,6 +7,16 @@ import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {LitElement} from 'lit';
 import {formatDate, formatDateTime} from './dates.ts';
 
+export function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').BillingVenue['connectedPrice']){
+ const c=app.copy;
+ let monthlyPrice:string|undefined;
+ if(price){
+  const euros=new Intl.NumberFormat(app.locale==='en'?'en-GB':'es-ES',{style:'currency',currency:price.currency});
+  monthlyPrice=c.billingMonthlyPrice.replace('{net}',euros.format(price.netCents/100)).replace('{total}',euros.format(price.grossCents/100));
+ }
+ return monthlyPrice;
+}
+
 export function billingScreen(app:PortalApp){
  const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
  if (!controller.loaded && !controller.error) {
@@ -31,11 +41,7 @@ export function billingScreen(app:PortalApp){
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
- let monthlyPrice:string|undefined;
- if(price){
-  const euros=new Intl.NumberFormat(app.locale==='en'?'en-GB':'es-ES',{style:'currency',currency:price.currency});
-  monthlyPrice=c.billingMonthlyPrice.replace('{net}',euros.format(price.netCents/100)).replace('{total}',euros.format(price.grossCents/100));
- }
+ const monthlyPrice=monthlyPriceText(app,price);
  return html`<section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2><p>${c.billingIntro}</p>
   ${controller.error&&!methodError?html`<p role=${controller.error==='billingBackupProof'?'status':'alert'}>${c[controller.error]}</p>`:nothing}${permissionActions(app,controller.error)}
   ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
@@ -43,7 +49,10 @@ export function billingScreen(app:PortalApp){
     ${end?html`<dt>${c.billingLastDay}</dt><dd><time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time></dd>`:nothing}</dl>
    ${monthlyPrice?html`<p>${monthlyPrice}</p>`:nothing}
    ${price&&price.netCents>0?html`<p>${c.billingFirstCharge}</p>`:nothing}
-   ${venue.canStartTrial?html`<wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${()=>{void controller.start();}}>${c.billingStart}</wt-button>`:!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
+   ${venue.canStartTrial?html`<wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{
+     await controller.start();
+     if(app.installations.loaded&&controller.venues.some(v=>v.venueId===venue.venueId&&v.trial))void app.installations.load();
+   }}>${c.billingStart}</wt-button>`:!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
   <wt-button .disabled=${disabled} @click=${()=>{void controller.load();}}>${c.billingRefresh}</wt-button>
   ${venue&&backupEnd?(backupEnd.scheduled||confirming?html`<section aria-labelledby="billing-backup-confirm">
    <h3 id="billing-backup-confirm" tabindex="-1">${backupEnd.scheduled?c.billingBackupScheduled:c.billingBackupSchedule}</h3>

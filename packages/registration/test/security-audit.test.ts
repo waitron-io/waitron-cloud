@@ -38,6 +38,13 @@ const input=(overrides:Record<string,unknown>={})=>({
  subjectId:randomUUID(),sourceId:randomUUID(),...overrides,
 });
 
+test('history distinguishes unnamed venues and account actions by the reader',async()=>{
+ await transaction(pool,client=>recordSecurityAuditEvent(client,input({actorId:other})));
+ const [entry]=(await store.page(token,{organisationId:organisation,limit:1})).events;
+ assert.equal(entry?.venueName,'');
+ assert.equal(entry.isYou,false);
+});
+
 test('writer returns one stable fixed-shape event and rejects a conflicting retry',async()=>{
  const event=input();
  const first=await transaction(pool,client=>recordSecurityAuditEvent(client,event));
@@ -61,7 +68,7 @@ test('support lifecycle and access events export fixed redacted shapes',async()=
  for(const event of events)await transaction(pool,client=>recordSecurityAuditEvent(client,event));
  const page=await store.page(token,{organisationId:organisation,limit:10});
  assert.deepEqual(new Set(page.events.map(event=>event.type)),new Set(['support.granted','support.revoked','support.accessed']));
- for(const event of page.events)assert.deepEqual(Object.keys(event).sort(),['actorId','actorKind','id','occurredAt','organisationId','subjectId','subjectKind','type','venueId']);
+ for(const event of page.events)assert.deepEqual(Object.keys(event).sort(),['actorId','actorKind','id','isYou','occurredAt','organisationId','subjectId','subjectKind','type','venueId','venueName']);
 });
 
 test('a deleted backup names the copy, only by an account and only at a venue',async()=>{
@@ -94,7 +101,7 @@ test('owner pages are passive, tenant-scoped and stable when timestamps tie',asy
  const second=await store.page(token,{organisationId:organisation,limit:2,cursor:first.nextCursor!});
  assert.deepEqual(second.events.map(event=>event.id),ids.slice(2));assert.equal(second.nextCursor,null);
  assert.equal((await pool.query('SELECT last_seen_at FROM cloud_sessions')).rows[0].last_seen_at.getTime(),before.getTime());
- for(const event of [...first.events,...second.events])assert.deepEqual(Object.keys(event).sort(),['actorId','actorKind','id','occurredAt','organisationId','subjectId','subjectKind','type','venueId']);
+ for(const event of [...first.events,...second.events])assert.deepEqual(Object.keys(event).sort(),['actorId','actorKind','id','isYou','occurredAt','organisationId','subjectId','subjectKind','type','venueId','venueName']);
  await assert.rejects(store.page(token,{organisationId:foreignOrganisation,limit:2}),/permission_denied/);
  await assert.rejects(store.page(token,{organisationId:organisation,limit:2,cursor:'not-a-cursor'}),/invalid_input/);
  await assert.rejects(store.page(token,{organisationId:organisation,limit:0}),/invalid_input/);
@@ -187,6 +194,6 @@ test('the previous release can upgrade with existing staff history intact',async
  const previousToken=(await transaction(previous,client=>createSession(client,owner))).token;
  const {events}=await new SecurityAuditStore(previous).page(previousToken,{organisationId:organisation,limit:10});
  assert.deepEqual(events.map(event=>event.type).sort(),['installation.staff_reports_read','venue.view_refused','venue.viewed']);
- assert.deepEqual(events.find(event=>event.id===refused.id),{...refused,organisationId:organisation,venueId:venue,
+ assert.deepEqual(events.find(event=>event.id===refused.id),{...refused,organisationId:organisation,venueId:venue,venueName:'',isYou:false,
   type:'venue.view_refused',actorKind:'platform_account',actorId:owner,subjectKind:'venue',subjectId:venue});
 });

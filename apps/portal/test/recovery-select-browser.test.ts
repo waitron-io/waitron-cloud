@@ -99,7 +99,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page.venueId),production);
       await page.goBack();
-      await page.locator('#venue-organisation').waitFor();
+      await page.getByRole('link',{name:/Live Café/}).waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page),undefined);
       await returnToRecovery();
       assert.equal(await venue.inputValue(), second);
@@ -109,11 +109,14 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').count(), 0);
       assert.equal(await page.getByText(locale==='en'?'Downloads have ended.':'El plazo de descarga ha terminado.',{exact:true}).count(),0);
     });
-    await t.test('Venues organisation displays the selected second organisation', async () => {
+    await t.test('Venues shows every business without changing Recovery’s organisation', async () => {
       await openVenues();
-      const shown = await page.locator('#venue-organisation').inputValue(), name = await page.locator('#venue-organisation option:checked').textContent();
+      await page.getByRole('link',{name:/First Café/}).waitFor();
+      assert.equal(await page.locator('#venue-organisation').count(),0);
+      assert.deepEqual(await page.locator('main h2').allTextContents(),['First test venue','Production venue','Second test venue']);
       await returnToRecovery();
-      assert.equal(shown, second); assert.equal(name, 'Z second organisation');
+      assert.equal(await organisation.inputValue(),second);
+      assert.equal(await organisation.locator('option:checked').textContent(),'Z second organisation');
     });
     await t.test('refreshing installations disables the organisation choice until the list settles', async () => {
       let observed = false;

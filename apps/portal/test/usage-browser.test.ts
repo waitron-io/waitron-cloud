@@ -27,14 +27,20 @@ for(const locale of ['en','es'] as const)test(`${locale} Venues neither reads no
   page.on('request',request=>{if(new URL(request.url()).pathname==='/api/account/usage/read')reads.push(request.url());});
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
-  const organisation=page.getByLabel(c.chooseOrganisation,{exact:true});
-  for(const [id,venue] of [[owner.organisationId,sol.venueId],[otherOrganisation,luna.venueId]] as const){
-   await organisation.selectOption(id);
-   await page.locator('main a[href$="/'+venue+'"]').waitFor({state:'attached'});
+  const checkNoUsage=async()=>{
    await page.waitForLoadState('networkidle');
    assert.deepEqual(reads,[]);
    assert.equal(await page.getByRole('heading',{name:locale==='en'?'Measured Cloud usage':'Uso medido de Cloud',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:locale==='en'?'Refresh measured usage':'Actualizar uso medido',exact:true}).count(),0);
+  };
+  await page.locator('main a[href$="/'+sol.venueId+'"]').waitFor();
+  await checkNoUsage();
+  for(const venue of [sol.venueId,luna.venueId]){
+   await page.locator('main a[href$="/'+venue+'"]').click();
+   await page.waitForURL(f.origin+'/account/venues/'+venue);
+   await checkNoUsage();
+   await page.goBack();
+   await page.waitForURL(f.origin+'/account/venues');
   }
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:new URL(`../dist/usage-${locale}-phone.png`,import.meta.url).pathname,fullPage:true});

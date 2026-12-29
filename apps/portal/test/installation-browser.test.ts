@@ -26,8 +26,8 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await page.locator('main a[href$="/'+installed.venueId+'"]').click();
   await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).waitFor();
   await openVenueSection(page,'details');
-  await page.getByText(locale==='en'?'No verified backup':'No hay ninguna copia verificada',{exact:true}).waitFor();
-  await page.getByText(locale==='en'?'Continuous copy':'Copia continua',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'No checked backup':'No hay ninguna copia comprobada',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'Live backup':'Copia en directo',{exact:true}).waitFor();
   await page.getByText(locale==='en'?'Latest backup':'Última copia',{exact:true}).waitFor();
   await page.goBack();await openVenueSection(page,'diagnostics');
   const downloadStarted=page.waitForEvent('download');await page.getByRole('button',{name:c.diagnosticDownload,exact:true}).click();const download=await downloadStarted;
@@ -36,7 +36,10 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   assert.equal(diagnostic.version,1);assert.equal(diagnostic.installation.installationId,installed.installationId);assert.equal(diagnostic.installation.venueId,installed.venueId);
   const encoded=JSON.stringify(diagnostic);for(const forbidden of [owner.accountId,owner.organisationId,other.installationId,other.venueId,b2.installationKey])assert.equal(encoded.includes(forbidden),false,forbidden);
   await page.goBack();await page.goBack();
-  const choose=page.getByLabel(locale==='en'?'Organisation':'Organización',{exact:true});await choose.selectOption(org2);await page.locator('main a[href$="/'+other.venueId+'"]').waitFor();assert.equal(await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).count(),0);await choose.selectOption(owner.organisationId);
+  const otherLink=page.locator('main a[href$="/'+other.venueId+'"]');
+  await otherLink.waitFor();
+  assert.deepEqual(await page.locator('main h2').allTextContents(),['Luna SL','Sol SL']);
+  assert.equal(await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).count(),0);
   const pointId=randomUUID(),capturedAt=new Date(Date.now()-3*86400000).toISOString();
   await f.db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','browser-fixture','local')",[installed.venueId,installed.installationId]);
   await f.db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'unusable-fixture-key')",[installed.venueId]);
@@ -47,14 +50,18 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
 
   const openInstalled=()=>page.locator('main a[href$="/'+installed.venueId+'"]').click();await openInstalled();
   const file=page.locator(`[data-point="${pointId}"]`);await file.waitFor();
-  await page.goBack();await choose.selectOption(org2);assert.equal(await file.count(),0);await choose.selectOption(owner.organisationId);await openInstalled();await file.waitFor();
+  await page.goBack();await otherLink.click();
+  await page.getByRole('heading',{name:`${c.venueTitle} · ${other.venueId.slice(0,8)}`,exact:true}).waitFor();
+  await page.locator(".backup-list").getByText(c.noFile,{exact:true}).waitFor();
+  assert.equal(await file.count(),0);await page.goBack();await openInstalled();await file.waitFor();
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[installed.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) VALUES($1,'remote_access',0,'healthy',clock_timestamp()-interval '299 seconds')",[installed.installationId]);
   await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
   await openVenueSection(page,'details');
   await page.getByText(c.snapshotOld,{exact:true}).waitFor();assert.equal(await page.locator('time[datetime="'+capturedAt+'"]').count(),2);
-  await page.getByText(locale==='en'?'Configured · Working':'Configurado · Funcionando',{exact:true}).waitFor();
-  await page.getByText(locale==='en'?'Configured · Health unknown':'Configurado · Estado desconocido',{exact:true}).waitFor({timeout:3000});
+  const remote=page.locator('.venue-details dt').filter({hasText:c.remoteAccess}).locator('xpath=following-sibling::dd[1]');
+  await remote.filter({hasText:locale==='en'?/^Configured · Working$/:/^Configurado · Funcionando$/}).waitFor();
+  await remote.filter({hasText:locale==='en'?/^Configured$/:/^Configurado$/}).waitFor({timeout:3000});
   await page.goBack();await openVenueSection(page,'remove');
   await page.getByRole('button',{name:remove,exact:true}).click();await page.getByRole('button',{name:cancel,exact:true}).click();assert.equal((await f.db.pool.query('SELECT revoked_at FROM installations WHERE id=$1',[installed.installationId])).rows[0].revoked_at,null);
   await page.getByRole('button',{name:remove,exact:true}).click();await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=> (await window.axe.run(document)).violations),[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

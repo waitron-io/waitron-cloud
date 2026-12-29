@@ -26,7 +26,7 @@ import type {PortalApp, Fields} from './app.ts';
 import type { Copy } from './locale.ts';
 // ISO 3166-1 alpha-2 codes; Intl also names regions that are not countries.
 const countryCodes = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
-import {staffHistoryScreen} from './staff-history-screen.ts';
+import {historyRefresh, staffHistoryScreen} from './staff-history-screen.ts';
 import {actionWindow} from './action-window.ts';
 
 export const accountPages = {
@@ -82,7 +82,9 @@ export function screen(app: PortalApp) {
     actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
       <wt-button .loading=${app.pending} .disabled=${app.logoutDisabled || app.diagnostics.pending}
         @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
-    business: accountPage === 'venues' || accountPage === 'remoteAccess'
+    business: accountPage === 'staffHistory' && app.businesses.data?.organisations.length === 1
+      ? app.businesses.data.organisations[0]?.name ?? c.unnamedBusiness
+      : accountPage === 'remoteAccess' || (accountPage === 'venues' && (app.venueRoute || app.installations.organisations.length === 1))
       ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
   } : undefined;
   const accountNav = accountPage && signedIn
@@ -159,7 +161,7 @@ export function screen(app: PortalApp) {
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      ${restaurant ? form : signedIn&&accountPage==='venues'&&!app.venueRoute ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${app.installations.loaded?restaurantRefresh(app):nothing}</div><wt-card>${form}</wt-card>` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${restaurant ? form : signedIn && (accountPage === 'staffHistory' || (accountPage === 'venues' && !app.venueRoute)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>

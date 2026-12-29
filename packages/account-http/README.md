@@ -137,7 +137,7 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/security/email/verify` | Original live session and CSRF, `{"token":"<email change token>"}` | 204; replaces the verified email, ends sessions and clears cookies |
 | POST `/password-reset/request` | `{"email":"owner@example.test"}` | 202 `{"status":"accepted"}` |
 | POST `/password-reset/complete` | `{"token":"<emailed token>","password":"a different long password"}` | 200 `{"status":"completed"}` |
-| POST `/security-audit/read` | `{"organisationId":"<uuid>","limit":50,"cursor":"<optional next cursor>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 security event page |
+| POST `/security-audit/read` | `{"organisationId":"<uuid>","limit":50,"cursor":"<optional next cursor>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 security event page. Activity history adds `"omitRenewals":true` to skip automatic renewals before paging. The default export includes them. |
 | POST `/usage/read` | `{"organisationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 decimal-string usage totals and measurement freshness |
 | POST `/diagnostics/read` | `{"installationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 redacted installation diagnostic |
 
@@ -321,6 +321,7 @@ of replaying the write; the portal does this automatically.
 
 POST `/security-audit/read` is passive and owner-only. It returns at most 100 immutable
 pairing, installation, recovery and replacement security events for one organisation.
+The read adds the current venue name and whether the reader’s account acted.
 Send `nextCursor` unchanged to read an older page. See the
 [customer security audit guide](../../docs/security-audit.md) for the event inventory,
 privacy boundary and retention limitation.
@@ -732,10 +733,10 @@ adapters must supply actual measurements and separately scoped authority.
 ## Browse backups
 
 If you own the organisation, open the restaurant to see its backups, newest first. The page shows seven,
-or more if it takes more to reach the newest verified one. Choose **Show more** for the rest.
+or more if it takes more to reach the newest checked one. Choose **Show more** for the rest.
 The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
-Choose **Download** on the row with the time you need. The continuous copy
+Choose **Download** on the row with the time you need. **Live backup**
 shows how far you could recover and has no download button.
 Where the list says `deletionAvailable:true`, **Select** opens the whole list and the preparation backups, and gives
 each one a tick box. **Select** is not there while a download runs, when no backup can be ticked, or when the venue has
@@ -839,6 +840,18 @@ and Spanish by default). `POST` accepts exactly `{enabled: "on" | "off", locale:
 "es"}` with the current session, exact Origin and CSRF proof. Both share a 30-request
 per-account, per-minute allowance and do not renew passive sessions. Venue overview
 responses include bounded monitoring evidence for your current organisation memberships.
+If you own the organisation, `overview.latestSnapshotVerification` gives the newest
+kept backup’s current check result (`pending`, `verified` or `failed`), or `null` if
+none remain. A newer failed copy leaves the older verified time visible. With no
+verified copy, `verificationOverdue` appears once the oldest kept copy’s Cloud
+capture is over 24 hours old. `needsPlan` appears when the plan excludes backups
+and remote access. When the current guest domain points away from Cloud,
+`remoteTrouble` flags the problem even during setup. Once the guest address
+has opened, a failed check also raises this warning unless the front page
+returned 404, as it does when you switch off the last menu. For that response
+at the current address, the owner sees `guestMenuOff` during setup. A moved
+domain still takes precedence. These flags appear only
+when true. See the [installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
 ## Translation consent

@@ -32,8 +32,12 @@ export async function checkGuestReadiness(pool:Pool,scope:GuestReadinessScope,si
   const preferred=placement.publicHostname,index=target.names.indexOf(preferred);
   if(index<0||checks[index]===null)return;
   const state=opened.includes(preferred)?'ready':'provisioning';
-  await client.query(`UPDATE installation_services SET state=$2,configuration=jsonb_set(configuration,'{publicHostname}',to_jsonb($3::text))
+  const check=checks[index];
+  const menuOff=check?.status==='failed'?!!check.menuOff:null;
+  await client.query(`UPDATE installation_services SET state=$2,
+   configuration=(configuration-'guestRoot404') || jsonb_strip_nulls(jsonb_build_object('publicHostname',$3::text,'guestRoot404',$4::boolean))
    WHERE installation_id=$1 AND service='remote_access' AND state IN ('provisioning','ready')
-   AND (state<>$2 OR configuration->>'publicHostname' IS DISTINCT FROM $3)`,[target.installationId,state,preferred]);
+   AND (state<>$2 OR configuration->>'publicHostname' IS DISTINCT FROM $3
+    OR configuration->'guestRoot404' IS DISTINCT FROM to_jsonb($4::boolean))`,[target.installationId,state,preferred,menuOff]);
  });
 }

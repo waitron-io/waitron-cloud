@@ -139,8 +139,8 @@ test('restaurant and remote links open only the requested venue in the second bu
   await page.getByRole('heading', {name: 'Zest Café'}).waitFor();
   const link = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await link.count(), 1);
-  const cards = page.locator('main wt-card');
-  await cards.nth(0).getByRole('heading', {name:'Continuous copy'}).waitFor();
+  const cards = page.locator('.restaurant-cards > wt-card');
+  await cards.nth(0).getByRole('heading', {name:'Live backup'}).waitFor();
   assert.equal(await cards.count(), 4);
   await cards.nth(1).getByRole('region', {name:'Backups'}).waitFor();
   assert.ok(await cards.nth(2).getByRole('link', {name:/Remote access/}).isVisible());
@@ -161,6 +161,26 @@ test('restaurant and remote links open only the requested venue in the second bu
   }
 });
 
+test('Cloud can confirm a live guest address before the first box report',async t=>{
+  const base=installation('2','Alba'),now=new Date().toISOString();
+  const venue={...base,environment:'production',lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:now}};
+  for(const s of venue.services)if(s.service!=='continuous_backup')s.state='ready';
+  const {page}=await account(t,true,false,[venue,installation('3','Bay')]);
+  await page.goto(origin+'/account/venues');
+  const link=page.getByRole('link',{name:/Alba/});
+  assert.match(await link.innerText(),/No problems/);
+  await link.click();
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Working/);
+});
+
+test('the Spanish block label agrees with Remote access on the venue card',async t=>{
+  const {page}=await account(t,true,false,[{...installation('2','Alba'),menuBlockedByWaitron:true}]);
+  await page.addInitScript(()=>localStorage.setItem('cloud.locale','es'));
+  await page.goto(origin+'/account/venues');
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Bloqueado por Waitron/);
+});
+
 test('a live restaurant uses the box report until it expires without a refresh', async t => {
   const venue = installation('2', 'Alba');
   venue.environment = 'production';
@@ -175,12 +195,13 @@ test('a live restaurant uses the box report until it expires without a refresh',
   const row = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await row.getByText('Working', {exact: true}).count(), 1);
   await page.clock.runFor(2000);
-  assert.equal(await row.getByText('Unknown',{exact:true}).count(), 1);
+  assert.equal(await row.getByText('Not known',{exact:true}).count(), 1);
 });
 
-test('a preparation restaurant links back to the business picker even when alone in its business', async t => {
+test('a preparation restaurant links back to all businesses even when alone in its business', async t => {
   const prep = installation('3', 'Zest Café');
-  prep.organisationId = prep.venueId;
+  prep.organisationId = prep.legalBusinessId = prep.venueId;
+  prep.overview.businessName = 'Zest SL';
   Object.assign(prep.overview, {preparation: true, organisationName: 'Zest Group'});
   const {page} = await account(t, true, false, [installation('2', 'Alba'), prep]);
   await page.goto(origin + '/account/venues/' + prep.venueId);
@@ -190,9 +211,14 @@ test('a preparation restaurant links back to the business picker even when alone
   assert.equal(await main.locator('a[href="/account/venues"] wt-icon[name="chevron-left"]').count(),1);
   await main.getByRole('link', {name: 'Restaurants', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
-  await page.locator('#venue-organisation').selectOption(first);
-  const inset=await main.locator('.business-choice').evaluate(e=>e.getBoundingClientRect().top-e.closest('wt-card')!.getBoundingClientRect().top);
-  assert.ok(inset>=16, 'Business picker inset '+inset);
+  assert.equal(await main.locator('select').count(),0);
+  assert.equal(await page.locator("header .business").textContent(),"");
+  assert.equal(await main.locator('wt-card:has(.venue-link)').count(),2);
+  assert.deepEqual(await main.locator('h2,.venue-link strong').allTextContents(),['Cloud Company SL','Alba','Zest SL','Zest Café']);
+  for(const heading of await main.locator('h2').all()){
+    const gap=await heading.evaluate(e=>e.nextElementSibling!.getBoundingClientRect().top-e.getBoundingClientRect().bottom);
+    assert.ok(gap>=8,'Business heading above its card '+gap);
+  }
   await main.getByRole('link', {name: /Alba/}).click();
   await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
   assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
@@ -222,7 +248,79 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.waitForURL(origin + '/account');
 });
 
-test('venue links sort by signed name and show the selected box status before details', async t => {
+test('connected restaurants rank service faults before backup trouble even without monitoring',async t=>{
+  const now='2026-12-29T10:00:00Z',old='2026-12-26T10:00:00Z';
+  const live=(id:string,name:string)=>{
+    const base=installation(id,name);
+    return {...base,environment:'production',lastContactAt:'2026-12-29T09:55:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z',
+      overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:now},
+      monitoring:{enabled:false,fresh:false,checkedAt:null,incidents:[],remoteChecks:null},
+      services:base.services.map(s=>({...s,state:'ready',health:'healthy',observedAt:now}))};
+  };
+  const failed=live('2','Cedar'),remote=live('3','Fir'),copy=live('4','Elm'),late=live('5','Bay');
+  Object.assign(failed.overview,{latestSnapshotVerification:'failed',verifiedSnapshotAt:'2026-12-28T10:00:00Z'});
+  remote.services[1]!.health='degraded';
+  remote.services[0]!.state='failed';
+  copy.services[0]!.health='failed';
+  late.overview.verifiedSnapshotAt=old;
+  const pending=live('6','Ash'),unchecked=live('7','Dune'),fine=live('8','Alba');
+  for(const i of [pending,unchecked])Object.assign(i.overview,{latestSnapshotVerification:'pending',verifiedSnapshotAt:null});
+  Object.assign(unchecked.overview,{verificationOverdue:true,latestSnapshotAt:'2026-12-29T05:00:00Z'});
+  Object.assign(fine.services[1]!,{health:'failed',observedAt:old});
+  const moved={...live('9','Grove'),environment:'test',monitoring:{enabled:true,fresh:false,checkedAt:null,
+    incidents:[{kind:'public_record_moved',openedAt:old,changedAt:old}],remoteChecks:null}};
+  const domain=live('b','Ivy');
+  Object.assign(domain.overview,{remoteTrouble:true});
+  domain.services[1]!.state='provisioning';
+  const quiet=live('d','Willow');
+  Object.assign(quiet.services[0]!,{health:'unknown',observedAt:null});
+  const {page}=await account(t,true,false,[quiet,live('c','Zest'),domain,fine,pending,unchecked,failed,late,copy,moved,remote,
+    {...live('a','Hill'),menuBlockedByWaitron:true,lastContactAt:null}]);
+  await page.clock.install({time:new Date('2026-12-29T09:59:00Z')});
+  await page.clock.pauseAt(new Date(now));
+  await page.goto(origin+'/account/venues');
+  const links=page.locator('main .venue-link');
+  await links.first().waitFor();
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.trim())),[
+    'Hill Guest menu blocked by Waitron','Fir Remote access not working','Grove Remote access not working','Ivy Remote access not working',
+    'Elm Live backup not working','Bay Last checked backup too old','Cedar Latest backup failed its check',
+    'Dune No checked backup','Ash Checking first backup','Alba Remote access status not known','Willow Live backup status not known','Zest No problems'
+  ]);
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot[tone=warning]'))),
+    [true,true,true,true,true,true,true,true,false,false,false,false]);
+  await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
+    installationId:domain.installationId,revision:1,revoked:false,
+    names:{staff:{assigned:'staff.example.test',current:'staff.example.test',recordMoved:false,certificateNotAfter:null},
+      public:{assigned:'menu.example.test',current:'menu.example.test',recordMoved:false,certificateNotAfter:null}},
+    service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}
+  }}));
+  await page.getByRole('link',{name:/Hill/}).click();
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Blocked by Waitron/);
+  const remoteDetail=page.locator('.venue-details dt:text-is("Remote access") + dd');
+  await page.goto(page.url()+'/details');
+  const blocked=await remoteDetail.innerText();
+  await page.goBack();
+  await page.goBack();
+  await page.getByRole('link',{name:/Ivy/}).click();
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
+  await page.goto(page.url()+'/details');
+  assert.deepEqual([blocked,await remoteDetail.innerText()],['Blocked by Waitron','Not working']);
+  await page.goBack();
+  await page.locator('.venue-step a').click();
+  const panel=page.locator('.remote-setup');
+  await panel.getByText('Remote access not working',{exact:true}).waitFor();
+  await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
+    installationId:domain.installationId,revision:1,revoked:false,names:null,
+    service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
+  }}));
+  delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
+  await panel.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
+  await page.goBack();
+  await page.locator('.venue-step').waitFor({state:'detached'});
+});
+
+test('venue links rank problems before names and open the selected box', async t => {
   const now = new Date().toISOString(), old = new Date(Date.now()-360000).toISOString();
   const live = {...installation('4','Alba Bakery'), lastContactAt:now, leaseExpiresAt:'2099-01-01T00:00:00Z'};
   const {page,calls}=await account(t,true,false,[
@@ -236,23 +334,26 @@ test('venue links sort by signed name and show the selected box status before de
   assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
   assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
-    'Alba Bakery Box connected','Bay Cloud access stopped','Dune Status out of date',
-    'Venue · 33333333 Waiting for the box','Zest Café Box not connected'
+    'Bay Cloud access stopped','Venue · 33333333 Not connected yet','Zest Café Not connected since '+await links.nth(2).locator('time').innerText(),
+    'Dune Status out of date','Alba Bakery No backups'
   ]);
-  assert.equal(await links.first().locator('dashboard-status-dot').count(),0);
-  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot'))),[false,true,true,false,true]);
+  assert.match(await links.nth(2).locator('time').innerText(),/^(today|yesterday) /);
+  assert.equal(await links.nth(2).locator('time').getAttribute('datetime'),old);
+  assert.equal(await links.locator('dashboard-status-dot[tone=warning]').count(),5);
   assert.equal(await page.locator('article.installation').count(),0);
-  await links.last().click();
+  await links.nth(2).click();
   const offline=page.locator('main [role="status"]').filter({hasText:'Box not connected'});
   await offline.waitFor();
   assert.match(await offline.locator('time').innerText(),/^(today|yesterday) [0-9]{2}:[0-9]{2}$/);
-  await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
-  const gap=await page.locator('main wt-banner[tone=warning]').evaluate(banner=>
-    banner.getBoundingClientRect().top-banner.previousElementSibling!.getBoundingClientRect().bottom);
-  assert.ok(gap>=8, 'backup warning needs space below the button, got '+gap);
+  const step=page.locator('.venue-step');
+  assert.equal(await page.getByText('Box not connected',{exact:true}).count(),1);
+  assert.match(await step.innerText(),/Check the box is switched on and has internet/);
+  const gap=await step.evaluate(card=>card.nextElementSibling!.getBoundingClientRect().top-card.getBoundingClientRect().bottom);
+  assert.ok(gap>=8,'next step needs space above services');
+  assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);
   assert.deepEqual(await offline.locator('time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),[old]);
   await page.goBack();
-  await links.first().click();
+  await links.last().click();
   await page.waitForURL(origin+'/account/venues/'+live.venueId);
   const venue=page.locator('article.installation');
   await page.getByText('Box connected',{exact:true}).waitFor();
@@ -267,7 +368,7 @@ test('venue links sort by signed name and show the selected box status before de
   const reads=calls.filter(call=>call==='/installations').length;
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/installations')),refresh.click()]);
   assert.equal(calls.filter(call=>call==='/installations').length,reads+1);
-  const detail=venue.getByText('No verified backup',{exact:true});
+  const detail=venue.getByText('No checked backup',{exact:true});
   const translation=venue.getByRole('group',{name:'Menu translation'});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
   assert.equal(await alerts.count(),0);
@@ -379,7 +480,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   const event = {
     organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
     occurredAt: '2026-09-26T04:00:00.000Z', type: 'future.private_event',
-    actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+    venueName: null, isYou: true, actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
     subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
   };
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
@@ -394,7 +495,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   await page.route('**/api/account/security-audit/read', async route => {
     const {cursor} = route.request().postDataJSON();
     if (cursor === 'older_page') {
-      assert.deepEqual(route.request().postDataJSON(), {organisationId, limit: 50, cursor: 'older_page'});
+      assert.deepEqual(route.request().postDataJSON(), {organisationId, omitRenewals: true, limit: 50, cursor: 'older_page'});
       if (++olderReads === 1) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       return route.fulfill({json: {version: 1, events: [{...event, id: event.actorId, type: 'pairing.cloud_approved'}], nextCursor: null}});
     }
@@ -409,29 +510,33 @@ test('staff history appends older activity and drops an outdated reply on Back',
   });
   assert.equal((await page.goto(origin + '/account/staff-history'))?.status(), 200);
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
-  const unknown = activity.filter({hasText: 'Other recorded activity'});
+  const unknown = activity.filter({hasText: 'Other activity: Unnamed business'});
   await unknown.waitFor();
   const unknownText = await unknown.innerText();
-  assert.match(unknownText, /Unnamed organisation/);
+  assert.match(unknownText, /Unnamed business/);
   assert.ok(!unknownText.includes(event.type) && !unknownText.includes(event.actorId) && !unknownText.includes(event.subjectId));
 
-  const older = page.getByRole('button', {name: 'Older events', exact: true});
+  const older = page.getByRole('button', {name: 'Show more', exact: true});
   await older.press('Enter');
-  await page.getByRole('alert').getByText('Request unsuccessful, please try again.').waitFor();
+  await page.getByText('More activity could not be loaded.').waitFor();
   assert.equal(await unknown.isVisible(), true);
-  await older.press('Enter');
+  await page.getByRole('button', {name: 'Try again'}).press('Enter');
   await activity.nth(1).waitFor();
-  assert.deepEqual(await activity.locator('strong').allTextContents(), ['Other recorded activity', 'Cloud pairing approved']);
+  assert.deepEqual(await activity.locator('p:first-child').allTextContents(), [
+    'Other activity: Unnamed business',
+    'A box of Unnamed business was allowed to connect to Waitron Cloud',
+  ]);
+  assert.ok(await activity.nth(1).evaluate(row => document.activeElement === row));
   assert.equal(olderReads, 2);
   assert.equal(await older.count(), 0);
 
   const refresh = page.waitForRequest(request => request.url().endsWith('/security-audit/read'));
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  assert.deepEqual((await refresh).postDataJSON(), {organisationId, limit: 50});
+  assert.deepEqual((await refresh).postDataJSON(), {organisationId, omitRenewals: true, limit: 50});
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.getByRole('link', {name: 'Account', exact: true}).click();
   await page.goBack();
-  const empty = page.getByText('No recorded activity for this organisation.', {exact: true});
+  const empty = page.getByText('No recorded activity yet.', {exact: true});
   await empty.waitFor();
   assert.equal(firstReads, 3);
   const oldReply = page.waitForResponse(response => response.url().endsWith('/security-audit/read'));
@@ -450,7 +555,7 @@ test('staff history makes no audit request without an owned organisation', async
   }}));
   await page.goto(origin + '/account');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
-  await page.getByText('You own no organisations.', {exact: true}).waitFor();
+  await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
 });
 
@@ -464,15 +569,32 @@ async function singleHistory(t: TestContext) {
     version: 1, nextCursor: null, events: [{
       organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
       occurredAt: '2026-09-26T04:00:00.000Z', type: 'pairing.cloud_approved',
-      actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+      venueName: null, isYou: true, actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
       subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
     }],
   }}));
   await page.goto(origin + '/account/staff-history');
-  const row = page.getByText('Cloud pairing approved', {exact: true});
+  const row = page.getByText('A box of Unnamed business was allowed to connect to Waitron Cloud', {exact: true});
   await row.waitFor();
   return {page, row};
 }
+
+test('a failed refresh keeps the list until Cloud refuses access', async t => {
+  const {page, row} = await singleHistory(t);
+  const refresh = page.getByRole('button', {name: 'Refresh', exact: true});
+  await page.route('**/api/account/security-audit/read', route => route.abort(), {times: 1});
+  await refresh.click();
+  await page.getByText('Can’t reach Waitron Cloud.').waitFor();
+  assert.ok(await row.isVisible());
+  const retry = page.getByRole('button', {name: 'Try again'});
+  await page.route('**/api/account/security-audit/read', route => route.fulfill({status: 403, json: {error: 'invalid_csrf'}}), {times: 1});
+  await retry.click();
+  await page.getByText('Your request could not be verified.').waitFor();
+  assert.equal(await row.count(), 0);
+  assert.equal(await refresh.count(), 0);
+  await retry.click();
+  await row.waitFor();
+});
 
 test('staff history clears as soon as sign-out begins', async t => {
   const {page, row} = await singleHistory(t);
@@ -549,17 +671,19 @@ test('staff history explains the audit wait on Back and when the owner changes o
   await error.waitFor();
   assert.deepEqual(reads, [first]);
 
-  await page.getByRole('combobox', {name: 'Organisation', exact: true}).selectOption(second);
+  await page.getByRole('combobox', {name: 'Show activity for', exact: true}).selectOption(second);
   assert.equal(await error.isVisible(), true);
   assert.deepEqual(reads, [first]);
 
+  const retry = page.getByRole('button', {name: 'Try again'});
+  assert.equal(await retry.count(), 0);
   await page.clock.fastForward(30_001);
-  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
-  await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
+  await retry.click();
+  await page.getByText('No recorded activity yet.', {exact: true}).waitFor();
   assert.deepEqual(reads, [first, second]);
 });
 
-test('activity history shows short venue references without depending on billing or a box', async t => {
+test('activity history names the venue and actor without depending on billing or a box', async t => {
   const {page, calls} = await account(t, false);
   const organisationId = '12345678-0000-4000-8000-000000000001';
   const venueId = '23456789-0000-4000-8000-000000000002';
@@ -571,23 +695,28 @@ test('activity history shows short venue references without depending on billing
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
     events: [{
-      organisationId, id: venueId, venueId, occurredAt: '2026-09-26T04:00:00.000Z',
-      type: 'installation.credentials_renewed', actorKind: 'installation', actorId: installationId,
+      organisationId, id: venueId, venueId, venueName: 'Olive', isYou: false, occurredAt: new Date().toISOString(),
+      type: 'pairing.local_approved', actorKind: 'local_authority', actorId: installationId,
       subjectKind: 'installation', subjectId: installationId,
     }, {
-      organisationId, id: installationId, venueId: null, occurredAt: '2026-09-25T04:00:00.000Z',
+      organisationId, id: installationId, venueId: null, venueName: null, isYou: true, occurredAt: '2026-09-25T04:00:00.000Z',
       type: 'pairing.cloud_approved', actorKind: 'account', actorId: installationId,
       subjectKind: 'pairing_request', subjectId: installationId,
     }],
   }}));
   await page.goto(origin + '/account/staff-history');
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
-  await activity.first().getByText('Box credentials renewed', {exact: true}).waitFor();
+  await activity.first().getByText('Olive’s box connected to Waitron Cloud', {exact: true}).waitFor();
+  assert.equal(await activity.first().locator('strong').innerText(), 'Olive');
+  assert.equal(await page.locator('header').getByText('Café Group').count(), 1);
+  assert.equal(await page.locator('h1 + wt-button[aria-label="Refresh"]').count(), 1);
   const [venue, organisation] = await activity.allTextContents();
-  assert.match(venue!, /Unknown venue · 23456789/);
-  assert.match(venue!, /Box 98765432/);
-  assert.match(organisation!, /Organisation Café Group/);
-  for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id));
+  assert.match(await activity.first().locator('time').innerText(),/^Today /);
+  assert.match(venue!, /Olive/);
+  assert.match(venue!, /The box/);
+  assert.match(organisation!, /A box of Café Group was allowed to connect to Waitron Cloud/);
+  assert.match(organisation!, /You/);
+  for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
   assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
 });
 
@@ -901,13 +1030,16 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
 test('the restaurant keeps backup alerts by backups and quiet services compact',async t=>{
   const now=new Date().toISOString();
   const check={status:'healthy',checkedAt:now,certificateNotAfter:null};
-  const venue={...installation('6','Olive'),monitoring:{enabled:true,fresh:true,checkedAt:now,
+  const venue={...installation('6','Olive'),lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',monitoring:{enabled:true,fresh:true,checkedAt:now,
     incidents:[{kind:'verification_failed',openedAt:now,changedAt:now}],remoteChecks:{public:check,staff:check}}};
+  Object.assign(venue.overview,{latestSnapshotAt:now});
+  venue.services[2]!.state='ready';
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
-  const cards=page.locator('main wt-card');
-  await cards.nth(1).locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Latest backup failed its check/);
+  const cards=page.locator('.restaurant-cards > wt-card');
+  assert.match(await page.locator('.venue-step').innerText(),/Check Backups in the Dashboard/);
   assert.doesNotMatch(await cards.nth(2).innerText(),/backup|Monitoring/);
   for(const index of [0,2,3])assert.equal((await cards.nth(index).boundingBox())?.height,64);
   const file={id:first,capturedAt:now,verification:'failed',retention:'daily',expiresAt:'2099-01-01T00:00:00.000Z',protection:'fallback'};
@@ -930,6 +1062,9 @@ test('retry a restaurant link after the first read fails',async t=>{
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
+  const labels=await page.locator('.venue-details dt').allTextContents();
+  assert.ok(labels.includes('Last contact'));
+  assert.ok(!labels.includes('Cloud access expires'));
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 
@@ -971,10 +1106,27 @@ test('a blocked menu changes the status of an otherwise working service',async t
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
-  const remote=page.locator('main wt-card').nth(2);
+  const remote=page.locator('.restaurant-cards > wt-card').nth(2);
   assert.ok((await remote.getByRole('link').boundingBox())!.height>=44);
-  assert.match(await remote.innerText(),/Guest menu · Blocked by Waitron/);
-  assert.match(await remote.innerText(),/Needs attention/);
+  const block=page.getByRole('link',{name:'Guest menu blocked by Waitron'});
+  assert.equal(await block.getAttribute('href'),'/account/remote-access/'+venue.venueId+'#guest-menu-status-'+venue.installationId);
+  assert.match(await remote.innerText(),/Blocked by Waitron/);
+  assert.doesNotMatch(await remote.innerText(),/Guest menu ·/);
+  await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
+    installationId:venue.installationId,revision:1,revoked:false,names:null,
+    service:{state:'unconfigured',health:'unknown',observedAt:null,validUntil:null},
+    guestMenu:{version:1,venueId:venue.venueId,live:true,revision:1,state:'blocked',
+      waitronBlock:{ground:'law',rule:'Example',facts:'The notice facts.',explanation:'Example rule.',reportLed:true,
+        authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z',ownerBlocked:false}}
+  }}));
+  const href=await block.getAttribute('href');
+  await block.click();
+  await page.getByText('The notice facts.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guest-menu-status-'+venue.installationId);
+  await page.goto('about:blank');
+  await page.goto(origin+href);
+  await page.getByText('The notice facts.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guest-menu-status-'+venue.installationId);
 });
 
 test('leaving removal keeps the server wait without showing a stale refusal',async t=>{
@@ -1029,31 +1181,91 @@ test('trading restaurants show overdue backups without monitoring and hide healt
   await remote.waitFor();
   assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
   assert.match(await page.locator('.contact time').innerText(),/21 Dec/);
-  assert.match(await remote.innerText(),/Unknown/);
-  await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Backups',exact:true}).getAttribute('aria-description'),'Last checked backup too old');
+  assert.match(await remote.innerText(),/Not known/);
+  assert.match(await page.locator('.venue-step').innerText(),/Selling doesn't need Cloud/);
+  assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);
+  assert.equal(await page.locator('main wt-banner').count(),0);
 });
 
 test('an old unverified first file warns until access stops',async t=>{
   const base=installation('2','Olive'),old=new Date(Date.now()-49*3600000).toISOString();
-  const venue={...base,environment:'production',overview:{...base.overview,latestSnapshotAt:old},
+  const venue={...base,environment:'production',lastContactAt:new Date().toISOString(),leaseExpiresAt:'2099-01-01T00:00:00Z',overview:{...base.overview,latestSnapshotAt:old,verificationOverdue:true},
     services:base.services.map(s=>s.service==='retained_snapshots'?{...s,state:'ready'}:s)};
   const {page}=await account(t,true,false,[venue,{...venue,venueId:first,installationId:first,revokedAt:old}]);
   for(const id of [venue.venueId,first]){
     await page.goto(origin+'/account/venues/'+id);
     await page.locator('article .venue-link').first().waitFor();
-    if(id===first)assert.equal(await page.locator('main wt-banner').count(),0);
-    else await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+    assert.match(await page.locator('.venue-step').innerText(),id===first?/This venue no longer uses Cloud/:/No checked backup/);
   }
 });
 
 test('a fresh upload does not clear an open missing verification warning',async t=>{
   const now=new Date().toISOString(),base=installation('2','Olive');
-  const venue={...base,overview:{...base.overview,latestSnapshotAt:now},
+  const venue={...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',overview:{...base.overview,latestSnapshotAt:now},
     monitoring:{enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}],remoteChecks:null}};
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
-  await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/No checked backup/);
+});
+
+test('only the worst problem gives advice, with Contact when served and dots for other faults',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const venue={...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    services:base.services.map(s=>({...s,state:'ready',health:'degraded',observedAt:now}))};
+  const {page}=await account(t,true,false,[venue]);
+  await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+    const meta=document.createElement('meta');meta.name='contact-page';document.head.append(meta);
+  }));
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  const step=page.locator('.venue-step');
+  assert.equal(await step.count(),1);
+  assert.equal(await step.getByRole('link',{name:'Remote access not working'}).getAttribute('href'),'/account/remote-access/'+venue.venueId);
+  assert.equal(await step.getByRole('link',{name:'Contact Waitron'}).getAttribute('href'),'/contact#lang=en');
+  assert.equal(await page.locator('.continuous-copy dashboard-status-dot, .backup-list dashboard-status-dot').count(),2);
+  assert.doesNotMatch(await page.locator('main').innerText(),/Check Backups|Set up backups/);
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
+  assert.match(await page.locator('.continuous-copy').innerText(),/Not working/);
+});
+
+test('a venue without backups offers a trial only when Billing confirms that venue',async t=>{
+  const base=installation('2','Olive');
+  const venue={...base,lastContactAt:new Date().toISOString(),leaseExpiresAt:'2099-01-01T00:00:00Z'};
+  const {page,calls}=await account(t,true,false,[venue]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  const step=page.locator('.venue-step');
+  assert.match(await step.innerText(),/Set up backups in the Dashboard/);
+  assert.equal(await step.getByRole('link').count(),0);
+  assert.ok(!calls.includes('/billing/read'));
+  Object.assign(venue.overview,{needsPlan:true});
+  for(const canStartTrial of [false,true]){
+    const offer={level:'registered',trial:null,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210}};
+    await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[
+      {...offer,venueId:first,canStartTrial:true},{...offer,venueId:venue.venueId,canStartTrial}
+    ]}}));
+    await Promise.all([page.waitForResponse('**/api/account/billing/read'),page.reload()]);
+    await page.locator('.backup-list').waitFor();
+    assert.match(await step.innerText(),/Remote access and backups come with the Connected plan/);
+    const trial=step.getByRole('link',{name:'Start free trial'});
+    if(canStartTrial){
+      assert.match(await step.innerText(),/€10.00.*€12.10/);
+      await trial.click();
+      await page.locator('#connected-trial-start').waitFor();
+      assert.equal(await page.locator('#billing-venue').inputValue(),venue.venueId);
+      await page.route('**/api/account/billing/start-trial',route=>{
+        Reflect.deleteProperty(venue.overview,'needsPlan');
+        return route.fulfill({json:{venues:[{venueId:venue.venueId,level:'connected',canStartTrial:false,
+          trial:{level:'connected',state:'active',extended:false,startedOn:'2026-12-29',endsOn:'2027-01-28'}}]}});
+      });
+      await page.getByRole('button',{name:'Start free trial'}).click();
+      await page.getByText('Last trial day',{exact:true}).waitFor();
+      await page.goBack();
+      await step.getByText('Set up backups in the Dashboard.',{exact:true}).waitFor();
+    }else assert.doesNotMatch(await step.innerText(),/Start free trial|€/);
+  }
 });
 
 test('a transfer names the venue and requires a valid recipient before asking', async t => {
@@ -1301,4 +1513,63 @@ test('sending again during the server wait keeps the refusal without sending twi
   await send.click();
   await message.waitFor();
   assert.equal(writes,1);
+});
+
+test('the business with a blocked menu comes before a business with backups off and files kept',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Alba'),blocked=installation('3','Zest');
+  blocked.legalBusinessId=blocked.venueId;
+  blocked.overview.businessName='Zest SL';
+  const {page}=await account(t,true,false,[{...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:now}},{...blocked,menuBlockedByWaitron:true}]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.venue-link').first().waitFor();
+  assert.deepEqual((await page.locator('main h2,main .venue-link').allTextContents()).map(text=>text.trim()),
+    ['Zest SL','Zest Guest menu blocked by Waitron','Cloud Company SL','Alba Backups off']);
+});
+
+test('without files an old alert gives setup advice and an ineligible account never reads Billing',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const venue={...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    monitoring:{enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}],remoteChecks:null}};
+  const {page,calls}=await account(t,false,false,[venue]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Set up backups/);
+  Object.assign(venue.overview,{needsPlan:true});
+  await page.reload();
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
+  assert.ok(!calls.includes('/billing/read'));
+});
+
+test('an ended plan with failed files still explains how to restore service',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const {page}=await account(t,false,false,[{...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    overview:{...base.overview,latestSnapshotAt:now,latestSnapshotVerification:'failed',needsPlan:true}}]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
+});
+
+test('service setup ends with the first backup and distinguishes a switched-off guest menu',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Harbour');
+  const venue={...base,environment:'production',lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z'};
+  const {page}=await account(t,true,false,[venue]);
+  const url=origin+'/account/venues/'+venue.venueId;
+  const details=async()=>{
+    await page.goto(url+'/details');
+    const value=(label:string)=>page.locator('.venue-details dt:text-is("'+label+'") + dd').innerText();
+    return [await value('Scheduled backups'),await value('Remote access')];
+  };
+  venue.services[1]!.state=venue.services[2]!.state='provisioning';
+  assert.deepEqual(await details(),['Setting up','Setting up']);
+  Object.assign(venue.overview,{latestSnapshotAt:now,guestMenuOff:true});
+  assert.deepEqual(await details(),['Configured','Guest menu off']);
+  await page.goto(url);
+  const remote=page.locator('.restaurant-cards .venue-link').first();
+  assert.match(await remote.innerText(),/Guest menu off/);
+  assert.equal(await remote.locator('dashboard-status-dot[tone=warning]').count(),0);
+  venue.services[2]!.state='unconfigured';
+  Object.assign(venue,{menuBlockedByWaitron:true});
+  assert.deepEqual(await details(),['Off','Blocked by Waitron']);
 });
