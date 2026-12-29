@@ -1071,3 +1071,34 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
 });
+
+test('incoming transfers precede the send form and only open or expired offers show dates', async t => {
+  const {page} = await account(t);
+  const offers = ['accepted','cancelled','pending','pending'].map((state,index) => ({
+    id:first.slice(0,-1)+index, organisationId:first, organisationName:['Accepted Co','Cancelled Co','Old Co','New Co'][index],
+    senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', incoming:true, state,
+    expiresAt:index===2?'2020-01-01T00:00:00Z':'2099-01-01T00:00:00Z',
+  }));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{
+    organisations:[{id:first,name:'Own Co'}], offers,
+  }}));
+  await page.goto(origin+'/account');
+  const section=page.locator('#owner-transfer-section');
+  await section.getByText('New Co',{exact:true}).waitFor();
+  assert.deepEqual(await section.locator('strong,select').allTextContents(),['New Co','Own Co','Accepted Co','Cancelled Co','Old Co']);
+  assert.deepEqual(await section.locator('li.installation p').allTextContents().then(lines=>lines.map(line=>line.split(' ')[0])),
+    ['Pending','Expires','Accepted','Cancelled','Expired']);
+  assert.match(await section.getByText(/^Expired /).innerText(),/2020/);
+});
+
+test('a recipient without a business sees no warning about losing access', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations:[],offers:[{
+    id:first, organisationId:first, organisationName:'Gift Co', incoming:true, state:'pending',
+    senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', expiresAt:'2099-01-01T00:00:00Z',
+  }]}}));
+  await page.goto(origin+'/account');
+  const section=page.locator('#owner-transfer-section');
+  await section.getByText('Gift Co',{exact:true}).waitFor();
+  assert.doesNotMatch(await section.innerText(),/lose access/);
+});
