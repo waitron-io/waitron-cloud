@@ -59,8 +59,9 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
   await openVenueSection(page,'details');
   await page.getByText(c.snapshotOld,{exact:true}).waitFor();assert.equal(await page.locator('time[datetime="'+capturedAt+'"]').count(),2);
-  await page.getByText(locale==='en'?'Configured · Working':'Configurado · Funcionando',{exact:true}).waitFor();
-  await page.getByText(locale==='en'?'Configured · Health unknown':'Configurado · Estado desconocido',{exact:true}).waitFor({timeout:3000});
+  const remote=page.locator('.venue-details dt').filter({hasText:c.remoteAccess}).locator('xpath=following-sibling::dd[1]');
+  await remote.filter({hasText:locale==='en'?/^Configured · Working$/:/^Configurado · Funcionando$/}).waitFor();
+  await remote.filter({hasText:locale==='en'?/^Configured$/:/^Configurado$/}).waitFor({timeout:3000});
   await page.goBack();await openVenueSection(page,'remove');
   await page.getByRole('button',{name:remove,exact:true}).click();await page.getByRole('button',{name:cancel,exact:true}).click();assert.equal((await f.db.pool.query('SELECT revoked_at FROM installations WHERE id=$1',[installed.installationId])).rows[0].revoked_at,null);
   await page.getByRole('button',{name:remove,exact:true}).click();await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=> (await window.axe.run(document)).violations),[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

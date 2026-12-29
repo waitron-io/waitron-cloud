@@ -161,6 +161,26 @@ test('restaurant and remote links open only the requested venue in the second bu
   }
 });
 
+test('Cloud can confirm a live guest address before the first box report',async t=>{
+  const base=installation('2','Alba'),now=new Date().toISOString();
+  const venue={...base,environment:'production',lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:now}};
+  for(const s of venue.services)if(s.service!=='continuous_backup')s.state='ready';
+  const {page}=await account(t,true,false,[venue,installation('3','Bay')]);
+  await page.goto(origin+'/account/venues');
+  const link=page.getByRole('link',{name:/Alba/});
+  assert.match(await link.innerText(),/No problems/);
+  await link.click();
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Working/);
+});
+
+test('the Spanish block label agrees with Remote access on the venue card',async t=>{
+  const {page}=await account(t,true,false,[{...installation('2','Alba'),menuBlockedByWaitron:true}]);
+  await page.addInitScript(()=>localStorage.setItem('cloud.locale','es'));
+  await page.goto(origin+'/account/venues');
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Bloqueado por Waitron/);
+});
+
 test('a live restaurant uses the box report until it expires without a refresh', async t => {
   const venue = installation('2', 'Alba');
   venue.environment = 'production';
@@ -1173,6 +1193,7 @@ test('only the worst problem gives advice, with Contact when served and dots for
   assert.equal(await step.getByRole('link',{name:'Contact Waitron'}).getAttribute('href'),'/contact#lang=en');
   assert.equal(await page.locator('.continuous-copy dashboard-status-dot, .backup-list dashboard-status-dot').count(),2);
   assert.doesNotMatch(await page.locator('main').innerText(),/Check Backups|Set up backups/);
+  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
   assert.match(await page.locator('.continuous-copy').innerText(),/Not working/);
 });
 

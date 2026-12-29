@@ -52,7 +52,7 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await page.addStyleTag({content:styles});
   await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.getByRole('link',{name:c.remoteTrouble,exact:true}).waitFor();
-  await page.locator('main .venue-link').getByText(c.healthDegraded,{exact:true}).waitFor();
+  await page.locator('main .venue-link').getByText(c.healthFailed,{exact:true}).waitFor();
   await page.getByRole('link',{name:c.remoteTrouble,exact:true}).click();
   const panel=page.getByRole('region',{name:c.remoteSetupTitle,exact:true});
   const sentence=locale==='en'

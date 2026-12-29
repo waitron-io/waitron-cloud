@@ -90,23 +90,25 @@ function venueRow(app:PortalApp,href:string|undefined,title:string,status:Templa
    ${label}<wt-icon name="chevron-right"></wt-icon></a>`:html`<div class="venue-link">${label}</div>`;
 }
 
-function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFaults>){
+function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFaults>,warning=false){
  const m=i.monitoring,service=i.services.find(s=>s.service==='remote_access')!;
  const cutoff=Date.now()-300000;
  const fresh=(time:string|null)=>!!time&&Date.parse(time)>cutoff;
  if(i.revokedAt)return 'remoteStopped';
  const state=boxState(i);
- if(i.canRevoke&&i.menuBlockedByWaitron)return 'menuBlockState';
- if(i.overview?.remoteTrouble)return 'healthFailed';
+ if(i.canRevoke&&i.menuBlockedByWaitron)return 'remoteBlockState';
+ if(warning||i.overview?.remoteTrouble)return 'healthFailed';
  if(state==='accessPending'&&service.state==='unconfigured')return 'serviceUnconfigured';
  if(state!=='accessActive')return 'remoteUnknown';
  if(service.state==='unconfigured')return 'serviceUnconfigured';
  if(faults.size)return [...faults.values()].includes('failed')?'healthFailed':'healthDegraded';
  if(service.state!=='ready')return service.state==='failed'?'serviceFailed':'serviceProvisioning';
- if(!fresh(service.observedAt))return 'remoteUnknown';
- if(service.health==='failed')return 'healthFailed';
- if(service.health==='degraded'||i.menuBlockedByWaitron)return 'healthDegraded';
- if(service.health!=='healthy')return 'remoteUnknown';
+ if(service.observedAt!==null||!i.canRevoke){
+  if(!fresh(service.observedAt))return 'remoteUnknown';
+  if(service.health==='failed')return 'healthFailed';
+  if(service.health==='degraded'||i.menuBlockedByWaitron)return 'healthDegraded';
+  if(service.health!=='healthy')return 'remoteUnknown';
+ }
  if(i.environment==='production')return 'healthHealthy';
  if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return i.canRevoke?'remoteUnknown':'healthDegraded';
  if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return 'remoteUnknown';
@@ -176,11 +178,11 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const date=(v:string|null)=>v?html`<time datetime=${v}>${formatDateTime(v,app.locale)}</time>`:c.neverContacted;
  const labels={remote_access:c.remoteAccess,continuous_backup:c.recoveryLiveBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
- const health={unknown:c.healthUnknown,healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
+ const health={healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
  const section=app.venueRoute?.[3];
  const remoteSummary=(i:AccountInstallation,warning:boolean)=>{
   const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
-  return html`${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${warning?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[remoteStatus(i,faults)]}`)}
+  return html`${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${warning?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[remoteStatus(i,faults,warning)]}`)}
     ${!i.canRevoke&&i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${!i.canRevoke&&faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
       const label=route==='public'?c.monitorPublic:c.monitorStaff;
@@ -212,7 +214,11 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
-      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
+      ${i.services.map(s=>{
+        const state=s.state==='unconfigured'&&s.service!=='remote_access'?s.service==='continuous_backup'?c.copyUnset:c.snapshotsUnset:states[s.state];
+        const current=!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000;
+        return html`<dt>${labels[s.service]}</dt><dd>${state}${current&&s.health!=='unknown'?' · '+health[s.health]:nothing}</dd>`;
+      })}</dl>
     ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
       ${backupOverdue(i,i.overview.verifiedSnapshotAt)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
     ${monitoringScreen(app,i)}</div>`;

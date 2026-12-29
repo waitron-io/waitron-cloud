@@ -336,7 +336,7 @@ test('operator email appears only with a committed entry readable by the owner',
  const [{id,occurredAt,...event}]=events;
  assert.match(id,/^[a-f0-9-]{36}$/);
  assert.ok(Number.isFinite(Date.parse(occurredAt)));
- assert.deepEqual(event,{organisationId:scope.organisation,venueId,type:'account.email_displayed',actorKind:'platform_account',
+ assert.deepEqual(event,{organisationId:scope.organisation,venueId,venueName:'Recorded email',isYou:false,type:'account.email_displayed',actorKind:'platform_account',
   actorId:searchOperator,subjectKind:'account',subjectId:customer});
 });
 

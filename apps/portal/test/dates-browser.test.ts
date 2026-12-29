@@ -46,7 +46,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   };
   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),venue);
-  await assertTimes(8);
+  await page.locator('.venue-details').waitFor();
+  assert.deepEqual(await page.locator('.venue-details time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),Array(7).fill(stamp));
+  await assertTimes(7);
   await page.locator('main a.tap-link').click();
   const newest=page.getByRole('button',{name:locale==='en'?'Download backup from 10 Nov 2026 10:05:09':'Descargar copia del 10 nov 2026 10:05:09',exact:true});
   await newest.waitFor();
