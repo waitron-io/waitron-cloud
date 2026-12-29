@@ -589,7 +589,8 @@ test('what the window names can go while the check is made, and then nothing is 
 
 test('Cancel clears the typed code, and the page’s own check does not lend the window its code', async () => {
   const app = await open({from: 'own'}), {page, ask, box, cancel, confirm, dialog, sent, runs} = app;
-  await page.evaluate(() => (window as any).app.navigate('/account')); const own = page.locator('.action-proof wt-input[name=actionProofCode] input');
+  app.cloud.session.json.enrollmentRequired = true; await check(app);
+  const own = page.locator('.action-proof wt-input[name=actionProofCode] input');
   // An answer about the session would read the page's check again by itself.
   await page.route('**/api/account/session**', () => {});
   await own.fill('999999'); await ask({proof: 'any'}); await box.waitFor(); assert.equal(await box.inputValue(), '');
@@ -605,7 +606,8 @@ test('Cancel clears the typed code, and the page’s own check does not lend the
 test('a check made for an action does not go on with a passkey that was being added', async () => {
   const app = await open({methods: ['passkey', 'app'], from: 'own'}), {page, ask, confirm, dialog, runs} = app, added: string[] = [];
   await page.route('**/passkeys/registration/options', route => { added.push('asked'); return route.fulfill({status: 503, json: {error: 'unavailable'}}); });
-  await page.evaluate(() => (window as any).app.navigate('/account')); await page.locator('.action-proof').waitFor();
+  app.cloud.session.json.enrollmentRequired = true; await check(app);
+  await page.locator('.action-proof').waitFor();
   await page.evaluate(() => (window as any).app.proveFirstMethod(false));
   await ask({proof: 'any'}); await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([await runs(), added], [1, []]);
