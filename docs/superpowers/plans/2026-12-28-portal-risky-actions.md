@@ -23,7 +23,7 @@
 - Look at every visual change in English and Spanish, light and dark, 390 and 1280 wide.
 - Commit with `git commit -s`, in plain English, with no attribution lines.
 - These files must pass unedited: `backup-delete-browser`, `required-enrollment-browser`, `passkey-prompt-fencing`, `passkey-account-fencing`, `authenticator-account-fencing`, `session-account-fencing`, and the navigation and uncertain-write cases in `account-security-controller`.
-- #1835 (open) also edits `app.ts`, `locale.ts`, `remote-screen.ts` and `screens.ts`. Keep edits there small and rebase if it lands first.
+- **Rebase before Task 4.** #1835 has landed. So has #1849 (D807), which conflicts with Task 3 in `app.ts` and `authenticator-browser.test.ts`. Its public `changeFactor` makes the page wait for the answer that holds the recovery codes. Task 3's private `#changeFactor` must send `activate` and `regenerate` through it, and `remove` directly, as `main` does, or the codes can be lost again. The D807 cases in `sign-in-session-race.test.ts` must pass.
 
 ## Review focus
 

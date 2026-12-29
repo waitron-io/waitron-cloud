@@ -1,7 +1,8 @@
 # Cloud portal: one short page per job
 
 > 28 December 2026. Drawn and corrected with the owner over seven rounds of drawings.
-> **The owner approved this document on 28 December 2026, in chat.** Nothing is built yet.
+> **The owner approved this document on 28 December 2026 at 18:06, in chat.** Asked "Do you approve the
+> design, or what should change?", they answered "y".
 
 ## Why
 
@@ -112,11 +113,11 @@ The worst problem is the first of these that is true:
 4. Remote access not working
 5. Live backup not working
 6. Connected, but its status is out of date (the box's Cloud access was not renewed)
-7. The latest backup failed its check, or no verified backup in the last two days
+7. The latest backup failed its check, or the last verified backup is too old
 8. No backups, whether or not the venue has a plan
 
-"Two days" and the "not connected" limit of five minutes are the rules the portal uses now; do not add
-new ones.
+"Too old" is the portal's present rule: two days, or eight where backups are weekly (`backupOverdue` in
+`apps/portal/src/alert-screen.ts`). "Not connected" keeps its present limit of five minutes. Do not add new ones.
 
 ### One venue
 
