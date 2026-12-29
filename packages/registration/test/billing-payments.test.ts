@@ -14,7 +14,7 @@ const freeze=(chargeId=randomUUID())=>({type:'freeze_charge',chargeId,kind:'rene
 async function fixture(){
  const schema='billing_payments_'+randomUUID().replaceAll('-','');
  const admin=new Pool({connectionString:process.env.TEST_DATABASE_URL});
- const options={connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${schema}`};
+ const options={connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${schema},pg_catalog`};
  const pool=new Pool(options),second=new Pool(options);
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);
@@ -318,5 +318,206 @@ test('a later successful attempt preserves hosted coverage after the first is re
   assert.deepEqual(await f.store.charge(f.scope,a.id),frozen);
   await observe(f,second,'refunded',1,'second-payment');
   await noEffect(f,()=>day(f,'2026-11-03',a.id),'billing_charge_conflict');
+ }finally{await f.close();}
+});
+
+const march={...freeze(),renewalDate:'2027-03-01',connectedUntil:'2027-04-01',window:{from:'2027-02-01',through:'2027-02-21'}};
+async function schedule(f:Fixture,venueId=f.venues[0],level='registered'){
+ await f.store.execute(f.scope,event(randomUUID(),'2027-02-10T00:00:00.000Z'),{type:'set_venue',venueId,expectedRevision:1,
+  value:{level:'connected',connectedFrom:'2026-10-01',lapsedOn:null,scheduledLevel:level,scheduledOn:march.renewalDate}});
+}
+test('a scheduled downgrade omits future Connected months but keeps Hosted days',async()=>{
+ const f=await fixture();try{
+  const [a,b]=f.venues;
+  await schedule(f);
+  await day(f,'2027-02-02');
+  assert.equal((await f.store.renewalViews(f.scope,march.window,march.renewalDate))[0].connectedFrom,null);
+  const bill=await charge(f,march);
+  assert.deepEqual(bill.lines.map((l:{venueId:string;kind:string})=>[l.venueId,l.kind]),[[a,'hosted_days'],[b,'connected_month']]);
+  const april=await charge(f,{...march,chargeId:randomUUID(),renewalDate:'2027-04-01',connectedUntil:'2027-05-01',window:{from:'2027-02-22',through:'2027-03-24'}});
+  assert.deepEqual(april.lines.map((l:{venueId:string})=>l.venueId),[b]);
+ }finally{await f.close();}
+});
+
+async function clock(f:Fixture,at:string){
+ await f.pool.query("CREATE OR REPLACE FUNCTION clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT '"+at+"Z'::timestamptz$$");
+}
+const apply=(f:Fixture,id=f.venues[0],store=f.store)=>store.applyRenewal(f.scope,id,'2027-03-01',3);
+const debit=():ProviderMethod=>({...method(),kind:'direct_debit',provider:'stripe',mandateId:randomUUID()});
+test('two runs end one venue once and give 90 days from actual service end',async()=>{
+ const f=await fixture();try{
+  const [a,b]=f.venues;
+  await schedule(f);
+  await clock(f,'2027-02-28T23:59:59');
+  assert.equal((await apply(f)).status,'waiting');
+  await clock(f,'2027-03-05T00:00:00');
+  const results=await Promise.all([apply(f),apply(f,a,f.otherStore)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),['downgraded','unchanged']);
+  assert.equal(results.find(r=>r.status==='downgraded').deadline,'2027-06-03T00:00:00.000Z');
+  assert.deepEqual(await f.store.venue(f.scope,a),{...f.scope,venueId:a,level:'registered',connectedFrom:null,lapsedOn:null,scheduledOn:null,scheduledLevel:null,revision:3});
+  assert.equal((await f.store.venue(f.scope,b)).level,'connected');
+  assert.equal((await f.pool.query('SELECT count(*) FROM data_lifecycle_operations')).rows[0].count,'1');
+  await assert.rejects(apply(f,f.otherVenue),{code:'billing_scope_not_found'});
+  await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[b]);
+  assert.equal((await apply(f,b)).status,'unchanged');
+ }finally{await f.close();}
+});
+test('Connected keeps paid days when the charge came before the cancellation',async()=>{
+ const f=await fixture();try{
+  const bill=await charge(f,march);
+  await schedule(f);
+  const {command}=await attempt(f,bill.id,debit());
+  await clock(f,'2027-02-28T12:00:00');
+  assert.equal((await apply(f)).status,'pending');
+  assert.equal((await apply(f)).resolution,'confirm_payment');
+  await observe(f,command.attemptId,'succeeded',0,'paid',event(randomUUID(),'2027-02-27T00:00:00.000Z'));
+  assert.equal((await apply(f)).status,'deferred');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).scheduledOn,'2027-04-01');
+  await clock(f,'2027-03-01T00:00:00');
+  assert.equal((await apply(f)).status,'paid');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).level,'connected');
+  await observe(f,command.attemptId,'refunded',1,'paid');
+  assert.equal((await apply(f)).status,'refunded');
+  assert.equal((await apply(f)).resolution,'settle_refund');
+ }finally{await f.close();}
+});
+for(const paid of [true,false])test('Hosted runs through retries on a mixed bill, success '+paid,async()=>{
+ const f=await fixture();try{
+  const [a,b]=f.venues;
+  await f.store.execute(f.scope,event(),{type:'set_venue',venueId:b,expectedRevision:1,
+   value:{level:'hosted',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  await clock(f,'2027-03-01T00:00:00');
+  assert.equal((await apply(f)).status,'missing');
+  assert.equal((await apply(f)).resolution,'record_payment_result');
+  await day(f,'2027-02-02',null,b);
+  const bill=await charge(f,march);
+  const {command}=await attempt(f,bill.id,paid?method():debit());
+  assert.equal((await apply(f)).status,'pending');
+  assert.equal((await apply(f)).resolution,'confirm_payment');
+  await observe(f,command.attemptId,'failed',0,'mixed',event(randomUUID(),'2027-03-01T00:00:00.000Z'));
+  assert.equal((await apply(f)).deadline,'2027-05-30T00:00:00.000Z');
+  assert.deepEqual((await apply(f,b)).retryDates,paid?['2027-03-08','2027-03-15','2027-03-22','2027-03-29']:['2027-03-15']);
+  if(paid)await observe(f,command.attemptId,'succeeded',1,'mixed',event(randomUUID(),'2027-03-08T00:00:00.000Z'));
+  await clock(f,'2027-03-31T02:59:59');
+  assert.equal((await apply(f,b)).status,paid?'paid':'waiting');
+  await clock(f,'2027-03-31T03:00:00');
+  assert.equal((await apply(f,b)).status,paid?'paid':'lapsed');
+  assert.equal((await f.store.venue(f.scope,b)).level,paid?'hosted':'registered');
+  assert.equal((await apply(f,a)).status,'unchanged');
+  assert.equal((await f.store.venue(f.scope,a)).lapsedOn,'2027-03-01');
+ }finally{await f.close();}
+});
+test('a surviving trial delays exit and a failed exit rolls back the downgrade',async()=>{
+ const f=await fixture();try{
+  const venueId=f.venues[0];
+  await schedule(f);
+  await f.store.execute(f.scope,event(),{type:'start_trial',venueId,level:'hosted',on:'2027-02-20'});
+  await clock(f,'2027-03-01T00:00:00');
+  await f.pool.query("ALTER TABLE data_lifecycle_operations ADD CONSTRAINT refuse_cancel CHECK(kind<>'cancel')");
+  await assert.rejects(apply(f),{code:'23514'});
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'connected');
+  await f.pool.query('ALTER TABLE data_lifecycle_operations DROP CONSTRAINT refuse_cancel');
+  assert.equal((await apply(f)).deadline,'2027-06-20T00:00:00.000Z');
+ }finally{await f.close();}
+});
+test('an earlier exit keeps its deadline and unsupported schedules are refused',async()=>{
+ const f=await fixture();try{
+  const {LifecycleStore}=await import('../src/data-lifecycle.ts');
+  await schedule(f);
+  await schedule(f,f.venues[1],'connected');
+  await clock(f,'2027-03-01T00:00:00');
+  await new LifecycleStore(f.pool).request({venueId:f.venues[0]!,kind:'cancel',operationId:randomUUID(),
+   expectedRevision:0,fingerprint:'a'.repeat(64),effectiveEndAt:'2027-02-28T00:00:00.000Z'});
+  assert.equal((await apply(f)).deadline,'2027-05-29T00:00:00.000Z');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).level,'registered');
+  await assert.rejects(apply(f,f.venues[1]),{code:'billing_state_conflict'});
+ }finally{await f.close();}
+});
+test('a missed March cancellation takes effect on the April run',async()=>{
+ const f=await fixture();try{
+  await schedule(f);
+  await clock(f,'2027-04-01T00:00:00');
+  assert.equal((await f.store.applyRenewal(f.scope,f.venues[0],'2027-04-01',3)).status,'downgraded');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).level,'registered');
+ }finally{await f.close();}
+});
+for(const late of [false,true])test(late?'late paid cancellation ends at the paid boundary':'a remaining success after a refund protects March',async()=>{
+ const f=await fixture();try{
+  const bill=await charge(f,march);
+  await schedule(f);
+  const first=(await attempt(f,bill.id)).command.attemptId;
+  await observe(f,first,'succeeded',0);
+  await observe(f,first,'refunded',1);
+  const second=(await attempt(f,bill.id)).command.attemptId;
+  await observe(f,second,'succeeded',0,'replacement');
+  await clock(f,late?'2027-04-01T00:00:00':'2027-03-01T00:00:00');
+  assert.equal((await apply(f)).status,late?'downgraded':'deferred');
+  const venue=await f.store.venue(f.scope,f.venues[0]);
+  assert.equal(venue.level,late?'registered':'connected');
+  assert.equal(venue.scheduledOn,late?null:'2027-04-01');
+ }finally{await f.close();}
+});
+for(const scenario of ['old renewal','trial blocks lapse','changed level'])test(scenario+' leaves the service and exit alone',async()=>{
+ const f=await fixture();try{
+  const venueId=f.venues[0];
+  const bill=await charge(f,march);
+  const {command}=await attempt(f,bill.id);
+  await observe(f,command.attemptId,'failed',0,'failed',event(randomUUID(),'2027-03-01T00:00:00.000Z'));
+  if(scenario==='trial blocks lapse'){
+   await f.store.execute(f.scope,event(),{type:'start_trial',venueId,level:'hosted',on:'2027-02-20'});
+  }else{
+   const returned=scenario==='old renewal';
+   await f.store.execute(f.scope,event(),{type:'set_venue',venueId,expectedRevision:1,
+    value:{level:returned?'connected':'hosted',connectedFrom:returned?'2027-03-10':null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  }
+  await clock(f,'2027-03-11T00:00:00');
+  const before=await f.store.venue(f.scope,venueId);
+  const result=await apply(f);
+  if(scenario==='old renewal')assert.equal(result.status,'unchanged');
+  else assert.equal(result.resolution,scenario==='changed level'?'reconcile_level':'retry_after_trial');
+  assert.deepEqual(await f.store.venue(f.scope,venueId),before);
+  assert.equal((await f.pool.query('SELECT * FROM data_lifecycles')).rowCount,0);
+  if(scenario==='trial blocks lapse'){
+   await clock(f,'2027-03-22T00:00:00');
+   assert.equal((await apply(f)).status,'lapsed');
+  }
+ }finally{await f.close();}
+});
+test('a finished or future trial does not delay a scheduled exit',async()=>{
+ const f=await fixture();try{
+  const [a,b]=f.venues;
+  for(const venueId of f.venues)await schedule(f,venueId);
+  await f.store.execute(f.scope,event(),{type:'start_trial',venueId:a,level:'hosted',on:'2027-02-20'});
+  await f.store.execute(f.scope,event(),{type:'end_trial',venueId:a,level:'hosted',expectedEnd:'2027-03-22',outcome:'converted'});
+  await f.store.execute(f.scope,event(),{type:'start_trial',venueId:b,level:'hosted',on:'2027-03-02'});
+  await clock(f,'2027-03-01T00:00:00');
+  for(const venueId of f.venues)assert.equal((await apply(f,venueId)).deadline,'2027-05-30T00:00:00.000Z');
+ }finally{await f.close();}
+});
+test('an overdue debit still needs the March result on the April run',async()=>{
+ const f=await fixture();try{
+  const bill=await charge(f,march);
+  await schedule(f);
+  await attempt(f,bill.id,debit());
+  await clock(f,'2027-04-01T00:00:00');
+  assert.equal((await f.store.applyRenewal(f.scope,f.venues[0],'2027-04-01',3)).status,'pending');
+  assert.equal((await f.store.venue(f.scope,f.venues[0])).level,'connected');
+ }finally{await f.close();}
+});
+for(const paid of [true,false])test('a Connected bill with Hosted days after upgrade, paid '+paid,async()=>{
+ const f=await fixture();try{
+  const venueId=f.venues[0];
+  await day(f,'2027-02-02');
+  const bill=await charge(f,march);
+  const {command}=await attempt(f,bill.id);
+  await observe(f,command.attemptId,paid?'succeeded':'failed',0,'upgrade',event(randomUUID(),'2027-02-22T00:00:00.000Z'));
+  await f.store.execute(f.scope,event(),{type:'set_venue',venueId,expectedRevision:1,
+   value:{level:'hosted',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  await clock(f,'2027-03-31T03:00:00');
+  const result=await apply(f);
+  assert.equal(result.status,paid?'paid':'level_changed');
+  if(paid)assert.equal(result.levelChanged,true);
+  assert.equal(result.resolution,'reconcile_level');
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'hosted');
  }finally{await f.close();}
 });

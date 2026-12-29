@@ -15,7 +15,18 @@ Test Cloud inbox in a local rehearsal. Open:
   make Go live settle any uncharged practice billing link automatically when the
   company changes. Keep the original company’s billing history with it (A2581).
 - Keep live Cloud backups off until Billing applies Connected downgrades at renewal and Hosted lapses after retries (A2330).
-- Stop BillingStore from starting a Hosted trial for a lapsed Connected venue. A recorded lapse keeps live backups off until Billing clears it.
+- [Local renewal tests](../superpowers/plans/2026-12-29-g-d810-renewal.md) call Billing directly.
+  Before rollout, automate the changes, settle pending debits and restore access after exit.
+  On a shared bill, a Hosted retry must exclude the stopped Connected month. The restaurant
+  owes nothing for that month (§6 of the design).
+  Before switching on automatic processing, show the operator which restaurant and renewal need attention.
+  Confirm pending payments, record missing results, settle refunds without a replacement payment,
+  reconcile changed levels against the bill and retry a blocked lapse when the trial ends.
+  Distinguish an empty bill from a duplicate before retrying.
+  - Give a returning restaurant its download time even when an earlier exit has expired.
+  - Recalculate the end of service if a trial starts or changes after exit.
+  - Keep unpaid Hosted days off a neighbour’s bill until the stopped restaurant returns.
+  - Agree how the box distinguishes a cancellation from a lapse while a trial survives.
 - Prices and allowance sizes wait for measurement (the design's §11), except the separately
   decided [SMS figures](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
   owner approved its per-venue design on 9 November 2026; sender/privacy/delivery

@@ -30,13 +30,14 @@ export async function readVenueHistory(context:ReadContext,venueId:string):Promi
   ORDER BY p.from_date,p.level,p.charge_id`,args);
  return {trials:trials.rows.map(trialRow),paid:paid.rows.map(row=>({level:row.level,chargeId:row.charge_id,attemptId:row.attempt_id,from:row.from_date,until:row.until_date}))};
 }
-export async function readRenewalViews(context:ReadContext,window:HostedWindow):Promise<VenueChargeView[]>{
+export async function readRenewalViews(context:ReadContext,window:HostedWindow,renewalDate?:string):Promise<VenueChargeView[]>{
  const rows=await context.client.query(`WITH days AS (
   SELECT venue_id,count(*) AS hosted,count(*) FILTER(WHERE covered_by_charge_id IS NOT NULL) AS covered FROM billing_hosted_days
   WHERE organisation_id=$1 AND legal_business_id=$2 AND on_date>=$3::date AND on_date<=$4::date AND consumed_by_charge_id IS NULL GROUP BY venue_id
- ) SELECT v.id,b.connected_from::text,coalesce(d.hosted,0) AS hosted,coalesce(d.covered,0) AS covered FROM venues v
+ ) SELECT v.id,CASE WHEN b.level='connected' AND b.scheduled_level='registered' AND b.scheduled_on<=$5::date
+ THEN NULL ELSE b.connected_from::text END AS connected_from,coalesce(d.hosted,0) AS hosted,coalesce(d.covered,0) AS covered FROM venues v
  LEFT JOIN billing_venues b ON (b.organisation_id,b.legal_business_id,b.venue_id)=(v.organisation_id,v.legal_business_id,v.id)
- LEFT JOIN days d ON d.venue_id=v.id WHERE v.organisation_id=$1 AND v.legal_business_id=$2 ORDER BY v.id`,[...scopeArgs(context),window.from,window.through]);
+ LEFT JOIN days d ON d.venue_id=v.id WHERE v.organisation_id=$1 AND v.legal_business_id=$2 ORDER BY v.id`,[...scopeArgs(context),window.from,window.through,renewalDate??null]);
  return rows.rows.map(row=>({venueId:row.id,connectedFrom:row.connected_from,hostedDays:billingWhole(Number(row.hosted)),hostedDaysCoveredByConnected:billingWhole(Number(row.covered))}));
 }
 async function hostedDay(context:BillingContext,command:Extract<VenueCommand,{type:'hosted_day'}>):Promise<BillingValue>{
@@ -72,6 +73,7 @@ export async function applyVenueCommand(context:BillingContext,command:VenueComm
  }
  if(command.type==='hosted_day')return hostedDay(context,command);
  if(command.type==='start_trial'){
+  if(command.level==='hosted'&&venue.lapsedOn!==null)throw new BillingError('billing_trial_unavailable');
   const history=await readVenueHistory(context,command.venueId);
   if(!mayStartTrial(command.level,{trialled:history.trials.map(t=>t.level),paid:history.paid.map(p=>p.level)}))throw new BillingError('billing_trial_unavailable');
   const endsOn=billingDate(trialEnd(command.on));

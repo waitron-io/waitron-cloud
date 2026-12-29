@@ -401,6 +401,7 @@ test('customer live writer requires production and current billing even on repla
  await level('hosted');
  await schedule(1);
  assert.deepEqual(await configure(),configured);
+ await billing.execute(scope,event(),{type:'start_trial',venueId,level:'hosted',on:dates.start});
  authority.read=async()=>{
   await level('hosted','2026-01-01');
   return pointer(venueId,input.sourceNodeId,signer.privateKey,`gen-2-${input.sourceNodeId}-20260925T175500Z`,'2026-09-25T18:00:00.000Z');
@@ -411,7 +412,6 @@ test('customer live writer requires production and current billing even on repla
  await assert.rejects(configure(),/backup.permission_denied/);
  await assert.rejects(streams.observe(installationId,configured.configurationRevision),/backup.permission_denied/);
  await level('connected','2026-01-01');
- await billing.execute(scope,event(),{type:'start_trial',venueId,level:'hosted',on:dates.start});
  await assert.rejects(configure(),/backup.permission_denied/);
  await level('connected');
  await schedule(0);
@@ -547,4 +547,53 @@ test('checking and retryable months count until a checked copy takes priority',a
  }
  await anotherCopy(db.pool,f);
  assert.equal(await inspect(),'checked');
+});
+
+test('Billing stops live access at downgrade and Hosted lapse but keeps a paid March',async t=>{
+ const {Pool}=await import('pg');
+ const {BillingPriceStore}=await import('@waitron-cloud/registration');
+ const {customerLiveAllowed}=await import('../src/managed-streams.ts');
+ const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:'-c search_path='+db.schema+',pg_catalog'});
+ t.after(async()=>{await pool.end();await db.pool.query('DROP FUNCTION IF EXISTS '+db.schema+'.clock_timestamp()');});
+ const clock=(at:string)=>db.pool.query("CREATE OR REPLACE FUNCTION clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT '"+at+"Z'::timestamptz$$");
+ await clock('2027-02-22T00:00:00');
+ const billing=new BillingStore(pool);
+ await new BillingPriceStore(pool).publish({revision:1,effectiveFrom:'2027-01-01',currency:'EUR',
+  prices:{connectedMonthlyCents:1000,hostedMonthlyCents:3000},vatRateBasisPoints:2100});
+ for(const scenario of ['paid','downgrade','hosted']){
+  const {installed:{venueId},owner}=await recoveryFixture(db,true,true);
+  const scope={organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+  const allowed=()=>transaction(pool,client=>customerLiveAllowed(client,venueId));
+  const renew=()=>billing.applyRenewal(scope,venueId,'2027-03-01',3);
+  const hosted=scenario==='hosted';
+  const set=(revision:number,cancel:boolean)=>billing.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:revision,
+   value:{level:hosted?'hosted':'connected',connectedFrom:hosted?null:'2027-02-01',lapsedOn:null,
+    scheduledLevel:cancel?'registered':null,scheduledOn:cancel?'2027-03-01':null}});
+  await clock('2027-02-22T00:00:00');
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  await set(0,scenario==='downgrade');
+  assert.equal(await allowed(),true);
+  if(scenario!=='downgrade'){
+   if(hosted)await billing.execute(scope,event(),{type:'hosted_day',venueId,on:'2027-02-10',coveredByChargeId:null});
+   const chargeId=randomUUID(),attemptId=randomUUID(),methodId=randomUUID();
+   await billing.execute(scope,event(),{type:'freeze_charge',chargeId,kind:'renewal',renewalDate:'2027-03-01',connectedUntil:'2027-04-01',
+    window:{from:'2027-02-01',through:'2027-02-21'},priceRevision:1});
+   await billing.execute(scope,event(),{type:'set_method',method:{id:methodId,kind:'card',provider:'sumup',providerAccountId:'test',
+    customerId:'test',methodId:randomUUID(),mandateId:null}});
+   await billing.execute(scope,event(),{type:'begin_attempt',attemptId,chargeId,methodId,requestKey:randomUUID()});
+   await billing.execute(scope,{...event(),occurredAt:'2027-02-22T00:00:00.000Z'},{type:'observe_payment',attemptId,
+    expectedRevision:0,state:hosted?'failed':'succeeded',providerPaymentId:randomUUID()});
+   if(!hosted)await set(1,true);
+   await renew();
+  }
+  await clock('2027-03-01T00:00:00');
+  await renew();
+  assert.equal(await allowed(),scenario!=='downgrade');
+  if(scenario==='downgrade')assert.equal((await billing.venue(scope,venueId)).level,'registered');
+  if(hosted){
+   await clock('2027-03-31T03:00:00');
+   await renew();
+   assert.equal(await allowed(),false);
+  }
+ }
 });

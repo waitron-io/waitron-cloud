@@ -262,3 +262,18 @@ for(const boundary of ['pending','failed','other-venue','other-business','missin
   }finally{await f.close();}
  });
 }
+
+test('lapse refuses Hosted trial until Billing clears it',async()=>{
+ const f=await fixture();try{
+  for(const [index,entry] of ['execute','transition'].entries()){
+   const venueId=f.venues[index]!;
+   const set=(expectedRevision:number,lapsedOn:string|null)=>f.store.execute(f.scope,event(),{
+    type:'set_venue',venueId,expectedRevision,value:{...state,level:'registered',connectedFrom:null,lapsedOn}});
+   const start=()=>f.store[entry]!(f.scope,event(),{type:'start_trial',venueId,level:'hosted',on:'2027-03-02'});
+   await set(0,'2027-03-01');
+   await noEffect(f,start,'billing_trial_unavailable');
+   await set(1,null);
+   assert.equal((await start()).value.level,'hosted');
+  }
+ }finally{await f.close();}
+});
