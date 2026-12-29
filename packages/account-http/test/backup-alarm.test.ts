@@ -253,8 +253,11 @@ async function hoursPass(hours: number) {
     'backup_locations SET stopped_told_at=stopped_told_at', 'account_rate_limits SET expires_at=expires_at'])
     await db.pool.query(`UPDATE ${change}-$1*interval '1 hour'`, [hours]);
 }
+const configureBackups = (installationId: string) => db.pool.query(
+  "UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='retained_snapshots'", [installationId]);
 async function connectedPlace(keyHours = 1000) {
   const venue = await venueWithPlace();
+  await configureBackups(venue.installationId);
   await keyMade(venue, keyHours);
   return venue;
 }
@@ -282,6 +285,20 @@ test('a missed weekly delivery does not repeat as unchecked, but an unchecked fi
   await db.pool.query("UPDATE backup_jobs SET status='completed',available_at=clock_timestamp()-interval '2 days' WHERE target_id=$1", [passed]);
   await pass();
   assert.deepEqual(await emails(), [[{venueId: waiting.venueId, reasons: ['unchecked']}]]);
+});
+
+test('a six-day-old copy triggers no stopped email after the plan ends but does on daily service', async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 144, result: 'verified'});
+  await renewed(venue, 25);
+  await db.pool.query(`UPDATE installation_services SET state='unconfigured',configuration='{}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
+  await stoppedPass();
+  assert.deepEqual(await emails(), []);
+  assert.equal(await told(venue), false);
+  await configureBackups(venue.installationId);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
 });
 
 test('a weekly box warns the operator once after nine days and once on arrival', async () => {
@@ -374,6 +391,7 @@ for (const toldBefore of [false, true]) test(`a new box starts the three days ag
   await db.pool.query('UPDATE installations SET venue_id=$2 WHERE id=$1', [installationId, venue.venueId]);
   await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,2,'synthetic')", [venue.venueId]);
   await db.pool.query('UPDATE backup_locations SET installation_id=$2,active_key_version=2 WHERE venue_id=$1', [venue.venueId, installationId]);
+  await configureBackups(installationId);
   await renewed({...venue, installationId}, 24.5);
   await hoursPass(71);
   await stoppedPass();

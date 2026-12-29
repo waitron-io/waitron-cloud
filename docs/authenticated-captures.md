@@ -337,13 +337,16 @@ a Waitron release, the checker is probably older than the box.
 No email comes if copies still pass, which can happen when a release changes a module's checks, package
 version or dependencies without a new migration. Updated boxes are then offered none.
 
-A separate email tells you once when a connected box has sent no copy for over three days
-(nine on the weekly schedule), and once when a
+A separate email tells you once when a connected box with scheduled backups configured
+has sent no copy for over three days (nine on the weekly schedule), and once when a
 copy arrives again, whatever its check says. The days count from when the upload of its last copy began, or
 from when its present box got its backup location if that is later or no copy was ever sent. A box just back
 from a closure gets about a day to send first, unless it was also switched on earlier, two days or more
-after that copy (eight on the weekly schedule). See the [operator checks](../packages/account-http/test/backup-alarm.test.ts). Removing Waitron Cloud backups on a connected box also causes the email: Cloud cannot tell
-the difference. Each of these emails is sent only to the address the operator's account had when Cloud
+after that copy (eight on the weekly schedule). See the [operator checks](../packages/account-http/test/backup-alarm.test.ts).
+
+When the plan ends and Cloud clears the service settings, Cloud stops queuing warnings
+about missing copies. Removing backups only on the box can still trigger a warning
+if Cloud still has the service configured. Each email goes only to the address the operator's account had when Cloud
 queued it. If that address changes first, the email is not sent and does not come again.
 
 Only `packages/account-http/src/server-cli.ts` queues these emails, not the test Cloud's own account worker.
