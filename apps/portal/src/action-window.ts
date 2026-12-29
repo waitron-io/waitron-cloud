@@ -101,7 +101,7 @@ function confirmOff(app:PortalApp,asked:OpenAction){
 }
 /** The control that takes the next step. */
 function nextControl(app:PortalApp,asked:OpenAction){
- if(lacksMethod(app,asked))return cancelButton;
+ if(lacksMethod(app,asked)||!asked.request.ask&&asked.error==='passkeyUnavailable')return cancelButton;
  if(asked.request.proof!==false&&takesCode(app,asked))return codeField;
  if(emailOnly(app,asked)&&!app.actionProof.challengeToken)return emailButton;
  return unready(asked)?cancelButton:confirmButton;
@@ -210,6 +210,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
    asked.checking=undefined;
    if(app.action!==asked)return;
    if(!proved){
+    if(automatic&&asked.error==='passkeyUnavailable'&&takesCode(app,asked))asked.error=undefined;
     if(automatic&&asked.notice==='passkeyCancelled')asked.notice=undefined;
     break;
    }
@@ -290,7 +291,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
-   ${sendEmail?html`<wt-button data-email variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
+   ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
     :html`<wt-button data-confirm variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
   </wt-form-actions>
  </wt-modal>`;

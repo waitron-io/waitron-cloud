@@ -50,8 +50,8 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function open({locale = 'en', from = 'select', section = '', methods = ['app', 'recovery'], fresh = null, checks = []}:
-  {locale?: 'en' | 'es'; from?: 'select' | 'own'; section?: string; methods?: Method[]; fresh?: string | null; checks?: Reply[]} = {}) {
+async function open({locale = 'en', from = 'select', section = '', unsupported = false, methods = ['app', 'recovery'], fresh = null, checks = []}:
+  {locale?: 'en' | 'es'; from?: 'select' | 'own'; section?: string; unsupported?: boolean; methods?: Method[]; fresh?: string | null; checks?: Reply[]} = {}) {
   const c = translations[locale], cloud = {session: {status: 200, json: {accountId: 'owner', expiresAt: late} as Record<string, unknown>}, installations: [] as Record<string, unknown>[], methods, fresh};
   const calls: {path: string; body: any}[] = [];
   const context = await browser.newContext({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height: 900}}), page = await context.newPage();
@@ -88,6 +88,7 @@ async function open({locale = 'en', from = 'select', section = '', methods = ['a
     if (path === '/backups/list') return route.fulfill({json: {venueId: venue, points, nextCursor: null, defaultPointId: null, exportAvailable: true, deletionAvailable: true, continuousRecovery: null}});
     return route.fulfill({status: 503, json: {error: 'unavailable'}});
   });
+  if (unsupported) await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', {value: undefined}); });
   await page.goto('https://portal.test/account/venues/' + venue + section);
   await page.addStyleTag({content: styles});
   await page.addScriptTag({content: script});
@@ -145,6 +146,27 @@ test('closing the automatic prompt leaves the keyboard on Use a passkey', async 
   await app.cancelNext(); await app.dialog.getByRole('button', {name: app.c.actionProofPasskey}).click();
   await app.dialog.getByRole('status').filter({hasText: app.c.passkeyCancelled}).waitFor();
   await app.close();
+});
+
+for (const alternative of [false, true]) test(`without browser passkey support, ${alternative ? 'a recovery code works' : 'only Cancel is offered'}`, async () => {
+  const app = await open({unsupported: true, methods: alternative ? ['passkey', 'recovery'] : ['passkey']});
+  const {dialog, c, box} = app;
+  try {
+    await app.ask({ask: false, proof: 'any'});
+    assert.equal(await dialog.getByRole('button', {name: c.actionProofPasskey}).count(), 0);
+    if (alternative) {
+      assert.equal(await dialog.getByRole('alert').count(), 0);
+      assert.equal(await inField(app), true);
+      await box.fill('11111111-22222222-33333333-44444444'); await box.press('Enter');
+      await dialog.waitFor({state: 'detached'});
+      assert.equal(await app.runs(), 1);
+    } else {
+      assert.equal(await dialog.getByRole('alert').innerText(), c.passkeyUnavailable);
+      assert.equal(await dialog.getByRole('button').count(), 1);
+      await app.keyboard(c.billingBackupCancel);
+      await app.cancel.click(); assert.equal(await app.runs(), 0);
+    }
+  } finally { await app.close(); }
 });
 
 test('after closing the prompt you can choose a code or return to the passkey', async () => {
