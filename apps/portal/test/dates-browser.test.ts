@@ -74,7 +74,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await newest.click();
   await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
   assert.deepEqual(await page.locator('.backup-list [role=alert]').allInnerTexts(),[c.pairEnrollment]);
-  await cancel.click();
+  assert.equal(await newest.isEnabled(),true);
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';
    app.recovery.view={requestId:request,state:'awaiting_owner',expiresAt:expiry,operationId:null,operation:null};app.draw();

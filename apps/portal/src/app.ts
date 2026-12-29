@@ -15,7 +15,6 @@ import {TranslationConsentController} from './translation-consent-controller.ts'
 import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
-import type {BackupDownload} from './backup-types.ts';
 import {venueSections,type AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
@@ -163,10 +162,6 @@ export class PortalApp {
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
-      if(!this.actionProof.pending&&this.backups?.downloadProof){
-        if(this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.backups.downloadError==='pairEnrollment')this.backups.downloadError=undefined;
-        if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
-      }
       this.draw();
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
@@ -862,30 +857,6 @@ export class PortalApp {
       after:()=>r.error?redLineTarget(opener.closest('wt-form-actions'))??this.root.querySelector('[role=alert]'):this.root.querySelector('h1'),
     });
   }
-  async downloadBackup(action:BackupDownload){
-    const b=this.backups,{listing}=b,point=b.selected;
-    if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
-    b.pendingDownload=undefined;
-    b.downloadProof=true;
-    const route=this.#route,proved=await this.#requireActionProof();
-    if(route!==this.#route||listing!==b.listing||point!==b.selected||!b.downloadProof)return;
-    if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
-    else if(!proved){
-      b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
-      b.pendingDownload=()=>this.downloadBackup(action);
-    }
-    else{
-      b.downloadProof=false;
-      if(action==='download-manifest')this.draw();
-      const transfer=b.download(action,()=>this.#requireActionProof());
-      if(action!=='download')await transfer;
-      else await Promise.resolve();
-      if(route===this.#route&&listing===b.listing&&point===b.selected&&document.activeElement===document.body)
-        this.root.querySelector<HTMLElement>(`[data-point="${point}"] [data-download="${action}"]`)?.focus({preventScroll:true});
-      return transfer;
-    }
-    this.draw();
-  }
   async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
     if(!venue?.paymentMethods||billing.pending||billing.waiting)return;
@@ -1486,7 +1457,6 @@ export class PortalApp {
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
     const proved = await this.actionProof.verify(method);
-    if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
       await focusControl(this.root, '.action-proof wt-input[name=actionProofCode]');
@@ -1504,7 +1474,6 @@ export class PortalApp {
     await this.actionProof.load();
     if (!current() || action !== this.action) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
-    if(proved)this.backups.resumeDownloadProof();
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.

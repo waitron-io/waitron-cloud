@@ -2,7 +2,6 @@ import {openAction} from './action-window.ts';
 import '@waitron-io/ui-core/components/wt-banner';
 import {escapeStops,selectButton,selectionBar,tickRow} from './backup-delete-select.ts';
 import {permissionActions} from './permission-actions.ts';
-import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {formatCaptureTimes,formatDateTime} from './dates.ts';
 import {html,noChange,nothing} from 'lit';
 import {live} from 'lit/directives/live.js';
@@ -42,7 +41,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
  const verified=ordinary.findIndex(p=>p.verification==='verified'&&!p.deleting);
  const shown=b.showAll||b.selecting?ordinary.length:Math.max(7,verified+1,ordinary.findIndex(p=>p.id===b.selected)+1);
  const captures=formatCaptureTimes(points.map(p=>p.capturedAt),app.locale);
- const disabled=app.installations.pending||b.pending||b.downloading||!!b.waiting||app.actionProof.pending;
+ const disabled=app.installations.pending||b.pending||b.downloading&&!b.downloadProof||!!b.waiting||app.actionProof.pending;
  const refusal=b.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:b.error&&(!page||!b.downloadError)?html`<wt-form-actions class="in-place" .error=${c[b.error]}></wt-form-actions>`:nothing;
  const focusDownload=(id?:string)=>queueMicrotask(()=>app.root.querySelector<HTMLElement>(`[data-point="${id}"] [data-download="download"]`)?.focus());
  const cancel=()=>{b.cancelDownload();app.draw();focusDownload(b.selected);};
@@ -51,22 +50,44 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
   const type=p.practiceUntil?c.snapshotPractice:c.backupFrom;
   const capture=captures[points.indexOf(p)]!;
   const failure=selected&&b.downloadError;
+  const start=(event:Event,kind:BackupDownload|'continue')=>{
+   const {listing,venueId}=b;
+   b.downloadError=undefined;
+   b.select(p.id);
+   const heading=()=>kind==='continue'?app.copy.verifyContinue:kind==='download'?app.copy.verifyBackup:
+    kind==='download-database'?app.copy.verifyDatabase:app.copy.verifyManifest;
+   const refreshedOpener=()=>app.root.querySelector<HTMLElement>(`[data-point="${p.id}"] [data-download="${kind}"]`);
+   const check={
+    refreshedOpener,
+    name:kind,proof:'enrolled' as const,opener:event.currentTarget as HTMLElement,
+    verifyBody:()=>p.practiceUntil||i.overview?.preparation?nothing:html`<p>${app.copy.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`,
+    valid:()=>listing===b.listing&&venueId===b.venueId&&p.id===b.selected&&!b.page?.exitRecovery?.expired&&
+     (kind==='continue'?b.downloadProof:!b.pending&&!b.downloading&&b.canDownload(kind,p.id)),
+    confirm:()=>app.copy.saveFile,
+    run:async()=>{
+     if(kind==='continue')b.continueDownload();
+     else {
+      const current=app.sameView();
+      void b.download(kind).then(()=>{
+       if(current()&&listing===b.listing&&p.id===b.selected&&document.activeElement===document.body)
+        refreshedOpener()?.focus({preventScroll:true});
+      });
+     }
+     return 'done' as const;
+    }
+   };
+   if(p.verification==='failed'&&kind!=='continue'){
+    void openAction(app,{...check,name:'download-failed',ask:true,heading:()=>app.copy.downloadFailedQuestion,
+     body:()=>html`<p>${app.copy.mayNotRestore}</p>`,verifyHeading:heading});
+   }else void openAction(app,{...check,ask:false,heading,failed:error=>{b.downloadError=error;}});
+  };
   const action=(kind:BackupDownload,label:string)=>{
    if(proof||exit?.expired||!b.canDownload(kind,p.id))return nothing;
-   const loading=selected&&b.exporting&&!proof&&kind==='download';
-   const download=()=>{b.select(p.id);void app.downloadBackup(kind);};
+   const loading=selected&&b.exporting&&kind==='download';
    return html`<wt-button data-download=${kind} icon=${kind==='download'?'download':nothing}
     aria-label=${label+' '+type+' '+capture} .loading=${loading}
     .disabled=${!loading&&(disabled||(kind==='download-manifest'&&(!selected||!b.exportManifest)))}
-    @click=${(event:Event)=>{
-     if(p.verification!=='failed')return download();
-     void openAction(app,{
-      name:'download-failed',ask:true,proof:false,opener:event.currentTarget as HTMLElement,
-      heading:()=>app.copy.downloadFailedQuestion,body:()=>html`<p>${app.copy.mayNotRestore}</p>`,
-      confirm:()=>app.copy.saveFile,valid:()=>b.canDownload(kind,p.id),
-      run:async()=>{download();return 'done';},after:()=>app.root.querySelector<HTMLElement>('#action-proof-heading')
-     });
-    }}>${label}</wt-button>`;
+    @click=${(event:Event)=>start(event,kind)}>${label}</wt-button>`;
   };
   const why=`why-${p.id}`,held=p.protection==='recovery'&&(!p.practiceUntil||b.selecting);
   const words=html`<div>
@@ -77,10 +98,12 @@ export function backupScreen(app:PortalApp,i:AccountInstallation,warning?:string
    ${b.selecting?tickRow(app,p,capture,why,words):html`<div class="file-line">${words}${action('download',c.saveFile)}</div>`}
    ${held?html`<p id=${p.deleting?nothing:why}>${c.snapshotRecoveryHold}</p>`:nothing}
    ${!b.selecting&&b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
-   ${failure&&!proof?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
+   ${failure?html`<wt-form-actions class="in-place" .error=${c[failure]}>
+    ${failure==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}</wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
-   ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`}
-    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel,b.pendingDownload)}`:nothing}
+   ${proof?html`<p role="status">${c.downloadPaused}</p><div class="snapshot-actions">
+    <wt-button @click=${cancel}>${c.cancelDownload}</wt-button>
+    <wt-button variant="primary" @click=${(event:Event)=>start(event,'continue')}>${c.continue}</wt-button></div>`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };

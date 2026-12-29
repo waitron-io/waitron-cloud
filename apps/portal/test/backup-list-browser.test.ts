@@ -328,6 +328,7 @@ test('a failed backup warns before downloading and a good one does not', async (
   const failed = point(0, {verification: 'failed'}), good = point(1);
   const {page, row} = await open([failed, good]);
   const download = (p: Point) => row(p).locator('[data-download="download"]').click();
+  await page.route('**/api/account/action-proof', route => route.fulfill({json:{methods:['app'],freshUntil:null}}));
   const warning = page.locator('.action-window');
   await download(failed);
   await warning.getByText('It may not restore.').waitFor();
@@ -336,11 +337,12 @@ test('a failed backup warns before downloading and a good one does not', async (
   assert.equal(await row(failed).locator('.action-proof').count(), 0);
   await download(failed);
   await warning.getByRole('button', {name: 'Download', exact: true}).click();
-  await row(failed).locator('.action-proof').waitFor();
-  await row(failed).locator('.action-proof [slot=cancel]').click();
+  const check = warning.getByText('Verify it’s you to download the backup', {exact:true});
+  await check.waitFor();
+  await warning.locator('[slot=cancel]').click();
   await download(good);
-  await row(good).locator('.action-proof').waitFor();
-  assert.equal(await warning.count(), 0);
+  await check.waitFor();
+  assert.equal(await warning.getByText('It may not restore.').count(), 0);
   await page.close();
 });
 

@@ -477,7 +477,6 @@ implementation or production evidence.
 
   | Where | Action |
   | --- | --- |
-  | Backups | Download a backup |
   | Operator | Propose or decide a change |
   | Operator venues | Switch a venue, enable paid email or hide a request or comment |
   | Enrolment | Add the first passkey or authenticator |
