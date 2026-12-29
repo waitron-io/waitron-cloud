@@ -170,8 +170,9 @@ health, and shows the last contact and expiry.
 
 Choose **Stop Cloud access** in Waitron to retire the installation's connection.
 As an organisation owner, you can also open the restaurant under **Restaurants** in Cloud and choose
-**More**, then **Remove venue**. This stops its Cloud connection and hides the restaurant, even if you already
-stopped the connection.
+**More**, then **Remove venue**. On the removal page, choose **Remove venue**.
+Check the name in the window before you choose **Remove**. This stops the Cloud
+connection. It also hides the restaurant, even if you already stopped the connection.
 If Cloud cannot take the menu down, you can retry removal from the same page.
 
 Local trading continues and Cloud keeps your saved backups. You can still

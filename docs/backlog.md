@@ -385,8 +385,10 @@ implementation or production evidence.
   implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
   cover removing a sign-in method and requesting new recovery codes. The
   [transfer tests](../apps/portal/test/owner-transfer-browser.test.ts) cover sending
-  and accepting an offer in the same window as the identity check. Venue removal,
-  adding sign-in methods and changing a password or email still need the
+  and accepting an offer in the same window as the identity check. The
+  [removal tests](../apps/portal/test/installation-stop-browser.test.ts) check that
+  the window names the venue and closes if you lose permission to remove it.
+  Adding sign-in methods and changing a password or email still need the
   shared confirmation window (D812). Sign-in, sign-up,
   password reset and owner recovery use the shared password eye. The
   [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both

@@ -950,16 +950,17 @@ test('a removal warning and confirmation stay off other restaurants',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.route('**/api/account/installations/remove',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
-  await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
+  await page.goto(origin+'/account/venues/'+venue.venueId);
+  await openVenueSection(page,'remove');
   await page.getByRole('button',{name:'Remove venue',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm removal'}).click();
+  await page.locator('.action-window').getByRole('button',{name:'Remove',exact:true}).click();
   await page.getByRole('alert').waitFor();
-  await page.getByRole('link',{name:'Alba'}).click();
+  await page.goBack();
   await page.locator('main a[href="/account/venues"]').click();
   await page.getByRole('link',{name:/Zest/}).click();
   assert.equal(await page.getByRole('alert').count(),0);
-  await page.goBack();await page.goBack();await page.goBack();
-  assert.equal(await page.getByRole('button',{name:'Confirm removal'}).count(),0);
+  await page.goBack();await page.goBack();await openVenueSection(page,'remove');
+  assert.equal(await page.locator('.action-window').count(),0);
 });
 
 test('a blocked menu changes the status of an otherwise working service',async t=>{
@@ -986,11 +987,12 @@ test('leaving removal keeps the server wait without showing a stale refusal',asy
     await reply;
     await route.fulfill({status:429,headers:{'retry-after':'60'},json:{error:'limited'}});
   });
-  await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
+  await page.goto(origin+'/account/venues/'+venue.venueId);
+  await openVenueSection(page,'remove');
   await page.getByRole('button',{name:'Remove venue',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm removal'}).click();
+  await page.locator('.action-window').getByRole('button',{name:'Remove',exact:true}).click();
   await held;
-  await page.getByRole('link',{name:'Alba'}).click();
+  await page.goBack();
   const refresh=page.locator('main wt-button[shape=round]');
   const response=page.waitForResponse('**/api/account/installations/remove');
   release();

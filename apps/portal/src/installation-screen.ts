@@ -1,3 +1,4 @@
+import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
 import '@waitron-io/ui-core/components/wt-banner';
@@ -128,14 +129,27 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>
     ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
 `;
-   case 'remove':return html`    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}</div>
-      <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${c.confirmRemove}</wt-button></wt-form-actions></div>`
-      :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
-`;
+   case 'remove':return i.canRevoke?html`<wt-button .disabled=${disabled} @click=${(event:Event)=>{
+    const id=i.installationId;
+    controller.choose(id);
+    void openAction(app,{
+     name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
+     heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
+     body:()=>html`<p>${app.copy.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${app.copy.removeBackupDates}</p>`:nothing}`,
+     confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
+     ready:()=>!controller.pending&&!controller.waiting,
+     closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),
+     run:async()=>{
+      await controller.remove();
+      return controller.installations.some(row=>row.installationId===id&&row.portalRemovedAt)
+       ?'done':{error:controller.error??'requestFailed'};
+     },
+    });
+   }}>${c.removeVenue}</wt-button>`:nothing;
   }
  };
  return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
-  ${controller.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:controller.error?html`<wt-form-actions class="in-place" .error=${c[controller.error]}></wt-form-actions>`:nothing}${permissionActions(app,controller.error)}
+  ${app.action?.request.name==='remove-venue'?nothing:controller.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:controller.error?html`<wt-form-actions class="in-place" .error=${c[controller.error]}></wt-form-actions>`:nothing}${permissionActions(app,controller.error)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
   ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
