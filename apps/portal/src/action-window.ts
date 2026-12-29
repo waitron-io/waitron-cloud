@@ -30,7 +30,7 @@ interface ActionDetails {
  run:()=>Promise<ActionResult>;
  /** False once what the window names is no longer offered: it closes and sends nothing. */
  valid?:()=>boolean;
- /** The window was closed without success. Not called when the page or account changes while `run` is going, which may be its success, nor when `valid` turns false with no window open. */
+ /** The window was closed without success. Not called when the page or account changes while the check or `run` is going, which may be its success, nor when `valid` turns false with no window open. */
  closed?:()=>void;
  /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
  opener?:HTMLElement|null;

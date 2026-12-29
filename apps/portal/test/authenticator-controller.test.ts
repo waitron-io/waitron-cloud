@@ -288,3 +288,23 @@ test('a new password challenge starts on its ordinary code choice after recovery
  const c=controller([ok({emailRequired:true,challengeToken:token,expiresAt})]);c.proofKind='recovery';
  await c.startLogin('owner@example.test','password');assert.equal(c.proofKind,'totp');
 });
+
+test('an older load cannot restore a removed app after a fresh read', async () => {
+  let release!: () => void;
+  const old = new Promise<void>(resolve => { release = resolve; });
+  let first = true;
+  assert.ok(module);
+  const c = new module.AuthenticatorController(() => {}, async <T>() => {
+    const active = first;
+    first = false;
+    if (active) await old;
+    return {ok: true, value: {...status, active} as T};
+  });
+  c.account('owner');
+  const loading = c.load();
+  assert.equal(await c.reread(), true);
+  release();
+  await loading;
+  assert.equal(c.status?.active, false);
+  assert.equal(c.pending, false);
+});

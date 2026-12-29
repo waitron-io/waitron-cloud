@@ -21,7 +21,7 @@ export class AuthenticatorController {
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
   /** By this device's clock, which may differ from Cloud's, so it is never compared with expiresAt. */
   #stepAt=0;
-  #account:string|undefined;#generation=0;#request:Request;#changed:()=>void;
+  #account:string|undefined;#generation=0;#reads=0;#request:Request;#changed:()=>void;
   constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
   #clearInput(){this.password='';this.proofCode='';this.confirmation='';}
   fence(){this.rememberBrowser=false;this.#generation++;this.pending=false;this.loaded=false;this.loadAttempted=false;this.error=undefined;this.requiredField=undefined;this.challenge=undefined;this.enrolment=undefined;this.status=undefined;this.#clearInput();}
@@ -90,12 +90,12 @@ export class AuthenticatorController {
   }
   async load(){if(!this.#account)return;const generation=this.#start();if(generation===undefined)return;
     this.loadAttempted=true;
-    const result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return;
-    this.pending=false;this.loaded=result.ok;if(result.ok)this.status=result.value;else this.#failure(result);this.#changed();}
+    const read=++this.#reads,result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return;
+    this.pending=false;if(read!==this.#reads){this.#changed();return;}this.loaded=result.ok;if(result.ok)this.status=result.value;else this.#failure(result);this.#changed();}
   /** Reads the status again without holding up the page. False if that failed, which leaves the page as it was. */
   async reread():Promise<boolean>{
     if(!this.#account||this.waiting)return false;const generation=this.#generation;
-    const result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return false;
+    const read=++this.#reads,result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation||read!==this.#reads)return false;
     if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
     else{if(!this.loaded)this.error=undefined;this.status=result.value;this.loaded=true;}
     this.#changed();return result.ok;

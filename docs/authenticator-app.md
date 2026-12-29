@@ -29,7 +29,11 @@ and recovery codes stay in the current tab; leaving or reloading clears them. Ad
 
 App activation, replacement, removal and code regeneration end every Cloud session,
 except that a first app that connects a box keeps the session that added it.
-Sign in again afterwards. Before changing security, verify once under **Verify it’s you**. Use an
+Sign in again afterwards.
+
+On **Account**, you confirm before you remove a passkey or an authenticator app or
+request new recovery codes. If Cloud needs to check who you are, it asks in the same
+window. For other security changes, use **Verify it’s you** first. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
 use the emailed code. The proof covers security changes for ten minutes in that
 signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other

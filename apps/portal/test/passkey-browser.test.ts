@@ -394,3 +394,27 @@ test('removing a passkey drops the app set-up that the server has cancelled, and
   await page.locator('.factor-secret').waitFor({state: 'detached'}); assert.equal(await page.locator('.authenticator canvas').count(), 0);
   await page.locator('.authenticator').getByText(`${c.factorRemaining} 9`, {exact: true}).waitFor();
 }));
+
+test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go, ask}) => {
+  await passkeys(2); await app(); await go();
+  await page.getByRole('button', {name: c.factorReplace, exact: true}).click();
+  await page.locator('.factor-secret').waitFor();
+  await prepareBrowserActionWindow(f, context);
+  await ask(1);
+  let writes = 0;
+  await page.route('**/api/account/passkeys/remove', async route => {
+    writes++;
+    assert.ok((await route.fetch()).ok());
+    await page.route('**/api/account/passkeys', r => r.abort(), {times: 1});
+    await route.abort();
+  });
+  await windowButton(page, c.passkeyRemove).click();
+  await dialog.getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
+  await windowButton(page, c.billingBackupCancel).click();
+  await dialog.waitFor({state: 'detached'});
+  await page.getByRole('button', {name: c.passkeyRemove + ' · Passkey 1', exact: true}).click();
+  await page.locator('.passkey-list li').nth(1).waitFor({state: 'detached'});
+  assert.equal(await page.locator('.factor-secret').count(), 0);
+  await page.locator('#passkey-feedback').getByText(c.passkeyRemoved, {exact: true}).waitFor();
+  assert.equal(writes, 1);
+}));

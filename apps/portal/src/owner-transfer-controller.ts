@@ -15,7 +15,7 @@ export class OwnerTransferController {
  get offerPending(){return this.data.offers.some(({state,expiresAt})=>state==='pending'&&Date.parse(expiresAt)>Date.now());}
  account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
  async #read(generation:number,reportError=true){
-  this.#reads++;const result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation)return false;
+  const read=++this.#reads,result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation||read!==this.#reads)return false;
   if(result.ok){this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';return true;}
   this.#failure(result,reportError);if(result.status===401||result.status===403)this.data={organisations:[],offers:[]};return false;
  }

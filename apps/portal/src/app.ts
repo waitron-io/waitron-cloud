@@ -170,6 +170,7 @@ export class PortalApp {
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
+    this.passkeys.onRemovalConfirmed = () => this.authenticator.dropEnrolment();
     this.passkeyFirst = this.passkeys.preferred;
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;

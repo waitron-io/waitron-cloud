@@ -19,7 +19,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       await page.route('**/api/account/translation-consent', route => route.fulfill({json: {consents: []}}));
       await page.route('**/api/account/businesses', route => route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: false}}));
       await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers: []}}));
-      await page.route('**/api/account/passkeys', route => route.fulfill({json: {passkeys: []}}));
+      await page.route('**/api/account/passkeys', route => route.fulfill({json: {passkeys: [{id, providerName: 'Office', createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null}]}}));
       await page.route('**/api/account/authenticator', route => route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}}));
       await page.route('**/api/account/sessions', route => route.fulfill({json: {sessions: []}}));
       await page.route('**/api/account/alerts', route => route.fulfill({json: {enabled: false, locale}}));
@@ -47,6 +47,12 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         if (route === '/account') {
           await page.getByText(c.accountIntro, {exact: true}).waitFor();
           await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+          await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();
+          const dialog = page.locator('wt-dialog.action-window');
+          await dialog.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+          assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({state: 'detached'});
         }
         if (route === '/account/venues') {
           await openVenueSection(page,'diagnostics');

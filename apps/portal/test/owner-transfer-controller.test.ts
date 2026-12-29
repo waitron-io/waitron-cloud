@@ -85,3 +85,20 @@ for (const refreshSucceeds of [true, false]) {
     assert.equal(controller.pending, false);
   });
 }
+
+test('an older load cannot replace the business name from a fresh read', async () => {
+  const old = deferred<OwnerTransferList>();
+  let first = true;
+  const c = new OwnerTransferController(() => {}, async <T>() => {
+    const reply = first ? old.promise : list('New');
+    first = false;
+    return {ok: true, value: await reply as T};
+  });
+  c.account('owner');
+  const loading = c.load();
+  assert.equal(await c.reread(), true);
+  old.resolve(list('Old'));
+  await loading;
+  assert.equal(c.data.organisations[0]?.name, 'New');
+  assert.equal(c.pending, false);
+});
