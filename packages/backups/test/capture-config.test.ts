@@ -150,7 +150,7 @@ test('owners may delete copies only when the account server names a usable secon
  }
 });
 
-test('Paris restore grants stay in the configured account and only allow the approved snapshot',async()=>{
+test('Paris restore grants stay in the configured account and only allow the approved snapshot',async t=>{
  const fake=await imitationAmazon(),rights=[{Effect:'Allow',Action:['s3:GetObject','kms:Decrypt'],Resource:['arn:aws:s3:::*',storageKey]}];
  fake.roles.set('api',{trust:{subject:'api'},rights});
  fake.roles.set('restore',{trust:{principal:arn('api')},rights});
@@ -171,6 +171,16 @@ test('Paris restore grants stay in the configured account and only allow the app
      assert.deepEqual(await reader.read('snapshots/month'),Buffer.from('selected'));
      await assert.rejects(reader.read('snapshots/other'),{name:'AccessDenied'});
     }finally{reader.close();}
+    const prior=fake.asked.length;
+    t.mock.method(BackupObjects.prototype,'stage',async function(this:BackupObjects,key:string){
+     assert.deepEqual(this.location,paris);
+     assert.equal(key,'snapshots/month');
+     throw Error('reached regional reader');
+    });
+    await assert.rejects(runtime.options.stageMonth!(paris,'snapshots/month',{}),/reached regional reader/);
+    assert.equal(fake.asked.length,prior+1);
+    assert.equal(fake.asked.at(-1)?.role,'restore');
+    assert.match(fake.asked.at(-1)?.policy??'',/snapshots\/month/);
    }finally{runtime.close();}
   });
  }finally{await fake.close();}

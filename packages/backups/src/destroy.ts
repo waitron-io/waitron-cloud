@@ -1,6 +1,6 @@
 import {Agent} from 'node:https';
 import {S3Client,CopyObjectCommand,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
-import type {StageOptions} from './object-transfer.ts';
+import {MAX_OBJECT_BYTES,type StageOptions} from './object-transfer.ts';
 import {BackupObjects,type StorageSignIn,type StorageLocation} from './storage.ts';
 export type RemovalOptions=StageOptions & {removeMonthly?:boolean};
 export interface StoredVersion {id:string;marker:boolean;latest:boolean;size:number}
@@ -19,8 +19,11 @@ export class CleanupObjects extends BackupObjects {
   const client=({endpoint,region}:{endpoint:string;region:string})=>new S3Client({endpoint,region,credentials,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({ca})}});
   this.#main={bucket:main.bucket,client:client(main)};this.#setting=second;this.#secondClient=typeof second==='object'?client(second):undefined;
  }
- async copyMonthly(key:string){
-  const limit=AbortSignal.timeout(90000),second=await this.#secondPlace(limit);
+ async copyMonthly(key:string,signal?:AbortSignal){
+  // Budget the largest file at an assumed 1 MiB/s plus 88 seconds for setup and receipt.
+  const seconds=Math.ceil(MAX_OBJECT_BYTES/(1024*1024))+88;
+  const limit=AbortSignal.any([AbortSignal.timeout(seconds*1000),...signal?[signal]:[]]);
+  const second=await this.#secondPlace(limit);
   if(!second||!/^snapshots\/[a-zA-Z0-9-]+$/.test(key))throw Error('backup.second_place_unknown');
   const target={Bucket:second.bucket,Key:key};
   try{
@@ -28,7 +31,11 @@ export class CleanupObjects extends BackupObjects {
     IfNoneMatch:'*',StorageClass:'GLACIER_IR',ChecksumAlgorithm:'SHA256'}),{abortSignal:limit});
   }catch(error){
    // A previous attempt can have finished without delivering its reply.
-   if((error as {$metadata?:{httpStatusCode?:number}}).$metadata?.httpStatusCode!==412)throw error;
+   const code=(error as {$metadata?:{httpStatusCode?:number}}).$metadata?.httpStatusCode;
+   // Without ListBucket a missing source and a denied copy can both return 403.
+   if(code===403&&!(await this.#list(this.#main,key,limit)).some(v=>v.latest&&!v.marker))
+    throw Object.assign(Error('missing source',{cause:error}),{name:'NoSuchKey'});
+   if(code!==412)throw error;
   }
   const head=await second.client.send(new HeadObjectCommand({...target,ChecksumMode:'ENABLED'}),within(limit));
   return {size:head.ContentLength??0,digest:Buffer.from(head.ChecksumSHA256??'','base64').toString('hex')};

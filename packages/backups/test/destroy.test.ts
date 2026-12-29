@@ -147,3 +147,11 @@ test('the daily filter still reports an unmarked Spanish snapshot missing in Par
  storage.rule(spain,paris,{schedule:'other'});
  await assert.rejects(open().look(copy),/second_place_unknown/);
 });
+
+test('a refused monthly copy distinguishes an absent source from a denied grant',async()=>{
+ storage.refuse=request=>request.startsWith('PUT ')?{status:403,code:'AccessDenied'}:undefined;
+ const worker=open();
+ await assert.rejects(worker.copyMonthly(copy),{name:'NoSuchKey'});
+ storage.put(spain,copy,7);
+ await assert.rejects(worker.copyMonthly(copy),{name:'AccessDenied'});
+});

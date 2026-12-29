@@ -72,18 +72,24 @@ export class BackupWorker {
  /** Orders go first. One stuck copy never holds up the others. A wrong clock or an unknown second place ends the pass; a place
      that refuses or does not answer ends routine clean-up only. */
  async #cleanUp(job:Job,signal:AbortSignal){
-  const skip:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
+  const skip:string[]=[],transfers:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
   const fence=(client:PoolClient)=>this.#fence(client,job);
+  const renew=()=>transaction(this.#pool,async client=>{
+   await fence(client);
+   await client.query("UPDATE backup_jobs SET lease_until=clock_timestamp()+interval '120 seconds' WHERE id=$1",[job.id]);
+  });
   while(!signal.aborted&&Date.now()<end){
    try{
     if(orders){if(!await this.#catalogue.destroyOrdered(job.venue_id,fence,skip))orders=false;continue;}
-    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
+    if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip,transfers,{renew,signal}):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;
    }
    catch(error){
     failed??=error;
     const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
     // Storage may refuse or fail one ordered copy alone; routine clean-up takes either to mean the whole place.
-    if(!copyId||!(reason.startsWith('copy_')||(orders||error instanceof Error&&error.message==='backup.copy_transfer_failed')&&['storage_refused','operation_failed'].includes(reason)))break;
+    if(!copyId)break;
+    if(error instanceof Error&&error.message==='backup.copy_transfer_failed'&&reason==='operation_failed')transfers.push(copyId);
+    else if(!reason.startsWith('copy_')&&!(orders&&['storage_refused','operation_failed'].includes(reason)))break;
     skip.push(copyId);
    }
   }
@@ -106,7 +112,8 @@ export class BackupWorker {
  async status(){return backupWorkerStatus(this.#pool);}
 }
 const cleanupReasons=['no_checked_copy','too_many_due','clock_wrong','second_place_unknown','copy_on_its_way','copy_state_unknown','copy_still_stored'];
-function cleanupReason(error:unknown){
+function cleanupReason(error:unknown):string{
+ if(error instanceof Error&&error.message==='backup.copy_transfer_failed'&&error.cause)return cleanupReason(error.cause);
  const {name='',message='',$metadata}=error as Error&{$metadata?:{httpStatusCode?:number}},reason=message.replace('backup.','');
  if(cleanupReasons.includes(reason))return reason;
  return name==='RequestTimeTooSkewed'?'clock_wrong':name==='ReplicationConfigurationNotFoundError'?'second_place_unknown':$metadata?.httpStatusCode===403?'storage_refused':'operation_failed';

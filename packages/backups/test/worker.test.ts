@@ -433,7 +433,8 @@ test('a month ordered for deletion cannot displace the oldest good month',async(
  }
  assert(paris.has(keys[0]!));
 });
-for(const deletedFirst of [false,true])test('reservation succeeds during a Paris copy and deletion wins '+(deletedFirst?'before':'after')+' its reply',async()=>{
+for(const when of ['before','after','lost'])test('reservation succeeds during a Paris copy and deletion wins '+when+' reply',async()=>{
+ const deletedFirst=when!=='after';
  const {checked}=await weeklyStore();
  const file=await checked(),paris=new Set<string>();
  let entered!:()=>void,resume!:()=>void;
@@ -444,6 +445,7 @@ for(const deletedFirst of [false,true])test('reservation succeeds during a Paris
    entered();
    await gate;
    paris.add(key);
+   if(when==='lost')throw Error('lost reply');
    return receipt(bytes);
   },
   async remove(key:string,options?:{removeMonthly?:boolean}){
@@ -459,8 +461,57 @@ for(const deletedFirst of [false,true])test('reservation succeeds during a Paris
   await Promise.race([reservation,new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(Error('reservation blocked'))))]);
   await catalogue.order(venue.venueId,[file.id],async()=>{},async()=>{});
   if(deletedFirst)await service.destroyOrdered(venue.venueId);
- }finally{resume();await running;await reservation;}
+ }finally{resume();if(when==='lost')await assert.rejects(running,/copy_transfer_failed/);else await running;await reservation;}
  if(!deletedFirst)await service.destroyOrdered(venue.venueId);
  assert(!objects.has(file.objectKey));
  assert(!paris.has(file.objectKey));
+});
+
+test('a stuck owner order does not reserve the month for a daily file',async()=>{
+ const daily=await snapshot();
+ const {checked,run,paris}=await weeklyStore(new Set([daily.objectKey]));
+ const file=await checked();
+ await db.pool.query("UPDATE backup_points SET deleting=true,ordered_at=clock_timestamp() WHERE id=$1",[daily.id]);
+ await run();
+ assert(paris.has(file.objectKey));
+});
+test('a refused Paris grant stops routine cleanup and reports the storage refusal',async()=>{
+ const expired=await snapshot(45);
+ const {checked}=await weeklyStore();
+ await checked();
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),async copyMonthly(){
+  throw Object.assign(Error('denied'),{$metadata:{httpStatusCode:403}});
+ }}));
+ await new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce();
+ assert.equal((await db.pool.query("SELECT last_error FROM backup_jobs WHERE kind='retention'")).rows[0].last_error,'storage_refused');
+ assert(objects.has(expired.objectKey));
+});
+test('the only good monthly file survives its own expiry on daily service',async()=>{
+ const {paris,run}=await weeklyStore(),file=await snapshot(480);
+ await verifyPointFixture(db.pool,catalogue,file.id);
+ await run();
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ await run();
+ assert(paris.has(file.objectKey)&&objects.has(file.objectKey));
+});
+
+for(const stop of [true,false])test(stop?'shutdown aborts the monthly transfer without a failed attempt':'a monthly transfer beyond 120 seconds keeps the claim against a second worker',{timeout:150000},async()=>{
+ const controller=new AbortController();
+ const {checked}=await weeklyStore();
+ await checked();
+ let entered!:()=>void,resume!:()=>void,copies=0;
+ const started=new Promise<void>(r=>{entered=r;}),gate=new Promise<void>(r=>{resume=r;});
+ const service=new BackupCatalogue(db.pool,vault,()=>({...storage(),async copyMonthly(key:string,signal?:AbortSignal){
+  if(++copies===1){entered();await gate;signal?.throwIfAborted();}
+  return receipt(objects.get(key)!);
+ }}));
+ const pass=()=>new BackupWorker(db.pool,service,async()=>assert.fail(),'worker-fixture').runOnce(controller.signal);
+ const first=pass();
+ await started;
+ try{
+  if(stop)controller.abort();
+  else{await new Promise(resolve=>setTimeout(resolve,121000));assert.equal(await pass(),false);}
+ }finally{resume();await first;}
+ assert.equal(copies,1);
+ if(stop)assert.deepEqual((await db.pool.query("SELECT attempts,failures,status,last_success_at FROM backup_jobs WHERE kind='retention'")).rows[0],{attempts:0,failures:'0',status:'pending',last_success_at:null});
 });

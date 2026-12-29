@@ -144,6 +144,8 @@ same box passes. Cloud orders these uploads by when it reserved them. Files from
 previous box, or left after a return to daily, use the usual expiry dates.
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
+Keep monthly copying off until the worker records a pending copy before sending it.
+A file that arrives after both a lost reply and a completed deletion can remain in Paris.
 Use two storage locations for the weekly rehearsal. The worker keeps the first
 available checked file of each UTC reservation month in Paris.
 It compares the stored size and checksum before counting a month. After three newer
