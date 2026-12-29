@@ -454,6 +454,7 @@ test('the removal window announces the consequences after reading the account', 
   account({keys: [key(1, 'Office')], app: true, offers: [offer('pending')]}, async ({dialog, removeKey, says}) => {
     await removeKey('Office').click(); await says();
     assert.ok((await dialog.getByRole('status').allTextContents()).some(text => text.includes(signIn.en.transfer)));
+    assert.equal(await dialog.locator("p").first().evaluate(p => getComputedStyle(p).marginTop), "0px");
   }));
 
 test('Try again shows the cancelled transfer after a lost removal and list reply', () =>
@@ -472,4 +473,33 @@ test('Try again shows the cancelled transfer after a lost removal and list reply
     await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
     assert.ok(reads.includes("/api/account/session"));
     assert.equal(writes.length, 1);
+  }));
+
+test('the question keeps the name while waiting for the session after removal', () =>
+  account({keys: [key(1, 'Office')], app: true}, async ({page, c, removeKey, press, says}) => {
+    await removeKey('Office').click(); await says();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/account/session', async route => { await held; await route.fallback(); });
+    const check = page.waitForRequest('**/api/account/session');
+    try {
+      await press(c.passkeyRemove); await check;
+      assert.equal(await page.getByRole('dialog', {name: 'Remove Office?'}).count(), 1);
+    } finally { release(); }
+    await page.locator('.action-window').waitFor({state: 'detached'});
+  }));
+
+test('a failed passkey refresh keeps the successful list that arrives later', () =>
+  account({keys: [key(1)], app: true}, async ({page, cloud, removeApp, says}) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/account/passkeys', async route => {
+      await held;
+      await route.fulfill({json: {passkeys: [key(2, 'Office')]}});
+    }, {times: 1});
+    const started = page.waitForRequest('**/passkeys');
+    const loading = page.evaluate(() => (window as any).app.passkeys.load());
+    await started; cloud.keys = undefined;
+    try { await removeApp.click(); await says(); } finally { release(); await loading; }
+    assert.ok((await page.locator('.passkey-list').textContent())?.includes('Office'));
   }));

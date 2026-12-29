@@ -1474,8 +1474,9 @@ export class PortalApp {
   askRemovePasskey(id:string,name:()=>string,opener?:HTMLElement|null){
     if(this.enrollmentPage||this.connect.active){void this.removePasskey(id);return;}
     const listed=()=>this.passkeys.passkeys.some(passkey=>passkey.id===id);
+    let lastName = name();
     this.#askSecurityChange({passkey:id},{name:'passkey-remove',danger:true,opener,
-      heading:()=>this.copy.passkeyRemoveAsk.replace('{name}',name),
+      heading:()=>{lastName = name() || lastName; return this.copy.passkeyRemoveAsk.replace('{name}',()=>lastName);},
       confirm:()=>this.copy.passkeyRemove,valid:listed,after:()=>this.root.querySelector<HTMLElement>('#passkey-feedback'),
       run:async()=>{
         if(this.passkeys.waiting)return {error:'limited'};
