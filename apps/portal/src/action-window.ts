@@ -274,7 +274,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?c[asked.error]:'';
- return html`<wt-modal size="compact" class="action-window" open .heading=${pageKey?c.actionProofTitle:request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
+ return html`<wt-modal size="compact" class="action-window" open .heading=${request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
   ${pageKey?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}

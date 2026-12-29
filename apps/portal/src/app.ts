@@ -1229,7 +1229,7 @@ export class PortalApp {
     const remove=action==='remove',f=this.authenticator;
     if(action==='begin'){
       void openAction(this,{name:'factor-begin',ask:false,proof:'any',opener,
-        heading:()=>this.copy.actionProofTitle,confirm:()=>f.status?.active?this.copy.factorReplace:this.copy.factorEnable,
+        heading:()=>f.status?.active?this.copy.verifyReplaceApp:this.copy.verifySetupApp,confirm:()=>f.status?.active?this.copy.factorReplace:this.copy.factorEnable,
         run:async()=>{
           if(f.waiting)return {error:'limited'};
           await f.begin();
@@ -1482,7 +1482,7 @@ export class PortalApp {
       if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
     } else await openAction(this, {
       name:'passkey-add', ask:false, proof:'any', opener,
-      heading:()=>this.copy.actionProofTitle, confirm:()=>this.copy.passkeyAdd,
+      heading:()=>this.copy.verifyAddPasskey, confirm:()=>this.copy.passkeyAdd,
       run:async checked=>{
         const result=await this.#enrollPasskey(checked);
         return result==='proof'?this.#refused(this.passkeys):'done';
@@ -1619,7 +1619,7 @@ export class PortalApp {
     const value=security[field];
     await openAction(this,{
       name:'change-'+kind,ask:false,proof:'any',opener,
-      heading:()=>this.copy.actionProofTitle,confirm:()=>password?this.copy.savePassword:this.copy.saveEmail,
+      heading:()=>password?this.copy.verifyPassword:this.copy.verifyEmail,confirm:()=>password?this.copy.savePassword:this.copy.saveEmail,
       valid:()=>security[field]===value&&!security.waiting&&!security.pending,
       run:async()=>{
         await security.change(kind,this.locale);

@@ -565,3 +565,22 @@ test('a lost password leaves the new sign-in session anonymous after Cloud confi
     await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>(window as any).app.session.state.kind),'anonymous');
   }));
+
+for (const locale of ['en', 'es'] as const) test(locale + ': verification names the change on Account', () =>
+  account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
+    const en = locale === 'en';
+    await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
+    await page.locator('.credential-settings > summary').click();
+    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+    for (const [button, name] of [
+      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña'],
+      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo'],
+      [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
+      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
+    ] as const) {
+      await button.click(); await page.getByRole('dialog').waitFor();
+      assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
+      await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
+    }
+  }));

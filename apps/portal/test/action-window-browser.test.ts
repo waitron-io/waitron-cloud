@@ -154,6 +154,7 @@ test('after closing the prompt you can choose a code or return to the passkey', 
   assert.equal(await field.count(), 0);
   const code = dialog.getByRole('button', {name: 'Use a code', exact: true});
   await code.click();
+  assert.equal(await app.page.getByRole('dialog', {name: words.en.heading, exact: true}).count(), 1);
   assert.equal(await field.getByLabel('Authenticator code or recovery code').count(), 1);
   await box.fill('123456');
   await dialog.getByRole('button', {name: c.actionProofPasskey, exact: true}).click();
