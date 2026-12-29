@@ -1,4 +1,4 @@
-import {monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
+import {lastWeeklyPassSql,monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ownerTransferMailLive} from './owner-transfer.ts';
 import {IDLE_TIMEOUT_MS} from '@waitron-cloud/identity';
@@ -76,7 +76,7 @@ export class EmailOutbox {
     const rows=messages.map(message=>{
       if(normaliseEmail(message?.email)!==message?.email||(message.locale!==undefined&&!validLocale(message.locale))||!validServiceAlert(message))throw new Error('Invalid queued email');
       const id=randomUUID(),nonce=randomBytes(12),content:ServiceAlert={email:message.email,locale:message.locale,incidentId:message.incidentId,revision:message.revision,venueId:message.venueId,issue:message.issue,state:message.state,...(message.checkedAt?{checkedAt:message.checkedAt}:{}),
-       ...(message.weekly?{weekly:true}:{}),
+       ...(message.weekly?{weekly:true,venueName:message.venueName}:{}),
        ...(message.lastContactAt?{lastContactAt:message.lastContactAt,venueName:message.venueName}:{}),
        ...(message.hostname?{hostname:message.hostname,target:message.target}:{}),
        ...(message.notification?{notification:message.notification}:{})};
@@ -611,6 +611,9 @@ export class EmailWorker {
           AND n.revoked_at IS NULL AND n.superseded_by IS NULL
           AND ((v.environment='production' AND $11 AND i.kind='disconnected' AND d.episode_id IS NOT NULL
             AND date_trunc('milliseconds',n.last_contact_at)=$12::timestamptz)
+           OR (v.environment='production' AND $11 AND i.kind='snapshot_stale' AND d.episode_id IS NOT NULL
+            AND snap.state<>'unconfigured' AND snap.configuration->>'schedule'='weekly'
+            AND COALESCE(${lastWeeklyPassSql('v.id')}>clock_timestamp()-interval '8 days',false)=(i.status='recovered'))
            OR (v.environment='test' AND $12::timestamptz IS NULL
           AND (i.kind<>'verification_failed' OR COALESCE((
             SELECT ${monitoredResultSql('point')}=CASE WHEN i.status='open' THEN 'failed' ELSE 'verified' END

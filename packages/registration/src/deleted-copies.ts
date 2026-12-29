@@ -6,3 +6,8 @@ const passCountsSql=(alias:string)=>`${alias}.verification='verified' AND EXISTS
 /** Deleting a copy must not look like a bad or missing backup, nor hide one: an ordered copy is still monitored, but only while its pass counts. */
 export const monitoredCopySql=(alias:string)=>`(NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL AND ${passCountsSql(alias)})`;
 export const monitoredResultSql=(alias:string)=>`CASE WHEN ${alias}.ordered_at IS NULL THEN COALESCE(q.current_verification,'pending') WHEN ${passCountsSql(alias)} THEN 'verified' ELSE 'pending' END`;
+
+// A checker upgrade or deletion order alone must not trigger a weekly owner warning.
+export const lastWeeklyPassSql=(venue:string)=>`(SELECT max(p.captured_at) FROM backup_points p
+ WHERE p.venue_id=${venue} AND p.kind='snapshot' AND p.verification='verified'
+ AND (p.ordered_at IS NOT NULL OR NOT p.deleting AND p.deleted_at IS NULL))`;

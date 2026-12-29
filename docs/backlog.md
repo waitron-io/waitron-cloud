@@ -445,7 +445,7 @@ implementation or production evidence.
   The [operator check](../packages/account-http/test/backup-alarm.test.ts) covers silence after the plan ends.
   When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
   The [portal check](../apps/portal/test/backup-list-browser.test.ts) covers a retained file without an age warning while scheduled backups are unconfigured.
-  Local checks cover weekly warnings in the portal and operations and the signed file check in Cloud.
+  Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
   The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies and a final look seven days after deletion. A later arrival can escape that check.
 
   See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).

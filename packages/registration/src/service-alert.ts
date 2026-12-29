@@ -21,10 +21,10 @@ export function validServiceAlert(message:unknown):message is ServiceAlert {
  if('weekly' in m&&(m.issue!=='snapshot_stale'||m.weekly!==true))return false;
  if('notification' in m&&(m.notification!=='reminder'||m.state!=='open'))return false;
  const issue=m.issue as IncidentKind,route=issue.endsWith('_route_failed'),stale=issue.endsWith('_probe_stale');
- if('lastContactAt' in m||'venueName' in m){
+ if('venueName' in m&&(typeof m.venueName!=='string'||m.venueName.length>320||/[\r\n]/.test(m.venueName)))return false;
+ if('lastContactAt' in m||'venueName' in m&&!m.weekly){
   return issue==='disconnected'&&m.state==='open'&&date(m.lastContactAt)
-   && !['notification','checkedAt','hostname','target'].some(key=>key in m)
-   && (!('venueName' in m)||typeof m.venueName==='string'&&m.venueName.length<=320&&!/[\r\n]/.test(m.venueName));
+   && !['notification','checkedAt','hostname','target'].some(key=>key in m);
  }
  if(issue.endsWith('_record_moved')) {
   return m.checkedAt === undefined && hostname(m.hostname) && hostname(m.target);

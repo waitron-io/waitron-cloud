@@ -54,6 +54,26 @@ gap can lengthen the wait for the next fortnight. A box that stopped calling mon
 ago can still trigger a warning after the wait. These emails count
 as service alerts in [usage reports](usage-metering.md).
 
+## When a weekly backup is overdue
+
+In the [local rehearsal](../packages/registration/test/monitoring.test.ts), the same switch
+also enables weekly backup alerts for synthetic production restaurants. Leave it off.
+Cloud looks at your restaurant’s newest snapshot that passed its check, even on a previous
+box or after you ordered its deletion. A change of checker alone does not make it late.
+Without a passed copy the eight days start at the first weekly monitoring check.
+
+After eight days, Cloud waits for your current box to renew access and for another day
+to pass. It opens the warning only if the box has called within the last 15 minutes.
+A replacement that never calls gets no warning. Replacing a box closes its warning
+without a recovery email. The new box can get its own warning.
+
+Once Cloud queues a warning, silence alone neither cancels it nor means recovery.
+If a recent copy passes before delivery, Cloud cancels the warning. If it passes
+after delivery, you get a recovery email. There is no reminder. For a temporary
+mail failure the [worker](../packages/registration/src/email-outbox.ts) makes up to
+eight attempts with about 46 minutes of waits in total. After that only the operator
+sees the failure. Cloud sends you no second warning for that incident.
+
 The checks and reminder settings below apply to test installations.
 
 ## What the monitor checks
@@ -179,7 +199,7 @@ of silently changing incident behavior.
 
 Status needs only database access. It reports venue and due counts, unknown checks,
 open incidents and the oldest completed check. This includes silent boxes. Cloud
-readiness excludes those incidents for production restaurants. Use `pnpm mail:status` separately to
+readiness excludes lost contact and overdue backup incidents for production restaurants. Use `pnpm mail:status` separately to
 inspect email delivery failures. An observed incident does not prove an email was sent.
 
 ## Probe remote access from outside the gateway
