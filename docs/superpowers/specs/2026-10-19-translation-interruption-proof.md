@@ -1,5 +1,7 @@
 # Prove Translate all survives an interrupted connection
 
+**29 December 2026, D808.** The [current proof](../../../scripts/test-waitron-translation.mjs) uses the box’s phone link, saves languages through `venue-languages` and checks that the partial alert points to `translations`. The setup and destination below describe the October design.
+
 You need evidence that Waitron keeps every fetched page before Cloud deletes the result. Add `scripts/test-waitron-translation.mjs` beside the pairing proof. Run a real Waitron server, its background runner and SQLite database against the actual in-process Cloud HTTP server and a local fake provider. Break connections inside Cloud without changing the origin Waitron signs.
 
 This is D85's documentation prerequisite, within the owner's autonomous authority. A fresh-context reviewer must check these documents and the driver must land them in a documentation-only PR before implementation. No interactive approval is needed. This document records a design, not an executed proof.

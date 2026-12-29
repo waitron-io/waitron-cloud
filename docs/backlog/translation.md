@@ -38,9 +38,7 @@ Remaining work:
   ([plan](../superpowers/plans/2026-10-19-translation-interruption-proof.md),
   [command](../local-pairing.md#prove-translation-survives-interruptions)) passed all five
   cases locally on 29 December 2026 with Waitron `1d7a67cc80` and
-  [Cloud D808](https://github.com/waitron-io/waitron-cloud/commit/0893817219f87916410678760c5d288177f77ce2).
-  The first attempt timed out after 30 seconds waiting for the box to start.
-  The unchanged repeat passed. The cause of the timeout is unknown.
+  [Cloud D808](https://github.com/waitron-io/waitron-cloud/commit/869634923f9f3e4a00c41034e73b28bbf2dd4a31).
   Keep bounded decoded reads and the wider release gate open, keep generation
   tags limited to the controlled single-runner restart, and give release-check callbacks
   cancellation before adding long-running ones.
@@ -57,6 +55,13 @@ Remaining work:
   of these production capabilities.
 
 ## Unexplained test failures
+
+- **Local box startup, D808.** On 29 December 2026 at 01:57 CET, the first
+  `lost-page` case on Cloud `089381721` and Waitron `1d7a67cc80` timed out after
+  30 seconds waiting for the box. The local receipt (`d808/all.json`) recorded
+  `stage: launch`, no translation events and SIGTERM during cleanup. The unchanged
+  repeat passed. If it recurs, save the JSON with `TRANSLATION_RECEIPT` and
+  record how far the box got before the wait ended.
 
 - **Worker disconnect case.** CI showed doubled or partial termination
   ([main run 42395447647](https://github.com/waitron-io/waitron-cloud/actions/runs/42395447647/job/128479291385),
