@@ -216,7 +216,7 @@ class CISession(unittest.TestCase):
     ci={**CI,'workflowPath':'.github/workflows/ci.yml','event':'pull_request','jobKey':key}
     value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
     self.assertEqual(session.request_identity(value,self.resource),value)
-  for key in ['mutation-ui-75','mutation-db-28','mutation-ui-core-6']:
+  for key in ['mutation-ui-75','mutation-db-28','mutation-ui-core-6','mutation-ui-core-13','mutation-ui-99','mutation-db-99','mutation-ui-core-99']:
    for event in ['schedule','workflow_dispatch']:
     with self.subTest(key=key,event=event):
      value=self.nightly_request(jobKey=key,event=event)
@@ -227,7 +227,7 @@ class CISession(unittest.TestCase):
    ci={**CI,'workflowPath':'.github/workflows/ci.yml','jobKey':key}
    value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
    with self.assertRaises(ValueError):session.request_identity(value,self.resource)
-  bad_keys=['mutation-ui-76','mutation-db-29','mutation-ui-core-7','mutation-shared-1','mutation-ui-01']
+  bad_keys=['mutation-ui-100','mutation-db-100','mutation-ui-core-100','mutation-ui-core-0','mutation-shared-1','mutation-ui-01']
   for change in [{'workflowId':456},{'workflowPath':'.github/workflows/ci.yml'},{'event':'push'},{'attempt':2},
                  {'sourceSha':'4'*40},*({'jobKey':k} for k in bad_keys)]:
    with self.subTest(change=change),self.assertRaises(ValueError):
