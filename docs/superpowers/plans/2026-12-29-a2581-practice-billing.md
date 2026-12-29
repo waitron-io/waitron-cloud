@@ -9,19 +9,24 @@
 
 `node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test --test-concurrency=1 --test-name-pattern='billing chooser|source-signed business change' test/billing-account.test.ts test/pairing.test.ts`
 
-Without a list, the billing read returned 503 (POST in `billing-account.test.ts:36–38`). An unlisted owner got 403 and no trial. A listed owner got 200 and an unpaid trial. Pairing tests inserted each blocking row separately (`pairing.test.ts:1443–1457`).
+13 passed. Without a list the billing read returned 503. An unlisted owner got 403 and no trial. A listed owner got 200 and an unpaid trial (`billing-account.test.ts:135–171`). With each row inserted separately, a different company got 400 and a matching company got 200 at start (`pairing.test.ts:1443–1457`). Six more passed with `source-signed business switch|source-signed business rejects` on pairing and `a production venue sharing the business` on billing. Matching, creation and retry worked without those rows. The billing page refused a change to shared tax details.
 
 ## Last Cloud step, after 3a and 3b
 
-- [ ] Before enabling, have an authorised operator count practice venues with either row by venue ID on the target database. This remains unmeasured. Earlier trials can outlast ownership changes (`owner-transfer.ts:96–99`). If customers could be blocked, keep rollout off and tell the watcher. Migration 046 forbids moving or deleting service authority.
-- [ ] If only synthetic venues are affected, **change no code**. Keep `packages/registration/src/pairing.ts:194–201,236–247,295`. Match or create the certificate’s company within the organisation. Move only the practice venue. Preserve ownership, the other Live venue, tax details and all billing history. No new page or owner action.
-- [ ] Record the results in `docs/backlog.md:398–401`. The command above passed 13 tests. With `source-signed business switch|source-signed business rejects` on pairing and `a production venue sharing the business` on billing, six more passed. Matching, creation and retry worked without those rows. The billing page refused a change to shared tax details.
+Keep `pairing.ts:194–201,236–247,295`. Cloud can move the practice venue to the certificate’s company without touching the other restaurant. **No automatic billing transfer in this step.** The one-host account configuration omits the test billing list (`compose.yaml:54–95`). Earlier trial records could remain. Migration 046 protects service authority from transfer and deletion.
+
+- [ ] In `deploy/one-host/README.md:536`, give the operator a query listing test preparation venue IDs present in either `billing_venues` or `billing_service_authority`, matched by venue ID. Require zero results before enabling. Keep it off and investigate any result. The target database remains unchecked.
+- [ ] Replace `docs/backlog.md:398–401` with that condition. Correct `docs/waitron-integration-contract.md:693–698` so Cloud operators investigate the refusal. The restaurant cannot use the test billing page in this mode.
+- [ ] In `docs/backlog/billing.md`, require automatic settlement of an uncharged practice link before opening trials, plans or promotions to real practice restaurants (`docs/backlog/spain-pilot.md:44`). Preserve the other company’s billing history.
 
 ```
 Land-check:
 product: 0-0
 tests: 0-0
 files:
+- deploy/one-host/README.md
 - docs/backlog.md
+- docs/backlog/billing.md
+- docs/waitron-integration-contract.md
 - docs/superpowers/plans/2026-12-29-a2581-practice-billing.md
 ```
