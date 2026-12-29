@@ -130,6 +130,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(requests.length,1);
    await reply.fill('unsaved@example.test');await reply.press('Enter');
    await sender.getByRole('alert').waitFor();
+   assert.equal(await sender.locator('form:has(#venue-email-reply) wt-form-actions').getByRole('alert').count(),1);
    await page.locator('.remote-setup').getByRole('button',{name:c.refresh,exact:true}).click();
    await sender.getByRole('alert').waitFor({state:'hidden'});
    await t.waitFor(async()=>assert.equal(await reply.inputValue(),'office@example.test'),{timeout:3000});
@@ -140,6 +141,12 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    const from=sender.getByRole('textbox',{name:c.address,exact:true});
    assert.equal(await from.count(),1,'the owner can enter a sending address');
    await from.fill('bookings@cafe.example.test');
+   await page.route('**/venue-email/save-domain',route=>route.fulfill({status:429,json:{error:'rate_limited'}}),{times:1});
+   await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
+   await page.locator('.remote-setup').getByRole('alert').waitFor();
+   const failure=sender.locator('form:has(#venue-email-from) wt-form-actions').getByRole('alert');
+   assert.equal(await failure.count(),1);
+   assert.ok(await failure.evaluate(line=>line.matches(':focus')));
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
    const list=sender.getByRole('region',{name:c.records,exact:true});
    await list.getByText(emailAlias.name,{exact:true}).waitFor();

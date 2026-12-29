@@ -225,16 +225,16 @@ test("a block found by the owner's own press takes the button away and moves foc
   await p.page.waitForFunction(()=>document.activeElement?.id.startsWith('guest-menu-status-'));
  }finally{await p.context.close();}
 });
-for(const [endpoint,label] of [['guest-menu/takedown','guestMenuBlock'],['remote-access/status','refreshStatus']] as const){
- test(`a refused remote action focuses the error beside ${label}`,async()=>{
+for(const [endpoint,label,lost] of [['guest-menu/takedown','guestMenuBlock',false],['guest-menu/takedown','guestMenuBlock',true],['remote-access/status','refreshStatus',false]] as const){
+ test(`a ${lost?'lost':'refused'} remote action focuses the error beside ${label}`,async()=>{
   const p=await portal(undefined);
   try{
    await p.open();
-   await p.page.route('**/api/account/'+endpoint,route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+   await p.page.route('**/api/account/'+endpoint,route=>lost?route.abort():route.fulfill({status:429,json:{error:'rate_limited'}}));
    const panel=p.page.locator('.remote-setup');
    const button=p.page.getByRole('button',{name:translations.en[label],exact:true});
    await panel.locator('wt-button').filter({has:button}).click();
-   await panel.getByText(translations.en.limited,{exact:true}).waitFor();
+   await panel.getByText(lost?translations.en.requestFailed:translations.en.limited,{exact:true}).waitFor();
    const line=panel.locator('wt-form-actions').filter({has:button}).getByRole('alert');
    assert.equal(await line.count(),1);
    assert.ok(await line.evaluate(element=>element.matches(':focus')));

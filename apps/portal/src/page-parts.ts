@@ -63,14 +63,19 @@ export async function focusControl(root: HTMLElement, selector: string) {
   await control?.updateComplete;
   control?.focus();
 }
+export function redLineTarget(row: WtFormActions | null | undefined) {
+  const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
+  if (line) line.tabIndex = -1;
+  return line;
+}
 export function focusRedLine(root: HTMLElement, showButtons = false) {
   queueMicrotask(async () => {
     const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
     await row?.updateComplete;
     const active = document.activeElement;
     if (root.id !== 'portal' && row && active && active !== document.body && !row.contains(active)) return;
-    const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
-    if (line) { line.tabIndex = -1; line.focus(); }
+    const line = redLineTarget(row);
+    line?.focus();
     if (line && showButtons) row?.scrollIntoView({block: 'nearest'});
   });
 }

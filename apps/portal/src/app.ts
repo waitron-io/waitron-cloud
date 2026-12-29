@@ -34,7 +34,7 @@ import { chooseLocale, translations, type Copy, type Locale } from './locale.ts'
 import { PortalSession, type SessionState } from './session.ts';
 import {sectionNames,venueStatus} from './installation-screen.ts';
 import { screen } from './screens.ts';
-import { focusControl, focusRedLine } from './page-parts.ts';
+import { focusControl, focusRedLine, redLineTarget } from './page-parts.ts';
 import {dropAction, openAction, type ActionRequest, type ActionResult, type OpenAction} from './action-window.ts';
 import {afterSecurityChange, type SecurityRead} from './passkey-screen.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
@@ -914,7 +914,18 @@ export class PortalApp {
         return 'done';
       },
       failed:error=>{r.verificationError={kind,error};focusRedLine(this.root);},
-      after:()=>choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null,
+      after:()=>{
+        const panel=this.root.querySelector<HTMLElement>('.remote-setup');
+        if(panel&&r.failedAction){
+          if(r.previewFailed&&document.activeElement===document.body){
+            const row=panel.querySelector('#remote-review')?.closest('wt-form-actions');
+            return redLineTarget(row)??null;
+          }
+          focusRedLine(panel);
+          return null;
+        }
+        return choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null;
+      },
     });
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}

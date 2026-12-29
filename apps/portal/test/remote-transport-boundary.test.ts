@@ -95,6 +95,7 @@ for (const entry of uncertainWrites) for (const committed of [false, true]) {
     await f.controller.apply();
     assert.equal(f.controller.notice, committed ? 'remoteSaved' : undefined);
     assert.equal(f.controller.error, committed ? undefined : entry.conflict ? 'remoteConflict' : 'remoteUncertain');
+    assert.equal(f.controller.failedAction, committed ? undefined : 'preview');
     assert.deepEqual(f.controller.view, committed ? saved : initial);
     assert.equal(f.controller.hostname, committed ? hostname : assigned);
     assert.equal(f.controller.pending, false);

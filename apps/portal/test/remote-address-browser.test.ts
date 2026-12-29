@@ -8,7 +8,7 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -23,7 +23,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const check=['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
+    const check=entry.startsWith('limited')||['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=!passkey&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
@@ -127,6 +127,18 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry.startsWith('limited')){
+      const choose=entry==='limited choice';
+      await page.route('**/remote-access/'+(choose?'claim-name':'check-name'),route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+      await field.fill('casa');
+      await page.locator('#address-check').click();
+      if(choose)await page.getByRole('button',{name:c.addressChoose}).click();
+      const row=page.locator('wt-form-actions').filter({hasText:choose?c.addressChoose:c.addressCheck});
+      await page.getByText(c.limited,{exact:true}).waitFor();
+      assert.equal(await row.getByRole('alert').count(),1);
+      assert.ok(await row.getByRole('alert').evaluate(line=>line.matches(':focus')));
+      return;
+    }
     if(entry==='invalid name'||entry==='taken name'){
       await field.fill(entry==='invalid name'?'casa-':'admin');
       await page.getByRole('button',{name:c.addressCheck}).click();
@@ -172,7 +184,7 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
     }
     if(details){
       const panel=page.locator('.remote-setup');
-      const replacement=entry==='domain'||entry==='open'?chosen:assigned;
+      const replacement=entry==='domain conflict'||entry==='domain'||entry==='open'?chosen:assigned;
       const list=panel.locator('dl').filter({hasText:'On new links and QR codes'});
       assert.equal(await list.count(),1);
       assert.deepEqual(await list.locator('dd').allTextContents(),[
@@ -233,6 +245,14 @@ for(const entry of ['slow mail','passkey','no passkey support','co-owner','curso
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
+      if(entry==='domain conflict'){
+        await page.route('**/remote-access/apply',route=>route.fulfill({status:409,json:{error:'revision_conflict'}}));
+        await confirmation.getByRole('button',{name:c.addressStopConfirm}).click();
+        const line=panel.locator('wt-form-actions').filter({has:page.locator('#remote-review')}).getByRole('alert');
+        await line.filter({hasText:c.remoteConflict}).waitFor();
+        assert.ok(await line.evaluate(el=>el.matches(':focus')));
+        return;
+      }
       if(entry==='domain pending'){
         await page.route('**/action-proof',async route=>{await mail;await route.fallback();},{times:1});
         const reading=page.waitForRequest('**/action-proof');
