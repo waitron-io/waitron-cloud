@@ -203,3 +203,21 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: a single business s
     assert.deepEqual(api.writes, [{path: '/pairing/inspect', body: {requestId, code: '12345678'}}, {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[0]!.organisationId, legalBusinessId: businesses[0]!.legalBusinessId}}]);
   } finally { await browser.close(); }
 });
+
+test('the approved page shows the box completing without a reload or another approval', async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'en'});
+    page.setDefaultTimeout(6000);
+    const api = await start(page, true);
+    const c = translations.en;
+    await page.locator('wt-input[name=pairingCode] input').fill('12345678');
+    await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
+    await page.getByRole('button', {name: c.pairApprove, exact: true}).click();
+    await page.getByText(c.pairApproved, {exact: true}).waitFor();
+    await page.route('**/api/account/pairing/inspect', route =>
+      route.fulfill({json: {...view, ...businesses[0], state: 'complete'}}));
+    await page.getByText(c.pairComplete, {exact: true}).waitFor();
+    assert.equal(api.approvals(), 1);
+  } finally { await browser.close(); }
+});

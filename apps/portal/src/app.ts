@@ -116,6 +116,19 @@ export class PortalApp {
   /** A change whose answer alone can hold the recovery codes, and the ended session or failed check heard before that answer. */
   #factorChange: {route: number; session: PortalSession; heard: SessionState | undefined} | undefined;
   #routeEntrySession: PortalSession | undefined;
+  #pairTimer: ReturnType<typeof setTimeout> | undefined;
+  #checkingPair = false;
+  #watchPairing() {
+    clearTimeout(this.#pairTimer);
+    const view = this.pairing.view;
+    if (this.#checkingPair || this.path !== '/connect' || view?.state !== 'awaiting_local'
+      || Date.parse(view.expiresAt) <= Date.now()) return;
+    this.#pairTimer = setTimeout(async () => {
+      this.#checkingPair = true;
+      try { await this.pairing.checkCompletion(); }
+      finally { this.#checkingPair = false; this.#watchPairing(); }
+    }, Math.max(3000, this.pairing.waiting * 1000));
+  }
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly phoneLayout = matchMedia('(width <= 48rem)');
   constructor(root: HTMLElement) {
@@ -549,6 +562,7 @@ export class PortalApp {
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
     const focusedTitle=document.activeElement?.matches('main h1')?document.activeElement:null;
     render(screen(this), this.root);
+    this.#watchPairing();
     if (this.connect.active) this.connect.settle();
     if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
