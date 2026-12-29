@@ -1,16 +1,18 @@
+import {getCACertificates,setDefaultCACertificates} from 'node:tls';
 import {prepareConnectionProof} from '../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,mkdir,chmod,rm,rename,realpath,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createRequire} from 'node:module';
-import {createHash,generateKeyPairSync,randomUUID,randomBytes,sign,X509Certificate} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,randomBytes,X509Certificate} from 'node:crypto';
 import {createServer,request,Agent} from 'node:https';
 import {connect as tlsConnect} from 'node:tls';
 import {setTimeout as delay} from 'node:timers/promises';
 import {startPortalFixture,contextSignIn} from '../apps/portal/test/fixtures.ts';
-import {SignupStore,PairingStore,InstallationStore,MonitorWorker,RegistrationStore,createLeaseIssuer} from '../packages/registration/src/index.ts';
+import {RelayWorker,SignupStore,PairingStore,InstallationStore,MonitorWorker,createLeaseIssuer} from '../packages/registration/src/index.ts';
 import {runWorkerLoop} from '../packages/registration/src/worker-loop.ts';
 import {createAccountApp} from '../packages/account-http/src/app.ts';
 import {database,signupVerification} from '../packages/account-http/test/fixtures.ts';
@@ -23,16 +25,17 @@ import {RemoteProbeStore} from '../packages/remote-access/src/probe-targets.ts';
 import {RemoteProbeObservationStore} from '../packages/remote-access/src/probe-observations.ts';
 import {probeTarget} from '../packages/remote-access/src/probe.ts';
 import {signManifest,verifyManifest} from '../packages/remote-access/src/manifest.ts';
+import {BackupRecovery} from '../packages/backups/src/recovery.ts';
 import {BackupKeyVault} from '../packages/backups/src/keys.ts';
 import {BackupObjects,receipt as backupReceipt} from '../packages/backups/src/storage.ts';
-import {BackupCatalogue} from '../packages/backups/src/catalogue.ts';
+import {BackupCatalogue,venuePoints,pointKeys} from '../packages/backups/src/catalogue.ts';
 import {startBackupStorage} from './backup-storage-fixture.mjs';
 import {startAcme,docker,waitFor} from './remote-fixtures.mjs';
 import {measureControlledGate,measureGatewayTraffic,sample,accessCookie} from './public-gateway-limits.mjs';
 import {verifyPublicGatewayLimitsReceipt} from './verify-public-gateway-limits-receipt.mjs';
 const waitron=resolve(process.env.WAITRON_CHECKOUT??'');
 const goLiveOnly=process.argv.includes('--go-live');
-assert.ok(goLiveOnly||process.env.WAITRON_CHECKOUT,'Set WAITRON_CHECKOUT');
+assert.ok(process.env.WAITRON_CHECKOUT,'Set WAITRON_CHECKOUT');
 const require=createRequire(join(waitron,'apps/server/package.json'));
 const acmeRequire=createRequire(new URL('../packages/remote-access/package.json',import.meta.url));
 const {crypto:acmeCrypto}=acmeRequire('acme-client');
@@ -130,9 +133,11 @@ async function captureVenue(venue){
 }
 async function captureBoth(venues){const points=[];for(const venue of venues)points.push(await captureVenue(venue));return points;}
 
+import {createPublicGate,gatewayPublicGateOptions} from '../packages/remote-access/src/public-gate.ts';
+import {guestMenuAuthority,startGuestMenuAuthority} from '../packages/remote-access/src/guest-menu.ts';
 async function rehearseGoLive(){
  const db=await database(),stopWorker=new AbortController(),upstreams=[];
- let workerRun,activation;
+ let workerRun,activation,authority,observing;
  try{
   acme=await startAcme();
   const accountKeyFile=join(root,'account.key');await secret(accountKeyFile,await acmeCrypto.createPrivateKey());
@@ -151,12 +156,62 @@ async function rehearseGoLive(){
   await signup.request(email);const mail=await signupVerification(db,email);
   const owner=await signup.complete(mail.token,{password,organisationName:'Go-live proof',legalBusinessName:'Go-live proof SL',countryCode:'ES'});
   const session=await transaction(db.pool,client=>login(client,{email,password}));await prepareConnectionProof(db.pool,owner.accountId,session.token);
-  const binding={operationId:randomUUID(),installationKey:randomUUID(),venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
-  const registrations=new RegistrationStore(db.pool);await registrations.start(binding);await registrations.approveCloud(binding,owner.accountId);
-  await registrations.approveLocal(binding,randomUUID());const source=await registrations.complete(binding);
-  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[source.venueId]);
-  const sourceKey=wgKey();
-  const placed=await store.provision(source.installationId,cellId,sourceKey.publicKey);
+  const {tsImport}=require('tsx/esm/api');
+  const {createCloudConnection}=await tsImport(join(waitron,'apps/server/src/cloud-client.ts'),import.meta.url);
+  const {getRequestListener}=createRequire(new URL('../packages/account-http/package.json',import.meta.url))('@hono/node-server');
+  let drop=false,lost,listener;
+  const localKey=join(root,'local.key'),localCert=join(root,'local.crt');
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1',
+   '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',localKey,'-out',localCert]);
+  const certPem=await readFile(localCert,'utf8');
+  setDefaultCACertificates([...getCACertificates(),certPem]);
+  const account=createServer({key:await readFile(localKey),cert:certPem},(req,res)=>listener(req,res));
+  upstreams.push(account);
+  await new Promise((resolve,reject)=>{account.once('error',reject);account.listen(0,'127.0.0.1',resolve);});
+  const origin='https://127.0.0.1:'+account.address().port;
+  const leaseIssuer=createLeaseIssuer(issuer.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+  const keys=id=>({activeKeyId:id,keys:{[id]:randomBytes(32).toString('hex')}});
+  const relay={mode:'local-proof',payloadKeys:keys('payload'),replayKeys:keys('replay'),
+   bounds:{version:'local-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,
+    queuedPayloadBytes:1000000,maxCounterRows:1000,recipientKeys:keys('bounds')}};
+  const mailWorker=new RelayWorker(db.pool,{mode:relay.mode,payloadKeys:relay.payloadKeys,
+   suppressionKeys:keys('suppression'),smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)});
+  const accountApp=captures=>createAccountApp({relay,captures,pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+   leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
+  let app=accountApp(),offline=false;
+  listener=getRequestListener(async(request,env)=>{
+   if(offline||await access(join(root,'switching')).then(()=>true,()=>false))return new Response(null,{status:503});
+   const response=await app.fetch(request,env);
+   if(!response.ok)console.error(new URL(request.url).pathname,response.status,(await response.clone().json()).error);
+   if(response.ok&&request.url.endsWith('/v1/installations/email/submit'))await mailWorker.runOnce();
+   if(drop&&response.ok&&request.url.endsWith('/api/pairing/complete')){
+    lost=(await response.clone().json()).registration.installationId;
+    drop=false;env.incoming.socket.destroy();
+   }
+   return response;
+  });
+  const sourceKey=wgKey(),tunnelDir=join(root,'tunnel');
+  let nodeId=randomUUID(),confirmedBy=randomUUID();
+  await mkdir(tunnelDir);await secret(join(tunnelDir,'public-key'),sourceKey.publicKey);
+  let held=null;
+  const common={origin,managementOrigin:'https://waitron.local',tunnelDir,readVenueName:async()=>'Go-live proof',readVenueId:async()=>held,recordVenueId:async id=>{held=id;}};
+  async function pairPractice(settings,peer){
+   const client=createCloudConnection({...settings,environment:'test'});
+   const pairing=await client.start();
+   await new PairingStore(db.pool).approve(pairing.requestId,pairing.code,owner.organisationId,owner.legalBusinessId,session.token,session.csrfToken);
+   await client.check();
+   const {registration}=await client.complete({requestId:pairing.requestId,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},async()=>{});
+   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[registration.venueId]);
+   return {client,registration,placement:await store.provision(registration.installationId,cellId,peer.publicKey)};
+  }
+  const {client:practice,registration:source,placement:placed}=await pairPractice({...common,stateDir:root},sourceKey);
+  const neighbourDir=join(root,'neighbour'),neighbourKey=wgKey();
+  await mkdir(neighbourDir);await secret(join(neighbourDir,'public-key'),neighbourKey.publicKey);
+  let neighbourId=null;
+  const {placement:neighbour}=await pairPractice({...common,stateDir:neighbourDir,tunnelDir:neighbourDir,
+   readVenueName:async()=>'Neighbour',readVenueId:async()=>neighbourId,recordVenueId:async id=>{neighbourId=id;}},neighbourKey);
+  assert.notEqual(neighbour.venueId,source.venueId);
+  assert.notEqual(neighbour.publicHostname,placed.publicHostname);
   const printAddress=placed.publicHostname;
   const artifacts=new FileReconcilerArtifacts({keyDirectory:join(root,'public-keys'),routes:[{cellId,output:join(input,'manifest.json'),publicCertificates:join(input,'public-certs')}]});
   const worker=new RemoteConfigurationReconciler(db.pool,{artifacts,signingKeyForCell:async()=>issuer.privateKey,
@@ -169,72 +224,456 @@ async function rehearseGoLive(){
   const upstreamHost=process.platform==='linux'?docker('network','inspect','--format','{{(index .IPAM.Config 0).Gateway}}','bridge'):'127.0.0.1';
 
   let serving='preparation';
-  const [key,csr]=await acmeCrypto.createCsr({altNames:[placed.staffHostname]}),cert=await issue(placed.staffHostname,csr);
-  const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:serving}));});
-  upstreams.push(server);
-  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
-  const peerInput=join(root,'go-live-peer');await mkdir(peerInput);
-  await secret(join(peerInput,'peer.json'),JSON.stringify({address:placed.address,privateKey:sourceKey.privateKey,
-   gatewayPublicKey:gatewayKey.publicKey,gatewayEndpoint:gatewayIp+':51820',upstreamHost:'host.docker.internal',upstreamPort:server.address().port}));
-  startPeer({peerInput},0);
+  async function serve(placement,peer,index,readBox){
+   const [key,csr]=await acmeCrypto.createCsr({altNames:[placement.staffHostname]}),cert=await issue(placement.staffHostname,csr);
+   const server=createServer({key,cert},(_req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({box:readBox()}));});
+   upstreams.push(server);
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,upstreamHost,resolve);});
+   const peerInput=join(root,'go-live-peer-'+index);await mkdir(peerInput);
+   await secret(join(peerInput,'peer.json'),JSON.stringify({address:placement.address,privateKey:peer.privateKey,
+    gatewayPublicKey:gatewayKey.publicKey,gatewayEndpoint:gatewayIp+':51820',upstreamHost:'host.docker.internal',upstreamPort:server.address().port}));
+   startPeer({peerInput},index);
+  }
+  await serve(placed,sourceKey,0,()=>serving);
+  await serve(neighbour,neighbourKey,1,()=>'neighbour');
   async function throughDns(host,path,options){
    assert.deepEqual(await acme.resolveCname(host),[hostname]);
    return remote(host,path,options);
   }
   const guestCookie=await waitFor(()=>accessCookie(throughDns,printAddress));
-  const poll=async()=>{
-   const reply=await throughDns(printAddress,'/public/availability',{headers:{cookie:guestCookie},timeout:1500});
+  const neighbourCookie=await waitFor(()=>accessCookie(throughDns,neighbour.publicHostname));
+  const poll=async(host=printAddress,cookie=guestCookie)=>{
+   const reply=await throughDns(host,'/public/availability',{headers:{cookie},timeout:1500});
    assert.equal(reply.status,200,reply.text);return JSON.parse(reply.text).box;
   };
+  const checkNeighbour=async()=>assert.equal(await poll(neighbour.publicHostname,neighbourCookie),'neighbour');
   await waitFor(async()=>await poll()==='preparation');
-  const origin='https://cloud.example.test',box=generateKeyPairSync('ed25519'),requestId=randomUUID(),nodeId=randomUUID(),code='74639281';
-  const leaseIssuer=createLeaseIssuer(issuer.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
-  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
-   leaseIssuer,preparationGoLive:true,tunnelProvision:{mode:'customer',cells}});
-  const post=async(path,data,headers={})=>{
-   const response=await app.request(origin+path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)},
-    {incoming:{socket:{remoteAddress:'192.0.2.1'}}});assert.equal(response.status,200,await response.clone().text());return response.json();
-  };
-  const machine=(action,args)=>{
-   const bytes=Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1',origin,action,requestId,
-    box.publicKey.export({type:'spki',format:'der'}).toString('base64url'),'production',Date.now(),source.venueId,
-    source.installationId,nodeId,sourceKey.publicKey,args]));
-   return post('/api/pairing/'+action,{payload:bytes.toString('base64url'),signature:sign(null,bytes,box.privateKey).toString('base64url')});
-  };
-  await machine('start',[code,'Go-live proof']);
-  await post('/api/account/pairing/approve',{requestId,code,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId},
-   {origin,cookie:`__Host-cloud_session=${session.token}`,'x-csrf-token':session.csrfToken});
-  const started=performance.now(),pollIntervalMs=250;
-  let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
-  activation=(async()=>{
-   const {registration}=await machine('complete',[owner.organisationId,owner.legalBusinessId]);
-   assert.equal(registration.venueId,source.venueId);
-   const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
-   assert.deepEqual(target,{...placed,installationId:registration.installationId});
-   await waitFor(async()=>{
-    const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
-    const applied=JSON.parse(await gatewayFile(state,'status.json'));
-    return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===1;
-   });
-   serving='production';
-  })().catch(error=>{activationFailure=error;});
-  while(performance.now()-started<90000&&firstProductionMs===undefined){
-   if(activationFailure)throw activationFailure;
-   try{
-    const box=await poll(),elapsed=Math.round(performance.now()-started);
-    if(box==='preparation')lastPreparationMs=elapsed;
-    else if(box==='production')firstProductionMs=elapsed;
-    else throw Error(`Unexpected box ${box}`);
-   }catch(error){failedPolls++;lastFailure=error;}
-   if(firstProductionMs===undefined)await delay(pollIntervalMs);
+  await checkNeighbour();
+  s3=await startBackupStorage();
+  const captures={vault:backupVault,objects:backupObjects,grant:(location,scope)=>s3.authority.grant(location,scope,s3.ca),customerSnapshotsOnly:true};
+  catalogue=new BackupCatalogue(db.pool,backupVault,backupObjects,'existing',undefined,true);
+  const location=await s3.bucket('go-live-box');
+  await catalogue.provision(source.installationId,location);
+  const backupPlace=async()=> (await db.pool.query('SELECT installation_id,active_key_version,bucket FROM backup_locations WHERE venue_id=$1',[source.venueId])).rows;
+  await practice.refresh();
+  async function checkMail(client,installationId,phase){
+   const grant=await client.emailRelay(AbortSignal.timeout(10000));
+   assert.equal(grant?.enabled,true,phase+' email unavailable');
+   assert.equal(grant.id,installationId);
+   const id=randomUUID();
+   const sent=await client.sendEmail(grant,id,{class:'password_reset',recipient:email,displayName:'Test Owner',
+    locale:'en-GB',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),code:'482915'},AbortSignal.timeout(15000));
+   assert.equal(sent.status,'sent');
+   const inbox=await fetch(process.env.MAILPIT_TEST_URL+'/api/v1/messages',{signal:AbortSignal.timeout(5000)});
+   assert.equal(inbox.status,200);
+   const matching=(await inbox.json()).messages.filter(message=>message.MessageID===id+'@relay.example.test');
+   assert.equal(matching.length,1);
+   assert.equal(matching[0].To[0].Address,email);
+   checks.push(phase+' email delivered to Mailpit');
   }
-  assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
-  assert.equal(await poll(),'production');
-  const receipt={pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
-  if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
-  console.log(JSON.stringify(receipt,null,2));
+  await checkMail(practice,source.installationId,'Practice');
+  const start=()=>practice.startGoLive({registration:source,nodeId,confirmedBy,business:{country:'ES',taxId:'B12345674',legalName:'Go-live proof SL'}},AbortSignal.timeout(10000));
+  const current=async()=> (await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[source.venueId])).rows;
+  offline=true;
+  await assert.rejects(start,{code:'cloud.unavailable'});
+  offline=false;
+  await assert.rejects(start,{code:'cloud.binding_conflict',reason:'backup_settings_missing'});
+  assert.deepEqual(await current(),[{id:source.installationId}]);
+  assert.deepEqual(await backupPlace(),[{installation_id:source.installationId,active_key_version:1,bucket:location.bucket}]);
+  assert.equal(await poll(),'preparation');
+  checks.push('Cloud outage and missing backup settings kept the practice installation and backup location');
+  app=accountApp(captures);
+  const certificate=async host=>{
+   const [key,csr]=await acmeCrypto.createCsr({altNames:[host]});
+   return {key,cert:await issue(host,csr)};
+  };
+  const upstream=await certificate(placed.staffHostname);
+  await secret(join(root,'menu.key'),upstream.key);
+  await secret(join(root,'menu.crt'),upstream.cert);
+  authority=await startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,cells);
+  Object.assign(guestMenuAuthority,{host:'127.0.0.1',port:authority.port});
+  const options=gatewayPublicGateOptions({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1',GATEWAY_CELL_ID:cellId},false);
+  let routes=[];
+  const gate=createPublicGate({...options,key:randomBytes(32),ca:acme.certificateRoot,routes:()=>routes});
+  const front=createServer(await certificate(printAddress),(req,res)=>{
+   req.headers['x-waitron-client-ip']=req.socket.remoteAddress;
+   req.headers['x-waitron-sni']=req.socket.servername;
+   gate.handle(req,res);
+  });
+  upstreams.push(front);
+  await new Promise((resolve,reject)=>{front.once('error',reject);front.listen(0,'127.0.0.1',resolve);});
+  const guest=(path,settings)=>remoteAt(front.address().port,printAddress,path,settings);
+  const lunch='/es/carta/lunch';
+  const dish=reply=>reply.status===200&&reply.text.includes('Terrace soup');
+  async function checkTable(code){
+   const page=await guest('/_order/t/'+code);
+   assert.equal(page.status,200,'printed table page');
+   const visit=await guest('/_order/api/visits',{body:{tableCode:code},headers:{Origin:'https://'+printAddress}});
+   assert.equal(visit.status,200,'table visit');
+   assert.equal(JSON.parse(visit.text).table.table.name,'Paired terrace');
+  }
+  const stateDir=join(root,'live');
+  const serverRoot=join(waitron,'apps/server');
+  const scratch=await mkdtemp(join(serverRoot,'src/paired-'));
+  const testFile=join(scratch,'switch.test.ts');
+  try{
+   await secret(testFile,`
+import {cp,readFile,writeFile,mkdir,mkdtemp} from 'node:fs/promises';
+import {join} from 'node:path';
+import {expect,it,vi} from 'vitest';
+import {sales,openVenueDatabase,withTransaction,diningTables,floorZones,persons} from '@waitron/db';
+import {loadKeyRing} from '@waitron/credentials';
+import {preparationGoLive} from '../cloud-boot-connection.js';
+import {createTurns} from '../backup-turns.js';
+import {createMenu,createProduct,addProductToMenu,publishMenu,previewMenu,saveCustomerMenuOnlineSettings} from '@waitron/menu';
+import {openVisit,tableCodes} from '../guest-visit.js';
+import {guestBuild} from '../testing/guest-build.js';
+import {createCustomerMenuApp} from '../customer-menu-public.js';
+import {createPublicMenuView} from '../customer-menu-public-view.js';
+import {replaceMenuWeek,saveMenuPeriod} from '@waitron/venue-service';
+const noon=new Date('2026-12-23T12:00:00Z');
+async function printLinks(db){
+ const ring=loadKeyRing(await box.boxEnv());
+ return withTransaction(db,async tx=>{
+  const [person]=await tx.select().from(persons),[zone]=await tx.select().from(floorZones);
+  const [table]=await tx.insert(diningTables).values({label:'Paired terrace',zoneId:zone.id}).returning();
+  const menu=await createMenu(tx,{name:'Lunch',names:{es:'Lunch'}});
+  const dish=await createProduct(tx,{name:'Terrace soup',categoryId:null,unitId:null,unitPrice:'5.00'});
+  await addProductToMenu(tx,{menuId:menu.id,productId:dish.id});
+  await publishMenu(tx,menu.id,(await previewMenu(tx,menu.id)).hash,person.id);
+  await saveCustomerMenuOnlineSettings(tx,menu.id,{enabled:true,address:'lunch',photos:'none',styleId:null});
+  const period=await saveMenuPeriod(tx,zone.departmentId,{name:'Paired lunch',menuId:menu.id,staffMenuIds:[]});
+  await replaceMenuWeek(tx,zone.departmentId,Array.from({length:7},(_,weekday)=>({
+   weekday,slots:[{periodId:period.id,startsAt:'11:00',endsAt:'15:00'}]
+  })),noon,1);
+  return {tableId:table.id,zoneId:zone.id,code:(await tableCodes(tx,ring,false)).get(table.id)!};
+ });
+}
+import {createServer as httpsServer} from 'node:https';
+import {getRequestListener} from '@hono/node-server';
+import {onTestFinished} from 'vitest';
+let serveMenu;
+async function checkLinks(db,{tableId,code,zoneId}){
+ const ring=loadKeyRing(await box.boxEnv());
+ expect(await withTransaction(db,tx=>openVisit(tx,ring,code,Date.now()))).toMatchObject({tableId});
+ const view=createPublicMenuView(db,'es',{zoneId,now:()=>noon,tables:{ring,annotators:[]},visitor:{code,label:'Paired terrace'}});
+ try{
+  const app=createCustomerMenuApp(await guestBuild(),view,async()=>true,()=>{},undefined,async()=>'https://'+process.env.PAIR_HOST);
+  const page=await app.request('https://'+process.env.PAIR_HOST+'/es/carta/lunch');
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain('Terrace soup');
+  serveMenu=getRequestListener(app.fetch);
+  return ()=>{serveMenu=undefined;view.close();};
+ }catch(error){view.close();throw error;}
+}
+import {encodeMasterKeyCode} from '@waitron/shared';
+import {validateArtifact,writeValidated,readArtifactNode,openStagedCopy} from '../restore.js';
+import {dirname} from 'node:path';
+import {createFirstSetupCoordinator} from '@waitron/provisioning';
+import {readRecoveryCopyPreview} from '../recovery-backup-preview.js';
+import {createSelectedRecoveryPreparation} from '../recovery-preparation.js';
+import {createHourTestClock,recoverySelectPastWaits} from '../testing/hour-test-clock.js';
+const codes=vi.hoisted(()=>new Map());
+vi.mock('@waitron/credentials',async original=>{
+ const api=await original();
+ return {...api,makeMasterKey:()=>{
+  const bytes=api.makeMasterKey();
+  codes.set(api.masterKeyId(api.sealingPublicKey(bytes)).toString('hex'),Buffer.from(bytes));
+  return bytes;
+ }};
+});
+const saleIds=db=>db.select({id:sales.id}).from(sales);
+async function restoreCopy(copy){
+ const {environment,masterKey,modules,artifact,recoveryKey}=copy;
+ const stateDir=await mkdtemp(join(box.root,'restore-')),venueDir=join(stateDir,'venue');
+ const deps={stateDir,environment,modules:ALL_MODULES,migrationsRoot:null,stagingDir:join(stateDir,BACKUP_STAGING_DIR)};
+ const checked=await validateArtifact({...deps,masterKey,recoveryKey,artifact});
+ try{
+  expect(checked.manifest.modules).toEqual(modules);
+  await mkdir(venueDir);
+  const {sourceId}=checked,node=await readArtifactNode(checked);
+  const preview=await readRecoveryCopyPreview(checked,sourceId,{...deps,venueDir});
+  const staged=await openStagedCopy(dirname(checked.databasePath));
+  // Restore the next day, past the minutes reserved by the Go live fixture.
+  const testClock=createHourTestClock(Date.now()+86400000);
+  const service=createSelectedRecoveryPreparation({...deps,venueDir,node,testClock,
+   coordinator:createFirstSetupCoordinator(),secret:masterKey,selected:{...preview,activationSourceId:sourceId},
+   binding:{module:preview.fiscalSelection.module,action:'restore',eventId:crypto.randomUUID(),sourceId,targetNodeId:node.nodeId},
+   database:()=>staged.venue,nodeDatabase:()=>staged.node,timeServiceSynchronised:async()=>false,
+   readIsolation:async()=>({oldMachineAbsent:false,oldMachineOffline:true,noParallelRecovery:true})});
+  const selection=await recoverySelectPastWaits(testClock,service,{onBox:false}).finally(()=>staged.close());
+  await writeValidated({...checked,secretEntries:checked.secretEntries.filter(e=>e.name!=='secrets/backup.env')},
+   {...deps,venueDir,modules:service.modules,withModuleOperations:service.runner(selection.input),log:()=>{}});
+  const restored=await openVenueDatabase(venueDir);
+  try{expect(await saleIds(restored.venue)).toEqual(copy.ids);}finally{await restored.close();}
+ }catch(error){console.error(environment,error.code??error.name,error.params?.module??"",error.params?.code??"",error.params?.reason??"");throw error;}
+ finally{await checked.discard();}
+}
+import * as box from '../testing/go-live-box.js';
+import {sell} from '../testing/go-live.js';
+import {startServer} from '../boot.js';
+import {synchronisedBoxHost} from '../testing/synchronised-box-host.js';
+import {createCloudConnection} from '../cloud-client.js';
+import {Socket} from 'node:net';
+import {runOnce} from '../backup-sweep.js';
+import {backupKeyFrameInput} from '../backup-key-record.js';
+import {loadBackupKey} from '../backup-config.js';
+import {createCloudArchiveTarget} from '../cloud-archive-target.js';
+import {uploadCloudCaptureFile} from '../cloud-backup-upload.js';
+import {ALL_MODULES} from '../modules.js';
+import {BACKUP_STAGING_DIR} from '../start-space.js';
+async function snapshot(connection,nodeId,environment){
+ const {stateDir}=box,store=await box.openBox();
+ try{
+  const key=loadBackupKey(await box.boxEnv())!;
+  const target=createCloudArchiveTarget({stateDir,sourceNodeId:nodeId,connection,isPrimary:()=>true,
+   upload:(grant,file,metadata,signal)=>uploadCloudCaptureFile(grant,file,metadata,{ca:process.env.PAIR_CA,signal})});
+  let result;
+  await runOnce({nodeId,backends:[],cloud:{target,readClock:async()=>({timeZone:'UTC',dayCutover:'04:00',cutoverChanges:[]})},
+   db:store.venue,node:store.node,modules:ALL_MODULES,environment,resolvers:{},stateDir,
+   backupKey:backupKeyFrameInput(key),stagingDir:join(stateDir,BACKUP_STAGING_DIR),
+   retain:1,retainDays:1,destinationTimeoutMs:30000,signal:AbortSignal.timeout(30000),
+   log:()=>{},onDestinationResult:value=>{result=value;},archive:file=>store.venue.archiveTo(file)});
+  expect(result).toMatchObject({stored:true,uploadErrorCode:null});
+  const ids=await saleIds(store.venue);
+  expect(ids).toHaveLength(1);
+  return {environment,ids,masterKey:encodeMasterKeyCode(codes.get(key.masterKeyId))};
+ }finally{await store.close();}
+}
+vi.mock('@waitron/composition',async original=>
+ (await import('../testing/go-live-agency.js')).withAgency(await original()));
+const connect=Socket.prototype.connect;
+Socket.prototype.connect=function(...args){
+ const [to,name]=args.flat();
+ const host=String((typeof to==='object'?to.host:name)??'localhost');
+ if(!['127.0.0.1','localhost','::1'].includes(host))throw Error('Non-local connection: '+host);
+ return Reflect.apply(connect,this,args);
+};
+vi.mock('@waitron/fiscal-verifactu/src/hour-release.js',()=>({
+ readHourRelease:()=>({instantMs:Date.parse('2026-10-15T00:00:00Z')})
+}));
+it('opens an empty Live restaurant and sells before Cloud completion',async()=>{
+ const root=process.env.PAIR_ROOT!,origin=process.env.PAIR_ORIGIN!,tunnelDir=join(root,'tunnel');
+ await cp(join(box.root,'practice'),box.stateDir,{recursive:true});
+ const practice=await box.openBox();
+ let printed;
+ try{
+  printed=await printLinks(practice.venue);
+
+  await sell(practice.venue,'preproduction');
+  expect(await practice.venue.select().from(sales)).toHaveLength(1);
+ }finally{await practice.close();}
+ await cp(join(root,'cloud'),join(box.stateDir,'cloud'),{recursive:true});
+ const client=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'test',
+  managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
+  readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ const first=await snapshot(client,box.nodeId,'preproduction');
+ const menu=httpsServer({key:await readFile(join(root,'menu.key')),cert:await readFile(join(root,'menu.crt'))},(req,res)=>{
+  if(serveMenu)return serveMenu(req,res);
+  res.writeHead(503).end();
+ });
+ onTestFinished(()=>{menu.closeAllConnections();menu.close();});
+ await new Promise((resolve,reject)=>{menu.once('error',reject);menu.listen(0,'127.0.0.1',resolve);});
+ const serving=await box.openBox();
+ try{
+  const close=await checkLinks(serving.venue,printed);
+  try{
+   await writeFile(join(root,'printed'),JSON.stringify({port:menu.address().port,code:printed.code}));
+   expect(await vi.waitFor(()=>readFile(join(root,'checked'),'utf8'),{timeout:15000})).toBe('ok');
+  }finally{close();}
+  await writeFile(join(root,'shutdown'),String(Date.now()));
+ }finally{await serving.close();}
+ const {live}=await box.goLive([box.slot],undefined,undefined,client);
+ const connection=join(box.stateDir,'cloud/connection.json');
+ await writeFile(join(root,'switching'),'');
+ Object.assign(box.env,{WAITRON_CLOUD_ORIGIN:origin,WAITRON_TUNNEL_CONTROL_DIR:tunnelDir});
+ await box.entry({startServer:async(merged,base,stop)=>{
+  const server=await startServer(merged,base,{boxHost:synchronisedBoxHost(),...stop});
+  try{expect(await box.ask()).toBe(200);}finally{await server.close();}
+  return server;
+ }});
+ const opened=await box.openBox();
+ try{
+  expect(await opened.venue.select().from(sales)).toHaveLength(0);
+ }finally{await opened.close();}
+ expect((await box.sale()).fiscalRecords).toBe(1);
+ const pending=JSON.parse(await readFile(connection,'utf8'));
+ expect(pending.goLive.nodeId).toBe(live!.nodeId);
+ await cp(connection,join(root,'live/cloud/connection.json'));
+ await writeFile(join(root,'pending'),'');
+ await vi.waitFor(async()=>{await readFile(join(root,'completed'));},{timeout:100000,interval:100});
+ await cp(join(root,'live/cloud'),join(box.stateDir,'cloud'),{recursive:true});
+ const active=createCloudConnection({origin,tunnelDir,stateDir:box.stateDir,environment:'production',nodeId:live!.nodeId,
+  managementOrigin:'https://waitron.local',readVenueName:async()=>'Olivo',
+  readVenueId:async()=>process.env.PAIR_VENUE!,recordVenueId:async()=>{}});
+ const connected=await box.openBox();
+ try{
+  const ring=loadKeyRing(await box.boxEnv());
+  const preparation=preparationGoLive({db:connected.venue,ring,nodeId:live!.nodeId},createTurns(),async()=>{});
+  const saved=JSON.parse(await readFile(connection,'utf8'));
+  await preparation.finish(saved.view.registration.venueId,pending.goLive.confirmedBy);
+  const close=await checkLinks(connected.venue,printed);
+  try{
+   await writeFile(join(root,'serving'),'');
+   expect(await vi.waitFor(()=>readFile(join(root,'visited'),'utf8'),{timeout:20000})).toBe('ok');
+  }finally{close();}
+ }finally{await connected.close();}
+ const second=await snapshot(active,live!.nodeId,'production');
+ expect(second.ids).not.toEqual(first.ids);
+ await writeFile(join(root,'uploaded'),'');
+ for(const copy of [first,second]){
+  const file=join(root,copy.environment);
+  await vi.waitFor(()=>readFile(file+'.ready'),{timeout:30000});
+  const metadata=JSON.parse(await readFile(file+'.json','utf8'));
+  await restoreCopy({...copy,...metadata,artifact:await readFile(file)});
+ }
+},180000);
+`);
+   const child=spawn('pnpm',['exec','vitest','run','--maxWorkers=2',testFile],{cwd:serverRoot,stdio:'inherit',
+    env:{...process.env,NODE_EXTRA_CA_CERTS:localCert,PAIR_HOST:printAddress,PAIR_CA:s3.ca,PAIR_ROOT:root,PAIR_ORIGIN:origin,PAIR_VENUE:source.venueId}});
+   await once(child,'spawn');
+   const done=new Promise(resolve=>child.once('close',resolve));
+   const listed=()=>transaction(db.pool,client=>venuePoints(client,source.venueId));
+   try{
+    const printed=await waitFor(async()=>child.exitCode!==null||JSON.parse(await readFile(join(root,'printed'),'utf8')),90000);
+    assert.equal(child.exitCode,null,'Waitron stopped before printing');
+    options.menu.port=printed.port;
+    async function readLunch(){
+     const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
+     routes=manifest.routes.filter(route=>route.venueId===source.venueId).map(route=>({...route,address:'127.0.0.1'}));
+     return guest(lunch);
+    }
+    const practiceLunch=await readLunch();
+    assert.ok(dish(practiceLunch),'practice lunch HTTP '+practiceLunch.status);
+    await checkTable(printed.code);
+    const pollIntervalMs=250,menuStatuses={};
+    let lastDish=Date.now(),firstDish,misses=0,cachedPractice=0,probeError;
+    await secret(join(root,'checked'),'ok');
+    observing=(async()=>{
+     while(!stopWorker.signal.aborted){
+      await delay(pollIntervalMs);
+      const reply=await readLunch();
+      menuStatuses[reply.status]=(menuStatuses[reply.status]??0)+1;
+      if(!dish(reply)){misses++;continue;}
+      if(routes[0]?.installationId===source.installationId){
+       lastDish=Date.now();
+       if(reply.headers.age!==undefined)cachedPractice++;
+      }else if(lost&&routes[0]?.installationId===lost){
+       assert.equal(reply.headers.age,undefined,'first Live dish came from cache');
+       firstDish=Date.now();return;
+      }
+     }
+    })().catch(error=>{probeError=error;});
+    await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'pending')).then(()=>true),120000);
+    assert.equal(child.exitCode,null,'Waitron stopped before restart');
+    const before=await listed();
+    assert.deepEqual(before.map(point=>point.installationId),[source.installationId]);
+    const recovery=new BackupRecovery(db.pool,backupVault,origin,undefined,'existing',true);
+    const targetPublicKey=generateKeyPairSync('ed25519').publicKey.export({format:'der',type:'spki'}).toString('base64url');
+    const recoverPractice=()=>recovery.start(session.token,session.csrfToken,{
+     id:randomUUID(),source:'snapshot',pointId:before[0].id,mode:'failure',targetPublicKey,
+     oldServerUnavailable:true,acceptDataLoss:true,
+    });
+    await assert.rejects(recoverPractice(),{message:'backup.unverified'});
+    const live=JSON.parse(await readFile(join(stateDir,'cloud/connection.json'),'utf8'));
+    assert.equal(live.view.state,'awaiting_local');
+    ({nodeId,confirmedBy}=live.goLive);
+    checks.push('Practice sold once, Live opened empty and sold once before Cloud completion');
+    await rm(join(root,'switching'));
+    held=null;
+    const restart=()=>createCloudConnection({...common,stateDir,environment:'production',nodeId,preparation:{nodeId,
+     read:async()=>({...source,nodeId,origin,remoteAccess:true}),
+     finish:async(id,person)=>{assert.equal(person,confirmedBy);held=id;}}});
+    const refresh=()=>restart().refresh(AbortSignal.timeout(10000),undefined,undefined,()=>true);
+    const started=performance.now();
+    let lastPreparationMs=0,firstProductionMs,failedPolls=0,lastFailure,activationFailure;
+    activation=(async()=>{
+     offline=true;
+     await assert.rejects(refresh,{code:'cloud.unavailable'});
+     offline=false;
+     assert.deepEqual(await current(),[{id:source.installationId}]);
+     drop=true;
+     await assert.rejects(refresh,error=>error.code==='cloud.unavailable');
+     assert.ok(lost);assert.equal(held,null);
+     const {registration}=await refresh();
+     assert.deepEqual(await current(),[{id:lost}]);
+     assert.deepEqual(await backupPlace(),[{installation_id:lost,active_key_version:2,bucket:location.bucket}]);
+     assert.equal(held,source.venueId);
+     assert.equal(registration.installationId,lost);
+     assert.notEqual(registration.installationId,source.installationId);
+     checks.push('Waitron recovered the same Live installation after losing the completion reply');
+     assert.equal(registration.venueId,source.venueId);
+     const target=await transaction(db.pool,client=>readRemotePlacement(client,registration.installationId));
+     assert.deepEqual(target,{...placed,installationId:registration.installationId});
+     await waitFor(async()=>{
+      const manifest=verifyManifest(JSON.parse(await readFile(join(input,'manifest.json'),'utf8')),issuer.publicKey,cellId);
+      const applied=JSON.parse(await gatewayFile(state,'status.json'));
+      return manifest.routes.some(route=>route.installationId===registration.installationId)&&applied.sequence===manifest.sequence&&applied.routes===2;
+     });
+     serving='production';
+    })().catch(error=>{activationFailure=error;});
+    while(performance.now()-started<90000&&firstProductionMs===undefined){
+     if(activationFailure)throw activationFailure;
+     await checkNeighbour();
+     try{
+      const box=await poll(),elapsed=Math.round(performance.now()-started);
+      if(box==='preparation')lastPreparationMs=elapsed;
+      else if(box==='production')firstProductionMs=elapsed;
+      else throw Error(`Unexpected box ${box}`);
+     }catch(error){failedPolls++;lastFailure=error;}
+     if(firstProductionMs===undefined)await delay(pollIntervalMs);
+    }
+    assert.ok(firstProductionMs!==undefined,`New box did not answer at the printed address: ${lastFailure}`);
+    assert.equal(await poll(),'production');
+    await checkNeighbour();
+    assert.deepEqual(await transaction(db.pool,client=>readRemotePlacement(client,neighbour.installationId)),neighbour);
+    checks.push('Neighbour kept its placement and answered each guest probe with its own response');
+    await checkMail(restart(),lost,'Live');
+    await secret(join(root,'completed'),'');
+    await waitFor(async()=>child.exitCode!==null||access(join(root,'serving')).then(()=>true),15000);
+    if(probeError)throw probeError;
+    await waitFor(()=>firstDish||probeError,10000);
+    if(probeError)throw probeError;
+    const shutdown=Number(await readFile(join(root,'shutdown'),'utf8'));
+    console.log('Menu probes',{shutdown,lastDish,firstDish,cachedPractice,misses,menuStatuses});
+    assert.ok(firstDish>=shutdown&&firstDish>=lastDish);
+    await checkTable(printed.code);
+    await secret(join(root,'visited'),'ok');
+    checks.push('Same HTTPS lunch dish and printed table visit through the local public gate before and after shutdown');
+    await waitFor(async()=>child.exitCode!==null||child.signalCode!==null||access(join(root,'uploaded')).then(()=>true),60000);
+    assert.equal(child.exitCode,null,'Waitron uploads');
+    assert.deepEqual((await listed()).map(point=>point.installationId),[lost]);
+    checks.push('The venue catalogue listed only practice before completion and only Live afterwards');
+    const snapshots=await db.pool.query("SELECT installation_id,key_version,practice FROM backup_points WHERE venue_id=$1 AND kind='snapshot' ORDER BY key_version",[source.venueId]);
+    assert.deepEqual(snapshots.rows,[
+     {installation_id:source.installationId,key_version:1,practice:true},
+     {installation_id:lost,key_version:2,practice:false},
+    ]);
+    await assert.rejects(recoverPractice(),{message:'backup.unavailable'});
+    checks.push('Recovery refused the saved practice snapshot ID as unavailable after Go live');
+    checks.push('Cloud kept distinct practice and Live snapshots under successive keys');
+    for(const [environment,copy] of [['preproduction',before[0]],['production',(await listed())[0]]]){
+     const file=join(root,environment);
+     const bytes=await backupObjects(location).read(copy.objectKey);
+     assert.deepEqual(backupReceipt(bytes),{size:copy.size,digest:copy.digest});
+     const {recoveryKey}=await transaction(db.pool,c=>pointKeys(c,backupVault,source.venueId,copy.keyVersion));
+     await secret(file,bytes);
+     await secret(file+'.json',JSON.stringify({recoveryKey,modules:copy.modules}));
+     await secret(file+'.ready','');
+    }
+    assert.equal(await done,0,'Waitron restores');
+    checks.push('Practice and Live served the same dish in the menu app and accepted the printed code for the same table');
+    checks.push('Both downloads matched the catalogue and restored only their own sale into fresh venue folders');
+    const receipt={upstream:'synthetic availability, loopback Waitron menu',shutdownToDishMs:firstDish-shutdown,dishGapMs:firstDish-lastDish,cachedPractice,misses,menuStatuses,checks,pollIntervalMs,lastPreparationMs,firstProductionMs,failedPolls,localSwitchWindowMs:firstProductionMs-lastPreparationMs};
+    if(process.env.REMOTE_RECEIPT)await secret(process.env.REMOTE_RECEIPT,JSON.stringify(receipt,null,2));
+    console.log(JSON.stringify(receipt,null,2));
+   }finally{
+    if(child.exitCode===null&&child.signalCode===null)for(const step of ['checked','completed','visited'])await secret(join(root,step),'');
+    await done;
+   }
+  }finally{await rm(scratch,{recursive:true});}
  }finally{
-  await activation;stopWorker.abort();
+  await activation;stopWorker.abort();await observing;await authority?.close();
   try{await workerRun;}finally{
    for(const server of upstreams){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
    await db.close();

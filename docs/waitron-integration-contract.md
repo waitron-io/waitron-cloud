@@ -727,19 +727,78 @@ When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. If the account's backup settings are missing,
 a connected `start` or a `complete` returns `400 backup_settings_missing` and the
 preparation box stays current. On success, Cloud closes the preparation
-recoveries and retires their snapshot points. Keep the setting off on a deployed Cloud until the
-paired Waitron check has passed for setup import, fresh sales history, the menu
-at its original HTTPS address, and real snapshot upload and restore. On
+recoveries and retires their snapshot points. Keep the setting off on the live machine until the following checks pass
+on a separate test Cloud. With the owner’s permission, enable the switch
+there and use an unmodified Waitron release. Check setup import and fresh
+sales history. Open the original HTTPS menu and table links through the
+deployed gateway, record any HTTP 404 and 503 responses and time the gap
+between successful menu requests. Verify a real snapshot upload and restore
+on the released box. On
 22 December 2026 the setup import and the menu passed on the one-host stack, with
 stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
-Fresh sales history was not checked against a preparation box with sales. The
-paired snapshot upload and restore check remains open.
+That run did not check fresh sales history against a preparation box with sales. The
+paired run below covers snapshot uploads and restores into fresh folders.
 
+Set `WAITRON_CHECKOUT` to an installed Waitron checkout with connected Go live.
 Run `node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs --go-live`
-with the local gateway image. The rehearsal keeps one synthetic box connected
-and changes its response after the gateway applies the new installation.
-It checks the printed address through local DNS. Its polling interval and the
-time it takes to see the new response do not measure a real box restart.
+with the local gateway image. Use a disposable Waitron checkout. The command
+temporarily puts a Vitest file under `apps/server/src` to run Waitron’s Go live
+fixture with a local account server and a simulated tax agency, clock service
+and disk host. If you interrupt the command, check for surviving child
+processes and Docker resources from your run. Stop only those you can trace
+to the run. Remove its generated `apps/server/src/paired-…/switch.test.ts`
+before running other tests or discard the disposable checkout.
+
+On 29 December 2026 the fixture recorded one practice sale. Waitron restarted
+with no Live sales and recorded its first Live sale while the account server
+returned HTTP 503. The rehearsal copied the pending connection to a fresh
+Waitron client for the lost completion reply check. That client recovered the
+same Live installation. The rehearsal also checked which installation held
+the backup location after a refusal and after the switch. The rehearsal
+closed the server normally. It did not cut power or test a sale on the
+same running practice server after a refused start.
+
+The fixture published lunch and generated a table code in practice. It opened
+the same HTTPS table page and posted the same code to open a visit for Paired
+terrace on both sides of the switch. It requested `/es/carta/lunch` again
+250 ms after each response. The first uncached Live page containing Terrace
+soup arrived about 9 and 14 seconds after the practice menu stopped in two
+runs. The gate could still serve cached practice pages. The gaps between
+the last practice dish and the first Live dish were about 4 and 6 seconds.
+In a third run, two requests returned HTTP 404 and 15 returned HTTP 503
+before lunch reappeared. Check for both
+responses and measure the gap again on the deployed gateway.
+
+These are local timings. The rehearsal used Cloud’s public gate and permission
+service with signed routes, test certificates and a loopback connection to
+Waitron’s menu app. It used a test HTML page, set lunch hours and allowed
+requests locally. It called Waitron’s completion step with the saved venue
+and administrator after checking the new route and delivery to Mailpit.
+The interval includes those checks. It does not measure a deployed gateway
+or the time to display a dish in a browser.
+
+Separately, the tunnel carried synthetic availability responses for two
+restaurants. One changed after the gateway applied the new route. The other
+kept its placement and answered each neighbour probe with its own response.
+The rehearsal also checked delivery to Mailpit before the switch.
+
+Waitron uploaded a practice snapshot before the switch and a Live snapshot
+after reconnecting. The local account service declined the request for a
+signed upload URL with `invalid_metadata`. Waitron retried with a temporary
+storage grant for each upload. The venue catalogue listed only the practice
+snapshot before completion and only the Live snapshot after the second upload.
+Cloud kept both under different key versions. The rehearsal asked Cloud to
+start recovery twice with the same practice snapshot ID. Before completion
+Cloud returned `backup.unverified`. After the Live upload it returned
+`backup.unavailable`.
+
+The rehearsal then read both copies directly from local storage and checked
+their sizes and digests against the catalogue. It used the corresponding Cloud
+key and the master key generated by each test box. With the recovery clock set
+to the following day, Waitron validated each archive and restored it into a
+fresh venue folder. Each database held just the sale ID recorded on its own
+box. This checks the contents independently of Cloud’s recovery service.
+The run did not issue a Cloud verification certificate or start a restored box.
 
 After the switch, the replaced box's signed `renew`, `configuration`, `report` or
 `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means

@@ -33,9 +33,10 @@ zone. Preparation boxes can publish verified snapshots and recover them on a
 replacement box in the local rehearsal. The local go-live checks cover signed
 owner-approved pairing, recovery of a lost completion reply and the first real
 backup reservation. The [one-gateway rehearsal](../../scripts/test-local-remote.mjs) keeps the tunnel key,
-printed address and staff name on one simulated box. Check the menu gap while the
-gateway picks up the new installation on a deployed gateway. Go live with an
-unmodified Waitron release and a paired snapshot upload and restore remain open.
+printed address and staff name. The local HTTPS gate served the original lunch
+and table links on both sides of the switch. Waitron restored each downloaded
+snapshot into a fresh folder using test keys. Check the menu gap on the
+deployed gateway and repeat the upload and restore with an unmodified release.
 
 Before opening demo menus, retire expired demos’ public DNS records.
 The allocator reuses addresses after cleanup removes the placement.
