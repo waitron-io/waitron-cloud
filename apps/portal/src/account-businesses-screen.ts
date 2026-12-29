@@ -40,7 +40,8 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
         <select id="business-group" name="organisationId" required ?disabled=${busy}>
           <option value="">${c.chooseOrganisation}</option>
           ${groups.map(group => html`<option value=${group.id}>${group.name || c.unnamedOrganisation}</option>`)}
-        </select>` : groups[0] ? html`<p class="help">${c.businessRegisterIn.replace('{name}', groups[0].name || c.unnamedOrganisation)}</p>
+        </select>` : groups[0] ? html`
+          ${groups[0].name ? html`<p class="help">${groups[0].name}</p>` : nothing}
           <input type="hidden" name="organisationId" value=${groups[0].id}>` : nothing}
       <label for="business-name">${c.legalName}</label>
       <input type="text" id="business-name" name="legalName" maxlength="200" autocomplete="organization" required ?disabled=${busy}>

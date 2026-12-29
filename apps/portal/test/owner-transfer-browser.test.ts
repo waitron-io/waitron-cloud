@@ -167,7 +167,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    const link=invitation.match(/http:\/\/localhost:[^\s]+\/receive-business#lang=\w+/)?.[0];assert.ok(link);
    assert.equal((await page.goto(link))?.status(),200);
    await page.getByRole('heading',{level:1,name:locale==='en'?'Receive a business':'Recibir un negocio'}).waitFor();
-   await page.getByText(locale==='en'?'The transfer includes the whole organisation and all its businesses. Review and accept it in Account.':'El traspaso incluye toda la organización y sus negocios. Revísalo y acéptalo en Cuenta.',{exact:true}).waitFor();
+   await page.getByText(locale==='en'?'The transfer includes every business listed in the offer. Review and accept it in Account.':'El traspaso incluye todos los negocios de la oferta. Revísalo y acéptalo en Cuenta.',{exact:true}).waitFor();
    await page.getByText(locale==='en'?/create one with the invited email/:/créala con el correo de la invitación/).waitFor();
    assert.equal(await page.getByRole('link',{name:c.login,exact:true}).getAttribute('href'),'/login');
    assert.equal(await page.locator('form').count(),0);
