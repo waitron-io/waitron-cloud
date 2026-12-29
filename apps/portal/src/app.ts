@@ -118,16 +118,18 @@ export class PortalApp {
   #routeEntrySession: PortalSession | undefined;
   #pairTimer: ReturnType<typeof setTimeout> | undefined;
   #checkingPair = false;
-  #watchPairing() {
-    clearTimeout(this.#pairTimer);
+  #watchPairing(delay = 3000) {
     const view = this.pairing.view;
-    if (this.#checkingPair || this.path !== '/connect' || view?.state !== 'awaiting_local'
-      || Date.parse(view.expiresAt) <= Date.now()) return;
+    if (this.path !== '/connect' || view?.state !== 'awaiting_local' || this.pairing.error) {
+      clearTimeout(this.#pairTimer); this.#pairTimer = undefined; return;
+    }
+    if (this.#checkingPair || this.#pairTimer !== undefined) return;
     this.#pairTimer = setTimeout(async () => {
+      this.#pairTimer = undefined;
       this.#checkingPair = true;
       try { await this.pairing.checkCompletion(); }
-      finally { this.#checkingPair = false; this.#watchPairing(); }
-    }, Math.max(3000, this.pairing.waiting * 1000));
+      finally { this.#checkingPair = false; this.#watchPairing(6000); }
+    }, Math.max(delay, this.pairing.waiting * 1000));
   }
   #timer: ReturnType<typeof setTimeout> | undefined;
   readonly phoneLayout = matchMedia('(width <= 48rem)');

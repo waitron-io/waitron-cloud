@@ -15,7 +15,8 @@ or authenticator app in your Cloud account before connecting a box.
    The approved page repeats the venue, installation type, organisation and legal
    business and links back to your Cloud account.
 3. Return to Waitron and choose **Check connection**. Check the organisation and
-   legal business, then choose **Connect this venue**.
+   legal business, then choose **Connect this venue**. If you leave the Cloud page
+   open, it checks for confirmation and shows when the venue connects.
 
 Approval in Cloud waits for your final confirmation in Waitron. Signing out or
 changing your password or security methods withdraws that pending authority at

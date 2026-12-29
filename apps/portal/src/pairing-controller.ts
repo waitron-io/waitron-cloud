@@ -69,11 +69,13 @@ export class PairingController {
   }
   async checkCompletion(){
     const approved=this.view;
-    if(!this.#ready()||approved?.state!=='awaiting_local')return;
+    if(this.error||!this.#ready()||approved?.state!=='awaiting_local')return;
     const result=await this.#request<PairingView>('/pairing/inspect',{requestId:approved.requestId,code:this.code});
     if(this.view!==approved)return;
     if(!result.ok){
-      this.#retryUntil=performance.now()+result.retryAfterMs;
+      if(result.status>=400&&result.status<500&&result.status!==429){
+        this.#failure(result);this.#changed();
+      }else this.#retryUntil=performance.now()+result.retryAfterMs;
       return;
     }
     const v=result.value;
