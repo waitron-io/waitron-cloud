@@ -58,14 +58,22 @@ stays separate.
 ## CI self-recovery (A1473)
 
 The controller supports quota holds, one delayed retry for HTTP 5xx on the final admission reads or
-runner registration or HTTP 409 on registration, obsolete-PR cancellation and forward overflow. The
+runner registration, HTTP 409 on registration or a host's status-75 refusal during
+preparation, obsolete-PR cancellation and forward overflow. The
 [forward-overflow plan](../superpowers/plans/2026-11-10-a1473-forward-overflow.md) records
 the rules and their measurement prerequisite. One owned overflow drill ran on 13 November;
 it qualifies no product test or speed.
 
-**Open:** natural pickup after an admission or registration 5xx or a registration 409, a live
+**Open:** natural pickup after an admission or registration 5xx, a registration 409 or a host's
+status-75 refusal during preparation, a live
 capacity reading through an admission that takes the last slot and then clears after refusal, a live rate limit (the six recorded
 403s have no headers), the busy-runner retry, obsolete-PR cancellation, marker retirement
 and stale queued runs, and an owned stuck cancel. The watcher held new code for the
 five-minute untaken-job rule (13 November 07:02) until a real case is measured; reverse
 movement waits for one too. Main pushes, schedules and manual runs still need hand moves.
+
+**Still not retried:** a job whose worker cannot prove its guest absent, for example because a
+guest the controller does not count occupies its slot (the
+[proof rule](../../deploy/disposable-tests/README.md#build-the-shared-tool-disk) is for people,
+not a guard), and a job whose worker stops after reserving a slot and before recording the
+failure. If the job stays queued, cancel its run, then start it again by hand.

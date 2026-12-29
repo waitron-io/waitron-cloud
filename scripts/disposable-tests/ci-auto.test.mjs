@@ -1657,12 +1657,15 @@ test('nightly pickup binds both local calls, event, attempt, workflow and the ex
   f=>f.run.event='push',f=>f.run.workflow_id=457,f=>f.run.head_repository={id:124},
   f=>{f.run.run_attempt=f.target.run_attempt=2;f.target.labels[1]='dt-123-789-2-mutation-ui-75';},
   f=>f.target.labels[1]='dt-123-789-1-mutation-ui-74',f=>f.target.name+=' extra',
-  f=>{f.target.name='mutation-db / mutation (29) / shard';f.target.labels[1]='dt-123-789-1-mutation-db-29';},
+  f=>{f.target.name='mutation-db / mutation (100) / shard';f.target.labels[1]='dt-123-789-1-mutation-db-100';},
   f=>Object.assign(f.target,fixture().jobs[0]),f=>Object.assign(f.run,fixture().run)
  ]){
   const f=nightly();change(f);
   assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[],String(change));
  }
+ const f=nightly();
+ Object.assign(f.target,{name:'mutation-ui-core / mutation (13) / shard',labels:['self-hosted','dt-123-789-1-mutation-ui-core-13']});
+ assert.deepEqual((await controller.findAutomatic({api:f.api,policy,limit:1})).map(ci=>ci.jobKey),['mutation-ui-core-13']);
 });
 
 test('a full nightly share refuses the worker before guest preparation and names the reason',async t=>{

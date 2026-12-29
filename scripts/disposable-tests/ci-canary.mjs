@@ -776,7 +776,10 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
   ?MAX_TURN_MINUTES*60000:undefined;
  let result=await runLocal({leases,request:ciRequest(lane,ci),durationMs,signal,transport:{
   healthy:options=>transport.healthy({...options,...memory}),transfer:(lease,options)=>transport.transfer(lease,options),
-  prepare:(lease,options)=>transport.prepare(lease,options),
+  prepare:async(lease,options)=>{
+   try{await transport.prepare(lease,options);}
+   catch(error){retryAdmission=/^Host capacity refused after reservation/.test(error.message);throw error;}
+  },
   execute:async(lease,options)=>{
    try{
    const run=await api.get(`${base}/runs/${ci.runId}`,options),job=await api.get(`${base}/jobs/${ci.jobId}`,options);

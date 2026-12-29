@@ -5,7 +5,7 @@ export const ciJobKeyPattern=/^(?:typecheck(?:-1)?|test-dashboard-[1-6]|test-ser
 
 export const mutationPath='.github/workflows/mutation.yml';
 export const mutationWorkflowId=322140533;
-export const mutationKey=/^mutation-(?:ui-(?:[1-9]|[1-6][0-9]|7[0-5])|db-(?:[1-9]|1[0-9]|2[0-8])|ui-core-[1-6])$/;
+export const mutationKey=/^mutation-(?:ui|db|ui-core)-[1-9][0-9]?$/;
 export const runnerCommand=['/opt/actions-runner/bin/Runner.Listener','run'];
 export function ciIdentity(value) {
   const keys=['repositoryId','workflowId','workflowPath','workflowSha','workflowDigest','event','sourceSha','sourceTree','runId','attempt','jobId','jobKey'];

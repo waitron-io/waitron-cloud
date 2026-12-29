@@ -105,6 +105,30 @@ for(const [read,endpoint,failure,replayCode] of [
  assert.equal(f.leases.reserveLocal(ciRequest('I',identity)).code,75,'a replay cannot grant a third guest');
  assert.equal(f.events.filter(event=>event==='register').length,replayCode===75?0:1);
 });
+for(const [code,uncertain] of [[75,false],[75,true],[1,false]])test(`a prepare exit of ${code} with uncertain cleanup ${uncertain} ${code===75 && !uncertain?'gets one retry':'stays retired'}`,async t=>{
+ const {runCI}=await import('./ci-canary.mjs'),{ciRequest}=await import('./ci-identity.mjs'),{CITransport}=await import('./transport.mjs');
+ const identity={...ci,workflowPath:'.github/workflows/ci.yml'},f=fixture(t,{identity,uncertain});
+ const now=Date.now();f.leases.now=()=>now;
+ f.leases.setInvocation({nonce:'a'.repeat(32),sourceSha:identity.sourceSha,workflowSha:identity.workflowSha,
+  route:'server',createdAt:now,runId:789,attempt:1,jobId:901});
+ let prepareCode=code,healthy=true;
+ f.transport.remote=async()=>({code:prepareCode});f.transport.prepare=CITransport.prototype.prepare;
+ f.transport.healthy=async()=>healthy;
+ const run=()=>runCI({...f,lane:'I',ci:identity,repository:'fixture/cloud'});
+ const refused=await run(),turn=()=>Object.values(f.leases.inspect().turns)[0];
+ assert.equal(refused.code,125);assert.equal(refused.cleanup,uncertain?'quarantined':'absent');
+ assert.match(refused.error,code===75?/^Host capacity refused after reservation\n/:/^Guest preparation failed\n/);
+ if(code!==75 || uncertain)return assert.equal(turn().registration5xxFailedAt,undefined);
+ prepareCode=0;f.leases.now=()=>now+59000;
+ assert.equal((await run()).code,75);
+ f.leases.now=()=>now+60000;healthy=false;
+ for(let i=0;i<3;i++)assert.equal((await run()).code,75);
+ assert.equal(turn().registration5xxRetried,undefined);
+ healthy=true;assert.equal((await run()).code,0);
+ f.leases.now=()=>now+120000;
+ assert.equal(f.leases.reserveLocal(ciRequest('I',identity)).code,75,'a completed retry cannot gain a third guest');
+ assert.equal(f.events.filter(event=>event==='register').length,1);
+});
 test('lost registration never remints and reconciliation removes the recorded name after VM destruction',async t=>{
  const {runCI}=await import('./ci-canary.mjs');const f=fixture(t,{lost:true});
  const result=await runCI({...f,lane:'I',ci,repository:'fixture/cloud'});assert.equal(result.code,125);
