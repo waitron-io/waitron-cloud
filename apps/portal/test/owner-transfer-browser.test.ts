@@ -189,7 +189,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.locator('.action-window').getByRole('button',{name:c.actionProofEmail,exact:true}).click();await page.locator('input[name=actionProofCode]').waitFor();await f.drainMail();
    await page.getByRole('dialog').screenshot({path:new URL(`../dist/setup-check-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    const proofMail=await mailFor(email,locale==='en'?'Your Waitron Cloud verification code':'Tu código de verificación de Waitron Cloud',f.mailEvidence),code=proofMail.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);
-   await page.locator('input[name=actionProofCode]').fill(code);await page.locator('.action-window [data-confirm]').click();await page.locator('.action-window').waitFor({state:'detached'});
+   await page.locator('input[name=actionProofCode]').fill(code);await page.locator('.action-window [data-confirm] button').click();await page.locator('.action-window').waitFor({state:'detached'});
    // Keep the fixture codes outside the live window so their validation must use fixture time.
    const {now}=(await pool.query<{now:Date}>("SELECT clock_timestamp() - interval '2 minutes' AS now")).rows[0]!;
    const clock=factorClock={accountId:recipient,now,reads:0,sessionReads:0};

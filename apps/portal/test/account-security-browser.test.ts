@@ -105,7 +105,7 @@ test('password and verified email changes work in both languages, themes and wid
         const codeField=page.locator('.action-window input[name=actionProofCode]');
         await codeField.waitFor();await f.drainMail();
         const code=(await mailFor(next,'Your Waitron Cloud verification code',f.mailEvidence)).match(/^([0-9]{6})$/m)?.[1];
-        assert.ok(code);await codeField.fill(code);await codeField.press('Enter');
+        assert.ok(code);await codeField.fill(code);await windowButton(page,c.factorVerify).click({trial:true});await codeField.press('Enter');
         await page.getByText(c.passwordChanged,{exact:true}).waitFor();
         const old=await context.request.post(f.origin+'/api/account/login',{headers:{origin:f.origin},data:{email:next,password,locale}});
         assert.equal(old.status(),401);

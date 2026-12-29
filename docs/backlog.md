@@ -410,7 +410,8 @@ implementation or production evidence.
   check that a password change finishes after the emailed code and that a refused
   email change keeps the address you typed (D812). The
   [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
-  passkey prompt, switching to a code and the address shown after sending one.
+  passkey prompt, switching to a code, the address shown after sending one and
+  the 800 ms pause that prevents a second press from sending or verifying a code.
   The [backup deletion tests](../apps/portal/test/backup-delete-browser.test.ts)
   check that you confirm the selection before verification and that cancelling
   verification keeps the selection.

@@ -54,6 +54,7 @@ export type ActionRequest=ActionDetails&({
 });
 export interface OpenAction extends ProofPrompt {
  verifying?:boolean;
+ acceptAt?:number;
  sendFailure?:'codeNotSent'|'newCodeNotSent';
  sent?:{email:string;again:boolean;resendAt:number};
  checking?:{code:string};
@@ -174,14 +175,22 @@ export function closeAction(app:PortalApp):void{
  void returnKeyboard(app,asked.opener);
 }
 
+// Keep the main button focusable while it replaces the control just pressed.
+function guardPress(app:PortalApp,asked:OpenAction){
+ const until=asked.acceptAt=performance.now()+800;
+ setTimeout(()=>{if(app.action===asked&&asked.acceptAt===until)app.draw();},800);
+}
+const tooSoon=(asked:OpenAction)=>!!asked.verifying&&performance.now()<(asked.acceptAt??0);
+
 async function emailCode(app:PortalApp){
  const asked=app.action,p=app.actionProof;
- if(!asked||asked.sending||p.pending||asked.sent&&secondsTo(asked.sent.resendAt))return;
+ if(!asked||asked.sending||!p.challengeToken&&tooSoon(asked)||p.pending||asked.sent&&secondsTo(asked.sent.resendAt))return;
  asked.error=asked.notice=asked.codeError=undefined;asked.codeMissing=false;
  const again=!!p.challengeToken;
  asked.sent=undefined;asked.sendFailure=undefined;
  const result=await p.email(app.locale);
  if(app.action!==asked)return;
+ if(result?.ok)guardPress(app,asked);
  if(result?.ok&&typeof result.value.email==='string'&&result.value.email)asked.sent={email:result.value.email,again,resendAt:performance.now()+60_000};
  // Cloud emails no code to an account that has a passkey or app, and this one may have gained one since the window opened.
  if(p.refused){await p.load();if(app.action!==asked)return;}
@@ -198,7 +207,7 @@ async function emailCode(app:PortalApp){
 
 export async function submitAction(app:PortalApp):Promise<void>{
  const asked=app.action,p=app.actionProof;
- if(!asked||asked.sending||confirmOff(app,asked))return;
+ if(!asked||asked.sending||tooSoon(asked)||confirmOff(app,asked))return;
  const {request}=asked,checks=request.proof!==false;
  if(request.valid?.()===false){closeAction(app);return;}
  if(checks&&!asked.hidden)app.readFields();
@@ -209,7 +218,7 @@ export async function submitAction(app:PortalApp):Promise<void>{
   if(checks&&!p.status?.freshUntil){
    const automatic=!asked.verifying&&!!p.status;
    if(automatic&&p.status){
-    asked.verifying=true;
+    asked.verifying=true;guardPress(app,asked);
     if(!p.status.methods.includes('passkey'))break;
     asked.useCode=false;asked.hidden=false;
    }
@@ -281,7 +290,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  const choice=pageKey&&app.passkeys.supported!==false&&p.status?.methods.some(m=>m==='app'||m==='recovery');
  function switchMethod(){
   if(!asked||sending)return;
-  asked.useCode=!!passkey;asked.codeMissing=false;p.code='';
+  guardPress(app,asked);asked.useCode=!!passkey;asked.codeMissing=false;p.code='';
   asked.error=asked.notice=asked.codeError=undefined;
   app.draw();void focusControl(app.root,nextControl(app,asked));
  }
@@ -310,8 +319,8 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending||!!p.waiting} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
    <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
-   ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
-    :html`<wt-button data-confirm variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
+   ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email aria-disabled=${tooSoon(asked)?'true':nothing} variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
+    :html`<wt-button data-confirm aria-disabled=${tooSoon(asked)?'true':nothing} variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
   </wt-form-actions>
  </wt-modal>`;
 }

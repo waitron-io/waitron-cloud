@@ -157,6 +157,7 @@ for (const alternative of [false, true]) test(`without browser passkey support, 
     if (alternative) {
       assert.equal(await dialog.getByRole('alert').count(), 0);
       assert.equal(await inField(app), true);
+      await app.page.clock.fastForward(800);
       await box.fill('11111111-22222222-33333333-44444444'); await box.press('Enter');
       await dialog.waitFor({state: 'detached'});
       assert.equal(await app.runs(), 1);
@@ -181,6 +182,7 @@ test('after closing the prompt you can choose a code or return to the passkey', 
   await box.fill('123456');
   await dialog.getByRole('button', {name: c.actionProofPasskey, exact: true}).click();
   await code.click(); assert.equal(await box.inputValue(), '');
+  await app.page.clock.fastForward(800);
   await box.fill('654321'); await box.press('Enter'); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([sent('passkey/options').length, sent('factor'), await runs()], [1, [{kind: 'totp', code: '654321'}], 1]);
   await app.close();
@@ -198,6 +200,7 @@ test('a window that is not ready sends nothing, and keeps the keyboard when that
   await app.close();
 
   const code = await open(); await code.ask({proof: 'any'}); await code.confirm.click(); await prepare(code.page, false); await code.box.waitFor(); await code.idle();
+  await code.page.clock.fastForward(800);
   await code.page.waitForTimeout(50); assert.equal(await inField(code), true); await code.page.keyboard.type('123456'); await code.page.keyboard.press('Enter');
   await code.page.waitForTimeout(50); assert.deepEqual([await code.runs(), code.sent('factor').length, await inField(code)], [0, 0, true]);
   await prepare(code.page, true); assert.equal(await inField(code), true); await code.page.keyboard.press('Enter');
@@ -446,6 +449,7 @@ test('Enter in the code field presses the button, also twice', async () => {
   let answer!: (reply: {status: number}) => void;
   const {page, confirm, ask, box, dialog, runs, sent, idle, close} = await open({checks: [new Promise(resolve => { answer = resolve; })]});
   await ask({proof: 'any'}); await confirm.click(); await box.waitFor(); await idle(); await page.keyboard.type('123456');
+  await page.clock.fastForward(800);
   await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
   await page.evaluate(() => { const {app, submitAction} = window as any; void submitAction(app); });
   assert.equal(await runs(), 0); answer({status: 204}); await dialog.waitFor({state: 'detached'});
@@ -537,6 +541,31 @@ test('only a Cloud refusal says the email code could not be sent', async () => {
   await app.close();
 });
 
+test('the first 800 ms protect both Email a code and the newly shown code field', async () => {
+  const app = await open({methods: ['email']}), {page, email, box, confirm, dialog} = app;
+  try {
+    await page.clock.pauseAt(new Date(Date.parse(now) + 60_000));
+    await app.start({ask: false, proof: 'any'});
+    await email.waitFor();
+    await page.clock.fastForward(799);
+    assert.equal(await email.evaluate(button => {
+      (button as HTMLButtonElement).click();
+      return !!(window as any).app.actionProof.pending;
+    }), false);
+    assert.equal(await email.isDisabled(), true);
+    await page.clock.fastForward(1);
+    await email.click();
+    await box.fill('123456');
+    await page.clock.fastForward(799);
+    await box.press('Enter');
+    assert.equal(await confirm.isDisabled(), true);
+    await page.clock.fastForward(1);
+    await box.press('Enter');
+    await dialog.waitFor({state: 'detached'});
+    assert.deepEqual([app.sent('email').length, app.sent('email/verify').length, await app.runs()], [1, 1, 1]);
+  } finally { await app.close(); }
+});
+
 test('a failed resend leaves the first emailed code usable', async () => {
   const app = await open({methods: ['email']}), {page, c, ask, email, box, dialog, confirm, sent, idle} = app;
   await ask({proof: 'any'}); await confirm.click(); await email.click(); await box.fill('123456');
@@ -573,6 +602,7 @@ test('an emailed code works where it is enough, and is not offered where it is n
     await box.fill('123'); await resend.click(); await idle();
     assert.equal(await dialog.getByText(locale === 'en' ? 'We sent a new code to ana@example.test.' : 'Hemos enviado un código nuevo a ana@example.test.', {exact: true}).count(), 1);
     assert.deepEqual([sent('email'), await box.inputValue()], [[{locale}, {locale}], '']);
+    await page.clock.fastForward(800);
     assert.deepEqual([sent('email'), await field.getByLabel(c.emailCode).count(), await confirm.isDisabled(), await email.count(), await inField(app)], [[{locale}, {locale}], 1, false, 0, true]);
     await box.fill('123456'); await confirm.click(); await field.getByText(c.connectCodeWrong, {exact: true}).waitFor(); await idle();
     assert.equal(await waiting.isDisabled(), true);
@@ -645,7 +675,7 @@ test('a page action offers only the current verification step beside Cancel', as
     await app.keyboard(c.actionProofEmail);
     await email.click(); await box.waitFor();
     assert.deepEqual(await main.allTextContents(), [c.factorVerify]);
-    await box.fill('123456'); await main.click();
+    await box.fill('123456'); await main.getByRole('button').click();
     await dialog.waitFor({state: 'detached'});
     assert.equal(await app.runs(), 1);
   } finally { await app.close(); }
@@ -738,6 +768,7 @@ test('Cancel during a code check and Escape during a passkey check ignore a late
       });
       if (method === 'app') {
         await box.fill('123456');
+        await page.clock.fastForward(800);
         await page.evaluate(() => { const w = window as any; w.finished = w.submitAction(w.app); });
       }
       await checking;

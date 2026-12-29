@@ -551,6 +551,7 @@ test('when the ten minutes ran out meanwhile, the window asks for the check agai
   await app.page.waitForFunction(() => !(window as any).app.action.sending);
   assert.equal(await app.dialog.getByRole('alert').filter({hasText: /\S/}).count(), 0);
   assert.equal(await app.focused(), 'actionProofCode');
+  await app.page.clock.fastForward(800);
   await app.box.fill('123456'); await app.box.press('Enter'); await app.dialog.waitFor({state: 'detached'});
   assert.deepEqual(app.sent(), [[id(1)], [id(1)]]);
   await app.page.close();
@@ -613,6 +614,7 @@ test('Escape closes the window and gives the keyboard back, but not while the or
   assert.deepEqual(await page.evaluate(() => [...(window as any).app.backups.ticked]), [id(1)]);
   await page.evaluate(() => (window as any).ask([])); await del.click(); await box.waitFor();
   assert.equal(await box.inputValue(), '', 'a code half typed does not come back');
+  await page.clock.fastForward(800);
   await box.fill('123456'); await box.press('Enter');
   while (!sent().length) await page.waitForTimeout(20);
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
@@ -635,6 +637,7 @@ test('an earlier order leaves a newer window of the same venue alone', async () 
   while (count('/installations') === venues) await page.waitForTimeout(20);
   assert.equal(await page.getByRole('dialog', {name: 'Verify it’s you to delete backups'}).count(), 1);
   assert.deepEqual([await focused(), await box.inputValue()], ['actionProofCode', '12'], 'its own identity check goes on');
+  await page.clock.fastForward(800);
   await box.fill('123456'); await box.press('Enter'); await dialog.waitFor({state: 'detached'});
   assert.deepEqual(sent(), [[id(1)], [id(2)]]);
   await page.close();

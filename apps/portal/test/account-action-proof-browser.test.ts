@@ -24,7 +24,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
 
   await windowButton(page,c.actionProofEmail).click();await dialog.locator('input[name=actionProofCode]').waitFor();await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('.action-window')).violations),[]);
   const queued=f.db.outbox.open((await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='sign_in_check' ORDER BY created_at DESC LIMIT 1")).rows[0]);assert.equal(queued.locale,locale,'security proof email follows the selected language');
-  await f.drainMail();const message=await mailFor(email,'Tu código de verificación de Waitron Cloud');const code=message.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);await dialog.locator('input[name=actionProofCode]').fill(code);await dialog.locator('input[name=actionProofCode]').press('Enter');await dialog.waitFor({state:'detached'});
+  await f.drainMail();const message=await mailFor(email,'Tu código de verificación de Waitron Cloud');const code=message.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);await dialog.locator('input[name=actionProofCode]').fill(code);await windowButton(page,c.factorVerify).click({trial:true});await dialog.locator('input[name=actionProofCode]').press('Enter');await dialog.waitFor({state:'detached'});
   await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='factorConfirmation');
   await page.locator('.factor-secret').waitFor();await page.getByRole('button',{name:c.factorCancel,exact:true}).click();await page.locator('.factor-secret').waitFor({state:'hidden'});
   await page.locator('#factor-enable').click();await page.locator('.factor-secret').waitFor();
@@ -51,7 +51,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
    await page.getByRole('button',{name:c.factorReplace,exact:true}).click();
    await windowButton(page,c.useProofCode).click();
    const field=dialog.locator('input[name=actionProofCode]');
-   await field.fill(code);await field.press('Enter');
+   await field.fill(code);await windowButton(page,c.factorVerify).click({trial:true});await field.press('Enter');
    await page.locator('.factor-secret').waitFor();
   };
   await replace(actionTestTotp(secret));
@@ -88,7 +88,7 @@ test('email verification continues the Add request once', async () => {
     const code = (await mailFor(email, 'Your Waitron Cloud verification code')).match(/^([0-9]{6})$/m)?.[1];
     assert.ok(code);
     await input.fill(code === '000000' ? '111111' : '000000');
-    await input.press('Enter');
+    await windowButton(page,translations.en.factorVerify).click({trial:true});await input.press('Enter');
     await dialog.locator('wt-input[name=actionProofCode]').getByText(translations.en.connectCodeWrong, {exact: true}).waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1', [id])).rows[0].count, '0');
