@@ -964,9 +964,12 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   const check={status:'healthy',checkedAt:now,certificateNotAfter:null};
   const venue={...installation('6','Olive'),lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',monitoring:{enabled:true,fresh:true,checkedAt:now,
     incidents:[{kind:'verification_failed',openedAt:now,changedAt:now}],remoteChecks:{public:check,staff:check}}};
+  Object.assign(venue.overview,{latestSnapshotAt:now});
+  venue.services[2]!.state='ready';
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Latest backup failed its check/);
   const cards=page.locator('.restaurant-cards > wt-card');
   assert.match(await page.locator('.venue-step').innerText(),/Check Backups in the Dashboard/);
   assert.doesNotMatch(await cards.nth(2).innerText(),/backup|Monitoring/);
@@ -1048,7 +1051,11 @@ test('a blocked menu changes the status of an otherwise working service',async t
       waitronBlock:{ground:'law',rule:'Example',facts:'The notice facts.',explanation:'Example rule.',reportLed:true,
         authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z',ownerBlocked:false}}
   }}));
-  await page.goto(origin+await block.getAttribute('href'));
+  const href=await block.getAttribute('href');
+  await block.click();
+  await page.getByText('The notice facts.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guest-menu-status-'+venue.installationId);
+  await page.goto(origin+href);
   await page.getByText('The notice facts.',{exact:true}).waitFor();
 });
 
@@ -1104,6 +1111,7 @@ test('trading restaurants show overdue backups without monitoring and hide healt
   await remote.waitFor();
   assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
   assert.match(await page.locator('.contact time').innerText(),/21 Dec/);
+  assert.equal(await page.getByRole('heading',{name:'Backups · Last checked backup too old'}).count(),1);
   assert.match(await remote.innerText(),/Not known/);
   assert.match(await page.locator('.venue-step').innerText(),/Selling doesn't need Cloud/);
   assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);
@@ -1446,4 +1454,28 @@ test('the business with a blocked menu comes before a business with backups off 
   await page.locator('.venue-link').first().waitFor();
   assert.deepEqual((await page.locator('main h2,main .venue-link').allTextContents()).map(text=>text.trim()),
     ['Zest SL','Zest Guest menu blocked by Waitron','Cloud Company SL','Alba Backups off']);
+});
+
+test('without files an old alert gives setup advice and an ineligible account never reads Billing',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const venue={...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    monitoring:{enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}],remoteChecks:null}};
+  const {page,calls}=await account(t,false,false,[venue]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Set up backups/);
+  Object.assign(venue.overview,{needsPlan:true});
+  await page.reload();
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
+  assert.ok(!calls.includes('/billing/read'));
+});
+
+test('an ended plan with failed files still explains how to restore service',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const {page}=await account(t,false,false,[{...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    overview:{...base.overview,latestSnapshotAt:now,latestSnapshotVerification:'failed',needsPlan:true}}]);
+  await page.goto(origin+'/account/venues');
+  await page.locator('.backup-list').waitFor();
+  assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
 });

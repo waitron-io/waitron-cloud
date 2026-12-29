@@ -99,17 +99,23 @@ test('guest menu readiness skips busy replies and refuses unavailable menus, uns
  assert.equal(missing?.status,'failed');
  assert.equal(missing.menuOff,true);
  status=200;
+ const failedAddress=async()=>{
+  const result=await check();
+  assert.equal(result?.status,'failed');
+  assert.equal(result.menuOff,undefined);
+ };
  type='application/json';
- assert.equal((await check())?.status,'failed');
+ await failedAddress();
  status=302;
  location='//other.example.test/lunch/en';
- assert.equal((await check())?.status,'failed');
+ await failedAddress();
  assert.equal(hits,4);
  location='/lunch/en';
- assert.equal((await check())?.status,'failed');
+ await failedAddress();
  assert.equal(hits,6);
  const untrusted=await probeGuestMenu(box,{connect:connect(server.port)});
  assert.equal(untrusted?.status,'failed');
+ assert.equal(untrusted.menuOff,undefined);
  if(untrusted?.status==='failed')assert.equal(untrusted.failure,'tls');
 });
 

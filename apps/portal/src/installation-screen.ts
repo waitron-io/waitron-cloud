@@ -37,11 +37,11 @@ function serviceProblems(i:AccountInstallation){
 
 function backupStatus(i:AccountInstallation,verified=i.overview?.verifiedSnapshotAt){
  const o=i.overview;
+ if(!o?.latestSnapshotAt)return [8,'noSnapshot'] as const;
  const incidents=i.monitoring?.enabled?i.monitoring.incidents.map(x=>x.kind):[];
  if(o?.latestSnapshotVerification==='failed'||incidents.includes('verification_failed'))return [7,'failedBackup'] as const;
  if(backupOverdue(i,verified))return [7,'oldBackup'] as const;
  if(!verified&&(o?.verificationOverdue||incidents.includes('snapshot_stale')))return [7,'noVerifiedSnapshot'] as const;
- if(!o?.latestSnapshotAt)return [8,'noSnapshot'] as const;
  if(i.services.some(s=>s.service==='retained_snapshots'&&s.state==='unconfigured'))return [8,'backupsOff'] as const;
  if(!verified)return [9,'checkingBackup'] as const;
  return [10,'noProblems'] as const;
@@ -65,7 +65,7 @@ export function venueStatus(i:AccountInstallation,verified=i.overview?.verifiedS
 function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
  const [rank,key]=venueStatus(i,verified),c=app.copy;
  if(rank>8)return nothing;
- const plan=rank===8&&i.overview?.needsPlan;
+ const plan=rank>=7&&i.overview?.needsPlan;
  const offer=plan&&app.billing.venues.find(v=>v.venueId===i.venueId&&v.level==='registered'&&v.canStartTrial);
  const remote='/account/remote-access/'+i.venueId;
  const notice=key==='menuTrouble'?'guest-menu-status-'+i.installationId:'';
@@ -77,7 +77,7 @@ function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
   if(current()&&notice)document.getElementById(notice)?.focus();
  };
  const advice=key==='notSince'?c.boxAdvice:key==='notYet'?c.connectAdvice:key==='accessStopped'?c.stoppedAdvice
-  :key==='accessStale'?c.staleAdvice:rank===8?plan?c.planAdvice:c.setupAdvice:c.checkAdvice;
+  :key==='accessStale'?c.staleAdvice:plan?c.planAdvice:rank===8?c.setupAdvice:c.checkAdvice;
  return html`<wt-card class="venue-step">
   ${notice||key==='remoteTrouble'?html`<a class="tap-link" href=${remote+(notice?'#'+notice:'')} @click=${open}>${c[key]}</a>`
    :html`<strong>${rank===5||rank===7?c[key]:advice}</strong>
@@ -198,10 +198,11 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   const listed=page?.venueId===i.venueId?page.points.find(p=>!p.practiceUntil&&!p.deleting&&p.verification==='verified')?.capturedAt:undefined;
   const verified=listed??i.overview?.verifiedSnapshotAt;
   const service=serviceProblems(i);
+  const [backupRank,problem]=backupStatus(i,verified);
   return html`
     ${i.canRevoke?nextStep(app,i,verified):nothing}
     <div class="restaurant-cards">
-    ${i.canRevoke?html`${continuousCopyCard(app,i,service.live)}<wt-card>${backupScreen(app,i,!i.revokedAt&&backupStatus(i,verified)[0]<=8)}</wt-card>`:nothing}
+    ${i.canRevoke?html`${continuousCopyCard(app,i,service.live)}<wt-card>${backupScreen(app,i,!i.revokedAt&&backupRank<=8?c[problem]:undefined)}</wt-card>`:nothing}
     <wt-card>
     ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&service.remote)}
     </wt-card>

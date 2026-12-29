@@ -530,7 +530,7 @@ export class PortalApp {
   }
   #openRestaurantBackups(venue: AccountInstallation) {
     if (!venue.canRevoke || this.path !== '/account/venues/' + venue.venueId) return;
-    if (venue.overview?.needsPlan && venueStatus(venue)[0]===8 && !this.billing.loadAttempted
+    if (venue.overview?.needsPlan && [7,8].includes(venueStatus(venue)[0]) && !this.billing.loadAttempted
         && this.session.state.kind==='authenticated' && this.session.state.billingTrialAvailable) void this.billing.load();
     if (this.backups.venueId !== venue.venueId) {
       void this.backups.open(venue.venueId);

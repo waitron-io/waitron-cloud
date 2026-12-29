@@ -71,6 +71,7 @@ const invalidRows = [
   {name: 'invalid preparation flag', patch: () => ({overview: {...installation().overview, preparation: 'false'}})},
   {name: 'blank business name', patch: () => ({overview: {...installation().overview, businessName: ''}})},
   {name: 'invalid country code', patch: () => ({overview: {...installation().overview, countryCode: 'es'}})},
+  {name: 'invalid remote warning', patch: () => ({overview: {...installation().overview, remoteTrouble: 1}})},
   {name: 'invalid plan advice', patch: () => ({overview: {...installation().overview, needsPlan: 'yes'}})},
   {name: 'invalid check result', patch: () => ({overview: {...installation().overview, latestSnapshotVerification: 'ok'}})},
   {name: 'invalid pending warning', patch: () => ({overview: {...installation().overview, verificationOverdue: 1}})},

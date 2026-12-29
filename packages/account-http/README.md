@@ -736,7 +736,7 @@ If you own the organisation, open the restaurant to see its backups, newest firs
 or more if it takes more to reach the newest verified one. Choose **Show more** for the rest.
 The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
-Choose **Download** on the row with the time you need. The continuous copy
+Choose **Download** on the row with the time you need. **Live backup**
 shows how far you could recover and has no download button.
 Where the list says `deletionAvailable:true`, **Select** opens the whole list and the preparation backups, and gives
 each one a tick box. **Select** is not there while a download runs, when no backup can be ticked, or when the venue has
