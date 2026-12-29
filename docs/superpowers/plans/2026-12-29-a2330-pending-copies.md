@@ -7,21 +7,19 @@
 - `git show --stat 6b254dba3` and `rg -n 'paris_month|paris_only' packages/registration/test` — **extend** the existing backup record and migration checks. Leave `paris_month` exclusively for confirmed copies.
 - Read `docs/authenticated-captures.md:142–154,229–259`, the integration contract and Lane H’s `receipts/a2330/cloud11/slow-publish.log`. The local 512 MiB write blocked all three operations for ten seconds.
 
+## What the owner gets
 
-One Cloud pull request after #1848. Lane H watcher, 29 December 00:56 and 01:33. An owner can download and order deletion during an ordinary upload. A pending monthly copy stays accountable through a lost reply, failed removal and worker restart. Keep the order open until removal finishes.
+One Cloud PR after #1848, requested by the watcher on 29 December at 00:56 and 01:33. During an ordinary upload, an owner can download and delete listed backups. An order for a monthly copy survives a lost reply, failed removal and worker restart.
 
-**Limits.** A lost response before bytes arrive cannot distinguish a delayed copy from one that will never arrive. An empty listing or elapsed timeout cannot settle that uncertainty. Keep the order open, retry inspection and verify the overdue warning (docs/authenticated-captures.md:299–305). This can leave an order pending indefinitely. Keep weekly and monthly activation off. No AWS, spending, database deletion, increased size limit, new job, portal change, checker changes or general storage sweep.
+**Decision needed.** If the worker stops between recording intent and sending, or loses the reply and the file never appears, an order may stay open indefinitely. Neither elapsed time nor an empty listing proves the transfer ended. Prefer waiting and reporting the delay over leaving a permanent empty object with wider write permissions (`docs/aws-infrastructure.md:715`). Keep weekly and monthly service off. No Amazon access, spending, database deletion, cap change, new job, portal change, checker work or general sweep.
 
-## Test-first steps by layer
+## Test first, one file at a time with local PostgreSQL and imitation storage
 
-For each step, run the named test first, confirm the expected failure, make the smallest change and rerun it. Use local PostgreSQL and synthetic storage, one file at a time.
+For each case observe the failure, make the smallest change and rerun. Estimates include migration checks.
 
-1. **Persistence — “Upgrading leaves existing backups without a pending transfer.”** Add migration 147 with a nullable `paris_transfer` field on `backup_points`, restricted to `pending` and `seen`. The existing object key names the intended file. Register the migration and extend every count, history and preserved-row assertion below.
-2. **Worker — “A late Paris file survives a lost reply only until removal succeeds.”** Extend `worker.test.ts` with a paused copy, an owner order, an initially empty Paris listing, a late arrival, refused removal and a fresh worker. Assert the note commits before copying, `deleted_at` stays empty through failure, another order proceeds, and retry removes every version and the incoming upload. Include restart after storage succeeds but before completion commits.
-3. **Catalogue — “An uncertain copy cannot finish deletion or ordinary expiry.”** Commit `pending` during selection. Preserve it across ambiguous failures. Recheck the order after transfer and on each retention pass. Commit `seen` when arrival is established, before removal, so interruption after removal is recoverable. Reuse checked destruction and clear the note with completion. Without an order, retain conditional retry and checked monthly confirmation. Preserve the existing missing-source, renewal and deletion-race tests.
-4. **Publication and account routes — “A slow ordinary 512 MiB publication leaves the venue available.”** Repeat the measured 16-second delayed write once locally and use a release signal in the committed test with the account server’s database timeouts. Before release, require a successful reservation, complete owner export (200) and deletion (204) of existing copies. Finish cleanup and assert nothing remains for the ordered copy. Share the two-transaction publication path, keeping ordinary admission, size, staging and retry behaviour. Recheck authority, capture, storage destination and metadata before insertion. Extend the existing publication tests for revocation during transfer.
-5. Update the three documents below with the local evidence, unresolved lost-response limit and activation restriction.
-
+1. **Ordinary publication.** In account-http’s backups test hold a 512 MiB write open until a reservation, owner download (200, check bytes) and deletion order (204) for listed files succeed under server timeouts. Drain cleanup and check all copies of the ordered file are gone. Repeat the 16-second delay once locally. Share the two transactions around storage. Keep ordinary admission, staging limits, committed schedule and two writes on retry (`venue-service-backups.test.ts:380`). Only test-venue mode checks permission revisions and reuses a stored file. Test production-mode success and revocation before commit. Recheck authority, capture, destination and metadata. Refresh the reviewed reader digest.
+2. **Transfer.** Migration 147 adds nullable `backup_points.paris_transfer` (pending or seen) beside the existing key. Extend migration history and old-row checks. After checking the adapter and renewing the claim, commit pending before sending. Test in destroy.test.ts that unsent and definite refusal allow retry, arrival survives receipt failure, and unknown outcomes stay pending. Disable hidden copy retries. Never start a second attempt for an unresolved key. Inspect for arrival on retention passes, verify before monthly confirmation and commit seen before removal.
+3. **Deletion.** Guard destroyOrdered, final cleanupOne and #unmark. Replace cleanup after completion with checked removal before completion. Clear the note with completion only. In worker.test.ts revise before/lost at line 462 to assert pending then retry, retaining both absence checks. Exercise an empty listing, another pass without resending, another order progressing, late arrival, failed removal and restart even after removal before commit. Check every version and incoming file. Preserve missing-source and renewal checks. Report copy_on_its_way with copyId through the worker’s skip and retry path. Check the existing 24-hour alarm. Document the first-error limit, local evidence and activation hold.
 **Estimate** — 110–180 added product lines and 180–260 added test lines, including migration checks.
 
 ```
@@ -29,6 +27,11 @@ Land-check:
 product: 110-180
 tests: 180-260
 files:
+- docs/superpowers/plans/2026-12-29-a2330-pending-copies.md
+- packages/backups/src/destroy.ts
+- packages/backups/test/destroy.test.ts
+- packages/account-http/test/backup-alarm.test.ts
+- scripts/ci-package-readers.mjs
 - packages/backups/src/catalogue.ts
 - packages/backups/test/worker.test.ts
 - packages/backups/test/venue-service-backups.test.ts
