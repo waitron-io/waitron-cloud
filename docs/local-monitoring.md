@@ -89,8 +89,9 @@ Open **More** and choose **Venue details** for individual checks and dates.
 When monitoring is enabled and its report is missing or over five minutes old, this view shows
 monitoring as unknown and keeps the last incident evidence visible.
 
-On the restaurant page, you can still see an overdue backup warning when monitoring
-is off. Stopping Cloud access hides the Backups banner. Venue details still shows the age warning for a verified file.
+You see backup age warnings only while scheduled backups are configured, even if
+monitoring is off. Stopping Cloud access hides the Backups banner. Venue details
+still shows the age warning for a verified file if the schedule remains configured.
 Backups and Venue details warn after 48 hours on a daily schedule or eight days
 on a weekly schedule. Backups uses the verified file in the list when available.
 If no backup has passed verification, Backups warns once the newest file passes

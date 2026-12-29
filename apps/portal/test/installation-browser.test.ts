@@ -43,6 +43,7 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await f.db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[pointId,installed.venueId,installed.installationId]);
   await f.db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification) VALUES($1,$2,$3,1,'snapshot',$4,$5,1,$6,'daily', $7,jsonb_build_object('core',1),'verified')",[pointId,installed.venueId,installed.installationId,'snapshots/'+pointId,'0'.repeat(64),capturedAt,randomUUID()]);
   await admitPointFixture(f.db.pool,pointId);
+  await f.db.pool.query("UPDATE installation_services SET state='provisioning' WHERE installation_id=$1 AND service='retained_snapshots'",[installed.installationId]);
 
   const openInstalled=()=>page.locator('main a[href$="/'+installed.venueId+'"]').click();await openInstalled();
   const file=page.locator(`[data-point="${pointId}"]`);await file.waitFor();

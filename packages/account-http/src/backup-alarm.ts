@@ -80,13 +80,14 @@ const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRU
   CROSS JOIN LATERAL (SELECT GREATEST(newest.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
     WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
   WHERE ${arrived} OR (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i
+    JOIN installation_services s ON s.installation_id=i.id AND s.service='retained_snapshots' AND s.state<>'unconfigured'
     WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND i.last_contact_at>clock_timestamp()-interval '15 minutes'
       AND EXISTS(SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
         WHERE v.id=l.venue_id AND e.event_type='installation.credentials_renewed' AND e.subject_id=i.id
           AND e.occurred_at>since.at+CASE WHEN service.weekly THEN interval '8 days' ELSE interval '2 days' END AND e.occurred_at<clock_timestamp()-interval '1 day'))
   ORDER BY 1 FOR NO KEY UPDATE OF l SKIP LOCKED`;
 
-/** Tells the operator once when a connected box has sent no copy for three days (nine on weekly service), and once when one arrives. */
+/** Only stopped warnings require a connected box with scheduled backups configured. Arrival notices follow the earlier warning. */
 export async function warnAboutStoppedBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
   const warned = await transaction(pool, async client => {
     // Compiling this query takes far longer than running it.

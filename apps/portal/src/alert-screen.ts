@@ -16,8 +16,9 @@ export function alertScreen(app:PortalApp){
 export function recentCheck(check:RemoteCheck|null,cutoff:number){
  return check&&Date.parse(check.checkedAt)>cutoff?check.status:'unknown';
 }
-export function backupOverdue(date:string|null|undefined,weekly?:boolean){
- return !!date&&Date.parse(date)<Date.now()-(weekly?8:2)*86400000;
+export function backupOverdue(i:AccountInstallation,date:string|null|undefined){
+ if(!i.services.some(s=>s.service==='retained_snapshots'&&s.state!=='unconfigured'))return false;
+ return !!date&&Date.parse(date)<Date.now()-(i.overview?.weekly?8:2)*86400000;
 }
 export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boolean,listed?:string){
  const m=i.monitoring,c=app.copy;
@@ -25,7 +26,7 @@ export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boo
  const verified=listed??i.overview?.verifiedSnapshotAt;
  const last=verified??i.overview?.latestSnapshotAt;
  const incidents=m?.enabled?m.incidents.map(i=>i.kind):[];
- const overdue=backupOverdue(last,i.overview?.weekly)||(!verified&&incidents.includes('snapshot_stale'));
+ const overdue=backupOverdue(i,last)||(!verified&&incidents.includes('snapshot_stale'));
  return html`${overdue?html`<wt-banner tone="warning" .message=${i.overview?.weekly?c.noRecentWeeklyBackup:c.noRecentBackup}></wt-banner>`:nothing}
   ${!failedBadge&&incidents.includes('verification_failed')?html`<wt-banner tone="warning" .message=${c.snapshotFailed}></wt-banner>`:nothing}`;
 }
