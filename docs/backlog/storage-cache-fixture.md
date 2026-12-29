@@ -22,6 +22,10 @@ unexplained. On recurrence, read the request and its headers, status or body
 phase. Keep one attempt with a 30-second limit for native startup.
 [Shared download diagnostics](https://github.com/waitron-io/waitron-cloud/pull/984)
 
+On 29 December 2026 [native startup in the Amazon proxy test](https://github.com/waitron-io/waitron-cloud/actions/runs/52552734380/job/162599555983)
+failed before any headers arrived, on its only attempt (`NGHTTP2_REFUSED_STREAM`).
+With no retry, longer pauses between attempts (D585) could not have helped.
+
 ## Cooperative native storage port ownership
 
 The fixture reserves eight ports before binding and holds them through child
