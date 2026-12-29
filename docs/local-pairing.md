@@ -12,7 +12,7 @@ or authenticator app in your Cloud account before connecting a box.
    **New venue** or the existing Cloud identifier. Choose the business that owns
    the venue, verify your identity if Cloud asks, and choose **Approve this venue**.
    One verification covers sensitive actions in that session for ten minutes.
-   The approved page repeats the venue, installation type, organisation and legal
+   The approved page repeats the venue, installation type, shared name and legal
    business and links back to your Cloud account.
 3. Return to Waitron and choose **Check connection**. Check the organisation and
    legal business, then choose **Connect this venue**. If you leave the Cloud page

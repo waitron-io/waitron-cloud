@@ -125,8 +125,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       api.fail(undefined); await approve.click(); await page.getByText(c.pairApproved, {exact: true}).waitFor();
       assert.deepEqual(api.writes.at(-1), {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[1]!.organisationId, legalBusinessId: businesses[1]!.legalBusinessId}});
       assert.deepEqual(await page.locator('dt, dd').allTextContents(), locale === 'en'
-        ? ['Venue identifier', 'New venue', 'Installation', 'Test installation', 'Organisation', 'Bar Luna', 'Legal business', 'Luna SL']
-        : ['Identificador del local', 'Nuevo local', 'Instalación', 'Instalación de prueba', 'Organización', 'Bar Luna', 'Negocio legal', 'Luna SL']);
+        ? ['Venue identifier', 'New venue', 'Installation', 'Test installation', 'Name for all your businesses', 'Bar Luna', 'Legal business', 'Luna SL']
+        : ['Identificador del local', 'Nuevo local', 'Instalación', 'Instalación de prueba', 'Nombre para todos tus negocios', 'Bar Luna', 'Negocio legal', 'Luna SL']);
       const accountLink = page.getByRole('link', {name: locale === 'en' ? 'Back to your account' : 'Volver a tu cuenta'});
       assert.equal(await accountLink.getAttribute('href'), '/account');
       if (process.env.PAIRING_CHOICE_RECEIPT_DIR) await page.screenshot({

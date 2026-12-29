@@ -69,27 +69,29 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 
 ## Manage your businesses
 
-Open **Account** to see the businesses in each organisation you own, including
+Open **Account** to see your businesses grouped by their shared name, including
 businesses without venues. Use **Register a business** to add its legal name,
-tax number and country. Choose the organisation if you own more than one that
-can register businesses. Retrying the same name and tax number keeps one
-business. Cloud asks you to check the details if that tax number already
-belongs to another business you own. If your account has no organisation,
-registration names your new organisation after that first business. Choose a
-country served by this Cloud. If it refuses the country, change your selection
+tax number and country. If you can register businesses under more than one
+name, choose one. Retrying the same name and tax number keeps one business.
+Cloud refuses details that conflict with an existing registration
+for that tax number. If you have no group yet, Cloud uses the name of your
+first business as the shared name.
+
+Choose a country served by this Cloud. If it refuses the country, change your selection
 and retry with the same details. An older account with one business and no
 venues can fill its missing tax number using its existing legal name and country.
 
-Use **Organisation name** to rename the group. Each business keeps its own
+Use **Name for all your businesses** to rename the group. Each business keeps its own
 legal name and tax number. The [Account browser check](../apps/portal/test/account-businesses-browser.test.ts)
 covers business registration and rename.
 
 ## Hand over an existing business
 
 When someone else takes over your business, open **Account → Transfer ownership**.
-Choose the organisation, enter the recipient’s email and press **Send transfer**.
+Under **Businesses to transfer**, choose the shared name. Enter the recipient’s
+email and press **Send transfer**.
 Check the address, businesses and venues in the window. The transfer includes
-every business in the organisation. If Cloud asks you to verify your identity,
+every business under that name. If Cloud asks you to verify your identity,
 do it in that window. Press **Send transfer** to send the offer.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
@@ -100,8 +102,8 @@ It does not tell you whether that address has an account.
 To accept, the recipient signs in and reviews the offer on **Account**.
 They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
-Acceptance gives them sole ownership of the whole organisation and removes your
-membership there. You keep your other organisations. The venue’s paired
+When they accept, they become the sole owner of all the businesses in the offer.
+You lose access to those businesses and keep access to the others. The venue’s paired
 machines keep their existing access.
 Old support approvals are revoked; translation consent and
 queued or running translation work stop. Handing the business back does not
@@ -120,8 +122,8 @@ administrator approves or refuses the exact request in that box’s Cloud servic
 screen. Check the approval, set a new password and enroll a new app or passkey.
 The original link’s 30-minute deadline includes finding the administrator.
 
-Box approval limits your account to that organisation because the box proves access
-only there. Later sign-ins, recovery codes and ordinary password resets keep that
+The box proves access only to its own group of businesses. Approval limits
+your account to that group. Later sign-ins, recovery codes and ordinary password resets keep that
 restriction. Your other memberships and independently authorised venue services
 remain intact.
 
@@ -132,7 +134,7 @@ the warning is sent, then request a new reset link and choose **Lost your sign-i
 method?** again. Finish within seven days of starting. If a box comes back online
 before you finish, it can approve recovery immediately.
 
-Email recovery keeps your memberships and any existing organisation restriction.
+Email recovery keeps your memberships and any existing limits on which businesses you can access.
 Set a new password and add a new passkey or authenticator app before opening your
 account. This option requires a verified customer account with a password.
 Platform accounts use their existing sign-in policy. The browser tests exercise

@@ -39,3 +39,10 @@ test('Spanish calls the box a servidor, never an equipo', () => {
   assert.deepEqual(words.filter(text => /\bequipos?\b/i.test(text)), []);
   assert.equal(translations.es.ownerRecoveryBox, 'Servidor vinculado');
 });
+
+test('Portal text uses names in both languages', () => {
+  for (const locale of ['en', 'es'] as const) {
+    const words = Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text));
+    assert.deepEqual(words.filter(text => /\b(?:organi[sz]ations?|organizaci(?:ón|ones))\b/iu.test(text)), [], locale);
+  }
+});

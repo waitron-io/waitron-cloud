@@ -134,8 +134,12 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
-**Account portal (D813).** The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
-checks the restaurant or organisation name and who acted in each entry. The local
+**Account portal (D813, D820).** The local [wording check](../apps/portal/test/locale.test.ts)
+checks English and Spanish portal text for the retired term “organisation”.
+The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
+checks that you can rename the group separately from each legal business.
+The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
+checks the restaurant or shared name and who acted in each entry. The local
 [restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
 [guest address check](../packages/account-http/test/installations.test.ts)
