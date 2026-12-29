@@ -19,7 +19,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: size and format messag
   const c=translations[locale];
   for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','recovery','recoveryInspect','remote'] as const)
     for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`]);
-  for(const context of ['factor','sessionRevoke','sessionSignOut','alerts'] as const)
+  for(const context of ['factor','sessionRevoke','sessionSignOut','alerts','remote'] as const)
     for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`]);
   for(const [context,action] of [['installations','refreshStatus'],['translationConsent','translationConsentRefresh']] as const)
     for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],`${c[`requestBody${cause}`]} ${c[action]}.`);

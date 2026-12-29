@@ -20,7 +20,7 @@ function bodyRefusalCopy(copy: typeof enBase): Record<BodyRefusalCopyKey,string>
   for (const context of Object.keys(bodyRefusalActions) as (keyof typeof bodyRefusalActions)[]) {
     for (const cause of ['Interrupted','Size','Format'] as const) {
       const action = context==='installations'||context==='translationConsent'
-        || cause==='Interrupted'&&!['factor','sessionRevoke','sessionSignOut','alerts'].includes(context);
+        || cause==='Interrupted'&&!['factor','sessionRevoke','sessionSignOut','alerts','remote'].includes(context);
       messages[`${context}Request${cause}`] = copy[`requestBody${cause}`]+(action?` ${copy[bodyRefusalActions[context]]}.`:'');
     }
   }

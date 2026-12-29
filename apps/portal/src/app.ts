@@ -913,7 +913,7 @@ export class PortalApp {
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
         return 'done';
       },
-      failed:error=>{r.verificationError={kind,error};focusRedLine(this.root);},
+      failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
       after:()=>{
         const panel=this.root.querySelector<HTMLElement>('.remote-setup');
         if(panel&&r.failedAction){
@@ -921,7 +921,7 @@ export class PortalApp {
             const row=panel.querySelector('#remote-review')?.closest('wt-form-actions');
             return redLineTarget(row)??null;
           }
-          focusRedLine(panel);
+          focusRedLine(opener);
           return null;
         }
         return choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null;

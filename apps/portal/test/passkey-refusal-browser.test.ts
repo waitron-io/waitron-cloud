@@ -79,6 +79,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await section.getByText(c.passkeyNone, {exact: true}).count(), 0);
         const refresh = section.getByRole('button', {name: text.check, exact: true});
         assert.equal(await refresh.isEnabled(), true);
+        if(flow==='remove')assert.equal(await section.locator('wt-form-actions').filter({hasText:text.check}).getByRole('alert').count(),1);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.PASSKEY_REFUSAL_RECEIPT_DIR && flow === 'verify') {await mkdir(process.env.PASSKEY_REFUSAL_RECEIPT_DIR, {recursive: true}); await section.screenshot({path: `${process.env.PASSKEY_REFUSAL_RECEIPT_DIR}/${status}-${locale}-${theme}-${width}.png`});}
         const before = writes.length, beforeReads = reads; checking = true;

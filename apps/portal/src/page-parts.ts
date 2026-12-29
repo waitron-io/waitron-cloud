@@ -70,7 +70,7 @@ export function redLineTarget(row: WtFormActions | null | undefined) {
 }
 export function focusRedLine(root: HTMLElement, showButtons = false) {
   queueMicrotask(async () => {
-    const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
+    const row = root.closest<WtFormActions>('wt-form-actions') ?? [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
     await row?.updateComplete;
     const active = document.activeElement;
     if (root.id !== 'portal' && row && active && active !== document.body && !row.contains(active)) return;

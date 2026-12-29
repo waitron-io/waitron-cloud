@@ -1,6 +1,12 @@
 # Find a way forward after a refusal
 
 > 29 December 2026 · D812 part 4 supersedes the diagnostic wording in the read failure row below and the reload instructions for request verification in R5. The [English and Spanish messages](../apps/portal/src/locale.ts) now say only that the diagnostic report is temporarily unavailable or that the request could not be verified.
+>
+> The request and Remote access sections below also describe earlier wording.
+> If an authenticator change, session revocation, session sign-out, alert save or Remote access request is interrupted, you see the cause alone.
+> For size and format errors, only installation and translation consent messages in [the shared list](../apps/portal/src/locale.ts#L10) still name a refresh action.
+> Billing keeps your draft and says when it could not read the request.
+> Remote access tells you when the DNS record does not point to the target, the name is reserved or taken, or the setup changed while you were editing.
 
 > 29 December 2026 · D812 part 3 supersedes the R1 and R2 instructions below to verify security and start again. On Account, setup and passkey registration now ask for the check inside the action. An already registered passkey now has its own message, which supersedes the general guidance for InvalidStateError below. See [the authenticator guide](authenticator-app.md).
 

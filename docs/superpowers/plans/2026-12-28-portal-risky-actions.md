@@ -117,11 +117,13 @@ hide the email option when it cannot authorise the action. The four customer
 pages get their own verification windows in a separate change.
 At 20:27 the watcher cleared one round for the two Claude reports and Lane P’s
 M1–M9 within tasks 7 and 8. Keep focus where the person has moved it.
+At 21:28 the watcher cleared the final corrections to Remote access focus,
+the interrupted request message, the passkey check row and the dated audit.
 The ranges below include those fixes.
 
 Land-check:
-product: 80-420
-tests: 100-450
+product: 80-440
+tests: 100-500
 files:
 - apps/portal/src/screens.ts
 - apps/portal/src/*-screen.ts

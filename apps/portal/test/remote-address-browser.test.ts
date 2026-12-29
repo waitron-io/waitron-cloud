@@ -8,7 +8,7 @@ const installationId='12345678-1234-4234-8234-123456789def';
 const remote='/account/remote-access/'+venueId;
 const c=translations.en;
 
-for(const entry of ['domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -23,14 +23,15 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const check=entry.startsWith('limited')||['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
+    const withReply=entry.startsWith('limited')||entry==='late verification';
+    const check=withReply||['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=!passkey&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
     const checks:unknown[]=[];
     const assigned='v-123.es.waitron.io';
     const reads:unknown[]=[];
-    let finishMail!:()=>void;
-    const mail=new Promise<void>(resolve=>{finishMail=resolve;});
+    let releaseRead!:()=>void;
+    const pendingRead=new Promise<void>(resolve=>{releaseRead=resolve;});
     await page.route('https://portal.test/**',async route=>{
       const url=new URL(route.request().url());
       if(url.pathname===remote)return route.fulfill({path:'dist/index.html'});
@@ -71,7 +72,7 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
         return route.fulfill({json:{hostname:body.label+'.es.waitron.io',available:entry!=='co-owner'&&body.label!=='admin'}});
       }
       const alias={type:'CNAME',name:'mail.example.org',value:'cloud.example.org'};
-      if(entry==='slow mail'&&endpoint==='/venue-email/check-dns')await mail;
+      if(entry==='slow mail'&&endpoint==='/venue-email/check-dns')await pendingRead;
       if(endpoint==='/venue-email/check-dns')return route.fulfill({json:{replyTo:null,domain:{address:'owner@example.org',records:[{...alias,status:'verified'}]}}});
       if(endpoint==='/remote-access/apply')applies.push(route.request().postDataJSON());
       if(endpoint==='/remote-access/apply'||endpoint==='/remote-access/status'||endpoint==='/remote-access/claim-name'){
@@ -82,7 +83,7 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
         reads.push(route.request().postDataJSON());
         return route.fulfill({json:{installationId,revision:1,revoked:false,
           ...(entry==='verify'&&!saved&&{publicForward:{category:null,observedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()}}),
-          ...((entry==='verify'||entry==='slow mail')&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
+          ...((withReply||entry==='verify'||entry==='slow mail')&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
           names:check?{
           staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current}
         }:null,changeable:['public'],venueName:details&&entry!=='domain without choice'
@@ -115,7 +116,7 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
     if(entry==='slow mail'){
       const input=page.getByRole('textbox',{name:c.addressLabel});
       await input.fill('editing');
-      finishMail();
+      releaseRead();
       await page.getByText(c.venueDnsVerified,{exact:true}).waitFor();
       assert.ok(await input.evaluate(el=>el.matches(':focus')));
       return;
@@ -127,7 +128,26 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    const reply=page.locator('#venue-email-reply');
+    if(entry==='late verification'){
+      await page.route('**/action-proof',async route=>{
+        await pendingRead;
+        await route.fulfill({json:{methods:['email'],freshUntil:null}});
+      });
+      await field.fill('casa');
+      await page.locator('#address-check').click();
+      const requested=page.waitForRequest('**/action-proof');
+      await page.getByRole('button',{name:c.addressChoose}).click();
+      await requested;
+      try{await reply.fill('writing@example.test');}finally{releaseRead();}
+      await page.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSecurity}).waitFor();
+      assert.ok(await reply.evaluate(input=>input.matches(':focus')));
+      return;
+    }
     if(entry.startsWith('limited')){
+      await reply.fill('office@example.test');
+      await reply.press('Enter');
+      await page.getByText(c.venueEmailFailed,{exact:true}).waitFor();
       const choose=entry==='limited choice';
       await page.route('**/remote-access/'+(choose?'claim-name':'check-name'),route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
       await field.fill('casa');
@@ -254,13 +274,13 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
         return;
       }
       if(entry==='domain pending'){
-        await page.route('**/action-proof',async route=>{await mail;await route.fallback();},{times:1});
+        await page.route('**/action-proof',async route=>{await pendingRead;await route.fallback();},{times:1});
         const reading=page.waitForRequest('**/action-proof');
         await confirmation.getByRole('button',{name:c.addressStopConfirm}).click();await reading;
         assert.equal(await confirmation.getByRole('button',{name:c.billingBackupCancel}).isEnabled(),true);
       }
       await confirmation.getByRole('button',{name:c.billingBackupCancel}).click();
-      finishMail();
+      releaseRead();
       assert.equal(await input.inputValue(),own);
       assert.ok(await stop.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(applies,[]);
@@ -274,7 +294,7 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
     }
     if(save){
       if(passkey)await page.route('**/action-proof',async route=>{
-        await mail;
+        await pendingRead;
         await route.fallback();
       },{times:1});
       await field.press('Enter');
@@ -283,7 +303,7 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
       if(passkey){
         assert.equal(await panel.locator('.action-proof').count(),0);
         assert.equal(await panel.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
-        finishMail();
+        releaseRead();
         if(entry==='no passkey support'){
           await step.getByText(c.passkeyUnavailable,{exact:true}).waitFor();
           assert.deepEqual(claims,[]);
@@ -377,14 +397,14 @@ for(const entry of ['domain conflict','limited check','limited choice','slow mai
       await page.getByText(c.requestFailed).waitFor();
       await field.fill('New-NAME');
       await page.route('**/remote-access/check-name',async route=>{
-        await mail;
+        await pendingRead;
         await route.fallback();
       },{times:1});
       assert.equal(await field.inputValue(),'new-name');
       await page.getByText('new-name.es.waitron.io',{exact:true}).waitFor();
       await button.click();
       assert.equal(await button.getAttribute('aria-busy'),'true');
-      finishMail();
+      releaseRead();
       const question=page.getByRole('heading',{name:'Choose new-name.es.waitron.io?'});
       await question.waitFor();
       assert.ok(await question.evaluate(el=>el.matches(':focus')));

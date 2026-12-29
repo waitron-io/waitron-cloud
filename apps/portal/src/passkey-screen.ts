@@ -62,9 +62,10 @@ export function passkeyAccountScreen(app: PortalApp) {
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
     <h3 id="passkeys-heading">${c.passkeys}</h3>
     <p>${c.passkeyIntro}</p>
-    ${message && (!retry || !app.passkeys.error) && !addError ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
-    ${check ? html`<wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-      @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button>` : nothing}
+    ${message && !check && (!retry || !app.passkeys.error) && !addError ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
+    ${check ? html`<wt-form-actions class="in-place" .error=${message && !addError ? c[message] : ''}>
+      <wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+      @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button></wt-form-actions>` : nothing}
     ${app.passkeys.listLoaded && !app.passkeys.passkeys.length ? html`<p>${c.passkeyNone}</p>` : nothing}
     ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {

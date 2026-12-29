@@ -80,9 +80,9 @@ function addressChoice(app:PortalApp,disabled:boolean){
   ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
   <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:r.failedAction==='check'&&r.error?c[r.error]:''}>
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async(event:Event)=>{
-    const panel=(event.currentTarget as HTMLElement).closest<HTMLElement>('.remote-setup');
+    const button=event.currentTarget as HTMLElement;
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
-    else if(panel&&(r.failedAction==='check'||r.addressError==='requestFailed'))focusRedLine(panel);
+    else if(r.failedAction==='check'||r.addressError==='requestFailed')focusRedLine(button);
     else if(r.view?.venueName?.hostname)app.focusPublicAddress();
     else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
    }}>${c.addressCheck}</wt-button>
