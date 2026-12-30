@@ -2574,6 +2574,9 @@ test('a withdrawn menu gives a localised retry and orders get JSON until the box
  assert.equal(spanish.headers.get('content-language'),'es');
  assert.match(await spanish.text(),/Ahora mismo no podemos abrir esta carta/);
  assert.equal((await f.send('/',{},'HEAD')).status,503);
+ const lostBooking=await f.send('/book',menuAccept);
+ assert.equal(lostBooking.status,503);
+ assert.match(await lostBooking.text(),/No online bookings right now/);
  const order=await f.send(orderLive);
  assert.equal(order.status,503);
  assert.deepEqual(await order.json(),{error:{code:'venue.unavailable',params:{}}});
@@ -2860,8 +2863,10 @@ test('booking writes preserve the submission, creation and refusal, with a key o
 
 test('booking only admits the listed paths, methods, queries and same-origin JSON',async t=>{
  const {f}=await venueBox(t);
- for(const path of ['/book/sol?key=x','/es/reservar/bad-',placePath+'?key=x',daysPath+'&party=3',timesPath+'&extra=x',daysPath.split('?')[0]!,
-  '/_book/api/booking/other','/_book/api/place/a/b','/_book/b/x',privatePage+'?other',bookingPath+'/cancel/']){
+ for(const path of ['/es/reservar/bad-',daysPath.replace('&from','&missing'),timesPath.replace('/sol','/-sol'),
+  daysPath.replace('&from=2027-01-01',''),timesPath.replace('party=3','party=%33'),'/_book/b/'+'a'.repeat(513),
+  '/_book/b/'+'a'.repeat(15),placePath+'?key=x',daysPath+'&party=3',timesPath+'&extra=x',daysPath.split('?')[0]!,
+  '/_book/api/booking/other','/_book/api/place/a/b','/_book/b/x',bookingPath+'/cancel/']){
   assert.equal((await f.send(path)).status,404,path);
  }
  await assertOrderRefusal(await f.send(bookingPath+'s'),405,'request.method');
@@ -2888,7 +2893,7 @@ test('booking counts new submissions separately from orders and lets a phone rep
  for(let i=0;i<60;i++)assert.equal((await send(i)).status,200);
  await assertOrderRefusal(await send(60),429,'limit.reached');
  assert.equal((await send(0)).status,200);
- assert.equal((await post(f,{},bookBody)).status,200);
+ assert.equal((await post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+'99'}))).status,200);
  f.advance(600000);
  assert.equal((await send(60)).status,200);
 });
@@ -2897,10 +2902,14 @@ test('booking outages show only the booking contact and refuse API requests as J
  let offline=false;
  const {f}=await venueBox(t,{respond:(req,res)=>{
   if(offline){res.destroy();return;}
+  if(req.url===bookingPage){res.writeHead(200,{'x-waitron-collection':'0'}).end();return;}
+  if(req.url===placePath+'2'){res.writeHead(409,json).end(venueSays('Wrong','922 000 333'));return;}
   res.writeHead(200,json).end(req.url===placePath?venueSays('Book & Eat','922 000 111'):venueSays('Collection','922 123 456'));
  }});
  assert.equal((await f.send(placePath)).status,200);
  assert.equal((await f.send(orderLive)).status,200);
+ assert.equal((await f.send(bookingPage)).status,200);
+ assert.equal((await f.send(placePath+'2')).status,409);
  offline=true;
  for(const path of [bookingPage,privatePage,'/es/reservar/sol']){
   const response=await f.send(path,{'accept-language':'es'});
@@ -2973,4 +2982,46 @@ test('a table field cannot exempt a booking submission from its allowance',async
  const {f}=await venueBox(t);
  for(let i=0;i<60;i++)assert.equal((await post(f,{},'{"table":1}',bookingPath+'s')).status,200);
  await assertOrderRefusal(await post(f,{},bookBody,bookingPath+'s'),429,'limit.reached');
+});
+
+test('a full booking counter still admits a new guest after the minute rolls over',{timeout:30000},async t=>{
+ const {f}=await venueBox(t);
+ const send=(i:number)=>post(f,{'x-waitron-client-ip':'2001:db8:'+i.toString(16)+'::1'},bookBody,bookingPath+'s');
+ for(let i=0;i<4096;i++)assert.equal((await send(i)).status,200);
+ f.advance(60000);
+ assert.equal((await send(4096)).status,200);
+});
+
+test('a closed booking page refers to bookings in both languages and keeps the page framing rule',async t=>{
+ const {f}=await venueBox(t,{respond:(_,res)=>res.writeHead(404).end()});
+ const reply=await f.send('/book',{accept:'text/html'});
+ assert.equal(reply.status,404);
+ assert.match(await reply.text(),/No online bookings right now.*reservas en línea/);
+ assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
+});
+
+test('a bad booking query gets a booking refusal only on a known host',async t=>{
+ const {f}=await venueBox(t);
+ const path=timesPath+'&party=3';
+ await assertOrderRefusal(await f.send(path),404,'booking.not_offered');
+ const other='other.example.test';
+ assert.equal((await f.send(path,{host:other,'x-waitron-sni':other})).status,421);
+});
+
+test('booking pages drop email tracking before the box sees the link',async t=>{
+ const {f}=await venueBox(t,{respond:(req,res)=>res.end(req.url)});
+ for(const path of ['/book/sol','/es/reservar',bookingPage,privatePage]){
+  assert.equal(await (await f.send(path+'?tracking=xyz?extra')).text(),path);
+ }
+});
+
+test('gateway status counts booking reads and sends apart from ordering',async t=>{
+ const {f}=await venueBox(t);
+ await f.send(bookingPage);
+ await post(f,{},bookBody,bookingPath+'s');
+ const stats=f.gate.stats();
+ assert.equal(stats.booking?.forwarded,1);
+ assert.equal(stats.bookingSend?.forwarded,1);
+ assert.equal(stats.order?.forwarded,0);
+ assert.equal(stats.send?.forwarded,0);
 });

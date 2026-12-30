@@ -23,12 +23,12 @@ function card(locale:string,title:string,content:string){
 }
 const escaped=(text:string)=>text.replace(/[&<>"']/g,character=>`&#${character.charCodeAt(0)};`);
 
-/** For a guest whose order cannot reach the venue's box. */
+export const bookingUnavailable={en:'No online bookings right now.',es:'Ahora mismo no hay reservas en línea.'};
 export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined,booking=false){
  const locale=chosenLocale(language),{name=null,phone=null}=contact??{};
  const heading=locale==='es'?'Reservar una mesa':'Book a table';
- const text=booking?(locale==='es'?{message:'Ahora mismo no hay reservas en línea.',call:'Llamar al'}:
-  {message:'No online bookings right now.',call:'Call'}):locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
+ const text=booking?(locale==='es'?{message:bookingUnavailable.es,call:'Llamar al'}:
+  {message:bookingUnavailable.en,call:'Call'}):locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
  const button=phone?`<a href="tel:${phone.replace(/[^+\d]/g,'')}">${text.call} ${escaped(phone)}</a>`:'';
  return {body:card(locale,name?escaped(name):booking?heading:text.message,(booking&&name?`<p>${heading}</p>`:'')+(name||booking?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};

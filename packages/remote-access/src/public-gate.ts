@@ -1,6 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {bookingUnavailable,menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {bookingCreate,bookingPlace,isBookingPath,matchBookingPath} from './booking-paths.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
@@ -235,7 +235,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
   if(!bucket){
-   if(counts.size>=4096)return counts===collections?0:duration;
+   if(counts.size>=4096)return counts===collections||counts===bookings?0:duration;
    bucket={count:0,until:time+duration};counts.set(source,bucket);
   }
   if(id){
@@ -503,13 +503,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   const reply=(status:number,body='',type='text/plain; charset=utf-8',headers:Record<string,string>={},menu=false)=>{
    const mode=req.headers['sec-fetch-mode'];
    const navigation=mode==='navigate'||(mode===undefined&&(req.headers.accept??'').split(',').some(value=>value.trim().split(';')[0]==='text/html'));
-   const text=(menu?menuRefusals[status]:undefined)??rejectionText[status];
+   const bookingPage=menu&&isBookingPath(req.url??'');
+   const text=bookingPage&&status===404?[bookingUnavailable.en,bookingUnavailable.es]:(menu?menuRefusals[status]:undefined)??rejectionText[status];
    if(!body&&navigation&&text){
     const [en,es]=text;
     body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu||status===421?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
     type='text/html; charset=utf-8';
    }
-   const policy=menu?`default-src 'none'; ${req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:
+   const policy=menu?`default-src 'none'; ${bookingPage||req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:
     "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':policy,...headers});res.end(body);
   };
@@ -520,7 +521,6 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const booking=menu&&isBookingPath(path);
    const order=menu&&(booking?matchBookingPath(path):matchOrderPath(path));
-   if(booking&&!order){reply(404,undefined,undefined,{},true);return;}
    if(!route){
     counters.rejected++;
     if(options.production&&menu&&options.retryName?.(host)){
@@ -533,6 +533,12 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      }
     }
     reply(421);return;
+   }
+   if(booking&&!order){
+    counters.rejected++;
+    if(path.startsWith('/_book/api/'))reply(404,JSON.stringify({error:{code:'booking.not_offered',params:{}}}),'application/json');
+    else reply(404,undefined,undefined,{},true);
+    return;
    }
    // A query must never turn a Cloud endpoint into a menu route.
    const kind=order?'order':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
@@ -618,5 +624,5 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }catch{if(!res.headersSent)reply(400);else res.destroy();}
  }
  const laneStats=(lane:Lane)=>({...lane.counters,active:lane.active,buckets:lane.buckets.size});
- return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane),send:laneStats(sendLane)}:{})})};
+ return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane),send:laneStats(sendLane),booking:laneStats(bookingLane),bookingSend:laneStats(bookingSendLane)}:{})})};
 }

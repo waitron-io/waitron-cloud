@@ -24,7 +24,8 @@ function availabilityQuery(query:string|undefined,days:boolean){
  return required.size===0;
 }
 
-export function matchBookingPath(path:string):OrderPath|undefined{
+export function matchBookingPath(target:string):OrderPath|undefined{
+ const path=target.startsWith('/_book/api/')?target:target.split('?',1)[0]!;
  const [page,query,extra]=path.split('?');
  if(extra!==undefined)return;
  const read={path,shareSeconds:0,send:false,sendsPass:false,api:false};

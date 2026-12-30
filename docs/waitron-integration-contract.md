@@ -5293,7 +5293,8 @@ serves it. These are the addresses agreed for Waitron 7a and Cloud D826.
 | POST | `/_book/api/bookings` | Create with submissionId. Cloud passes back 201 or the box's JSON refusal |
 | POST | `/_book/api/booking/change`, `/_book/api/booking/cancel` | Bearer key and change or cancellation |
 
-Only days and times take a query. Send each field once in any order. The box
+Cloud drops queries on pages. Only days and times take API queries. Send each field once in any order.
+Success is 200 without redirects except for creation (201). Change and cancellation return the booking. The box
 checks the values. Address names use 1–63 lowercase ASCII letters, digits or
 internal hyphens. Page keys use 16–512 ASCII letters, digits, dots, underscores
 or hyphens. Use existing menu assets. There is no session exchange or HEAD.
@@ -5302,8 +5303,9 @@ operations. Sends require same-origin JSON with a stated size up to 65,536
 bytes. Replies have a 2 MiB limit and use `no-store`.
 
 Booking has separate limits per source of 1,200 reads and 240 sends per minute,
-two concurrent requests of each kind per host and 60 new submissions in ten
+two concurrent requests of each kind per host and 60 new submissions (independent of `GATEWAY_COLLECTION_LIMIT`) in ten
 minutes. A repeat with the same venue and submission UUID uses no new submission.
+When all 4,096 submission counters are in use, new sources pass this limit until space opens.
 Cloud keeps only the validated public name and phone from the place reply for
 the offline page. It returns 503 when the box cannot answer. It does not queue
 a booking. See the booking cases in `packages/remote-access/test/public-gate.test.ts`.

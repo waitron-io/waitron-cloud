@@ -7,7 +7,7 @@ milestone exposes only `/public/availability`. It does not publish menus or book
 
 The [D88 public access/A951 proposal](waitron-integration-contract.md#public-access-and-a951-proposed)
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
-go-live, not go-live itself. For [online booking](waitron-integration-contract.md#online-booking-version-1),
+go-live, not go-live itself. The rest of the proposal still awaits approval and implementation. For [online booking](waitron-integration-contract.md#online-booking-version-1),
 the guest gateway forwards the listed requests and shows the booking phone number
 when known if the box cannot answer. Trying it requires a box serving those pages.
 For ordering,
