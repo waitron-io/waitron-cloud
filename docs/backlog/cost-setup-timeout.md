@@ -25,5 +25,4 @@ them in a later source revision.
 recorded two fetches where `conformance-source-fetch.test.mjs:137` requires one. #957 reproduced
 this with a 500 ms scheduling delay and fixed the fixture clock; the job did not measure its own
 delay. Capture the attempt
-diagnostics and generated helper state on a recurrence before changing the fixture. Lane H's
-CI-failure investigation is the proposed owner, pending watcher assignment.
+diagnostics and generated helper state on a recurrence before changing the fixture.

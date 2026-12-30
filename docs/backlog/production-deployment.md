@@ -50,22 +50,9 @@ for local building and rehearsal. D110's
 private Kind and passed once on three Stockholm machines on 27 November 2026.
 The [Spain rehearsal plan](../superpowers/plans/2026-11-30-d667-real-spain-layout-cost.md)
 sizes the missing wiring and prices one three-stop rehearsal with managed services.
-The owner accepted the estimate. The
-[cleared build plan](../superpowers/plans/2026-11-30-d667-spain-layout-build.md) shows how to
-render the pinned workloads, migration, country service accounts, service settings and gateway
-ports. The mocked Spain OpenTofu plan checks all three worker groups attach to both target groups.
-The rendered node collector targets the Spain failed-node alarm. The mocked cell plan checks
-the operator session through an existing worker to the private API on port 443. The mocked
-edge plan checks the aliases and handoff for `d667-practice.waitron.io`. The rendered proxy
-selects that name and mounts its certificate Secret read-only. On 2 December in Spain Staging,
-`aws sns get-topic-attributes` returned the explicit topic policy and `aws cloudwatch
-get-metric-data` returned failed-node samples. The private `kubectl get nodes` check and the
-paired staff HTTPS baseline passed. `node scripts/d667-spain-rehearsal.mjs` passed stop one.
-The first attempt at stop two failed with 87 of 170 staff checks and 7 of 14 sign-ins after
-initial recovery. Lane G restored the same workloads and paired a replacement synthetic box.
-The observer passed stop two on retry and stop three on its second attempt. The first attempt
-at stop three failed 12 of 177 staff checks after initial recovery. The retry signup diagnostic
-timed out.
+The owner accepted the estimate, and the layout was built from the
+[cleared plan](../superpowers/plans/2026-11-30-d667-spain-layout-build.md). In Spain Staging in December it passed
+all three machine stops, stops two and three on a second attempt.
 The staff HTTPS reset after recovery in a later free rehearsal remains unexplained. Keep that
 gateway investigation separate from the rehearsal relay's initial timeout. See the
 [Stockholm result and limits](../launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
