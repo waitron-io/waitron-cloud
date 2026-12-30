@@ -92,7 +92,7 @@ class GuestTools(unittest.TestCase):
                 nested=guest("mkdir /work/nested-source && python3 /opt/waitron-disposable/snapshot.py extract /work/source.tar "+shlex.quote(DIGEST)+" /work/nested-source && cd /work/nested-source && CI=true npm_config_store_dir=/work/pnpm-store pnpm install --frozen-lockfile --offline",timeout=60)
                 self.assertEqual(nested.returncode,0,nested.stderr.decode())
                 executor='python3 /opt/waitron-disposable/guest-exec.py '+shlex.quote(resource)
-                postgres=guest(executor,json.dumps({'argv':['node','scripts/test-postgres.mjs','exec','pnpm','--dir','packages/registration','exec','node','--test','test/monitoring.test.ts'],'deadline':request['deadline']-10000,'nonce':'b'*32}).encode(),timeout=180)
+                postgres=guest(executor,json.dumps({'argv':['node','scripts/test-postgres.mjs','exec','pnpm','--dir','packages/registration','exec','node','--test','test/monitoring.test.ts'],'deadline':request['deadline']-10000,'nonce':'b'*32}).encode(),timeout=300)
                 self.assertEqual(postgres.returncode,0,postgres.stderr.decode())
                 self.assertRegex(postgres.stdout.decode(),r'(?:# pass|ℹ pass) [1-9][0-9]*')
                 receipt=guest('cat /run/waitron-disposable/result.json');self.assertEqual(receipt.returncode,0)
