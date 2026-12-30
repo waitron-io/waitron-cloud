@@ -162,7 +162,7 @@ export class PortalApp {
     const entryLocale=this.path===operatorVenuesPath?history.state?.operatorVenueLocale:undefined;
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
-      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
+      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.billing?.error==='pairEnrollment')this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
       this.draw();

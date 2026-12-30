@@ -182,6 +182,11 @@ test/locale.test.ts` and the affected controller/session files from `apps/portal
 Existing browser files exercise each account form’s label, code verification,
 authenticator refresh, snapshots, the first recovery check, current-session sign-out,
 consent status refresh, pairing inspection and approval, and sign-out focus using synthetic HTTP replies. These checks do not qualify a real server fault.
+
+> 30 December 2026 · The tax form checks in the next paragraph apply to the
+> earlier page. The [current test](../apps/portal/test/billing-tax-details-browser.test.ts)
+> checks that the form stays hidden even when Cloud returns tax details.
+
 Billing distinguishes malformed JSON (400) from an interrupted, oversized or
 unsupported request. The tax form names the character limit beside an invalid
 field when you try to save. When Billing cannot read the submitted request, it

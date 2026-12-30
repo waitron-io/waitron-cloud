@@ -135,9 +135,6 @@ const enBase = {
   billingIntro:'Try Connected free for 30 days',billingStart:'Start free trial',billingLastDay:'Last trial day',billingIneligible:'A free trial is unavailable for this venue.',billingEmpty:'You have no venues.',
   billingChanged:'The trial choice changed.',billingUncertain:'We could not confirm the change.',
   billingBackupCancel:'Cancel',
-  billingBackupProof:'Verify it’s you to schedule the end of test backups',billingBackupEnrollment:'Your account has no passkey or authenticator app.',
-  billingBackupUncertain:'We could not confirm the schedule.',
-  billingBackupChanged:'The schedule could not be saved.',
 
   rememberBrowser:'Remember this browser (30 days)', rememberBrowserHelp:'Only on a browser you control.',
   emailCode:'Email code', emailOrRecoveryHelp:'Enter the email code, or choose a saved recovery code.', accountRecoveryHelp:'Save recovery codes in case you lose access to your passkeys. New codes replace the old ones and sign you out everywhere.', recoveryCodesChanged:'Your recovery codes changed. Sign in again.',
@@ -738,9 +735,6 @@ const esBase: typeof enBase = {
   billingIntro:'Connected gratis durante 30 días',billingStart:'Iniciar prueba gratis',billingLastDay:'Último día gratuito',billingIneligible:'El periodo gratuito no está disponible para este local.',billingEmpty:'No tienes ningún local.',
   billingChanged:'La opción de prueba ha cambiado.',billingUncertain:'No hemos podido confirmar el cambio.',
   billingBackupCancel:'Cancelar',
-  billingBackupProof:'Verifica que eres tú para programar el fin de las copias de prueba',billingBackupEnrollment:'Tu cuenta no tiene ninguna llave de acceso ni app de autenticación.',
-  billingBackupUncertain:'No hemos podido confirmar las fechas.',
-  billingBackupChanged:'No se han guardado las fechas.',
 
   rememberBrowser:'Recordar este navegador (30 días)', rememberBrowserHelp:'Solo en un navegador que controles.',
   emailCode:'Código del correo', emailOrRecoveryHelp:'Introduce el código del correo o elige un código de recuperación guardado.', accountRecoveryHelp:'Guarda códigos de recuperación por si pierdes tus llaves de acceso. Los nuevos sustituyen a los anteriores y cierran todas tus sesiones.', recoveryCodesChanged:'Tus códigos de recuperación han cambiado. Vuelve a iniciar sesión.',

@@ -2,7 +2,6 @@ import {validRecoveryDate} from './recovery-types.ts';
 export interface TaxProfile{legalName:string|null;address:string|null;taxNumber:string|null}
 export type BillingLevel='registered'|'connected'|'hosted';
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
-export type BackupEndResult=BackupDates&{venueId:string};
 export interface BillingVenue{
  venueId:string;venueName?:string;level:BillingLevel;canStartTrial:boolean;
  endedTrialLastDay?:string;
@@ -31,9 +30,6 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 const exact=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const venueId=(value:unknown)=>typeof value==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 const validDates=(value:Record<string,unknown>)=>validRecoveryDate(value.effectiveEndAt)&&validRecoveryDate(value.deadlineAt)&&value.effectiveEndAt<value.deadlineAt;
-export function validBackupEndResult(value:unknown):value is BackupEndResult{
- return object(value)&&exact(value,['venueId','effectiveEndAt','deadlineAt'])&&venueId(value.venueId)&&validDates(value);
-}
 function validBackupEnd(value:unknown):boolean{
  return object(value)&&exact(value,['effectiveEndAt','deadlineAt','scheduled'])&&typeof value.scheduled==='boolean'&&validDates(value);
 }

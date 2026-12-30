@@ -2,7 +2,7 @@ import {watchFirstRead,type FirstReadView} from '@waitron-io/ui-core/first-read'
 import {accountRequest,type ApiResult} from './api.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import type {Copy} from './locale.ts';
-import {validMethodPresentation,validMethodResult,type BackupEndResult,type TaxProfile,type BillingVenue,type BillingView,type MethodPresentation,type MethodState} from './billing-types.ts';
+import {validMethodPresentation,validMethodResult,type TaxProfile,type BillingVenue,type BillingView,type MethodPresentation,type MethodState} from './billing-types.ts';
 
 type TaxDraft={[K in keyof TaxProfile]:string};
 function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof Copy|undefined{
@@ -27,7 +27,7 @@ export class BillingController{
   this.#stage='quiet';
  }
  #error:keyof Copy|undefined;
- errorAction:'trial'|'backup'|'tax'|'start'|'verify'|undefined;
+ errorAction:'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
@@ -75,31 +75,6 @@ export class BillingController{
    if(!this.readFailure&&!this.error&&this.selected===venueId&&this.venue?.canStartTrial)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(this.error&&this.selected===venueId)this.errorAction='trial';
-  this.#changed();
- }
- backupChoice(venue:BillingVenue){
-  const generation=this.#generation;
-  return ()=>generation===this.#generation&&this.venue===venue&&venue.backupEnd?.scheduled===false&&!this.pending&&!this.waiting;
- }
- async confirmBackupEnd(venue:BillingVenue){
-  const backupEnd=venue.backupEnd,generation=this.#generation,venueId=venue.venueId;
-  if(this.venue!==venue||!backupEnd||backupEnd.scheduled||this.pending||this.waiting)return;
-  this.pending=true;this.loadAttempted=false;this.error=undefined;this.#changed();
-  const result=await this.#request<BackupEndResult>('/billing/schedule-test-backup-end',{venueId,trialEndsOn:backupEnd.effectiveEndAt.slice(0,10)});
-  if(generation!==this.#generation)return;
-  this.pending=false;this.loadAttempted=true;
-  if(result.ok&&result.value.venueId===venueId&&result.value.effectiveEndAt===backupEnd.effectiveEndAt&&result.value.deadlineAt===backupEnd.deadlineAt){
-   this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:{...backupEnd,scheduled:true}}:item);
-  }else if(!result.ok&&(result.code==='proof_required'||result.code==='enrollment_required')){
-   this.error=result.code==='proof_required'?'billingBackupProof':'billingBackupEnrollment';
-  }else if(result.ok||result.status===0||result.status===409||result.status>=500){
-   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-   this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:undefined}:item);
-   await this.load();
-   if(generation!==this.#generation)return;
-   if(!this.error&&!this.venue?.backupEnd?.scheduled)this.error=!result.ok&&result.status===409?'billingBackupChanged':'billingBackupUncertain';
-  }else this.#failure(result);
-  if(this.error&&this.selected===venueId)this.errorAction='backup';
   this.#changed();
  }
  get taxDraft():TaxDraft|undefined{
