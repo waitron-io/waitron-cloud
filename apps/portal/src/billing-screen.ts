@@ -15,26 +15,38 @@ function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').Billi
  return monthlyPrice;
 }
 
+function focusBillingError(app:PortalApp){
+ const panel=app.root.querySelector<HTMLElement>('#connected-trial');
+ if(panel)focusRedLine(panel);
+}
+
+export function billingRefresh(app:PortalApp){
+ const controller=app.billing;
+ return controller.loaded?html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
+  .disabled=${controller.pending||!!controller.waiting||app.pending}
+  @click=${async()=>{await controller.load();focusBillingError(app);}}></wt-button>`:nothing;
+}
+
 export function billingScreen(app:PortalApp){
  const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
+ const retry=controller.loaded?nothing:html`<wt-button .disabled=${disabled} @click=${() => {void controller.load();}}>${c.retry}</wt-button>`;
  if (!controller.loaded && !controller.error) {
   return controller.pending
    ? html`<wt-spinner .label=${c.wait}></wt-spinner>`
    : html`${controller.loadAttempted ? html`<p role="status">${c.billingReadUnavailable}</p>` : nothing}
-     <wt-button .disabled=${disabled} @click=${() => {void controller.load();}}>${c.retry}</wt-button>`;
+     ${retry}`;
  }
- const runAction=async(action:Promise<void>)=>{
-  await action;
-  const panel=app.root.querySelector<HTMLElement>('#connected-trial');
-  if(panel)focusRedLine(panel);
- };
+ if(controller.loaded&&!venue&&!controller.error)return html`<wt-card><div class="history-empty">
+  <p>${c.billingEmpty}</p>
+  <a href="/account/venues" @click=${(event:MouseEvent)=>app.follow(event,'/account/venues')}>${c.venues}</a>
+ </div></wt-card>`;
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- return html`<section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2>
+ return html`<wt-card><section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2>
   ${permissionActions(app,controller.error)}
   ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
   ${venue?html`
@@ -47,15 +59,15 @@ export function billingScreen(app:PortalApp){
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
     :venue.trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC'))}</p>`
-    :html`<p>${c.billingIneligible}</p>`}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
+    :venue.level==='hosted'?nothing:html`<p>${c.billingIneligible}</p>`}`:nothing}
   <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${controller.error?c[controller.error]:''}>
-   <wt-button slot="start" .disabled=${disabled} @click=${()=>runAction(controller.load())}>${c.billingRefresh}</wt-button>
+   ${retry}
    ${venue?.canStartTrial?html`
     <wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{
-     await runAction(controller.start());
+     await controller.start();focusBillingError(app);
      if(app.installations.loaded&&controller.venues.some(v=>v.venueId===venue.venueId&&v.trial))void app.installations.load();
     }}>${c.billingBegin}</wt-button>
    `:nothing}
   </wt-form-actions>
- </section>`;
+ </section></wt-card>`;
 }

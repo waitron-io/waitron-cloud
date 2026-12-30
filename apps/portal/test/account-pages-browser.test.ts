@@ -60,7 +60,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   await current.waitFor();
   assert.equal(await current.textContent(), 'Account');
   assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
-  assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('heading', {name: 'Billing', exact: true}).count(), 0);
   assert.equal(calls.filter(call => call === '/installations').length, 1);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
 
@@ -81,7 +81,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   await page.waitForURL(origin + '/account/staff-history');
   await page.getByRole('heading', {level: 1, name: 'Activity history', exact: true}).waitFor();
   assert.equal(await current.textContent(), 'Activity history');
-  assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('heading', {name: 'Billing', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account');
   assert.equal(await current.textContent(), 'Venue');
@@ -91,7 +91,7 @@ test('the account navigation opens distinct pages and restores the selection on 
 
   await nav.getByRole('link', {name: 'Billing', exact: true}).click();
   await page.waitForURL(origin + '/account/billing');
-  await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+  await page.getByText('You have no venues.', {exact: true}).waitFor();
   assert.equal(await current.textContent(), 'Billing');
 });
 
@@ -458,7 +458,7 @@ test('opening Billing again retries a read interrupted by leaving the page', asy
     const secondRead = page.waitForResponse('**/api/account/billing/read');
     await nav.getByRole('link', {name: 'Billing', exact: true}).click();
     assert.equal((await secondRead).status(), 200);
-    await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+    await page.getByText('You have no venues.', {exact: true}).waitFor();
     assert.equal(reads, 2);
   } finally {
     release();
@@ -474,6 +474,7 @@ test('Billing offers a retry after the read wait when a different account signs 
     : route.fulfill({json: {venues: []}}));
   await page.goto(origin + '/account/billing');
   await page.getByRole('alert').filter({hasText: /Too many requests/}).waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Try again', exact: true, disabled: true}).count(), 1);
   switchAccount();
   const activity = page.waitForResponse('**/api/account/session/activity');
   await page.keyboard.press('Tab');
@@ -485,7 +486,7 @@ test('Billing offers a retry after the read wait when a different account signs 
   assert.equal(await retry.isEnabled({timeout: 1000}), true);
   assert.equal(reads, 1);
   await retry.click();
-  await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+  await page.getByText('You have no venues.', {exact: true}).waitFor();
   assert.equal(reads, 2);
 });
 

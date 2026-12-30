@@ -42,6 +42,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/billing');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const section=page.getByRole('region',{name:c.billingTitle,exact:true});await section.waitFor();
+  const refresh=page.getByRole('main').getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true});
+  assert.equal(await refresh.count(),1);
+  const title=await page.getByRole('heading',{level:1}).boundingBox();
+  const control=await refresh.boundingBox();
+  assert.ok(title&&control&&control.x>=title.x+title.width&&control.y<=title.y+title.height&&control.y+control.height>=title.y);
   const price=section.getByText(locale==='en'?'€10.00/month + VAT (€12.10)':'10,00 €/mes + IVA (12,10 €)',{exact:true});
   const timing=section.getByText(locale==='en'
    ?'In live service, we charge your saved payment method when your business’s first paid venue finishes its trial. Without one, the venue returns to Registered.'
@@ -65,7 +70,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await section.getByText(venueId,{exact:true}).count(),0);
    assert.equal(await offer.count(),0);
    assert.equal(await services.count(),0);
-   if(venueId===hosted)await section.getByText(c.billingIneligible,{exact:true}).waitFor();
+   if(venueId===hosted){
+    assert.equal(await section.getByText('Hosted',{exact:true}).count(),1);
+    assert.equal(await section.getByText(c.billingIneligible,{exact:true}).count(),0);
+   }
    else {
     assert.equal(await section.getByText(locale==='en'?'The free trial of Connected ended on 29 Feb 2028. Your tills keep working.':'El periodo gratuito de Connected terminó el 29 feb 2028. Tus cajas siguen funcionando.',{exact:true}).count(),1);
     assert.equal(await section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).count(),0);
@@ -81,7 +89,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await timing.count(),0);
   assert.equal(await services.count(),1);
   assert.equal(await section.getByText(locale==='en'?'No card needed. You pay nothing unless you move to the paid plan.':'Sin tarjeta. No pagas nada si no pasas al plan de pago.',{exact:true}).count(),1);
-  if(width===390)for(const label of [c.billingRefresh,locale==='en'?'Start free trial':'Iniciar periodo gratuito']){
+  if(width===390)for(const label of [locale==='en'?'Start free trial':'Iniciar periodo gratuito']){
    const lines=await page.locator('wt-button').filter({hasText:label}).first().evaluate(el=>{
     const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
    });
@@ -97,14 +105,21 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   assert.equal(await section.locator('time').textContent(),locale==='en'?'6 Dec 2026':'6 dic 2026');
   assert.equal(await section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).count(),0);
-  await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();await page.waitForFunction(()=>(window as any).app.billing.pending===false);
+  await refresh.click();await page.waitForFunction(()=>(window as any).app.billing.pending===false);
   assert.equal(reads,2);assert.equal(starts,1);assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   const schedule=section.getByRole('button',{name:locale==='en'?'Schedule end of test backups':'Programar el fin de las copias de prueba',exact:true});
   assert.equal(await schedule.count(),0);
   for(const value of Object.values(dates))assert.equal(await section.locator('time[datetime="'+value+'"]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>(await (window as any).axe.run(document)).violations)).map((v:any)=>({id:v.id,nodes:v.nodes.map((n:any)=>n.target)})),[]);
-  if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await section.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}
+  if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}
+  venues=[];
+  await refresh.click();
+  const main=page.getByRole('main');
+  await main.getByText(locale==='en'?'You have no venues.':'No tienes ningún local.',{exact:true}).waitFor();
+  assert.equal(await main.getByRole('link',{name:c.venues,exact:true}).getAttribute('href'),'/account/venues');
+  assert.equal(await section.count(),0);
+  if(process.env.BILLING_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/empty-${locale}-${theme}-${width}.png`});
  }finally{await browser.close();}
 });
 

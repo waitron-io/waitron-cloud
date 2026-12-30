@@ -71,10 +71,10 @@ test('Billing focuses the failed read',async t=>{
  const page=await browser.newPage();page.setDefaultTimeout(4000);
  await fixture(page);const c=translations.en;
  await page.goto('https://portal.test/account/billing');
- const button=page.getByRole('button',{name:c.billingRefresh,exact:true});
+ const button=page.getByRole('button',{name:c.refreshSentReports,exact:true});
  await button.waitFor();
  await page.route('**/api/account/billing/read',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
  await button.click();
  await page.getByRole('alert').waitFor();
- assert.equal(await page.locator('wt-form-actions').filter({has:button}).locator('[data-error]:focus').count(),1);
+ assert.equal(await page.locator('#connected-trial wt-form-actions').locator('[data-error]:focus').count(),1);
 });
