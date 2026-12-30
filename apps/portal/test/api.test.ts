@@ -15,6 +15,19 @@ test('credential writes send CSRF and validate accepted and completed responses'
   assert.deepEqual(await accountRequest('/security/password',{}),{ok:false,status:503,code:'password_screening_unavailable',retryAfterMs:0});
   assert.equal(calls,5);
 });
+test('account requests, sign-in included, say when the device has more than one touch point, and only then', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else Reflect.deleteProperty(globalThis, 'navigator'); });
+  let headers = new Headers();
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => { headers = new Headers(init?.headers); return Response.json({}); });
+  for (const [maxTouchPoints, sent] of [[5, 'true'], [2, 'true'], [1, null], [0, null], [undefined, null]] as const) {
+    Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {maxTouchPoints}});
+    for (const [path, body] of [['/session', undefined], ['/login', {}], ['/login/factor', {}], ['/login/email', {}], ['/login/recovery', {}], ['/passkeys/authentication/verify', {}], ['/email-code/password', {}], ['/signup/complete', {}]] as const) {
+      await accountRequest(path, body);
+      assert.equal(headers.get('x-waitron-multi-touch'), sent, `${path} ${maxTouchPoints}`);
+    }
+  }
+});
 test('account requests never retry writes and distinguish transport failures', async t => {
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => { calls++; throw new Error('private network detail'); });

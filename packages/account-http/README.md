@@ -134,7 +134,7 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/login` | `{"email":"owner@example.test","password":"a long unique password"}` | 200 `{"accountId":"<uuid>"}` with cookies, or 202 app or email challenge without cookies |
 | GET `/session` | No body; session cookie | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>","email":"<the account's own email>"}` |
 | POST `/session/activity` | `{}`, session cookie and `X-CSRF-Token` | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>","email":"<the account's own email>"}` |
-| GET `/sessions` | No body; session cookie | 200 with this account's live session IDs, creation, last-use and expiry times, and current-session marker |
+| GET `/sessions` | No body; session cookie | 200 with this account's live session IDs, creation, last-use and expiry times, current-session marker, and the optional [`device`](#the-device-of-a-sign-in) |
 | POST `/sessions/revoke` | `{"id":"<session uuid>"}`, session cookie and `X-CSRF-Token` | 204 after an account-scoped revocation attempt; clears cookies when you revoke the current session |
 | POST `/logout` | `{}`, session cookie and `X-CSRF-Token` | 204, clearing both cookies |
 | POST `/security/password` | Fresh proof window, live session, CSRF, `{"password":"a different long password","locale":"en"}` | 204; ends sessions and clears cookies |
@@ -323,6 +323,39 @@ token hash. It checks the acting session and CSRF proof before and after any tar
 wait. Repeating a successful request, naming an ended row or naming another account's
 row returns the same 204 response. Reload the list after an uncertain response instead
 of replaying the write; the portal does this automatically.
+
+### The device of a sign-in
+
+Each way of signing in stores a short code, such as `safari/iphone`, from two headers of the
+request that creates the session. [sign-in-device.ts](src/sign-in-device.ts) holds every code.
+
+- `User-Agent` gives the browser and device. Its text is neither stored nor logged. Text over
+  512 characters, or that matches no known browser, gives no code.
+- `X-Waitron-Multi-Touch: true` says the device has more than one touch point. An iPad's browser
+  can call itself a Macintosh, so the two together mean an iPad. Chrome on a large Android tablet
+  calls itself Linux by default, so Chrome on Linux with more than one touch point means an Android
+  device. Any other value counts as no.
+  The portal's pages send it on every account request when `navigator.maxTouchPoints` is above 1.
+
+GET `/sessions` returns the code as `device`, and leaves it out when there is none. The portal
+shows its own words for the codes it knows and "Unknown device" for everything else, never the
+code. The account server empties the code about a minute after the sign-in ends or runs out.
+
+The name helps a person recognise a sign-in. It proves nothing and never decides access:
+
+- The caller can send any text in both headers, and a stranger with the same kind of device gets
+  the same name.
+- Firefox on an iPad normally sends Safari's text, so it reads "Safari on an iPad".
+- An iPhone that asks for the desktop page can read as an iPad, because it then calls itself a
+  Macintosh and has more than one touch point.
+- Chrome on a Linux laptop with a touch screen reads as an Android device, because it sends the same
+  answers as a large Android tablet. Another browser on an Android device that asks for the desktop
+  page can still read as a computer.
+- Edge on an iPad that calls itself a Macintosh reads "Unknown device": no published example of
+  that text was found.
+- Another browser, or a page opened inside an app, that sends exactly Safari's or Chrome's text
+  gets that browser's name.
+- Sessions made before this was added have no code.
 
 POST `/security-audit/read` is passive and owner-only. It returns at most 100 immutable
 pairing, installation, recovery and replacement security events for one organisation.

@@ -97,6 +97,11 @@ test('the account navigation opens distinct pages and restores the selection on 
 
 test('secondary account controls start collapsed and remain available', async t => {
   const {page} = await account(t);
+  const now = new Date().toISOString();
+  await page.route(origin + '/api/account/sessions', route => route.fulfill({json: {sessions: [{
+    id: '11111111-1111-4111-8111-111111111111', current: true, createdAt: now, lastUsedAt: now,
+    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+  }]}}));
   await page.goto(origin + '/account/settings');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
@@ -106,14 +111,14 @@ test('secondary account controls start collapsed and remain available', async t 
   assert.equal(await preferences.evaluate(element => Boolean(element.compareDocumentPosition(
     document.querySelector('#owner-transfer-section')!) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   const credentials = security.getByLabel('New password', {exact: true});
-  const sessions = security.getByText('A session ends after 30 minutes without activity or after 12 hours, whichever comes first.', {exact: true});
+  const sessions = security.getByText('This device', {exact: true});
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await sessions.isVisible(), false);
   await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await security.locator('summary').filter({hasText: 'Password and email'}).click();
   await credentials.waitFor();
-  await security.locator('summary').filter({hasText: 'Active sessions'}).click();
+  await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
   await sessions.waitFor();
 });
 

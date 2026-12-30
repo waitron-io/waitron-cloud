@@ -158,6 +158,18 @@ function cli(overrides: NodeJS.ProcessEnv = {}, databaseUrl = process.env.TEST_D
 const fastTimer = `const interval=globalThis.setInterval;
   globalThis.setInterval=(callback,ms,...args)=>interval(callback,ms===60000?20:ms,...args);`;
 const fastCleanup = {NODE_OPTIONS:`--import=data:text/javascript;base64,${Buffer.from(fastTimer).toString('base64')}`};
+test('the account CLI clears the device name after sign-out', async () => {
+  const accountId = randomUUID();
+  await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [accountId]);
+  await transaction(db.pool, client => createSession(client, accountId));
+  const running = cli(fastCleanup);
+  try {
+    await running.ready();
+    await db.pool.query("UPDATE cloud_sessions SET signed_in_on='safari/iphone', ended_at=clock_timestamp() WHERE account_id=$1", [accountId]);
+    await until(async () => (await db.pool.query('SELECT signed_in_on FROM cloud_sessions WHERE account_id=$1', [accountId])).rows[0]?.signed_in_on === null);
+  } finally { await running.stop(); }
+});
+
 test('the account CLI deletes newly expired demo installations without a separate worker', async () => {
   const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const {venueId,installationId,accountId} = await connectedVenue(db,issuer,'http://localhost');

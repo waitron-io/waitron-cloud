@@ -1,9 +1,11 @@
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes, randomUUID} from 'node:crypto';
 import {after, before, beforeEach, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {hashSecret} from '@waitron-cloud/identity';
+import {clearEndedSignInDevices, encryptFactorSecret, hashSecret} from '@waitron-cloud/identity';
+import type {PasskeyCeremonyAdapter} from '@waitron-cloud/registration';
+import {recoveryCodeHash} from '../../registration/src/password-login.ts';
 import {createAccountApp} from '../src/app.ts';
 import {database,completeEmailProof,emailLoginPolicy} from './fixtures.ts';
 import {openProofWindow} from '../../registration/test/fixtures/action-proof.ts';
@@ -167,4 +169,99 @@ test('password screening refusal has a distinct retryable answer before any cred
   const response=await request('/security/password',{password:'A synthetic replacement password'},{headers});
   assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'password_screening_unavailable'});
   assert.equal(response.headers.get('retry-after'),'1');assert.equal((await request('/session',undefined,{headers})).status,200);
+});
+
+const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+const macintosh = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+const latest = async () => (await db.pool.query('SELECT to_jsonb(s) AS row FROM cloud_sessions s ORDER BY created_at DESC LIMIT 1')).rows[0].row;
+const devices = async () => (await db.pool.query('SELECT signed_in_on FROM cloud_sessions ORDER BY created_at')).rows.map(row => row.signed_in_on);
+async function signInOn(email: string, headers: Record<string, string>) {
+  const response = await completeEmailProof(db, await request('/login', {email, password}), body => request('/login/email', body, {headers}));
+  assert.equal(response.status, 200);
+  return cookies(response);
+}
+
+test('every way of signing in with an account keeps the short name of its device, never the browser text', async () => {
+  const keys = {activeKeyId: 'factor', keys: {factor: 'ab'.repeat(32)}};
+  const passkeyAdapter = {
+    authenticationOptions: async () => ({challenge: randomBytes(32).toString('base64url')}),
+    verifyAuthentication: async () => ({verified: true, authenticationInfo: {credentialID: 'cGFzc2tleQ', newCounter: 1, userVerified: true,
+      credentialDeviceType: 'multiDevice', credentialBackedUp: true, origin, rpID: 'cloud.example.test'}}),
+  } as unknown as PasskeyCeremonyAdapter;
+  app = createAccountApp({factor: {keys, policy: emailLoginPolicy}, pool: db.pool, outbox: db.outbox, config: config(), passkeyAdapter});
+  const headers = {'user-agent': iphone};
+  const signedIn = async (way: string, response: Response) => {
+    assert.equal(response.status, 200, way);
+    const row = await latest();
+    assert.equal(row.signed_in_on, 'safari/iphone', way);
+    assert.ok(!JSON.stringify(row).includes('Mozilla'), way);
+    await db.pool.query('DELETE FROM cloud_sessions');
+    return response;
+  };
+  const plain = await account('plain@example.test');
+  const emailed = await signedIn('emailed code', await completeEmailProof(db, await request('/login', {email: plain.email, password}),
+    body => request('/login/email', {...body, rememberBrowser: true}, {headers})));
+  const browser = emailed.headers.getSetCookie().find(line => line.startsWith('__Host-cloud_browser='))!.split(';')[0]!;
+  await signedIn('known browser', await request('/login', {email: plain.email, password}, {headers: {...headers, cookie: browser}}));
+
+  const owner = await account('app@example.test'), generation = randomUUID(), codes = ['A'.repeat(32), 'B'.repeat(32)];
+  await db.pool.query('INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)',
+    [owner.accountId, generation, encryptFactorSecret('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', keys, {accountId: owner.accountId, version: 1, purpose: 'active'})]);
+  for (const code of codes) await db.pool.query('INSERT INTO cloud_factor_recovery_codes(account_id,factor_version,secret_generation,code_hash) VALUES($1,1,$2,$3)',
+    [owner.accountId, generation, recoveryCodeHash(owner.accountId, 1, code)]);
+  const {challengeToken} = await (await request('/login', {email: owner.email, password})).json() as {challengeToken: string};
+  await signedIn('second step', await request('/login/factor', {challengeToken, proof: {kind: 'recovery', code: codes[0]}}, {headers}));
+
+  const userHandle = randomBytes(32);
+  await db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) VALUES($1,$2)', [owner.accountId, userHandle]);
+  await db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
+    VALUES($1,$2,'cGFzc2tleQ',$3,0,'multiDevice',true)`, [randomUUID(), owner.accountId, Buffer.from([1, 2, 3])]);
+  const {ceremonyId} = await (await request('/passkeys/authentication/options', {})).json() as {ceremonyId: string};
+  const response = {id: 'cGFzc2tleQ', rawId: 'cGFzc2tleQ', type: 'public-key', clientExtensionResults: {},
+    response: {clientDataJSON: 'Y2xpZW50', authenticatorData: 'YXV0aA', signature: 'c2ln', userHandle: userHandle.toString('base64url')}};
+  await signedIn('passkey', await request('/passkeys/authentication/verify', {ceremonyId, response}, {headers}));
+
+  await db.pool.query('UPDATE cloud_authenticator_factors SET version=2,secret_generation=NULL,secret_envelope=NULL WHERE account_id=$1', [owner.accountId]);
+  const check = await (await request('/login', {email: owner.email, password})).json() as {challengeToken: string};
+  await signedIn('recovery code', await request('/login/recovery', {challengeToken: check.challengeToken, code: codes[1]}, {headers}));
+});
+
+test('only the exact answer "true" about touch points turns a Macintosh into an iPad, and the answer is optional', async () => {
+  const owner = await account('touch@example.test');
+  for (const [answer, device] of [[undefined, 'safari/mac'], ['true', 'safari/ipad'], ['false', 'safari/mac'], ['1', 'safari/mac'],
+    ['True', 'safari/mac'], ['5', 'safari/mac'], ['', 'safari/mac']] as const) {
+    await signInOn(owner.email, {'user-agent': macintosh, ...(answer === undefined ? {} : {'x-waitron-multi-touch': answer})});
+    assert.equal((await latest()).signed_in_on, device, String(answer));
+  }
+});
+
+test('the list names the device of a sign-in only when it is known', async () => {
+  const owner = await account('named@example.test'), named = await signInOn(owner.email, {'user-agent': iphone});
+  await signInOn(owner.email, {'user-agent': '<b>Unknown</b>'});
+  const {sessions} = await (await request('/sessions', undefined, {headers: {cookie: named.header}})).json() as {sessions: {current: boolean; device?: string}[]};
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions.find(session => session.current)!.device, 'safari/iphone');
+  assert.ok(!('device' in sessions.find(session => !session.current)!));
+});
+
+test('the clean-up empties the device of sign-ins that ended or ran out, and a live one keeps it', async () => {
+  const headers = {'user-agent': iphone}, owner = await account('clean@example.test');
+  const live = await signInOn(owner.email, headers), left = await signInOn(owner.email, headers);
+  assert.equal((await request('/logout', {}, {headers: {cookie: left.header, 'x-csrf-token': left.csrf}})).status, 204);
+  await signInOn(owner.email, headers);
+  await db.pool.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp()-interval '31 minutes' WHERE created_at=(SELECT max(created_at) FROM cloud_sessions)");
+  await signInOn(owner.email, headers);
+  await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()-interval '1 second' WHERE created_at=(SELECT max(created_at) FROM cloud_sessions)");
+  assert.deepEqual(await devices(), Array(4).fill('safari/iphone'));
+  assert.equal(await clearEndedSignInDevices(db.pool), 3);
+  assert.deepEqual(await devices(), ['safari/iphone', null, null, null]);
+  assert.equal((await request('/session', undefined, {headers: {cookie: live.header}})).status, 200);
+
+  await db.pool.query('UPDATE cloud_credentials SET email_verified_at=clock_timestamp()');
+  assert.equal((await request('/password-reset/request', {email: owner.email})).status, 202);
+  const mail = db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='password_reset'")).rows[0]);
+  assert.ok('token' in mail);
+  assert.equal((await request('/password-reset/complete', {token: mail.token, password: 'Another distinct account password'})).status, 200);
+  assert.equal(await clearEndedSignInDevices(db.pool), 1);
+  assert.deepEqual(await devices(), Array(4).fill(null));
 });

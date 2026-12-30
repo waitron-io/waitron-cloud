@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import crypto, { createHash, randomUUID } from 'node:crypto';
 import { after, before, beforeEach, mock, test } from 'node:test';
 import { Pool } from 'pg';
-import { createSession, endSession, hashSecret, IdentityError, listAccountSessions, login, requireCurrentPassword,
-  requirePlatformPermission, resolveSession, revokeAccountSession, withPassiveRead, withEnrollmentPolicy } from '@waitron-cloud/identity';
+import { clearEndedSignInDevices, createSession, endSession, hashSecret, IdentityError, listAccountSessions, login, requireCurrentPassword,
+  requirePlatformPermission, resolveSession, revokeAccountSession, withPassiveRead, withEnrollmentPolicy, withSignInDevice } from '@waitron-cloud/identity';
 import { transaction } from '../src/transaction.ts';
 import { migrate } from '../src/migrate.ts';
 import { RegistrationStore } from '../src/index.ts';
@@ -581,4 +581,30 @@ test('recovered owner can approve A but cannot approve B despite retained member
     else await expectCode(store.approveCloudWithSession(input,session.token,session.csrfToken),'permission_denied');
   }
   assert.equal((await pool.query('SELECT count(*) FROM organisation_memberships WHERE account_id=$1',[accountId])).rows[0].count,'2');
+});
+
+test('the database holds only a short device name of the form letters/letters', async () => {
+  await run(client => createSession(client, accountId));
+  for (const name of ['Safari/iphone', 'safari', 'safari/', '/iphone', 'safari/iphone/x', 'safari/iphone\n', 'safari /iphone', '<b>/iphone', '',
+    `${'a'.repeat(21)}/iphone`, `safari/${'a'.repeat(21)}`]) {
+    await assert.rejects(pool.query('UPDATE cloud_sessions SET signed_in_on=$1', [name]), {code: '23514'}, JSON.stringify(name));
+  }
+  await pool.query('UPDATE cloud_sessions SET signed_in_on=$1', [`${'a'.repeat(20)}/${'b'.repeat(20)}`]);
+});
+
+test('one clean-up empties at most 1,000 device names and passes over a locked sign-in', async () => {
+  const credentials = await withSignInDevice('safari/iphone', () => signIn());
+  await run(client => endSession(client, credentials.token));
+  await pool.query(`INSERT INTO cloud_sessions(token_hash,csrf_hash,account_id,signed_in_on,ended_at)
+    SELECT encode(sha256(n::text::bytea),'hex'),encode(sha256(n::text::bytea),'hex'),$1,'chrome/mac',clock_timestamp() FROM generate_series(1,1001) n`, [accountId]);
+  const blocker = await pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT 1 FROM cloud_sessions WHERE token_hash=$1 FOR UPDATE', [digest(credentials.token)]);
+    assert.equal(await clearEndedSignInDevices(pool), 1000);
+    assert.equal(await clearEndedSignInDevices(pool), 1);
+    assert.deepEqual((await pool.query('SELECT token_hash,signed_in_on FROM cloud_sessions WHERE signed_in_on IS NOT NULL')).rows,
+      [{token_hash: digest(credentials.token), signed_in_on: 'safari/iphone'}]);
+  } finally { await blocker.query('ROLLBACK'); blocker.release(); }
+  assert.equal(await clearEndedSignInDevices(pool), 1);
 });

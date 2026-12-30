@@ -4,6 +4,8 @@ export type AccountSessionSummary = {
   lastUsedAt: string;
   expiresAt: string;
   current: boolean;
+  /** Any text can arrive here; `signInDeviceName` turns it into words. */
+  device?: unknown;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

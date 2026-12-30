@@ -185,6 +185,8 @@ summary { cursor: pointer; padding-block: .75rem; }
 .session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
 .sent-reports ul:first-child, .sent-reports ul:first-child > li:first-child { margin-block-start: 0; }
 .session-list li, .passkey-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
+.session-list li { margin: 0; padding-block: 1rem; }
+.session-list li + li { border-block-start: 1px solid var(--wt-color-border); }
 .staff-history > .business-choice { margin-block-end: 1.5rem; }
 .history-denied { margin-block: 0 var(--wt-space-3); }
 .history-list { list-style: none; margin: calc(-1 * var(--wt-space-3)) 0; padding: 0; }
@@ -205,6 +207,8 @@ summary { cursor: pointer; padding-block: .75rem; }
 .passkey-list li > wt-button { flex-shrink: 0; }
 @media (max-width: 480px) {
   .session-list li, .passkey-list li { align-items: stretch; flex-direction: column; }
+  /* The button's own row already leaves .5rem above and below it. */
+  .session-list li { gap: .5rem; padding-block-end: .5rem; }
   .session-list wt-button, .passkey-list wt-button { align-self: start; }
 }
 

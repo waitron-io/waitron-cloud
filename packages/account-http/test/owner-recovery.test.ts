@@ -9,6 +9,8 @@ let db:Awaited<ReturnType<typeof database>>;
 const origin='https://cloud.example.test',issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
 before(async()=>{db=await database();});after(async()=>db?.close());
 let address=10;
+const iphone={'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'};
+const device=async(accountId:string)=>(await db.pool.query('SELECT signed_in_on FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[accountId])).rows;
 async function fixture(operator=false){
  const box=await connectedVenue(db,issuer,origin),email=(await db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[box.accountId])).rows[0].email;
  const reset=async()=>{
@@ -52,8 +54,8 @@ test('HTTP delayed recovery cancels only by same-origin POST and sets cookies on
    FROM password_reset_requests r WHERE r.recovery_warning_id=e.id AND r.account_id=$1 AND r.consumed_at IS NULL`,[f.box.accountId]);
  await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE account_id=$1",[f.box.accountId]);
  const fresh=await f.reset();await f.browser('begin',{token:fresh});
- const done=await f.browser('email-complete',{token:fresh,password:'A new long enough password'});
- assert.equal(done.status,200);assert.equal(done.headers.getSetCookie().length,2);
+ const done=await f.browser('email-complete',{token:fresh,password:'A new long enough password'},iphone);
+ assert.equal(done.status,200);assert.deepEqual(await device(f.box.accountId),[{signed_in_on:'safari/iphone'}]);assert.equal(done.headers.getSetCookie().length,2);
  assert.deepEqual(await done.json(),{accountId:f.box.accountId,enrollmentRequired:true});
 });
 test('HTTP mailbox, signed box and completion issue only enrollment cookies, without renewing request authority',async()=>{
@@ -65,7 +67,8 @@ test('HTTP mailbox, signed box and completion issue only enrollment cookies, wit
  const read=await f.machine('owner-recovery-read');assert.equal(read.status,200);assert.deepEqual(await read.json(),{requests:[request]});
  const approved=await f.machine('owner-recovery-approve',{request,approvedBy:randomUUID()},request.requestId);assert.equal(approved.status,200);
  const conflict=await f.machine('owner-recovery-refuse',{request,refusedBy:randomUUID()},request.requestId);assert.equal(conflict.status,409);
- const done=await f.browser('complete',{token:f.token,password:'A long screened replacement password',locale:'es'});assert.equal(done.status,200,await done.clone().text());
+ const done=await f.browser('complete',{token:f.token,password:'A long screened replacement password',locale:'es'},iphone);assert.equal(done.status,200,await done.clone().text());
+ assert.deepEqual(await device(f.box.accountId),[{signed_in_on:'safari/iphone'}]);
  assert.deepEqual(await done.json(),{accountId:f.box.accountId,enrollmentRequired:true});
  const cookies=done.headers.getSetCookie();assert.equal(cookies.length,2);assert.ok(cookies.some(c=>c.startsWith('__Host-cloud_session=')&&c.includes('HttpOnly')&&c.includes('Secure')));
  const cookie=cookies.map(c=>c.split(';')[0]).join('; ');

@@ -167,8 +167,6 @@ Remove shows the venue name once the list arrives. The [sign-in test](../apps/po
 checks that Backups and Remote access reopen on the same venue after sign-in. Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
-- In the list of places where your account is signed in, every other one still reads **Another session**.
-  Naming them by browser and device comes next (D815).
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - Remote access still has its old look. Its new layout, with windows to choose the name and use your

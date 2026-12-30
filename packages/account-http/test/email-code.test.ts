@@ -713,3 +713,14 @@ test('neither code, token nor password is logged, repeated in an answer or store
     }
   }
 });
+
+test('a code entered before the password keeps the device name, for a new account and for one that exists', async () => {
+  const headers = {'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'};
+  for (const status of [201, 200]) {
+    if (status === 200) await db.pool.query('DELETE FROM cloud_sessions');
+    const {token} = await proved();
+    assert.equal((await finish({token}, {headers})).status, status);
+    assert.deepEqual((await db.pool.query('SELECT signed_in_on FROM cloud_sessions')).rows, [{signed_in_on: 'safari/iphone'}]);
+    box = await openBox();
+  }
+});

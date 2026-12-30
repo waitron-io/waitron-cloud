@@ -58,7 +58,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const retry = section.getByRole('button', {name: c.retry, exact: true});
       await alert.getByText(c.unavailable, {exact: true}).waitFor();
       assert.equal(await retry.isEnabled(), true);
-      assert.equal(await section.getByRole('button', {name: c.sessionSignOut, exact: true}).count(), 0);
+      assert.equal(await section.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).count(), 0);
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
       await page.locator('h1').click(); await activityRequest;
       const activityResponse = page.waitForResponse('**/api/account/session/activity');
@@ -95,7 +95,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await section.locator('details:not([open]) > summary').click();
       await section.getByText(c.currentSession, {exact: true}).waitFor();
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
-      await section.getByRole('button', {name: c.sessionSignOut, exact: true}).waitFor();
+      await section.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).waitFor();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationList = page.waitForResponse('**/api/account/sessions');
@@ -176,7 +176,7 @@ test(`session activity preserves an uncertain revoke when its follow-up list fai
     if (setupDelay) await delay(setupDelay);
     await page.clock.pauseAt(new Date(at));
     const c = translations.en; let reads = 0, revokes = 0;
-    const other = {...current, id: '22345678-1234-4234-8234-123456789abc', current: false};
+    const other = {...current, id: '22345678-1234-4234-8234-123456789abc', current: false, device: 'safari/iphone'};
     await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**', async route => {
       const path = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -197,7 +197,8 @@ test(`session activity preserves an uncertain revoke when its follow-up list fai
     const section = page.locator('.sessions'), alert = section.getByRole('alert');
     const activityRequest = page.waitForRequest('**/api/account/session/activity');
     await section.locator('summary').click();
-    await section.getByRole('button', {name: c.sessionRevoke, exact: true}).click(); await activityRequest;
+    await section.getByText('Safari on an iPhone', {exact: true}).waitFor();
+    await section.getByRole('button', {name: `${c.signout} · Safari on an iPhone`, exact: true}).click(); await activityRequest;
     await alert.getByText(c.sessionRevokeUncertain, {exact: true}).waitFor();
     assert.equal(reads, 2); assert.equal(revokes, 1);
     const activityResponse = page.waitForResponse('**/api/account/session/activity');
@@ -209,6 +210,6 @@ test(`session activity preserves an uncertain revoke when its follow-up list fai
     await section.getByText(c.currentSession, {exact: true}).waitFor();
     assert.equal(reads, 3); assert.equal(revokes, 1, 'explicit Retry only reads the list');
     assert.equal(await alert.count(), 0);
-    assert.equal(await section.getByText(c.otherSession, {exact: true}).count(), 0);
+    assert.equal(await section.getByText('Safari on an iPhone', {exact: true}).count(), 0);
   } finally {releaseActivity(); await browser.close();}
 });

@@ -62,7 +62,7 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
 
 ## What each category removes
 
-- `sessions` removes ended or expired management sessions after WebAuthn ceremony and authenticator enrolment references are gone. Authenticator history has no approved deletion policy yet, so its referenced sessions remain blocked even after confirmation or cancellation.
+- `sessions` removes ended or expired management sessions after WebAuthn ceremony and authenticator enrolment references are gone. Authenticator history has no approved deletion policy yet, so its referenced sessions remain blocked even after confirmation or cancellation. The browser and device of a sign-in do not wait for this command: the account server empties them about a minute after the sign-in ends or runs out, at most 1,000 a minute, and leaves the rest of the row.
 - `signupRequests`, `passwordResetRequests`, `signInChecks` and `emailCodes` remove consumed or expired token rows, but not while their encrypted email is pending or processing.
 - `webauthnCeremonies` removes consumed or expired five-minute challenges.
 - `pairingRequests` removes completed or expired matching-code requests.

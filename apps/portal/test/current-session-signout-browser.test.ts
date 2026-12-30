@@ -98,7 +98,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const activity = readiness && page.waitForResponse('**/api/account/session/activity');
       await page.locator('.sessions summary').click();
-      await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).waitFor();
+      await page.locator('.sessions').getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).waitFor();
       if (readiness) {
         await activity;
         const venues = page.getByRole('link', {name: c.venueTitle, exact: true});
@@ -119,7 +119,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         if (!onVenues) await page.locator('.sessions summary').click();
         if (readiness !== 'session revoke') await openAccountMenu(page);
         const button = readiness === 'session revoke'
-          ? page.getByRole('button', {name: c.sessionRevoke, exact: true}) : signOut;
+          ? page.getByRole('button', {name: `${c.signout} · ${c.deviceUnknown}`, exact: true}) : signOut;
         await button.evaluate(element => element.scrollIntoView({block: 'center'}));
         assert.equal(await button.isDisabled(), true, 'disabled while the route session check is held');
         const point = await button.evaluate(element => {
@@ -155,7 +155,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         await page.getByRole('button', {name: c.signout, exact: true}).click();
       } else {
         const recheck = ['navigate-away', 'single-navigation', 'navigate-signup', 'new-session', 'navigate-protected'].includes(scenario) ? page.waitForRequest('**/api/account/session') : undefined;
-        await page.locator('.sessions').getByRole('button', {name: scenario === 'other' ? c.sessionRevoke : c.sessionSignOut, exact: true}).click();
+        await page.locator('.sessions').getByRole('button', {name: scenario === 'other' ? `${c.signout} · ${c.deviceUnknown}` : `${c.signout} · ${c.currentSession}`, exact: true}).click();
         if (recheck) {
           await recheck;
           await page.evaluate(scenario => {
@@ -183,7 +183,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
       }
       if (scenario === 'body-refusal') {
         const message = page.locator('.sessions').getByRole('alert'); await message.waitFor();
-        const row = page.locator('.session-list wt-form-actions').filter({has: page.getByRole('button', {name: c.sessionSignOut, exact: true})});
+        const row = page.locator('.session-list wt-form-actions').filter({has: page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true})});
         assert.equal(await row.getByRole('alert').count(), 1);
         assert.ok(await message.evaluate(element => element.matches(':focus')));
         if (width === 1280) {
@@ -192,7 +192,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         }
         assert.equal(await message.textContent(), c.requestBodyInterrupted);
         assert.equal(new URL(page.url()).pathname, '/account/settings'); assert.equal(await page.locator('.session-list li').count(), 2);
-        assert.equal(await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).isEnabled(), true);
+        assert.equal(await page.locator('.sessions').getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).isEnabled(), true);
         if (process.env.SIGNOUT_RECEIPT_DIR) {await mkdir(process.env.SIGNOUT_RECEIPT_DIR, {recursive: true}); await page.locator('.sessions').screenshot({path: `${process.env.SIGNOUT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});}
       } else if (scenario === 'other') {
         await page.locator('.sessions').getByRole('status').filter({hasText: c.sessionRevoked}).waitFor();

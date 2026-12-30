@@ -172,6 +172,8 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const venueEmail = path.startsWith('/venue-email/');
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
+  // An iPad's browser can call itself a Macintosh; more than one touch point tells the two apart.
+  if (navigator.maxTouchPoints > 1) headers['X-Waitron-Multi-Touch'] = 'true';
   if (path === '/recovery/inspect' && options?.recoverySources) headers['X-Waitron-Recovery-Sources'] = '1';
   if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || deletion || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();

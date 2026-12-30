@@ -61,7 +61,8 @@ import type { Context } from 'hono';
 import type { HttpBindings } from '@hono/node-server';
 import type { Pool } from 'pg';
 import { setTimeout as delay } from 'node:timers/promises';
-import { endSession, IdentityError, resolveSession, withEnrollmentPolicy } from '@waitron-cloud/identity';
+import { endSession, IdentityError, resolveSession, withEnrollmentPolicy, withSignInDevice } from '@waitron-cloud/identity';
+import {signInDevice} from './sign-in-device.ts';
 import { EmailCodeError, EmailOutbox, pairingCodeKeysFromEnv, type PairingCodeKeys, PasskeyStore, PasswordRecoveryError, PasswordRecoveryStore, SignupError, SignupStore, normaliseEmail, transaction, type PasskeyCeremonyAdapter, type PasswordScreeningProvider } from '@waitron-cloud/registration';
 import { type AccountHttpConfig, validateConfig, factorConfigFromEnv, validateFactorConfig, type FactorConfig } from './config.ts';
 import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError} from '@waitron-cloud/registration';
@@ -242,7 +243,9 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     const write = c.req.method === 'POST' && ['/api/account/session/activity', '/api/account/logout',
       '/api/account/passkeys/registration/options', '/api/account/passkeys/registration/verify',
       '/api/account/authenticator/begin', '/api/account/authenticator/activate', '/api/account/authenticator/cancel'].includes(c.req.path);
-    return withEnrollmentPolicy({required: config.requireEnrollment === true, allowEnrollment: read || write || c.req.path.startsWith('/api/account/action-proof/')}, next);
+    const device = signInDevice(c.req.header('user-agent'), c.req.header('x-waitron-multi-touch') === 'true');
+    return withSignInDevice(device, () => withEnrollmentPolicy(
+      {required: config.requireEnrollment === true, allowEnrollment: read || write || c.req.path.startsWith('/api/account/action-proof/')}, next));
   });
   app.all('*', async c => {
     const startedAt=Date.now();

@@ -95,6 +95,11 @@ test('the plain wording the owner approved for D815', () => {
     pairBusiness: ['Business', 'Negocio'],
     recoveryBusiness: ['Business', 'Negocio'],
     alertsHelp: ['Choose email alerts for venues you own.', 'Elige las alertas por correo de los locales de los que eres titular.'],
+    activeSessions: ['Signed-in devices', 'Dispositivos con sesión iniciada'],
+    currentSession: ['This device', 'Este dispositivo'],
+    signout: ['Sign out', 'Cerrar sesión'],
+    sessionRevoked: ['Device signed out.', 'Se ha cerrado la sesión en el dispositivo.'],
+    sessionRevokeUncertain: ['We could not confirm the sign-out.', 'No hemos podido confirmar el cierre de sesión.'],
   } as const;
   const keys = Object.keys(words) as (keyof typeof words)[];
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, [translations.en[key], translations.es[key]]])), words);
