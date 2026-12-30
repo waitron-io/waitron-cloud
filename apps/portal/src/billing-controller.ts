@@ -37,7 +37,7 @@ export class BillingController{
   return !this.checkedCard&&methods?.setup?.kind==='direct_debit'?'billingFailedDebit':methods?.selected==='card'?'billingFailedNewCard':'billingFailedCard';
  }
  get pendingDebit(){return this.methodState==='pending'&&!this.methodCheckout&&this.venue?.paymentMethods?.setup?.kind==='direct_debit';}
- planSaved=false;
+ planSaved:false|'saved'|'payment'=false;
  get offersPlan(){
   const v=this.venue;
   return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.dueNowCents!==undefined&&
@@ -138,7 +138,7 @@ export class BillingController{
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){
-   this.planSaved=true;this.taxSaved=false;this.planStep=undefined;
+   this.planSaved=dueNowCents?'payment':'saved';this.taxSaved=false;this.planStep=undefined;
   }
   if(action==='plan'&&(result.ok||this.error==='billingUncertain')&&this.selected===venueId&&!this.planSaved)
    this.error=this.venue?.firstPayment?.state==='failed'?'billingNotPaid':'requestFailed';

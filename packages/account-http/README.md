@@ -1068,7 +1068,8 @@ To see the price on a throwaway Cloud, publish a price effective today or earlie
 through `BillingPriceStore.publish()`. For example, use 1,000 Connected monthly
 cents and 2,100 VAT basis points (21%). When your venue can start a trial or is
 already on one, Billing lists the four services. It shows **€10.00/month + VAT (€12.10)**
-until the last week, when it explains what stops after the last free day. You can start the trial without a card or a published price.
+until the last week. In that week it explains what stops after the last free day
+and keeps the price visible when you can choose the paid plan or have already chosen it. You can start the trial without a card or a published price.
 See the [trial browser checks](../../apps/portal/test/billing-browser.test.ts).
 
 The browser sends same-origin, CSRF-protected POST requests to
@@ -1150,7 +1151,9 @@ The client requests a zero-value checkout for card setup. The earlier
 [provider test](../../docs/billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge)
 used €1. Zero-value setup still needs a sandbox run.
 Before starting, enroll a passkey or authenticator app and verify it’s you in the
-shared ten-minute window. Billing has no payment controls, even in test mode.
+shared ten-minute window. With test methods enabled and a published price,
+you can choose a payment method in the paid-plan steps and change it in Billing
+after choosing the plan.
 Use the route tests below to check the server with local provider substitutes.
 A pending or failed setup keeps your previous method selected. If a reply is lost,
 check the saved method before starting again.
@@ -1237,8 +1240,9 @@ packages/account-http/test/billing-method-config.test.ts
 packages/account-http/test/billing-methods.test.ts`. These checks do not call either
 provider. Run `node --test apps/portal/test/billing-methods.test.ts
 apps/portal/test/billing-methods-browser.test.ts
+apps/portal/test/billing-steps-browser.test.ts
 packages/account-http/test/billing-method-csp.test.ts` for the portal and security-policy
-checks. The browser checks cover the absence of payment controls.
+checks. The browser checks cover hidden controls, method setup and Start with simulated providers.
 See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.

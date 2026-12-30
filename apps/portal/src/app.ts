@@ -213,7 +213,10 @@ export class PortalApp {
         else if(onSteps&&saved?.billingOwner&&(this.session.state.kind!=='authenticated'||
           saved.billingOwner!==this.session.state.accountId||saved.billingVenue!==b.selected))this.closePlan();
         else if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
-        else if(onSteps&&!b.offersPlan)this.closePlan();
+        else if(onSteps&&!b.offersPlan){
+          if(saved?.fromBilling&&b.planSaved)history.back();
+          else this.closePlan();
+        }
         else if(!onSteps&&b.planStep&&b.offersPlan)this.openPlan(false);
       }
       this.draw();
@@ -263,7 +266,12 @@ export class PortalApp {
       if (asked && !this.action) this.#focusTitleIfLost();
     });
     this.session = this.#session();
-    window.addEventListener('popstate', () => this.navigate(location.pathname, false));
+    window.addEventListener('popstate', () => {
+      if(this.path==='/account/billing/paid-plan'&&location.pathname==='/account/billing'&&this.billing.planSaved){
+        this.path=location.pathname;this.draw();this.focusHeading();return;
+      }
+      this.navigate(location.pathname, false);
+    });
     window.addEventListener('pagehide', () => { if (this.action) { dropAction(this); this.draw(); } });
     window.addEventListener('pagehide', () => {
       if(this.path!==operatorVenuesPath)return;

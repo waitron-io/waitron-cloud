@@ -15,7 +15,7 @@ async function fixture(page:Page,ordinary=false){
   if(path==='/account/billing')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'});
   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
-  if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{paymentMethods:{selected:'direct_debit',setup:{kind:'card',state:'pending'}}}}))}});
+  if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{planChosen:true,paymentMethods:{selected:'direct_debit',setup:{kind:'card',state:'pending'}}}}))}});
   return route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}});
  });
 }

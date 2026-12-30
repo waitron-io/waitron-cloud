@@ -395,7 +395,9 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.reload();
  await page.getByRole('heading',{name:'Move to the paid plan'}).waitFor();
  assert.equal(await page.getByText('First payment',{exact:true}).count(),0);
- await page.goBack();await move.click();
+ await page.goBack();
+ await page.evaluate(()=>{history.replaceState(null,'','/account/venues');history.pushState(null,'','/account/billing');});
+ await move.click();
  const stepStyle=()=>page.getByText(/^Step [12] of 2$/).evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight]);
  const firstStyle=await stepStyle();
  assert.equal(await page.locator('.billing-answers').evaluate(el=>getComputedStyle(el).rowGap),'8px');
@@ -425,6 +427,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.equal(await page.getByText('Your choice has been saved.',{exact:true}).count(),offer==='trial'?1:0);
  assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
  await page.locator('#connected-trial').getByText('Price',{exact:true}).waitFor();
+ await page.goBack();assert.equal(new URL(page.url()).pathname,'/account/venues');
 });
 
 for(const lost of [false,true])test('Paid plan from Stripe keeps the address on refusal, lost reply '+lost,async t=>{
@@ -436,7 +439,9 @@ for(const lost of [false,true])test('Paid plan from Stripe keeps the address on 
  await button('Move to the paid plan').click();await button('Direct debit').click();
  await page.getByText('Return').click();
  await button('Check again').waitFor();assert.equal(server.verifies,1);
- await button('Back').click();await button('Direct debit').click();
+ await button('Back').click();
+ assert.ok(await button('Direct debit').evaluate(el=>el.matches(':focus')));
+ await button('Direct debit').click();
  await page.getByText('Return').click();await button('Check again').waitFor();
  server.state='verified';await button('Check again').click();
  const address=page.locator('wt-input[name=billingTax-address] input');
@@ -601,7 +606,7 @@ for(const interrupted of [true,false])test(interrupted?'retry a debit check with
   await button('Try again').click();
  }
  await button('Check again').waitFor();
- assert.match(await page.locator('.billing-pending').innerText(),/You can close this page and come back later\./);
+ assert.match(await page.locator('.billing-pending').innerText(),/You can come back while you’re still signed in\./);
  assert.equal(server.verifies,1);
  server.state='verified';
  await page.reload();
@@ -613,13 +618,21 @@ test('a saved choice after trial can Start when another venue already paid',asyn
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
  await fixture(page,false,first,'ended');
- await page.route('**/billing/read',route=>route.fulfill({json:{venues:[{
-  venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+ let started=false;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  if(route.request().url().endsWith('/start')){
+   assert.equal(route.request().postDataJSON().dueNowCents,'0');started=true;
+  }
+  return route.fulfill({json:{venues:[{
+  venueId:first,venueName:'River',level:started?'connected':'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null,lastFour:'7316'},
-  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},planChosen:true,dueNowCents:0
- }]}}));
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},planChosen:true,dueNowCents:0,
+  firstPayment:{state:'succeeded',grossCents:1210}
+ }]}});});
  await page.goto('https://portal.test/account/billing');await page.locator('#connected-trial').waitFor();
  assert.equal(await page.getByText('Payment pending.',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Move to the paid plan'}).click();
- await page.getByRole('button',{name:'Start paid plan'}).waitFor();
+ await page.getByRole('button',{name:'Start paid plan'}).click();
+ await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/We have taken/).count(),0);
 });

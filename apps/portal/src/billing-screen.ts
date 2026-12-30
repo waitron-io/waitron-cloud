@@ -92,7 +92,7 @@ export function billingScreen(app:PortalApp){
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const success=venue.planChosen&&trial?c.billingChoiceSaved
-  :controller.planSaved&&venue.level==='connected'?(paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
+  :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const content=html`${pending?html`<p role="status">${c.billingPaymentPending}</p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
@@ -177,6 +177,11 @@ function methodCard(app:PortalApp,disabled:boolean){
   const panel=app.root.querySelector<HTMLElement>('.billing-methods');
   if(panel&&(b.errorAction==='verify'||b.methodState==='failed'))focusRedLine(panel);
  };
+ const close=async(kind:'card'|'debit')=>{
+  b.closeMethod();
+  const opener=app.root.querySelector<LitElement>(kind==='card'?'.billing-answers wt-button, .billing-ways wt-button':'.billing-answers wt-button:last-child');
+  await opener?.updateComplete;opener?.focus();
+ };
  const card=methods.selected==='card';
  const label=(card?c.billingMethodCard:c.billingMethodDebit)+(methods.lastFour?' ··'+methods.lastFour:'');
  const unchecked=b.errorAction==='verify'&&b.error==='billingMethodUncertain'&&!b.methodCheckout&&methods.setup?.kind==='direct_debit';
@@ -195,15 +200,13 @@ function methodCard(app:PortalApp,disabled:boolean){
     @method-result=${verify}
     @widget-unavailable=${()=>{b.closeMethod();b.error='billingMethodUncertain';b.errorAction='start';app.draw();}}></billing-card>
    <wt-form-actions class="in-place" .error=${error}>
-    <wt-button slot="start" .disabled=${b.pending} @click=${async()=>{
-     b.closeMethod();const opener=app.root.querySelector<LitElement>('.billing-answers wt-button, .billing-ways wt-button');await opener?.updateComplete;opener?.focus();
-    }}>${step?c.connectAppBack:c.billingBackupCancel}</wt-button>
+    <wt-button slot="start" .disabled=${b.pending} @click=${()=>close('card')}>${step?c.connectAppBack:c.billingBackupCancel}</wt-button>
     <wt-button variant="primary" .disabled=${disabled||!b.cardReady} .loading=${b.pending}
      @click=${()=>b.checkedCard?verify():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
      ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
    </wt-form-actions>`:step&&b.pendingDebit&&!unchecked?html`
     <wt-form-actions class="in-place" .error=${error}>
-     <wt-button slot="start" .disabled=${disabled} @click=${()=>b.closeMethod()}>${c.connectAppBack}</wt-button>
+     <wt-button slot="start" .disabled=${disabled} @click=${()=>close('debit')}>${c.connectAppBack}</wt-button>
      <wt-button variant="primary" .disabled=${disabled} @click=${verify}>${c.billingMethodRefresh}</wt-button>
     </wt-form-actions>`:step?html`
     ${!methods.selected?html`<p>${c.billingHow}</p><p class="help">${c.billingStripe}</p>`:nothing}

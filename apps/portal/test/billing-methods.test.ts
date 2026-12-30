@@ -129,6 +129,8 @@ test('the trial reader checks the saved choice and optional bank digits',()=>{
  const venue=view({selected:'direct_debit',setup:null,lastFour:'0094'}).venues[0]!;
  for(const planChosen of [false,true])assert.equal(validBillingView({venues:[{...venue,planChosen}]}),true);
  assert.equal(validBillingView({venues:[{...venue,planChosen:'false'}]}),false);
+ for(const fields of [{paymentPending:false},{dueNowCents:-1},{dueNowCents:0.5},{dueNowCents:'0'}])
+  assert.equal(validBillingView({venues:[{...venue,...fields}]}),false);
  for(const lastFour of [94,'123','12345','abcd'])assert.equal(validBillingView(view({selected:'card',setup:null,lastFour})),false);
 });
 
