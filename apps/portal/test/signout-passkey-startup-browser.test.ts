@@ -73,7 +73,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
           authenticator: app.authenticator.pending, passkeys: app.passkeys.pending};
       });
       t.diagnostic(JSON.stringify(state));
-      assert.equal(await page.getByRole('button', {name: c.sessionSignOut, exact: true}).isDisabled(), false);
+      assert.equal(await page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).isDisabled(), false);
       await openAccountMenu(page);const signOut = page.getByRole('button', {name: c.signout, exact: true});
       assert.deepEqual(state, {pending: false, routeEntrySessionPending: false,
         waiting: 0, pairing: false, installations: delayed === '/installations',
@@ -87,7 +87,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
       release(); await (await settled).finished();
       await signOut.and(page.locator(':enabled')).waitFor();
       assert.equal(await page.evaluate(() => (window as unknown as {signoutStartupApp: import('../src/app.ts').PortalApp}).signoutStartupApp.passkeys.pending), true);
-      assert.equal(await page.getByRole('button', {name: c.sessionSignOut, exact: true}).isDisabled(), false);
+      assert.equal(await page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).isDisabled(), false);
       assert.equal(await signOut.isDisabled(), false, 'the passkey prompt alone does not disable sign-out');
       await signOut.click();
       await page.getByRole('heading', {name: c.login, exact: true}).waitFor();

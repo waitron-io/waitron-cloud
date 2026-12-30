@@ -23,7 +23,7 @@ including handling idle-connection errors.
 
 `listAccountSessions` returns only the live sessions for the authenticated account.
 Each row has an opaque UUID, its creation and last-use times, its effective expiry and
-a current-session marker. The read never extends activity and never exposes a token
+a current-session marker, and an optional `device`. The read never extends activity and never exposes a token
 hash. `revokeAccountSession` requires the acting session's CSRF proof and accepts one
 of those UUIDs. Missing, ended and other-account IDs are the same idempotent no-op.
 Revocations for one account are serialised and the actor is checked again after a
@@ -35,6 +35,13 @@ derives the submitted password before taking account and credential locks, then 
 the hash after those locks so a concurrent password change cannot authorise stale input.
 `createSession` is the shared session-issuance boundary for password and verified passkey
 sign-in. It rechecks that the account is enabled before it stores hashed session values.
+
+`withSignInDevice(device, run)` stores a short code such as `safari/iphone` with every
+session created inside `run`. The database accepts only two lower-case words of up to 20
+letters with a slash between them. Without a code the column is not written, because the
+worldwide console's database does not have it. The code is for display and never decides
+access. `clearEndedSignInDevices` empties it for up to 1,000 sessions that ended or ran out;
+the account server calls it once a minute.
 
 `requirePlatformPermission` checks an explicit platform permission after resolving
 the session. Organisation membership grants no platform access. Platform permissions

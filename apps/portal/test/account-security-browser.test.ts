@@ -122,6 +122,7 @@ test('password and verified email changes work in both languages, themes and wid
   }}finally{await f.close();}
 });
 
+const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 test('account security is clear in both languages at phone and desktop widths', async () => {
   const f = await startPortalFixture(undefined,undefined,{keys:null,policy});
   try {
@@ -141,7 +142,7 @@ test('account security is clear in both languages at phone and desktop widths', 
         VALUES ($1, $2, $3, $4, 1, $5, 'multiDevice', true, clock_timestamp() - interval '2 hours', clock_timestamp() - interval '1 hour')`,
       [randomUUID(), account.id, randomBytes(32).toString('base64url'), randomBytes(64), ['internal']]);
       const context = await f.browser.newContext({locale, colorScheme, viewport});
-      const other = await f.browser.newContext({locale});
+      const other = await f.browser.newContext({locale, userAgent: iphone});
       try {
         for (const target of [context, other]) {
           const login = await target.request.post(`${f.origin}/api/account/login`,
@@ -160,7 +161,7 @@ test('account security is clear in both languages at phone and desktop widths', 
         await page.locator('.session-list li').first().waitFor();
         assert.equal(await page.locator('.session-list li').count(), 2);
         await page.getByText(c.currentSession, {exact: true}).waitFor();
-        await page.getByText(c.otherSession, {exact: true}).waitFor();
+        await page.getByText(locale === 'en' ? 'Safari on an iPhone' : 'Safari en un iPhone', {exact: true}).waitFor();
         await page.getByText(c.sessionLastUsed, {exact: true}).first().waitFor();
         await page.locator('.passkey-list li').waitFor();
         assert.equal(await page.locator('.passkey-list li').count(), 1);
@@ -183,7 +184,7 @@ test('lost session-revoke replies reconcile the list and current-session state',
     await f.db.pool.query('INSERT INTO cloud_credentials (account_id, email, password_hash) VALUES ($1, $2, $3)',
       [account.id, account.email, await hashSecret(password)]);
     const context = await f.browser.newContext({locale: 'en'});
-    const other = await f.browser.newContext({locale: 'en'});
+    const other = await f.browser.newContext({locale: 'en', userAgent: iphone});
     try {
       for (const target of [context, other]) {
         const login = await contextSignIn(f,target,account.email,password);
@@ -193,15 +194,15 @@ test('lost session-revoke replies reconcile the list and current-session state',
       const c = translations.en;
       await page.goto(`${f.origin}/account/settings`);
       await page.locator('.sessions summary').click();
-      await page.getByText(c.otherSession, {exact: true}).waitFor();
+      await page.getByText('Safari on an iPhone', {exact: true}).waitFor();
       f.loseAccountReply('/sessions/revoke');
-      await page.locator('.session-list li').filter({hasText: c.otherSession}).getByRole('button', {name: c.sessionRevoke}).click();
+      await page.locator('.session-list li').filter({hasText: 'Safari on an iPhone'}).getByRole('button', {name: `${c.signout} · Safari on an iPhone`, exact: true}).click();
       await page.getByText(c.sessionRevoked, {exact: true}).waitFor();
       assert.equal(await page.locator('.session-list li').count(), 1);
       assert.equal((await other.request.get(`${f.origin}/api/account/session`)).status(), 401);
 
       f.loseAccountReply('/sessions/revoke');
-      await page.getByRole('button', {name: c.sessionSignOut, exact: true}).click();
+      await page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).click();
       await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
     } finally {
       await context.close();
@@ -257,7 +258,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
         assert.equal((await options).status(), 200);
         await page.waitForFunction(() => (window as unknown as {accountSecurityPromptOpen: boolean}).accountSecurityPromptOpen);
-        const revokeCurrent = page.getByRole('button', {name: c.sessionSignOut, exact: true});
+        const revokeCurrent = page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true});
         t.diagnostic(JSON.stringify({pending: [...pending.values()], trace}));
         assert.equal(await revokeCurrent.isDisabled(), false);
         await openAccountMenu(page);

@@ -601,10 +601,10 @@ const enBase = {
   passkeySignInUncertain:'We could not confirm the passkey sign-in. We will check your session before you retry.',
   passkeyChangeUncertain:'We could not confirm the passkey change.',
   accountSecurity:'Account security',
-  activeSessions:'Active sessions', sessionsIntro:'A session ends after 30 minutes without activity or after 12 hours, whichever comes first.',
-  currentSession:'This session', otherSession:'Another session', sessionSignedIn:'Signed in', sessionLastUsed:'Last used', sessionExpires:'Expires',
-  sessionRevoke:'Revoke session', sessionSignOut:'Sign out this session', sessionRevoked:'The session was revoked.',
-  sessionRevokeUncertain:'We could not confirm the revocation.',
+  activeSessions:'Signed-in devices', currentSession:'This device', sessionSignedIn:'Signed in', sessionLastUsed:'Last used', sessionExpires:'Expires',
+  deviceName:'{browser} on {device}', deviceUnknown:'Unknown device', deviceIphone:'an iPhone', deviceIpad:'an iPad', deviceMac:'a Mac',
+  deviceWindows:'a Windows computer', deviceLinux:'a Linux computer', deviceChromebook:'a Chromebook', deviceAndroid:'an Android device',
+  sessionRevoked:'Device signed out.', sessionRevokeUncertain:'We could not confirm the sign-out.',
   passkeyLastUsed:'Last used', passkeyNeverUsed:'Never used', passkeyUnnamed:'Passkey {number}',
 };
 const en = {...enBase,...bodyRefusalCopy(enBase)};
@@ -1188,10 +1188,10 @@ const esBase: typeof enBase = {
   passkeySignInUncertain:'No hemos podido confirmar el inicio con la llave de acceso. Comprobaremos tu sesión antes de que vuelvas a intentarlo.',
   passkeyChangeUncertain:'No hemos podido confirmar el cambio de la llave de acceso.',
   accountSecurity:'Seguridad de la cuenta',
-  activeSessions:'Sesiones activas', sessionsIntro:'Una sesión termina tras 30 minutos sin actividad o después de 12 horas, lo que ocurra primero.',
-  currentSession:'Esta sesión', otherSession:'Otra sesión', sessionSignedIn:'Inicio de sesión', sessionLastUsed:'Último uso', sessionExpires:'Caduca',
-  sessionRevoke:'Revocar sesión', sessionSignOut:'Cerrar esta sesión', sessionRevoked:'La sesión se ha revocado.',
-  sessionRevokeUncertain:'No hemos podido confirmar la revocación.',
+  activeSessions:'Dispositivos con sesión iniciada', currentSession:'Este dispositivo', sessionSignedIn:'Inicio de sesión', sessionLastUsed:'Último uso', sessionExpires:'Caduca',
+  deviceName:'{browser} en {device}', deviceUnknown:'Dispositivo desconocido', deviceIphone:'un iPhone', deviceIpad:'un iPad', deviceMac:'un Mac',
+  deviceWindows:'un ordenador con Windows', deviceLinux:'un ordenador con Linux', deviceChromebook:'un Chromebook', deviceAndroid:'un dispositivo Android',
+  sessionRevoked:'Se ha cerrado la sesión en el dispositivo.', sessionRevokeUncertain:'No hemos podido confirmar el cierre de sesión.',
   passkeyLastUsed:'Último uso', passkeyNeverUsed:'Nunca se ha usado', passkeyUnnamed:'Llave de acceso {number}',
 };
 const es = {...esBase,...bodyRefusalCopy(esBase)};

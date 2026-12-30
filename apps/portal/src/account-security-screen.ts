@@ -6,6 +6,7 @@ import {passkeyAccountScreen} from './passkey-screen.ts';
 import type {PortalApp} from './app.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {formatDateTime} from './dates.ts';
+import {signInDeviceName} from './sign-in-device.ts';
 
 export function accountSecurityScreen(app: PortalApp) {
   const c = app.copy;
@@ -30,19 +31,18 @@ export function accountSecurityScreen(app: PortalApp) {
         <wt-button .disabled=${app.security.pending || !!app.security.waiting}
         @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
       <details><summary id="sessions-heading">${c.activeSessions}</summary>
-      <p class="help">${c.sessionsIntro}</p>
-      <ul class="session-list">${app.security.sessions.map(session => html`<li>
+      <ul class="session-list">${app.security.sessions.map(session => { const name = signInDeviceName(c, session.device); return html`<li>
         <div class="security-details">
-          <strong>${session.current ? c.currentSession : c.otherSession}</strong>
+          ${session.current ? html`<strong>${c.currentSession}</strong><div>${name}</div>` : html`<strong>${name}</strong>`}
           <span><span class="security-label">${c.sessionSignedIn}</span> ${formatDateTime(session.createdAt, app.locale)}</span>
           <span><span class="security-label">${c.sessionLastUsed}</span> ${formatDateTime(session.lastUsedAt, app.locale)}</span>
           <span><span class="security-label">${c.sessionExpires}</span> ${formatDateTime(session.expiresAt, app.locale)}</span>
         </div>
         <wt-form-actions class="in-place" .error=${app.security.sessionErrorId === session.id ? sessionError : ''}>
-          <wt-button .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
-            @click=${(event: Event) => sessionAction(event, session.id)}>${session.current ? c.sessionSignOut : c.sessionRevoke}</wt-button>
+          <wt-button aria-label=${`${c.signout} · ${session.current ? c.currentSession : name}`} .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
+            @click=${(event: Event) => sessionAction(event, session.id)}>${c.signout}</wt-button>
         </wt-form-actions>
-      </li>`)}</ul></details>
+      </li>`; })}</ul></details>
     </section>
     <details class="credential-settings" ?open=${!!app.link.emailChangeToken}><summary>${c.credentialChanges}</summary>
       <p class="help">${c.credentialChangesHelp}</p>
