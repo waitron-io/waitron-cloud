@@ -58,7 +58,10 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   }
   const confirm=page.getByRole('button',{name:locale==='en'?'Use this address':'Usar esta dirección',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   assert.equal((await f.db.pool.query("SELECT hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='staff'",[v.venueId])).rows[0].hostname,'staff.cafe.example');
-  await input.fill(assigned);await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();
+  await section.locator('.remote-setup > [role=status] > p').first().waitFor();
+  assert.equal(await input.inputValue(),'staff.cafe.example');
+  await section.getByRole('button',{name:locale==='en'?'Use the Waitron address':'Usar la dirección de Waitron',exact:true}).click();
+  const goBack=section.getByRole('group',{name:c.remoteConfirmTitle}).getByRole('button',{name:locale==='en'?'Use the Waitron address':'Usar la dirección de Waitron',exact:true});
   // The UI deadline starts after the fixture drops the committed reply, not while it is still forwarding it.
   let finishInjection!:(status:number)=>void;
   const injectedStatus=new Promise<number>(resolve=>{finishInjection=resolve;});
@@ -71,10 +74,11 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    }catch(error){record({injectionError:error instanceof Error?error.name:'unknown'});finishInjection(0);}
   });
   const injectionTimeout=setTimeout(()=>{record('lost-reply injection timed out');finishInjection(0);},30_000);
-  try{await confirm.click();assert.equal(await injectedStatus,200,'the lost reply must follow a successful committed apply');}
+  try{await goBack.click();assert.equal(await injectedStatus,200,'the lost reply must follow a successful committed apply');}
   finally{clearTimeout(injectionTimeout);}
   await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   await page.unroute('**/api/account/remote-access/apply');
+  assert.equal(await input.inputValue(),'');
   assert.equal((await f.db.pool.query('SELECT count(*) FROM remote_hostname_changes')).rows[0].count,'2');
   // Refresh reads the list as well. The list from before the change keeps the page open, so the refused settings show.
   const listed=await page.evaluate(async()=>(await fetch('/api/account/installations')).text());

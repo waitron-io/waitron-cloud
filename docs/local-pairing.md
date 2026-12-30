@@ -10,7 +10,8 @@ or authenticator app in your Cloud account before connecting a box.
    Cloud asks for a code, enter the eight-digit code shown in Waitron.
    Check **Venue name** when the box sends one. Check **Venue ID** to see
    **New venue** or the venue's ID in Cloud. Choose the business that owns
-   the venue and choose **Approve this venue**. If you’re replacing a box,
+   the venue. Two businesses with the same name and country also show their
+   group's name. Then choose **Approve this venue**. If you’re replacing a box,
    check which box will lose its connection and choose **Replace the box**.
    If Cloud asks you to verify your identity, approval continues as soon as
    you finish the check. Closing the window cancels that attempt.
@@ -174,7 +175,8 @@ health, and shows the last contact and expiry.
 Choose **Stop Cloud access** in Waitron to retire the installation's connection.
 As an owner, you can also open the venue in Cloud and choose **More**, then **Remove**
 with the venue's name. On the page that opens, press the button with the same name.
-Check the name in the window before you choose **Remove**. This stops the Cloud
+Check the name in the window before you choose **Remove**, which stays off while the
+window reads your venues again. This stops the Cloud
 connection. It also hides the venue, even if you already stopped the connection.
 If Cloud cannot take the menu down, you can retry removal from the same page.
 
@@ -182,7 +184,9 @@ Local trading continues and Cloud keeps your saved backups. You can still
 select a removed venue in Recovery. The venue disappears from **Billing**
 when you remove it. Any charges continue and a Connected trial keeps its
 original end date. The window mentions charges only for a venue that is paid for, or will
-be when its trial ends. If you lose the removal reply, the window checks the venue list
+be when its trial ends. **Remove** reads your venues once more first. If the charges have
+changed, or your venues cannot be read, nothing is removed: check the window and choose
+**Remove** again. If you lose the removal reply, the window checks the venue list
 once. If the venue is still there, you can retry. Replacement recovery issues a
 fresh installation identity.
 

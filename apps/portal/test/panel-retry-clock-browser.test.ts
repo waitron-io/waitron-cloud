@@ -9,7 +9,7 @@ import {translations} from '../src/locale.ts';
 const id = '10000000-0000-4000-8000-000000000001';
 const stamp = '2026-11-02T10:00:00.000Z', expiry = '2099-01-01T00:00:00.000Z';
 const installation = {installationId: id, venueId: id, organisationId: id, legalBusinessId: id, environment: 'test',
-  revision: 0, revokedAt: null, lastContactAt: null, leaseExpiresAt: null, canRevoke: true,
+  revision: 1, revokedAt: null, lastContactAt: null, leaseExpiresAt: null, canRevoke: true,
   overview: {organisationName: 'Café Sol', businessName: 'Sol SL', countryCode: 'ES', latestSnapshotAt: null, verifiedSnapshotAt: null},
   services: ['remote_access', 'continuous_backup', 'retained_snapshots'].map(service => ({service, state: 'unconfigured', health: 'unknown', observedAt: null}))};
 const bundle = await build({stdin: {contents: `

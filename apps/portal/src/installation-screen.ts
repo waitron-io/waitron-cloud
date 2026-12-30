@@ -308,19 +308,23 @@ export function installationScreen(app:PortalApp){
    }
    case 'remove':return i.canRevoke?html`<wt-button .disabled=${disabled} @click=${(event:Event)=>{
     const id=i.installationId;
+    const charged=()=>(controller.installations.find(row=>row.installationId===id)??i).overview?.charges;
     controller.choose(id);
     void openAction(app,{
      name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
      heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
      body:()=>{
-      const charges=(controller.installations.find(row=>row.installationId===id)??i).overview?.charges;
+      const charges=charged();
       return html`<p>${app.copy.removeHelp}</p>${charges?html`<p>${charges==='now'?app.copy.removeChargesNow:app.copy.removeChargesAfterTrial}</p>`:nothing}${permissionActions(app,controller.error)}`;
      },
      confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
      ready:()=>!controller.pending&&!controller.waiting,
      closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),
      run:async()=>{
-      await controller.remove();
+      const shown=charged();
+      await controller.load();
+      // The person confirmed the sentence about charges that the window showed, and no other.
+      if(!controller.error&&charged()===shown)await controller.remove();
       const uncertain=controller.error==='removeUncertain'&&controller.confirming===id;
       if(uncertain)await controller.load();
       const venue=controller.installations.find(row=>row.installationId===id);
@@ -329,6 +333,7 @@ export function installationScreen(app:PortalApp){
       return {error:controller.error==='permissionBusiness'?'removeDenied':controller.error??'requestFailed'};
      },
     });
+    void controller.load();
    }}>${sectionNames(app,i)[section]}</wt-button>`:nothing;
   }
  };

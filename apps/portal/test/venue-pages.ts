@@ -16,7 +16,7 @@ const nothingSetUp = {continuous_backup: off, remote_access: off, retained_snaps
 
 type Change = {row?: object; overview?: object; states?: Record<string, object>};
 const venue = (venueId: string, venueName: string, {row = {}, overview = {}, states = {}}: Change = {}, businessId = sol, businessName = 'Sol Hostelería SL') => ({
-  installationId: venueId, venueId, organisationId: businessId, legalBusinessId: businessId, environment: 'production', revision: 0,
+  installationId: venueId, venueId, organisationId: businessId, legalBusinessId: businessId, environment: 'production', revision: 1,
   revokedAt: null as string | null, lastContactAt: now, leaseExpiresAt: late, canRevoke: true, ...row,
   overview: {venueName, organisationName: 'Stored group', businessName, countryCode: 'ES', latestSnapshotAt: file as string | null,
     latestSnapshotVerification: 'verified', verifiedSnapshotAt: file, ...overview},

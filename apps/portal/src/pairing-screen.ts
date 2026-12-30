@@ -24,6 +24,10 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
   const printed = replacing ? replacing.address : approved ? undefined : view?.keptAddress;
   const business = approved ? view : p.businesses.length === 1 ? p.businesses[0] : undefined;
   const mark = view && view.environment === 'test' ? html`<dd>${venueMark(c, view.preparation)}</dd>` : nothing;
+  const label = (b: typeof p.businesses[number]) => {
+    const twin = p.businesses.some(other => other !== b && other.legalBusinessName === b.legalBusinessName && other.countryCode === b.countryCode);
+    return `${twin ? b.organisationName + ' · ' : ''}${b.legalBusinessName} (${b.countryCode})`;
+  };
   const details = view ? html`<dl class="pairing-details">
     ${view.venueName ? html`<dt>${c.pairVenueName}</dt><dd>${view.venueName}</dd>${mark}` : nothing}
     ${replacing ? html`<dt>${c.pairReplacing}</dt><dd>${replacing.lastContactAt
@@ -46,7 +50,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
       ${p.businesses.length===1?nothing:
         html`<label class="business-choice">${c.pairBusiness} *<select name="legalBusinessId" aria-invalid=${p.businessError?'true':'false'} aria-describedby="business-error" ?disabled=${p.pending}
           @change=${(event:Event)=>{p.selected=(event.target as HTMLSelectElement).value;if(p.error==='pairOtherBusiness'||p.selected&&p.error==='pairChoice')p.error=undefined;app.draw();}}>
-          <option value="" .selected=${!p.selected}>${c.pairChoice}</option>${p.businesses.map(b=>html`<option value=${b.legalBusinessId} .selected=${b.legalBusinessId===p.selected}>${b.legalBusinessName} (${b.countryCode})</option>`)}</select></label><p id="business-error">${p.businessError?c[p.businessError]:''}</p>`}`:nothing}
+          <option value="" .selected=${!p.selected}>${c.pairChoice}</option>${p.businesses.map(b=>html`<option value=${b.legalBusinessId} .selected=${b.legalBusinessId===p.selected}>${label(b)}</option>`)}</select></label><p id="business-error">${p.businessError?c[p.businessError]:''}</p>`}`:nothing}
     <wt-form-actions .error=${refusal===c.pairEnrollment?enrollmentError(app):refusal}>${logout}<wt-button id="submit" variant="primary" .disabled=${p.pending||!!p.waiting} .loading=${p.pending}
       @click=${()=>{void app.submitPairing();}}>${replacing?c.pairReplace:p.view?c.pairApprove:c.pairInspect}</wt-button></wt-form-actions>
     ${p.error==='pairSession'?html`<a href="/login" @click=${(event:MouseEvent)=>app.follow(event,'/login')}>${c.login}</a>`:nothing}`;

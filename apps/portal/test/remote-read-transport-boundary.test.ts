@@ -112,7 +112,7 @@ for (const stage of ['status', 'dns'] as const) for (const entry of refusals) {
     assert.deepEqual(f.c.view, view);
     assert.equal(f.c.error, undefined);
     assert.equal(f.c.notice, undefined);
-    assert.equal(f.c.hostname, assigned);
+    assert.equal(f.c.hostname, '');
     assert.equal(f.c.confirmation, undefined);
     f.c.edit(hostname);
     f.replies.push({body: dns});
@@ -187,7 +187,7 @@ for (const stage of ['status', 'dns'] as const) for (const retry of ['2', 'Wed, 
       assert.equal(f.c.waiting, 0);
       assert.equal(f.c.error, undefined);
       assert.equal(f.c.pending, false);
-      assert.equal(f.c.hostname, assigned);
+      assert.equal(f.c.hostname, '');
       assert.equal(f.c.notice, undefined);
       assert.deepEqual(f.c.view, {...view, installationId: selected});
       f.c.edit(hostname);

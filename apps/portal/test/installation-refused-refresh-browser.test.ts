@@ -37,6 +37,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   for(const refused of [401,403]){
    await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),id);
    assert.equal(await rows.count(),1);await rows.getByRole('button',{name:remove,exact:true}).click();assert.equal(await prompt.count(),1);
+   await page.waitForFunction(()=>!(window as any).app.installations.pending);
    status=503;await refresh();assert.equal(await rows.count(),1);assert.equal(await prompt.count(),1);
    status=refused;await refresh();
    assert.equal(await rows.count(),0);assert.equal(await prompt.count(),0);

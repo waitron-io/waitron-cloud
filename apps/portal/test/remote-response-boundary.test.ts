@@ -81,7 +81,7 @@ for (const row of malformedViews) test(`remote HTTP status rejects ${row.name} w
   assert.equal(c.pending, false);
   assert.equal(c.confirmation, undefined);
   assert.deepEqual(c.view, {...view(), publicForward: null});
-  assert.equal(c.hostname, assigned);
+  assert.equal(c.hostname, '');
   assert.equal(calls.length, 2);
   replies['/api/account/remote-access/status'] = {body: saved()};
   await c.load();

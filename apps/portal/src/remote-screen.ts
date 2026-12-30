@@ -4,7 +4,7 @@ import {enrollmentError,focusControl,focusRedLine} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
-import type {AccountInstallation} from './installation-types.ts';
+import {realVenue,type AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 import {remoteReady,type GuestMenuView,type RemoteKind,type RemoteView,type ForwardCause} from './remote-types.ts';
@@ -18,7 +18,7 @@ function troubleReason(i:AccountInstallation,v:RemoteView,kinds:readonly RemoteK
  if(forward)return forward;
  const faults=remoteFaults(i);
  if(faults.get('public')==='failed')return 'remotePublicUnreachable';
- if(faults.get('staff')==='failed')return 'remoteStaffUnreachable';
+ if(kinds.includes('staff')&&faults.get('staff')==='failed')return 'remoteStaffUnreachable';
  return i.overview?.remoteTrouble?'remotePublicUnreachable':undefined;
 }
 /** The stored rule continues the email's sentence, so it may open with an article in either language. */
@@ -118,7 +118,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
  const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const openAgain=()=>{
-  const trigger=html`<wt-button .disabled=${busy} @click=${()=>{app.focusHeading();void r.open(id,installation.overview?.venueName,installation.environment);}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
+  const trigger=html`<wt-button .disabled=${busy} @click=${()=>{app.focusHeading();void r.open(id,installation.overview?.venueName,realVenue(installation));}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
   return installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger;
  };
  const menu=v?.guestMenu,waitronBlock=menu?.waitronBlock,menuStatusId='guest-menu-status-'+id;
@@ -126,24 +126,25 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const session=app.session.state;
  const billingLink=session.kind==='authenticated'&&session.billingTrialAvailable
   ?html`<p><a href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a></p>`:nothing;
- // Staff cannot use their address at a real venue from outside yet, so only the guest address shows there.
- const shown:readonly RemoteKind[]=installation.environment==='production'?['public']:['staff','public'];
- const kinds:readonly RemoteKind[]=(v?.changeable??['staff','public']).filter(kind=>shown.includes(kind)),staffFixed=!kinds.includes('staff');
- const working=!!v&&!revokedAt&&!v.revoked&&!v.connectedRequired;
- const state=working?c[status]:!v||revokedAt?undefined:v.revoked?c.remoteRevoked:c.remoteConnectedRequired;
- const reason=working&&status==='healthFailed'?troubleReason(installation,v,shown):undefined;
+ // Staff cannot use their address at a real venue from outside yet. An own staff domain shows until it is given up.
+ const real=realVenue(installation);
+ const shown:readonly RemoteKind[]=real&&!(v&&r.ownDomain('staff'))?['public']:['staff','public'];
+ const kinds:readonly RemoteKind[]=(v?.changeable??['staff','public']).filter(kind=>!real||kind==='public'),staffFixed=!kinds.includes('staff');
+ const working=!!v&&!revokedAt&&!v.revoked&&!v.connectedRequired,behind=!!v&&installation.revision<v.revision;
+ const state=working?behind?undefined:c[status]:!v||revokedAt?undefined:v.revoked?c.remoteRevoked:c.remoteConnectedRequired;
+ const reason=state&&working&&status==='healthFailed'?troubleReason(installation,v,shown):undefined;
  const confirmation=()=>html`<div class="remote-confirmation" role="group" aria-label=${c.remoteConfirmTitle}><h2>${c.remoteConfirmTitle}</h2>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${staffFixed?nothing:' '+c.remoteInterruptionLan}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
      ${r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl><dt>${c.remoteRecord}</dt><dd>CNAME</dd><dt>${c.remoteRecordName}</dt><dd>${record.name}</dd><dt>${c.remoteRecordValue}</dt><dd>${record.value}</dd></dl>`)}`:nothing}
      <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${verificationError(app,'domain')}>
       <wt-button slot="cancel" .disabled=${disabled||app.actionProof.pending} @click=${()=>{
-       const kind=r.confirmation!.kind;
+       const {kind,records}=r.confirmation!;
        r.edit(r.hostname);
-       const trigger=app.root.querySelector<LitElement>(kinds.includes(kind)?'#remote-review':'#remote-assigned-'+kind);
+       const trigger=app.root.querySelector<LitElement>(records.length?'#remote-review':'#remote-assigned-'+kind);
        trigger?.shadowRoot?.querySelector('button')?.focus();
       }}>${c.billingBackupCancel}</wt-button>
-      <wt-button variant="primary" .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${kinds.includes(r.confirmation!.kind)?c.remoteConfirm:c.remoteUseAssigned}</wt-button></wt-form-actions></div>`;
+      <wt-button variant="primary" .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${r.confirmation!.records.length?c.remoteConfirm:c.remoteUseAssigned}</wt-button></wt-form-actions></div>`;
  const publicPanel=staffFixed&&v?.venueName?.eligible;
- const pub=v?.names?.public,own=pub&&pub.current!==pub.assigned?pub.current:undefined;
+ const pub=v?.names?.public,own=v&&r.ownDomain('public');
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
  const publicList=()=>html`<dl class="public-addresses">${addresses.map((address,i)=>html`
   ${i===0?html`<dt>${c.addressPrimary}</dt>`:i===1?html`<dt>${addresses.length===2?c.addressAlso:c.addressOthers}</dt>`:nothing}
@@ -177,7 +178,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${r.previewFailed&&r.error&&r.error!=='remoteInvalid'?c[r.error]:''}>
       <wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${review}>${c.remoteReview}</wt-button>
      ${publicPanel?own?html`<wt-button slot="cancel" id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>`:nothing
-      :html`<wt-button slot="cancel" .disabled=${disabled} @click=${()=>r.edit(v!.names![r.kind].assigned)}>${c.remoteUseAssigned}</wt-button>`}
+      :r.ownDomain(r.kind)?html`<wt-button slot="cancel" id=${'remote-assigned-'+r.kind} .disabled=${disabled} @click=${()=>r.useAssigned(r.kind)}>${c.remoteUseAssigned}</wt-button>`:nothing}
      </wt-form-actions>
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
@@ -209,7 +210,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h2 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h2>
-     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd><dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd></dl>`}
+     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd>${name.current===name.assigned?nothing:html`<dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd>`}</dl>`}
      ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>

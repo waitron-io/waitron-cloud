@@ -46,6 +46,9 @@ function validMonitoring(value:unknown):boolean{
   &&(checks===undefined||checks===null||!!checks&&typeof checks==='object'&&!Array.isArray(checks)&&Object.keys(checks).length===2&&['public','staff'].every(k=>k in checks&&((checks as Record<string,unknown>)[k]===null||check((checks as Record<string,unknown>)[k]))));
 }
 
+/** A venue of a customer: it is live, or in Preparation. The others are our own test venues. */
+export const realVenue=(i:AccountInstallation)=>i.environment==='production'||!!i.overview?.preparation;
+
 export function venueSections(i:AccountInstallation){
  return ['details',...(i.canRevoke?['backups','remote-access','translation','reports',
   ...(i.environment==='test'&&i.countryFeatureRequestsAvailable?['requests']:[]),

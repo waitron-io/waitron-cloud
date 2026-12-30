@@ -16,7 +16,7 @@ before(async () => { browser = await chromium.launch({headless: true}); });
 after(async () => { await browser?.close(); });
 
 const venue = (venueId: string, venueName: string, removed = false) => ({installationId: venueId, venueId, organisationId: id('1'), legalBusinessId: id('1'), environment: 'test',
-  revision: 0, revokedAt: removed ? '2026-12-01T10:00:00Z' : null, lastContactAt: null, leaseExpiresAt: null, canRevoke: true, ...(removed && {portalRemovedAt: '2026-12-01T10:00:00Z'}),
+  revision: 1, revokedAt: removed ? '2026-12-01T10:00:00Z' : null, lastContactAt: null, leaseExpiresAt: null, canRevoke: true, ...(removed && {portalRemovedAt: '2026-12-01T10:00:00Z'}),
   overview: {venueName, organisationName: 'Company', businessName: 'Company SL', countryCode: 'ES', latestSnapshotAt: null, verifiedSnapshotAt: null},
   services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service, state: 'unconfigured', health: 'unknown', failure: null, observedAt: null}))});
 type Venue = ReturnType<typeof venue>;

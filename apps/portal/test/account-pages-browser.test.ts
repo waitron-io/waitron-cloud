@@ -132,7 +132,7 @@ test('the Account page has one address under one menu link', async t => {
 const first='11111111-1111-4111-8111-111111111111';
 const installation=(digit:string,venueName?:string)=>{
   const id=digit.repeat(8)+'-1111-4111-8111-111111111111';
-  return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:0,
+  return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:1,
     revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
     overview:{organisationName:'Cloud Company',businessName:'Cloud Company SL',countryCode:'ES',
       latestSnapshotAt:null,verifiedSnapshotAt:null,...(venueName ? {venueName} : {})},
@@ -1552,11 +1552,14 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
   await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
-  if(lostRead)await page.route('**/api/account/installations',route=>route.abort(),{times:1});
   let writes=0;
   const stamp='2026-12-01T10:00:00Z';
-  await page.route('**/api/account/installations/remove',route=>++writes===1?route.abort():
-    route.fulfill({json:{...venue,revokedAt:stamp,portalRemovedAt:stamp}}));
+  await page.route('**/api/account/installations/remove',async route=>{
+    if(++writes>1)return route.fulfill({json:{...venue,revokedAt:stamp,portalRemovedAt:stamp}});
+    // Only the read after the lost reply fails.
+    if(lostRead)await page.route('**/api/account/installations',read=>read.abort(),{times:1});
+    return route.abort();
+  });
   const dialog=page.locator('.action-window');
   const confirm=dialog.getByRole('button',{name:'Remove',exact:true});
   await confirm.click();

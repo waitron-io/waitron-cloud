@@ -21,7 +21,7 @@ const bundle = await build({stdin: {contents: `
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
-async function start(page: Page, single = false, pairing: Omit<typeof view, 'environment'> & {environment: string; venueName?: string; preparation?: true} = view) {
+async function start(page: Page, single = false, pairing: Omit<typeof view, 'environment'> & {environment: string; venueName?: string; preparation?: true} = view, offered = single ? [businesses[0]!] : businesses) {
   const writes: {path: string; body: unknown}[] = [];
   let failure: {status: number; error: string} | undefined;
   let freshUntil:string|null='2099-01-01T00:00:00Z';
@@ -32,7 +32,7 @@ async function start(page: Page, single = false, pairing: Omit<typeof view, 'env
     if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
     if(path==='/action-proof')return route.fulfill({json:{methods,freshUntil}});
     if(path==='/action-proof/factor'){freshUntil='2099-01-01T00:00:00Z';return route.fulfill({json:{}});}
-    if (path === '/pairing/businesses') return route.fulfill({json: {businesses: single ? [businesses[0]] : businesses}});
+    if (path === '/pairing/businesses') return route.fulfill({json: {businesses: offered}});
     if (request.method() === 'POST') writes.push({path, body: request.postDataJSON()});
     if (path === '/pairing/inspect') return route.fulfill({json: pairing});
     if (path === '/pairing/approve') {
@@ -244,6 +244,26 @@ for (const locale of ['en', 'es'] as const) for (const [name, extra, mark] of [
     await page.getByRole('button', {name: c.pairApprove, exact: true}).click();
     await page.getByText(c.pairApproved, {exact: true}).waitFor();
     assert.deepEqual(await facts.allTextContents(), [...named, locale === 'en' ? 'Business' : 'Negocio', 'Luna SL']);
+  } finally { await browser.close(); }
+});
+
+for (const locale of ['en', 'es'] as const) test(`${locale}: only two businesses of one name and country also name their group`, async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale, viewport: {width: 390, height: 1000}}); page.setDefaultTimeout(4000);
+    const c = translations[locale], [sol, luna] = businesses as [typeof businesses[0], typeof businesses[0]];
+    const twin = {...luna, organisationName: 'Playa', legalBusinessName: 'Sol SL', legalBusinessId: '30000000-0000-4000-8000-000000000003'};
+    const abroad = {...twin, organisationName: 'Porto', countryCode: 'PT', legalBusinessId: '30000000-0000-4000-8000-000000000004'};
+    const api = await start(page, false, view, [sol, twin, luna, abroad]);
+    await page.locator('wt-input[name=pairingCode] input').fill('12345678');
+    await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
+    const choice = page.locator('select[name=legalBusinessId]');
+    await choice.waitFor();
+    assert.deepEqual(await choice.locator('option').allTextContents(),
+      [c.pairChoice, 'Café Sol · Sol SL (ES)', 'Playa · Sol SL (ES)', 'Luna SL (ES)', 'Sol SL (PT)']);
+    await choice.selectOption({label: 'Playa · Sol SL (ES)'});
+    assert.equal(await choice.inputValue(), twin.legalBusinessId);
+    assert.equal(api.approvals(), 0);
   } finally { await browser.close(); }
 });
 

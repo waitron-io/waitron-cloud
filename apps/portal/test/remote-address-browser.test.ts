@@ -289,7 +289,8 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await panel.getByText(c.remoteSaved).waitFor();
       assert.deepEqual(applies,[{installationId,kind:'public',hostname:replacement,expectedRevision:'1'}]);
       assert.equal(await list.locator('dd').first().textContent(),replacement);
-      assert.equal(await input.inputValue(),assigned);
+      assert.equal(await input.inputValue(),'');
+      assert.ok(await panel.locator('#remote-review button').isDisabled());
       return;
     }
     if(save){

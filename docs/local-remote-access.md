@@ -115,8 +115,10 @@ challenge record is absent. Pebble images are pinned by digest in
 
 Open your venue in Cloud and choose **Remote access**. You must be an
 owner. The first line says how remote access is now, in the same word as on the venue's page.
-Under **Not working** it adds the reason when Cloud knows one. A live venue shows only its
-guest address; a test venue shows **Staff** and **Guests**.
+Under **Not working** it adds the reason when Cloud knows one. A live venue, or one in
+Preparation, shows only its guest address. **Staff** shows there only while you still use
+your own domain for it, so that you can stop. A test venue shows **Staff** and **Guests**.
+**Waitron address** shows beside **Address in use** only while you use your own domain.
 
 For a live or preparation venue with customer menus, go to **Guests**.
 Edit the suggested name and select **Check address**. Read the full address before
@@ -128,6 +130,7 @@ and select **Stop using** beside the domain name. Check which address takes over
 before you confirm. Links and printed codes that use the domain will stop working.
 
 If the panel offers both staff and guest addresses, choose which one to change.
+**Address on your domain** is empty until you use a domain of your own.
 Enter your domain, such as `menu.your-cafe.es`, and select **Continue**. Create the displayed CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while
@@ -136,8 +139,9 @@ the domain root. The name can contain at most 237 characters.
 
 Select **Use this address** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
-and retry. In the panel with both choices, select **Use the Waitron address** to review
-a switch back without custom records.
+and retry. In the panel with both choices, **Use the Waitron address** shows while you use
+your own domain. It asks you to confirm the switch back, which needs no records.
+After you save an address, the first line goes until Cloud has read your venues again.
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
@@ -145,7 +149,7 @@ With `CLOUD_CUSTOMER_MENU_CELLS` set, the panel lets an owner change only the pu
 address, and Cloud refuses a new staff name of their own. One saved while the setting was
 on shows in the portal only: the box and the gateway keep the assigned one, and Cloud
 issues no certificate for the owner's name. One saved before that still reaches the box and
-closes the guest menu until either address is next saved. At a test venue, **Use the Waitron address** under **Staff** clears either.
+closes the guest menu until either address is next saved. **Use the Waitron address** under **Staff** clears either.
 
 Changing a custom domain returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the

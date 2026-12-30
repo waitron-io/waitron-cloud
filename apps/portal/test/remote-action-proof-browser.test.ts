@@ -42,7 +42,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();
-  assert.equal(await section.locator('wt-input[name=remoteHostname] input').inputValue(),'staff.venue.example','leaving the venue drops what was typed');
+  assert.equal(await section.locator('wt-input[name=remoteHostname] input').inputValue(),'','leaving the venue drops what was typed');
   assert.equal(await confirm.count(),0);
   assert.equal(await section.getByText(c.pairEnrollment,{exact:true}).count(),0);
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
