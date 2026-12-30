@@ -50,7 +50,7 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function open({locale = 'en', from = 'select', section = '', unsupported = false, methods = ['app', 'recovery'], fresh = null, checks = []}:
+async function open({locale = 'en', from = 'select', section = '/backups', unsupported = false, methods = ['app', 'recovery'], fresh = null, checks = []}:
   {locale?: 'en' | 'es'; from?: 'select' | 'own'; section?: string; unsupported?: boolean; methods?: Method[]; fresh?: string | null; checks?: Reply[]} = {}) {
   const c = translations[locale], cloud = {session: {status: 200, json: {accountId: 'owner', expiresAt: late} as Record<string, unknown>}, installations: [] as Record<string, unknown>[], methods, fresh};
   const calls: {path: string; body: any}[] = [];
@@ -93,7 +93,7 @@ async function open({locale = 'en', from = 'select', section = '', unsupported =
   await page.addStyleTag({content: styles});
   await page.addScriptTag({content: script});
   await page.waitForFunction(() => !!(window as any).app.installations.loaded);
-  if (!section) await page.waitForFunction(() => !!(window as any).app.backups.page);
+  if (!section || section === '/backups') await page.waitForFunction(() => !!(window as any).app.backups.page);
   // An opener that the test can take away without upsetting the page's own drawing.
   if (from === 'own') await page.evaluate(() => { const opener = document.createElement('button'); opener.id = 'own'; opener.textContent = 'Own opener'; document.body.append(opener); });
   const opener = from === 'own' ? page.locator('#own') : page.getByRole('button', {name: c.selectFiles, exact: true});
@@ -330,13 +330,13 @@ test('a refusal is red, above the buttons, and keeps the window and the keyboard
 });
 
 test('after success the keyboard goes to after(), the opener, or the title', async () => {
-  const app = await open({from: 'own'}), {page, c, ask, press, dialog, closes} = app;
+  const app = await open({from: 'own', section: ''}), {page, c, ask, press, dialog, closes} = app;
   const heading = await page.locator('h1').innerText(), succeed = async (options: Options) => { await ask(options); await press(); await dialog.waitFor({state: 'detached'}); };
-  await page.locator('.backup-list h2').evaluate((e: HTMLElement) => { e.tabIndex = -1; });
-  await succeed({after: '.backup-list h2'}); await app.keyboard(c.snapshotHistory);
+  await page.locator('.fact-label').first().evaluate((e: HTMLElement) => { e.tabIndex = -1; });
+  await succeed({after: '.fact-label'}); await app.keyboard(c.connection);
   await succeed({}); await app.keyboard('Own opener');
   await succeed({after: '.nowhere'}); await app.keyboard('Own opener');
-  await succeed({results: ['closed'], after: '.backup-list h2'}); await app.keyboard('Own opener'); assert.equal(await closes(), 0);
+  await succeed({results: ['closed'], after: '.fact-label'}); await app.keyboard('Own opener'); assert.equal(await closes(), 0);
   await ask(); await page.locator('#own').evaluate((e: HTMLButtonElement) => { e.disabled = true; }); await press(); await app.keyboard(heading, 'an opener that cannot take it');
   await page.locator('#own').evaluate((e: HTMLButtonElement) => { e.disabled = false; });
   await ask(); await page.locator('#own').evaluate(e => e.remove()); await press(); await app.keyboard(heading, 'an opener that has gone');

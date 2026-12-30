@@ -23,7 +23,7 @@ export function openDeleteWindow(app:PortalApp){
   }},
   valid:()=>b.deletion===asked,ready:()=>!asked.blocked,
   closed:()=>{if(b.deletion===asked)b.closeDeletion();},
-  after:()=>app.root.querySelector('.backup-list h2'),
+  after:()=>app.root.querySelector('main h1'),
   run:async()=>{
    const outcome=await b.orderDeletion(asked);
    if(outcome==='deleted'){void app.installations.load();return 'done';}

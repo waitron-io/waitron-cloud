@@ -646,7 +646,10 @@ export class PortalApp {
     const place = this.place, state = this.session.state;
     if (place?.venueId && state.kind === 'authenticated') {
       const venue = this.installations.visible.find(i => i.venueId === place.venueId);
-      if (venue) return place.section?sectionNames(this)[place.section]+' · '+this.venueTitle(venue):this.venueTitle(venue);
+      if (venue) {
+        const name = this.venueTitle(venue), section = place.section && sectionNames(this, venue)[place.section];
+        return section ? place.section === 'remove' ? section : section + ' · ' + name : name;
+      }
     }
     if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
     if (place) return c[place.page];

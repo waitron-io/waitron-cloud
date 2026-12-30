@@ -26,11 +26,13 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.setViewportSize({width:390,height:900});
   await openVenueSection(page,'details');
   await page.getByText(locale==='en'?'There is no checked backup from the last 48 hours. Check the box’s backups.':'No hay ninguna copia comprobada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
+  const visitDetails=async()=>{await page.locator('main a.tap-link').click();await openVenueSection(page,'details');await page.goBack();await page.goBack();};
   const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
   await picture('alert');
   await page.unroute("**/api/account/installations");
   await page.locator('main a.tap-link').click();
   const refresh=c.refreshStatus;
+  await page.locator('main a[href$="/backups"]').click();
   await page.getByText(c.noFile,{exact:true}).waitFor();
   await page.getByRole('heading',{name:c.snapshotHistory,exact:true}).waitFor();
   await picture('empty');
@@ -184,7 +186,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await page.evaluate(stageIsPresent,true),true);
   const capturedAt=(await f.db.pool.query('SELECT captured_at FROM backup_points WHERE id=$1',[verifiedId])).rows[0].captured_at.toISOString();
   await page.route('**/api/account/backups/export',async route=>{
-    await openVenueSection(page,'details');await page.goBack();
+    await visitDetails();
     assert.equal(await verified.locator('[data-download="download"]').evaluate(el=>(el as HTMLElement & {loading:boolean}).loading),true);
     await route.fulfill({status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>'});
   },{times:1});
@@ -206,7 +208,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const saved=await readFile((await copy.path())!);
   assert.deepEqual(openBackupExport(saved),backupPayload(payload));
   await page.getByText('2026-11-23 · 227W',{exact:true}).waitFor();
-  await openVenueSection(page,'details');await page.goBack();
+  await visitDetails();
   assert.equal(await saveManifest.isEnabled(),true);
   const [checksum]=await Promise.all([page.waitForEvent('download',{timeout:5000}),saveManifest.click()]);
   assert.equal(checksum.suggestedFilename(),`waitron-backup-${verifiedId}.manifest.json`);
@@ -326,9 +328,10 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const listed=page.waitForResponse('**/api/account/backups/list');
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await (await listed).finished();
+  await page.locator('main a.tap-link').click();
   await openVenueSection(page,'details');
   await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
-  await page.locator('main a.tap-link').click();
+  await page.goBack();await page.goBack();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();
   const preparation=choices.getByRole('button',{name:new RegExp(c.practiceFiles)});

@@ -57,87 +57,93 @@ async function open(points: Point[], options: {snapshots?: boolean; incident?: b
     if (path.startsWith('/api/')) return route.fulfill({status: 503, json: {error: 'unavailable'}});
     return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
   });
-  await page.goto('https://portal.test/account/venues/' + venue);
+  await page.goto('https://portal.test/account/venues/' + venue + '/backups');
   await page.addStyleTag({content: styles});
   await page.addScriptTag({content: script});
-  await page.locator('.backup-list h2').waitFor();
+  await page.locator('.backup-list').waitFor();
   await page.waitForFunction(() => !!(window as any).app.backups.page);
   const ids = () => page.locator('.backup-list > [data-point]').evaluateAll(rows => rows.map(row => (row as HTMLElement).dataset.point));
   const c = translations[locale];
-  return {page, c, ids, more: page.getByRole('button', {name: c.showMore, exact: true}),
+  const go = (path: string) => page.evaluate(path => (window as any).app.navigate(path), `/account/venues/${venue}${path}`);
+  return {page, c, ids, go, live: page.locator('.venue-fact').filter({hasText: c.recoveryLiveBackup}).locator('.fact-value'), dots: page.locator('.venue-fact').filter({hasText: c.snapshotHistory}).locator('dashboard-status-dot'), more: page.getByRole('button', {name: c.showMore, exact: true}),
     row: (p: Point) => page.locator(`[data-point="${p.id}"]`)};
 }
 const idsOf = (points: Point[]) => points.map(p => p.id);
 
 for (const locale of ['en', 'es'] as const) test(locale + ' backup checks and an unknown live recovery time', async () => {
-  const {page} = await open(list(3, n => ({verification: ['pending','failed','verified'][n]})), {locale, answer: {continuousRecovery: null}});
-  assert.equal(await page.locator('.continuous-copy h2').innerText(), locale === 'en' ? 'Live backup' : 'Copia en directo');
-  assert.equal(await page.locator('.continuous-copy b').innerText(), locale === 'en' ? 'Not known' : 'No se sabe');
+  const {page, go, live} = await open(list(3, n => ({verification: ['pending','failed','verified'][n]})), {locale, answer: {continuousRecovery: null}});
   const failed = page.locator('.file-line').nth(1);
   const words = (await failed.locator('> div').boundingBox())!;
   const download = (await failed.locator('wt-button').boundingBox())!;
   assert.ok(download.x >= words.x + words.width && download.y < words.y + words.height, 'Download stays beside a failed check');
   assert.deepEqual(await page.locator('[data-point] wt-lozenge').allTextContents(), locale === 'en'
     ? ['Checking', 'Failed its check', 'Checked'] : ['Comprobando', 'Comprobación fallida', 'Comprobada']);
+  await go('');
+  assert.equal(await page.locator('.venue-fact').nth(2).locator('.fact-label').innerText(), locale === 'en' ? 'Live backup' : 'Copia en directo');
+  assert.equal(await live.innerText(), locale === 'en' ? 'Not known' : 'No se sabe');
   await page.close();
 });
 
-test('the live backup stands in a card of its own above the backups', async () => {
+test('the live backup is a row of the venue page and not on Backups', async () => {
   for (const stream of [true, false]) {
-    const {page, c} = await open(list(1), {stream});
-    const cards = page.locator('.restaurant-cards > wt-card');
-    assert.equal(await cards.first().getByRole('heading').innerText(), c.recoveryLiveBackup);
-    assert.equal((await cards.first().innerText()).replace(/\s+/g, ' ').trim(), `Live backup ${stream ? 'Today 11:29' : 'Off'}`);
-    assert.equal(await cards.nth(1).getByRole('heading').innerText(), c.snapshotHistory);
-    assert.equal(await page.locator('.backup-list').getByText(c.recoveryLiveBackup).count(), 0);
+    const {page, c, go, live} = await open(list(1), {stream});
+    assert.equal(await page.locator('main').getByText(c.recoveryLiveBackup).count(), 0);
+    await go('');
+    assert.equal(await live.innerText(), stream ? 'Up to 11:29' : 'Off');
+    assert.equal(await page.locator('.backup-list').count(), 0);
     await page.close();
   }
 });
 
 test('the Backups card stays where it is while the page reads the list again', async () => {
-  const {page, c} = await open(list(1));
-  const top = async () => (await page.locator('.backup-list h2').boundingBox())!.y, before = await top();
+  const {page, c, go, live} = await open(list(1));
+  const top = async () => (await page.locator('main wt-card').boundingBox())!.y, before = await top();
   await page.route('**/api/account/backups/list', () => {}, {times: 1});
   await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
   await page.locator('.backup-list').getByText(c.wait, {exact: true}).waitFor();
   assert.equal(await top(), before);
-  assert.equal(await page.locator('.continuous-copy b').innerText(), '');
+  await go('');
+  assert.equal(await live.innerText(), '');
   await page.close();
 });
 
 test('a failed read keeps the continuous copy, and Try again does not move the Backups card', async () => {
   for (const stream of [true, false]) {
-    const {page, c} = await open(list(1), {stream});
-    const top = async () => (await page.locator('.backup-list h2').boundingBox())!.y, before = await top();
-    const copy = page.locator('.continuous-copy b'), retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
+    const {page, c, go, live: copy} = await open(list(1), {stream});
+    const top = async () => (await page.locator('main wt-card').boundingBox())!.y, before = await top();
+    const retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
     await page.route('**/api/account/backups/list', route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
     await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
     await retry.waitFor();
-    assert.equal(await copy.innerText(), stream ? 'Not known' : 'Off');
     assert.equal(await top(), before);
+    await go('');
+    assert.equal(await copy.innerText(), stream ? 'Not known' : 'Off');
+    await go('/backups');
     await page.route('**/api/account/backups/list', () => {}, {times: 1});
     await retry.click();
     await page.locator('.backup-list').getByText(c.wait, {exact: true}).waitFor();
-    assert.equal(await copy.innerText(), '');
     assert.equal(await top(), before);
+    await go('');
+    assert.equal(await copy.innerText(), '');
     await page.close();
   }
 });
 
 test('a venue opened again during a wait shows what is known of the continuous copy', async () => {
-  const {page, c} = await open(list(1), {stream: false});
+  const {page, c, live} = await open(list(1), {stream: false});
   await page.route('**/api/account/backups/list', route => route.fulfill({status: 429, headers: {'Retry-After': '60'}, json: {error: 'rate_limited'}}), {times: 1});
   await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
   await page.locator('.backup-list').getByRole('alert').waitFor();
   for (const path of ['/account', `/account/venues/${venue}`]) await page.evaluate(path => (window as any).app.navigate(path), path);
-  assert.equal(await page.locator('.continuous-copy b').innerText(), 'Off');
+  assert.equal(await live.innerText(), 'Off');
   await page.close();
 });
 
 test('once downloads have ended, the continuous copy stays away through a refresh, a failed read and a retry', async () => {
   const exitRecovery = {effectiveEndAt: '2026-01-01T12:00:00.000Z', deadlineAt: '2026-04-01T12:00:00.000Z', expired: true};
-  const {page, c} = await open(list(1), {answer: {exitRecovery}});
-  const copy = page.locator('.continuous-copy'), wait = page.locator('.backup-list').getByText(c.wait, {exact: true});
+  const {page, c, go, live: copy} = await open(list(1), {answer: {exitRecovery}});
+  const away = async () => { await go(''); await page.locator('.venue-fact').first().waitFor(); assert.equal(await copy.count(), 0); await go('/backups'); };
+  const wait = page.locator('.backup-list').getByText(c.wait, {exact: true});
   const retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
   const hold = async () => {
     let fail!: () => void;
@@ -145,15 +151,15 @@ test('once downloads have ended, the continuous copy stays away through a refres
     await page.route('**/api/account/backups/list', async route => {await held; await route.fulfill({status: 503, json: {error: 'unavailable'}});}, {times: 1});
     return fail;
   };
-  assert.equal(await copy.count(), 0);
+  await away();
   for (const press of [page.getByRole('button', {name: c.refreshStatus, exact: true}), retry]) {
     const fail = await hold();
     await press.click();
     await wait.waitFor();
-    assert.equal(await copy.count(), 0);
+    await away();
     fail();
     await retry.waitFor();
-    assert.equal(await copy.count(), 0);
+    await away();
   }
   await page.close();
 });
@@ -202,18 +208,21 @@ test('the list goes on as far as the newest checked backup', async () => {
 
 test('a checked backup in the list is enough, whatever the older venue summary says', async () => {
   for (const [latestSnapshotAt,verifiedSnapshotAt] of [[null,null],[at(3),null],[at(3),at(3)]] as const) {
-    const {page, c, row} = await open(list(1), {overview: {verifiedSnapshotAt,latestSnapshotAt,latestSnapshotVerification:verifiedSnapshotAt?'verified':latestSnapshotAt?'failed':null}});
+    const {page, c, row, go, dots} = await open(list(1), {overview: {verifiedSnapshotAt,latestSnapshotAt,latestSnapshotVerification:verifiedSnapshotAt?'verified':latestSnapshotAt?'failed':null}});
     await row(point(0)).getByText(c.snapshotVerified, {exact: true}).waitFor();
     assert.equal(await page.getByText(c.noVerifiedSnapshot, {exact: true}).count(), 0);
-    assert.equal(await page.locator('.venue-step, .backup-list dashboard-status-dot').count(),0);
+    await go('');
+    await page.locator('.venue-fact').first().waitFor();
+    assert.deepEqual([await page.locator('.venue-step').count(), await dots.count()],[0,0]);
     await page.close();
   }
 });
 
 test('a retained file stays visible without age warnings until scheduled backups are configured', async () => {
   const file = point(6);
-  const {page, c, row} = await open([file], {snapshots: false});
+  const {page, c, row, go} = await open([file], {snapshots: false});
   await row(file).getByText(c.snapshotVerified, {exact: true}).waitFor();
+  await go('');
   await page.locator('.venue-step').getByText('Set up backups in the Dashboard.',{exact:true}).waitFor();
   const banners = await page.locator('.venue-step').getByText(c.oldBackup,{exact:true}).count();
   await openVenueSection(page, 'details');
@@ -225,9 +234,11 @@ test('a retained file stays visible without age warnings until scheduled backups
 test('weekly backup warnings agree on Backups and Venue details', async () => {
   for (const hours of [144, 191, 193]) {
     const capturedAt = new Date(Date.parse(now) - hours * 3600000).toISOString();
-    const {page, c} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});
+    const {page, c, go, dots} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});
     const warning = hours === 193 ? 1 : 0;
-    assert.equal(await page.locator('.backup-list dashboard-status-dot').count(),warning);
+    await go('');
+    await page.locator('.venue-fact').first().waitFor();
+    assert.equal(await dots.count(),warning);
     const banner = page.locator('.venue-step');
     assert.equal(await banner.count(), warning);
     if (warning) {
@@ -245,19 +256,22 @@ test('weekly backup warnings agree on Backups and Venue details', async () => {
 
 test('a newer listed weekly copy clears the warning from a late overview', async () => {
   const older = new Date(Date.parse(now) - 193 * 3600000).toISOString();
-  const {page} = await open([point(6)], {overview: {weekly: true, verifiedSnapshotAt: older, latestSnapshotAt: older}});
-  assert.equal(await page.locator('.backup-list dashboard-status-dot').count(),0);
-  assert.equal(await page.locator('.venue-step, .backup-list wt-banner').count(), 0);
+  const {page, go, dots} = await open([point(6)], {overview: {weekly: true, verifiedSnapshotAt: older, latestSnapshotAt: older}});
+  assert.equal(await page.locator('.backup-list wt-banner').count(), 0);
+  await go('');
+  await page.locator('.venue-fact').first().waitFor();
+  assert.deepEqual([await dots.count(), await page.locator('.venue-step').count()], [0, 0]);
   await page.close();
 });
 
-test('none verified: the page says so above the first backup and still shows seven', async () => {
-  const points = list(8, () => ({verification: 'failed'})), {page, c, ids, more, row} = await open(points,{overview:{latestSnapshotVerification:'failed'}});
-  const words = page.locator('.venue-step').getByText(c.failedBackup, {exact: true});
+test('none verified: the venue page says so and Backups still shows seven', async () => {
+  const points = list(8, () => ({verification: 'failed'})), {page, c, ids, more, go, dots} = await open(points,{overview:{latestSnapshotVerification:'failed'}});
   assert.equal(await page.locator('.backup-list').getByText(c.noVerifiedSnapshot,{exact:true}).count(),0);
-  assert.ok((await words.boundingBox())!.y < (await row(points[0]!).boundingBox())!.y);
   assert.deepEqual(await ids(), idsOf(points.slice(0, 7)));
   assert.equal(await more.count(), 1);
+  await go('');
+  await page.locator('.venue-step').getByText(c.failedBackup, {exact: true}).waitFor();
+  assert.equal(await dots.count(), 1);
   await page.close();
 });
 
@@ -301,10 +315,10 @@ test('the rest of the list stays shown after Venue details and folds for another
   const go = (path: string) => page.evaluate(path => (window as any).app.navigate(path), path);
   await more.click();
   await go(`/account/venues/${venue}/details`);
-  await go(`/account/venues/${venue}`);
+  await go(`/account/venues/${venue}/backups`);
   assert.deepEqual(await ids(), idsOf(points));
   await go('/account');
-  await go(`/account/venues/${venue}`);
+  await go(`/account/venues/${venue}/backups`);
   await more.waitFor();
   assert.deepEqual(await ids(), idsOf(points.slice(0, 7)));
   await page.close();

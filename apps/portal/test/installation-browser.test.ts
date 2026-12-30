@@ -22,7 +22,7 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   const context=await f.browser.newContext({locale,viewport:{width:375,height:812}}),page=await context.newPage();page.setDefaultTimeout(5000);const c=translations[locale];
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
-  const remove=locale==='en'?'Remove venue':'Quitar local',confirm=locale==='en'?'Remove':'Quitar',cancel=c.billingBackupCancel;
+  const remove=c.removeVenue.replace('{venue}',`${c.venueTitle} · ${installed.venueId.slice(0,8)}`),confirm=locale==='en'?'Remove':'Quitar',cancel=c.billingBackupCancel;
   await page.locator('main a[href$="/'+installed.venueId+'"]').click();
   await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).waitFor();
   await openVenueSection(page,'details');
@@ -49,11 +49,13 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await f.db.pool.query("UPDATE installation_services SET state='provisioning' WHERE installation_id=$1 AND service='retained_snapshots'",[installed.installationId]);
 
   const openInstalled=()=>page.locator('main a[href$="/'+installed.venueId+'"]').click();await openInstalled();
+  const openBackups=()=>page.locator('main a[href$="/backups"]').click();await openBackups();
   const file=page.locator(`[data-point="${pointId}"]`);await file.waitFor();
-  await page.goBack();await otherLink.click();
+  await page.goBack();await page.goBack();await otherLink.click();
   await page.getByRole('heading',{name:`${c.venueTitle} · ${other.venueId.slice(0,8)}`,exact:true}).waitFor();
+  await openBackups();
   await page.locator(".backup-list").getByText(c.noFile,{exact:true}).waitFor();
-  assert.equal(await file.count(),0);await page.goBack();await openInstalled();await file.waitFor();
+  assert.equal(await file.count(),0);await page.goBack();await page.goBack();await openInstalled();await openBackups();await file.waitFor();await page.goBack();
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[installed.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) VALUES($1,'remote_access',0,'healthy',clock_timestamp()-interval '299 seconds')",[installed.installationId]);
   await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();

@@ -59,7 +59,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.evaluate(async ({installations, second, request, path}) => {
         const app = (window as any).app;
         app.installations.installations = installations; app.installations.selectOrganisation(second); if (app.installations.waiting) throw Error('unexpected installation wait in fixture');
-        app.remote.close(); app.backups.close(); app.path = path==='/recover'?path:'/account/venues/'+second+(path==='/account/remote-access'?'/remote-access':'');
+        app.remote.close(); app.backups.close(); app.path = path==='/recover'?path:'/account/venues/'+second+(path==='/account/remote-access'?'/remote-access':'/backups');
         app.recovery.open(undefined); app.recovery.open(request); app.recovery.code = '12345678';
         app.recovery.view = {requestId: request, state: 'awaiting_owner', expiresAt: new Date(Date.now() + 600000).toISOString(), operationId: null, operation: null};
         if (path === '/account/venues') {await app.translationConsent.load();await app.backups.open(second);}
@@ -154,12 +154,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const app=(window as any).app;
         app.path='/account/venues/'+second+section;app.draw();
       },{second,section});
-      await page.getByRole(remote?'link':'heading',{name:'Second test venue',exact:true}).waitFor();
-      const actions=[['/translation',c.translationConsentAgree],['/diagnostics',c.diagnosticDownload],['/remove',c.removeVenue]] as const;
+      await page.locator('main').getByRole('link',{name:'Second test venue',exact:true}).waitFor();
+      const actions=[['/translation',c.translationConsentAgree],['/diagnostics',c.diagnosticDownload],['/remove',c.removeVenue.replace('{venue}','Second test venue')]] as const;
       if(!remote){
         await visit('/translation');
         assert.equal(await article.getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),true);
-        await visit('');
+        await visit('/backups');
       }
       const start = calls.length;
       refreshed = result === 'removed' ? installations.slice(0, 1) : installations;
@@ -170,7 +170,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}
-          await visit('');
+          await visit('/backups');
           assert.equal(await download.isDisabled(),true);
           assert.equal(await article.getByRole('button',{name:c.showMore,exact:true}).count(),0);
         }
@@ -186,7 +186,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         for(const [section,label] of actions){
           await visit(section);assert.equal(await article.getByRole('button',{name:label,exact:true}).isEnabled(),true);
         }
-        await visit('');
+        await visit('/backups');
         assert.equal(await download.isEnabled(),true);
       }
     });
