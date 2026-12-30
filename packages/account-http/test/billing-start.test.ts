@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {validBillingView} from '../../../apps/portal/src/billing-types.ts';
-import {BillingPriceStore,OwnerTransferStore} from '@waitron-cloud/registration';
+import {BillingPriceStore,LifecycleStore,OwnerTransferStore} from '@waitron-cloud/registration';
 import {db,owner,app,request,start,verify,provider} from './billing-route-fixture.ts';
 
 const choose='/api/account/billing/start',trial='/api/account/billing/start-trial';
@@ -116,3 +116,35 @@ test('ownership transfer clears the choice and method for both owners but preser
  assert.equal((await to.post(choose,{venueId:from.venueId})).status,409);
  assert.deepEqual(await history(),methods);
 });
+
+for(const reason of ['ended trial','already paid','leaving','removed','invalid Spanish tax number','changed provider account'])
+ test('Start refuses the request for this reason - '+reason,async()=>{
+  await publish();
+  const f=await setup(),venueId=f.venueId;
+  await f.saveTax();
+  await f.saveMethod();
+  assert.equal((await f.post(trial)).status,200);
+  let choosePlan=()=>f.post(choose);
+  switch(reason){
+   case 'ended trial':
+    await db.pool.query("UPDATE billing_trials SET started_on='2020-01-01',ends_on='2020-01-31' WHERE venue_id=$1",[venueId]);
+    break;
+   case 'already paid':
+    await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
+    break;
+   case 'leaving':
+    await new LifecycleStore(db.pool).request({venueId,operationId:randomUUID(),expectedRevision:0,kind:'delete',fingerprint:'b'.repeat(64)});
+    break;
+   case 'removed':
+    await db.pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',[randomUUID(),venueId,randomUUID()]);
+    break;
+   case 'invalid Spanish tax number':
+    await db.pool.query("UPDATE legal_businesses SET country_code='ES',tax_number='invalid' WHERE id=$1",[f.legalBusinessId]);
+    break;
+   case 'changed provider account':
+    choosePlan=()=>request(app(f,f.p,true,db.pool,'stripe-test:acct_other'),f.session,choose,{venueId});
+    break;
+  }
+  assert.equal((await choosePlan()).status,409);
+  assert.deepEqual((await db.pool.query('SELECT plan_chosen FROM billing_venues WHERE venue_id=$1',[venueId])).rows,[{plan_chosen:false}]);
+ });

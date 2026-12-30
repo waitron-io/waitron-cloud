@@ -40,9 +40,9 @@ function provider(){
   },
  }};
 }
-function app(f:Awaited<ReturnType<typeof owner>>,p=provider(),enabled=true,pool:Pool=db.pool){
+function app(f:Awaited<ReturnType<typeof owner>>,p=provider(),enabled=true,pool:Pool=db.pool,stripeAccount='stripe-test:acct_synthetic'){
  return createAccountApp({pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
-  planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},...(enabled?{billingMethods:{stripeAccount:'stripe-test:acct_synthetic',sumupAccount:'sumup-sandbox:MSYNTHETIC',client:p.client}}:{})});
+  planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},...(enabled?{billingMethods:{stripeAccount,sumupAccount:'sumup-sandbox:MSYNTHETIC',client:p.client}}:{})});
 }
 function request(target:ReturnType<typeof app>,session:SessionCredentials,path:string,body:unknown,headers:Record<string,string>={}){
  return target.request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},body:JSON.stringify(body)},
