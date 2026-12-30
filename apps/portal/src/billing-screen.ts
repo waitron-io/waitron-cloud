@@ -49,21 +49,25 @@ export function billingScreen(app:PortalApp){
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- return html`<section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2><p>${c.billingIntro}</p>
+ return html`<section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2>
   ${permissionActions(app,controller.error)}
   ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
   ${venue?html`<dl><dt>${c.billingVenue}</dt><dd class="venue-id">${venue.venueName??venue.venueId}</dd><dt>${c.billingLevel}</dt><dd>${levels[venue.level]}</dd>
     ${end?html`<dt>${c.billingLastDay}</dt><dd><time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time></dd>`:nothing}</dl>
+   ${venue.canStartTrial?html`<p><strong>${c.billingIntro}</strong></p>`:nothing}
+   ${venue.canStartTrial||venue.trial?html`<p>${c.billingIncludes}</p>`:nothing}
    ${monthlyPrice?html`<p>${monthlyPrice}</p>`:nothing}
-   ${price&&price.netCents>0?html`<p>${c.billingFirstCharge}</p>`:nothing}
-   ${!venue.canStartTrial&&!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
+   ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
+    :venue.trial?html`<p>${c.billingNoCharge}</p>`
+    :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC'))}</p>`
+    :html`<p>${c.billingIneligible}</p>`}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
   <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${trialError||(controller.error&&!methodError&&!taxError?c[controller.error]:'')}>
    <wt-button slot="start" .disabled=${disabled} @click=${()=>runAction(controller.load())}>${c.billingRefresh}</wt-button>
    ${venue?.canStartTrial?html`
     <wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{
      await runAction(controller.start());
      if(app.installations.loaded&&controller.venues.some(v=>v.venueId===venue.venueId&&v.trial))void app.installations.load();
-    }}>${c.billingStart}</wt-button>
+    }}>${c.billingBegin}</wt-button>
    `:nothing}
   </wt-form-actions>
   ${draft?html`<form id="billing-tax-form" method="post" action="/api/account/billing/tax/save" aria-labelledby="billing-tax-title"

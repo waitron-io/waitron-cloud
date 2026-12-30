@@ -23,7 +23,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    {venueId:first,venueName:'Juniper Café',...registered},
    {venueId:second,venueName:'Juniper Café',...registered,connectedPrice},
    {venueId:hosted,...registered,level:'hosted',canStartTrial:false,connectedPrice},
-   {venueId:usedTrial,...registered,canStartTrial:false,connectedPrice},
+   {venueId:usedTrial,...registered,canStartTrial:false,connectedPrice,endedTrialLastDay:'2028-02-29'},
    {venueId:free,venueName:'Café Roble',...registered,connectedPrice:{...connectedPrice,netCents:0,grossCents:0}},
   ];
   await page.route('https://portal.test/account/billing',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
@@ -46,6 +46,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const timing=section.getByText(locale==='en'
    ?'In live service, we charge your saved payment method when your business’s first paid venue finishes its trial. Without one, the venue returns to Registered.'
    :'En el servicio real, cobramos con tu método de pago guardado al terminar la prueba del primer local de pago de tu empresa. Sin él, el local vuelve a Registered.',{exact:true});
+  const services=section.getByText(locale==='en'?'Includes remote access, backups, guest menus and menu translation.':'Incluye acceso remoto, copias de seguridad, carta para clientes y traducción de la carta.',{exact:true});
+  const offer=section.getByText(locale==='en'?'Try Connected free for 30 days':'Connected gratis durante 30 días',{exact:true});
+  assert.equal(await offer.count(),1);
+  assert.equal(await services.count(),1);
   assert.equal(await price.count(),0);
   assert.equal(await timing.count(),0);
   const venueChoice=section.getByRole('combobox',{name:c.billingVenue,exact:true});
@@ -57,7 +61,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   for(const venueId of [hosted,usedTrial]){
    await venueChoice.selectOption(venueId);
    await section.getByText(venueId,{exact:true}).waitFor();
-   await section.getByText(c.billingIneligible,{exact:true}).waitFor();
+   assert.equal(await offer.count(),0);
+   assert.equal(await services.count(),0);
+   if(venueId===hosted)await section.getByText(c.billingIneligible,{exact:true}).waitFor();
+   else {
+    assert.equal(await section.getByText(locale==='en'?'The free trial of Connected ended on 29 Feb 2028. Your tills keep working.':'El periodo gratuito de Connected terminó el 29 feb 2028. Tus cajas siguen funcionando.',{exact:true}).count(),1);
+    assert.equal(await section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).count(),0);
+   }
    assert.equal(await price.count(),0);
    assert.equal(await timing.count(),0);
   }
@@ -66,20 +76,25 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await timing.count(),0);
   await venueChoice.selectOption(second);
   await price.waitFor();
-  await timing.waitFor();
-  if(width===390)for(const label of [c.billingRefresh,c.billingStart]){
+  assert.equal(await timing.count(),0);
+  assert.equal(await services.count(),1);
+  assert.equal(await section.getByText(locale==='en'?'No card needed. You pay nothing unless you move to the paid plan.':'Sin tarjeta. No pagas nada si no pasas al plan de pago.',{exact:true}).count(),1);
+  if(width===390)for(const label of [c.billingRefresh,locale==='en'?'Start free trial':'Iniciar periodo gratuito']){
    const lines=await page.locator('wt-button').filter({hasText:label}).first().evaluate(el=>{
     const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
    });
    assert.equal(lines,1,label);
   }
-  const start=section.getByRole('button',{name:c.billingStart,exact:true});await start.focus();await page.keyboard.press('Enter');
+  const start=section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true});await start.focus();await page.keyboard.press('Enter');
   await section.locator('time').waitFor();assert.equal(starts,1);assert.equal(reads,1);
   await price.waitFor();
-  await timing.waitFor();
+  assert.equal(await timing.count(),0);
+  assert.equal(await offer.count(),0);
+  assert.equal(await services.count(),1);
+  assert.equal(await section.getByText(locale==='en'?'You pay nothing unless you move to the paid plan.':'No pagas nada si no pasas al plan de pago.',{exact:true}).count(),1);
   assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   assert.equal(await section.locator('time').textContent(),locale==='en'?'6 Dec 2026':'6 dic 2026');
-  assert.equal(await section.getByRole('button',{name:c.billingStart,exact:true}).count(),0);
+  assert.equal(await section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).count(),0);
   await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();await page.waitForFunction(()=>(window as any).app.billing.pending===false);
   assert.equal(reads,2);assert.equal(starts,1);assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   const schedule=section.getByRole('button',{name:locale==='en'?'Schedule end of test backups':'Programar el fin de las copias de prueba',exact:true});
