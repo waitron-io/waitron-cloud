@@ -24,7 +24,7 @@ async function portal(t: TestContext, {stopped = false, blocked = false, email =
   const page = await browser.newPage({locale: 'en'});
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
-  const state = {stopped, blocked, refusal: 0, status: undefined as Promise<void> | undefined, change: undefined as Promise<void> | undefined};
+  const state = {stopped, blocked, revoked: undefined as boolean | undefined, refusal: 0, status: undefined as Promise<void> | undefined, change: undefined as Promise<void> | undefined};
   const calls: string[] = [], reads: string[] = [];
   const venue = (venueId: string, venueName: string) => {
     const off = state.stopped && venueId === alba;
@@ -44,7 +44,7 @@ async function portal(t: TestContext, {stopped = false, blocked = false, email =
     calls.push(endpoint);
     if (endpoint === '/remote-access/status') {
       reads.push(body.installationId);
-      const {status, refusal} = state, off = state.stopped && body.installationId === alba;
+      const {status, refusal} = state, off = state.revoked ?? (state.stopped && body.installationId === alba);
       await status;
       if (refusal) return route.fulfill({status: refusal, json: {error: 'temporarily_unavailable'}});
       const name = (host: string) => ({assigned: host, current: host, recordMoved: false, certificateNotAfter: null});
@@ -128,6 +128,54 @@ test('settings read before the venue stopped are dropped and read again', async 
   await settle(page);
   assert.deepEqual(reads, [alba, alba, alba, alba], 'a stopped venue is read once for each Refresh');
   await settings(alba).waitFor();
+});
+
+test('a first reply from before the venue stopped does not bring back what can be changed', async t => {
+  const {page, state, reads, open, hostname, settings, refresh, menuState} = await portal(t, {blocked: true}), {held, release} = hold();
+  state.status = held;
+  await open(remote(alba));
+  while (!reads.length) await page.waitForTimeout(5);
+  state.stopped = true; state.status = undefined;
+  await refresh.click();
+  await page.getByText(c.accessStopped, {exact: true}).waitFor();
+  release();
+  await settings(alba).waitFor();
+  await settle(page);
+  assert.equal(await hostname.count(), 0);
+  await menuState.getByText(c.menuBlockState, {exact: true}).waitFor();
+  await page.getByText(lawBlock.facts, {exact: true}).waitFor();
+  assert.deepEqual(reads, [alba, alba]);
+});
+
+test('settings asked for after the venue stopped are not read again when the two answers disagree', async t => {
+  const {page, state, reads, open, settings, refresh} = await portal(t, {stopped: true});
+  state.revoked = false;
+  await open(remote(alba));
+  await settings(alba).waitFor();
+  await settle(page);
+  assert.deepEqual(reads, [alba]);
+  await refresh.click();
+  await settle(page);
+  await settings(alba).waitFor();
+  assert.deepEqual(reads, [alba, alba]);
+});
+
+test('a refusal showing when the venue stops stays, with one read for the Refresh', async t => {
+  const {page, state, reads, open, refresh} = await portal(t);
+  state.refusal = 503;
+  await open(remote(alba));
+  const refused = page.getByRole('alert').getByText(c.unavailable, {exact: true});
+  await refused.waitFor();
+  state.stopped = true;
+  await page.route('**/installations', async route => { await settled.held; await route.fallback(); });
+  const settled = hold();
+  await refresh.click();
+  await refused.waitFor();
+  settled.release();
+  await page.getByText(c.accessStopped, {exact: true}).waitFor();
+  await settle(page);
+  await refused.waitFor();
+  assert.deepEqual(reads, [alba, alba]);
 });
 
 test('settings and typed text stay inside the venue and are dropped on leaving it', async t => {

@@ -28,18 +28,19 @@ function acceptBy(app:PortalApp,time:string){
  if(day===formatSentenceDate(today,app.locale))return c.transferByToday.replace('{time}',clock);
  return day===formatSentenceDate(tomorrow,app.locale)?c.transferByTomorrow.replace('{time}',clock):c.transferBy.replace('{time}',minute);
 }
-/** The businesses offered to this person, at the top of the first page. */
+/** The businesses offered to this person, or why they could not be read, at the top of the first page. */
 export function offeredBusinesses(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const offers=t.data.offers.filter(offer=>offer.incoming&&offer.state==='pending'&&Date.parse(offer.expiresAt)>Date.now());
- return offers.length?html`<section aria-label=${c.receiveBusinessTitle}>${offers.map(offer=>{
+ const error=app.action?undefined:t.error,listError=app.installations.error;
+ return html`${error&&!(listError&&c[listError]===c[error])?html`<p role="alert">${c[error]}</p>`:nothing}${offers.length?html`<section aria-label=${c.receiveBusinessTitle}>${offers.map(offer=>{
   const decide=(action:'accept'|'cancel')=>(event:Event)=>app.askTransferDecision(event.currentTarget as HTMLElement,offer,action);
   return html`<wt-card class="venue-step">
    <p>${c.transferOffer.replace(/\{businesses\}|\{email\}/g,key=>key==='{email}'?offer.senderEmail:offeredNames(offer)||c.unnamedBusiness)}</p>
    <p>${acceptBy(app,offer.expiresAt)}</p>
    <div class="snapshot-actions"><wt-button variant="primary" .disabled=${busy} @click=${decide('accept')}>${c.transferAccept}</wt-button>
     <wt-button .disabled=${busy} @click=${decide('cancel')}>${c.transferRefuse}</wt-button></div></wt-card>`;
- })}</section>`:nothing;
+ })}</section>`:nothing}`;
 }
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;

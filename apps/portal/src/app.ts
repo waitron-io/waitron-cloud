@@ -103,6 +103,8 @@ export class PortalApp {
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
   #opened = accountPlace(location.pathname, location.hash);
+  /** The venue on Remote access had already stopped when its settings were asked for, so they are not out of date. */
+  #remoteStopped = false;
   /** The page of a link to one part of Remote access, until its settings are read and the keyboard goes there. */
   #remoteLink = this.#opened?.focus && this.#opened;
   /** The page this tab was opened on, kept only until somebody reaches it signed in, opens another page or presses Sign out. Only the address is kept. */
@@ -234,12 +236,15 @@ export class PortalApp {
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
       const asked = this.action;
-      const {installationId, view} = this.remote;
+      const {installationId, view, reading} = this.remote;
       const shown = this.installations.visible.find(i => i.installationId === installationId && i.canRevoke);
-      // Settings read before the venue stopped are out of date. #resolveVenue reads them again.
-      if (installationId && (!shown || shown.revokedAt && view && !view.revoked)) this.remote.close();
+      const stopped = !!shown?.revokedAt;
+      // #resolveVenue asks again for settings asked for before the venue stopped.
+      if (installationId && (!shown || stopped && !this.#remoteStopped && (reading || view && !view.revoked))) this.remote.close();
+      this.#remoteStopped = stopped;
       this.#resolveVenue();
       this.#loadTransfers();
+      this.#loadBusinessOptions();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
       if(this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke))this.backups.close();
@@ -395,7 +400,7 @@ export class PortalApp {
     this.billing.account(billingAccount);
     if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) void this.billing.load();
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
-    this.businesses.account(ordinary && (page === 'account' || page === 'staffHistory' || this.path === '/connect') ? state.accountId : undefined);
+    this.businesses.account(ordinary ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
     this.#loadTransfers();
     this.security.account(ordinary ? state.accountId : undefined);
@@ -452,7 +457,10 @@ export class PortalApp {
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
-    if (this.accountPage === 'account' || this.accountPage === 'staffHistory' || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
+    const {page, venueId} = this.place ?? {};
+    // An open venue names its own business, and a sole venue is about to open.
+    const venueList = page === 'venues' && !venueId && this.installations.known && !this.#soleVenue;
+    if (page === 'account' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request('/businesses');
   }
   #offerPasskeys() {
@@ -583,6 +591,7 @@ export class PortalApp {
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
+        this.#remoteStopped = !!target.revokedAt;
         void this.remote.open(target.installationId, target.overview?.venueName);
       }
       this.#openRestaurantBackups(target);
@@ -930,7 +939,7 @@ export class PortalApp {
     else this.focusPublicAddress();
   }
   focusPublicAddress(){
-    if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+    if(document.activeElement===document.body||document.activeElement?.matches('main h1'))this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
   async saveRemote(kind:'address'|'domain',opener:HTMLElement){
     const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;

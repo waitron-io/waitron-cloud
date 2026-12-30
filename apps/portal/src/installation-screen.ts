@@ -90,9 +90,9 @@ function venueRow(app:PortalApp,href:string,title:string,status:TemplateResult){
 }
 
 /** One line of the venue's card: what it is, how it is now, and the page behind it if this person may open it. */
-function factRow(app:PortalApp,href:string|undefined,label:string,trouble:boolean,value:unknown){
+function factRow(app:PortalApp,href:string|undefined,label:string,trouble:boolean,value:unknown,description?:string){
  const words=html`<span class="fact-words"><span class="fact-label">${label}</span> <span class="fact-value">${trouble?dot:nothing}${value}</span></span>`;
- return href?html`<a class="venue-fact" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
+ return href?html`<a class="venue-fact" href=${href} aria-description=${description??nothing} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
   :html`<div class="venue-fact">${words}</div>`;
 }
 
@@ -123,10 +123,10 @@ function liveBackupRow(app:PortalApp,i:AccountInstallation){
 }
 
 function backupsRow(app:PortalApp,i:AccountInstallation,verified?:string|null){
- const c=app.copy,[rank,key]=backupStatus(i,verified);
- return factRow(app,'/account/venues/'+i.venueId+'/backups',c.snapshotHistory,!i.revokedAt&&rank<=8,
+ const c=app.copy,[rank,key]=backupStatus(i,verified),trouble=!i.revokedAt&&rank<=8;
+ return factRow(app,'/account/venues/'+i.venueId+'/backups',c.snapshotHistory,trouble,
   key==='noSnapshot'?c.backupsNone:verified&&(key==='noProblems'||key==='oldBackup')
-   ?html`<time datetime=${verified}>${formatRecentMinute(verified,app.locale)}</time>`:c[key]);
+   ?html`<time datetime=${verified}>${formatRecentMinute(verified,app.locale)}</time>`:c[key],trouble&&verified&&key==='oldBackup'?c.oldBackup:undefined);
 }
 
 function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFaults>,warning=false){
@@ -174,7 +174,7 @@ export function restaurantRefresh(app:PortalApp){
            if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button')))await focusControl(app.root,'#remote-error');
           });
          }
-         if(app.firstPage&&!app.action)void app.transfers.load();
+         if(app.firstPage&&!app.action&&!app.transfers.pending)void app.transfers.load();
          if(app.backups.venueId&&[undefined,'backups'].includes(app.place?.section)&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
          void controller.load();
        }}></wt-button>`;
@@ -320,8 +320,7 @@ export function installationScreen(app:PortalApp){
  return html`<section aria-label=${venueId&&venues[0]?(section&&section!=='backups'?sectionNames(app,venues[0])[section]:app.venueTitle(venues[0])):c.installations}>
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:app.withoutVenues?html`<wt-card><ol class="steps"><li>${c.connectStepDashboard}</li><li>${c.connectStepServices}</li><li>${c.connectStepPress}</li></ol><p>${c.connectAfter}</p></wt-card>
-   ${controller.installations.length?html`<p>${c.removedVenuesElsewhere}</p>`:nothing}
-   ${app.transfers.error&&!app.action?html`<p role="alert">${c[app.transfers.error]}</p>`:nothing}`:nothing}
+   ${controller.installations.length?html`<p>${c.removedVenuesElsewhere}</p>`:nothing}`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}

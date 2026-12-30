@@ -123,9 +123,24 @@ for (const [hash, focused] of [['#public-address', '#remote-name-public'], ['#gu
     await signIn();
     await at(remote);
     await tab.locator('#remote-name-public').waitFor();
-    // Somebody who just signed in has the keyboard on the title, which only the notice takes over.
-    if (hash !== '#public-address') await reached();
+    await reached();
   });
+
+test('the guest address leaves the keyboard where the person took it while the settings were read', async t => {
+  const {tab, signIn, at, open, nav} = await portal(t, {signedIn: false});
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await tab.route('**/remote-access/status', async route => { await held; await route.fallback(); });
+  await open(remote + '#public-address');
+  await at('/login');
+  await signIn();
+  await at(remote, c.remoteAccess);
+  await nav.getByRole('link', {name: c.accountLink, exact: true}).focus();
+  release();
+  await tab.locator('#remote-name-public').waitFor();
+  await tab.waitForLoadState('networkidle');
+  assert.equal(await tab.evaluate(() => document.activeElement?.textContent), c.accountLink);
+});
 
 test('the email change link still finishes at the Account address', async t => {
   const {tab, bodies, at, open} = await portal(t);

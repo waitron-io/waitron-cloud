@@ -44,6 +44,7 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
       '/alerts': {enabled: false, locale: 'en'},
       '/translation-consent': {consents: []},
       '/billing/read': {venues: []},
+      '/owner-transfers': {organisations: [], offers: []},
     };
     return endpoint in data ? route.fulfill({json: data[endpoint]})
       : route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
@@ -1204,6 +1205,7 @@ test('trading venues show overdue backups without monitoring and hide healthy re
   assert.equal(await page.locator('.venue-fact').last().locator('time').getAttribute('datetime'),old);
   assert.match(await remote.innerText(),/Not known/);
   assert.match(await page.locator('.venue-step').innerText(),/Selling doesn’t need Cloud/);
+  assert.equal(await page.getByRole('link',{name:/^Backups/}).getAttribute('aria-description'),'Last checked backup too old');
   assert.equal(await page.locator('.venue-fact').last().locator('dashboard-status-dot[tone=warning]').count(),1);
   assert.equal(await page.locator('main wt-banner').count(),0);
 });

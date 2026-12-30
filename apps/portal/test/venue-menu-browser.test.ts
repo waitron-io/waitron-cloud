@@ -28,7 +28,8 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
   t.after(() => tab.close());
   tab.setDefaultTimeout(4000);
   const c = translations[locale];
-  const state = {owned, offers, list: undefined as Promise<void> | undefined, failed: false, offersFailed: false};
+  const state = {owned, offers, list: undefined as Promise<void> | undefined, failed: false, offersFailed: false, offersHeld: undefined as Promise<void> | undefined,
+    businesses: [['Sol SL', sol]] as [string, string][], businessesFailed: false};
   const calls: string[] = [];
   await tab.route(origin + '/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -53,11 +54,13 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
       '/sessions': {sessions: []}, '/passkeys': {passkeys: []}, '/alerts': {enabled: false, locale}, '/translation-consent': {consents: []},
       '/authenticator': {active: false, version: 0, recoveryCodesRemaining: 0, available: true}, '/billing/read': {venues: []},
       '/businesses': {organisations: [{id: sol, name: 'Stored group', canRegister: false}], canStartOrganisation: false,
-        businesses: [{id: sol, organisationId: sol, legalName: 'Sol SL', taxNumber: null, countryCode: 'ES'}]},
+        businesses: state.businesses.map(([legalName, businessId]) => ({id: businessId, organisationId: sol, legalName, taxNumber: null, countryCode: 'ES'}))},
       '/security-audit/read': {version: 1, nextCursor: null, events: []},
       '/backups/list': {venueId: request.method() === 'POST' ? request.postDataJSON().venueId : '', points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null},
     };
     data['/session/activity'] = data['/session'];
+    if (endpoint === '/businesses' && state.businessesFailed) return refuse();
+    if (endpoint === '/owner-transfers') await state.offersHeld;
     if (endpoint === '/owner-transfers') return state.offersFailed ? refuse() : route.fulfill({json: {organisations: [], offers: state.offers}});
     return endpoint in data ? route.fulfill({json: data[endpoint]}) : refuse();
   });
@@ -165,6 +168,43 @@ test('without a venue the header names the only registered business once it is r
   const {open, tab} = await portal(t);
   await open('/account/staff-history');
   await tab.locator('header .business').filter({hasText: /^Sol SL$/}).waitFor();
+});
+
+for (const [name, owned, path] of [['the first page without a venue', [], '/account'], ['Billing', one, '/account/billing'], ['the list', two, '/account'], ['the list at its own address', two, '/account/venues']] as const)
+  test(`on ${name} the header names a business only when the account has no other`, async t => {
+    for (const [businesses, shown] of [[[['Sol SL', sol]], 'Sol SL'], [[['Sol SL', sol], ['Luna SL', other]], '']] as const) {
+      const {open, state, tab, calls} = await portal(t, {owned: [...owned], billing: true});
+      state.businesses = businesses.map(([legalName, businessId]) => [legalName, businessId]);
+      await open(path);
+      await tab.waitForLoadState('networkidle');
+      assert.equal(await tab.locator('header .business').textContent(), shown);
+      await tab.keyboard.press('Tab');
+      await tab.getByRole('button', {name: 'Refresh status'}).or(tab.locator('main h1')).first().click();
+      await tab.waitForLoadState('networkidle');
+      assert.equal(calls.filter(call => call === '/businesses').length, 1);
+    }
+  });
+
+test('a failed read of the businesses is passed over on the first page', async t => {
+  const {open, state, tab, main, calls} = await portal(t);
+  state.businessesFailed = true;
+  await open('/account');
+  await main.locator('ol').waitFor();
+  await tab.waitForLoadState('networkidle');
+  assert.equal(await tab.locator('header .business').textContent(), '');
+  assert.equal(await main.getByRole('alert').count(), 0);
+  assert.equal(calls.filter(call => call === '/businesses').length, 1);
+});
+
+test('the pages of a venue do not read the businesses', async t => {
+  for (const [owned, path] of [[one, '/account'], [one, page(alba)], [two, page(alba)], [two, page(alba) + '/backups'], [two, page(alba) + '/remote-access']] as const) {
+    const {open, tab, calls} = await portal(t, {owned: [...owned]});
+    await open(path);
+    await tab.waitForURL(at(path === '/account' ? page(alba) : path));
+    await tab.locator('header .business').filter({hasText: /^Sol SL$/}).waitFor();
+    await tab.waitForLoadState('networkidle');
+    assert.ok(!calls.includes('/businesses'), path);
+  }
 });
 
 test('Venue in the menu leads back to the sole venue without reading its backups again', async t => {
@@ -308,16 +348,45 @@ test('an offer stays off the pages below the first one and is still on the Accou
   await main.locator('#owner-transfer-section').getByText('Luna SL', {exact: true}).waitFor();
 });
 
-test('Refresh on the first page finds a new offer, and a failed read of offers is not passed over beside the steps', async t => {
-  const {open, main, tab, state} = await portal(t);
-  state.offersFailed = true;
+for (const [name, owned, title] of [['the steps', [], 'Connect your venue'], ['the list', two, 'Venues'], ['the sole venue', one, 'Alba']] as const)
+  test(`Refresh on the first page finds a new offer, and a failed read of offers is not passed over beside ${name}`, async t => {
+    const {open, main, tab, state, c} = await portal(t, {owned: [...owned]});
+    state.offersFailed = true;
+    await open('/account');
+    await main.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
+    await main.getByRole('alert').waitFor();
+    assert.deepEqual(await main.getByRole('alert').allInnerTexts(), [c.unavailable]);
+    state.offersFailed = false; state.offers = [offered];
+    await tab.getByRole('button', {name: 'Refresh status'}).click();
+    await main.getByText('Luna SL').waitFor();
+    assert.equal(await main.getByRole('alert').count(), 0);
+  });
+
+test('when the list and the offers both fail, the first page says it once', async t => {
+  const {open, main, tab, state, c} = await portal(t);
+  state.failed = state.offersFailed = true;
   await open('/account');
-  await main.locator('ol').waitFor();
   await main.getByRole('alert').waitFor();
-  state.offersFailed = false; state.offers = [offered];
-  await tab.getByRole('button', {name: 'Refresh status'}).click();
+  await tab.waitForLoadState('networkidle');
+  assert.equal(await main.getByText(c.unavailable, {exact: true}).count(), 1);
+});
+
+test('Refresh does not ask for the offers again while they are being read', async t => {
+  const {open, main, tab, state, calls} = await portal(t, {owned: one, offers: [offered]});
+  let release!: () => void;
+  state.offersHeld = new Promise<void>(resolve => { release = resolve; });
+  await open('/account');
+  await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
+  const reads = (path: string) => calls.filter(call => call === path).length;
+  for (const lists of [2, 3]) {
+    const list = tab.waitForResponse('**/installations');
+    await tab.getByRole('button', {name: 'Refresh status'}).click();
+    await list;
+    assert.equal(reads('/installations'), lists);
+  }
+  assert.equal(reads('/owner-transfers'), 1);
+  release();
   await main.getByText('Luna SL').waitFor();
-  assert.equal(await main.getByRole('alert').count(), 0);
 });
 
 test('required enrollment reads neither the venues nor the offers', async t => {
