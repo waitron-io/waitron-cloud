@@ -76,5 +76,26 @@ test('Billing focuses the failed read',async t=>{
  await page.route('**/api/account/billing/read',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
  await button.click();
  await page.getByRole('alert').waitFor();
- assert.equal(await page.locator('#connected-trial wt-form-actions').locator('[data-error]:focus').count(),1);
+ const alert=page.getByRole('alert');
+ assert.equal(await alert.innerText(),'Billing could not be loaded.');
+ assert.ok(await alert.evaluate(line=>line.matches(':focus')));
+ assert.equal(await page.locator('#billing-venue').isDisabled(),true);
+ assert.equal(await page.getByText('Connected',{exact:true}).count(),1);
+ await page.unroute('**/api/account/billing/read');
+ await page.getByRole('button',{name:'Try again',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector<HTMLSelectElement>('#billing-venue')?.disabled===false);
+ assert.equal(await alert.count(),0);
+});
+
+test('Billing keeps a rate limit visible when refreshing an empty list',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(4000);
+ await fixture(page);
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[]}}));
+ await page.goto('https://portal.test/account/billing');
+ await page.getByText('You have no venues.',{exact:true}).waitFor();
+ await page.route('**/api/account/billing/read',route=>route.fulfill({status:429,headers:{'retry-after':'20'},json:{error:'rate_limited'}}));
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByRole('status').filter({hasText:/You can try again in/}).waitFor();
+ assert.equal(await page.getByRole('alert').filter({hasText:translations.en.limited}).count(),1);
 });

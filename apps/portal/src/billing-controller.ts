@@ -13,10 +13,11 @@ function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof C
 export class BillingController{
  taxInvalid:keyof TaxDraft|undefined;taxSaved=false;readonly #taxDrafts=new Map<string,TaxDraft>();
  venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;
+ readFailure:'offline'|'denied'|'failed'|undefined;
  #error:keyof Copy|undefined;
  errorAction:'trial'|'backup'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
- set error(value:keyof Copy|undefined){this.#error=value;this.errorAction=undefined;}
+ set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
@@ -36,7 +37,13 @@ export class BillingController{
   const result=await this.#request<BillingView>('/billing/read',{});
   if(generation!==this.#generation)return;
   this.pending=false;
-  if(result.ok)this.#apply(result.value);else this.#failure(result,!this.loaded);
+  if(result.ok)this.#apply(result.value);
+  else{
+   this.#failure(result,!this.loaded);
+   if(result.status===0)this.readFailure='offline';
+   else if(result.status===403&&result.code==='permission_denied')this.readFailure='denied';
+   else if(result.status>=500)this.readFailure='failed';
+  }
   this.#changed();
  }
  async start(){

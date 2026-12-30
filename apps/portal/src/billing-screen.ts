@@ -1,4 +1,5 @@
 import {html,nothing} from 'lit';
+import {firstReadNotice,keptRead} from '@waitron-io/ui-core/first-read-notice';
 import type {PortalApp} from './app.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
@@ -16,6 +17,8 @@ function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').Billi
 }
 
 function focusBillingError(app:PortalApp){
+ const notice=app.root.querySelector<HTMLElement>('.first-read-notice [role="alert"],.history-denied');
+ if(notice){notice.tabIndex=-1;notice.focus();return;}
  const panel=app.root.querySelector<HTMLElement>('#connected-trial');
  if(panel)focusRedLine(panel);
 }
@@ -29,6 +32,13 @@ export function billingRefresh(app:PortalApp){
 
 export function billingScreen(app:PortalApp){
  const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
+ if(controller.readFailure==='denied'||controller.error==='permissionBusiness')return html`<wt-card>
+  <p role="alert" class="history-denied">${c.billingDenied}</p>${permissionActions(app,'permissionBusiness')}</wt-card>`;
+ const failed=controller.readFailure!==undefined;
+ const notice=failed?firstReadNotice(controller.readFailure==='offline'?'unreachable':{failed:c.billingReadUnavailable},
+  {waiting:c.historyWaiting,retry:c.historyRetry,unreachable:c.historyOffline},
+  disabled||app.pending?undefined:async()=>{await controller.load();focusBillingError(app);},!controller.loaded):nothing;
+ if(failed&&!controller.loaded)return notice;
  const retry=controller.loaded?nothing:html`<wt-button .disabled=${disabled} @click=${() => {void controller.load();}}>${c.retry}</wt-button>`;
  if (!controller.loaded && !controller.error) {
   return controller.pending
@@ -36,19 +46,18 @@ export function billingScreen(app:PortalApp){
    : html`${controller.loadAttempted ? html`<p role="status">${c.billingReadUnavailable}</p>` : nothing}
      ${retry}`;
  }
- if(controller.loaded&&!venue&&!controller.error)return html`<wt-card><div class="history-empty">
+ if(controller.loaded&&!venue&&(!controller.error||failed))return keptRead(notice,html`<wt-card><div class="history-empty">
   <p>${c.billingEmpty}</p>
   <a href="/account/venues" @click=${(event:MouseEvent)=>app.follow(event,'/account/venues')}>${c.venues}</a>
- </div></wt-card>`;
+ </div></wt-card>`);
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- return html`<wt-card><section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2>
-  ${permissionActions(app,controller.error)}
-  ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
+ const content=html`<wt-card><section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2>
+  ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending||failed} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
   ${venue?html`
    ${controller.venues.length===1&&venue.venueName?html`<p><strong>${venue.venueName}</strong></p>`:nothing}
    <dl><dt>${c.billingLevel}</dt><dd>${levels[venue.level]}</dd>
@@ -60,14 +69,15 @@ export function billingScreen(app:PortalApp){
     :venue.trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC'))}</p>`
     :venue.level==='hosted'?nothing:html`<p>${c.billingIneligible}</p>`}`:nothing}
-  <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${controller.error?c[controller.error]:''}>
+  <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${!failed&&controller.error?c[controller.error]:''}>
    ${retry}
    ${venue?.canStartTrial?html`
-    <wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{
+    <wt-button id="connected-trial-start" .disabled=${disabled||failed} .loading=${controller.pending} @click=${async()=>{
      await controller.start();focusBillingError(app);
      if(app.installations.loaded&&controller.venues.some(v=>v.venueId===venue.venueId&&v.trial))void app.installations.load();
     }}>${c.billingBegin}</wt-button>
    `:nothing}
   </wt-form-actions>
  </section></wt-card>`;
+ return keptRead(notice,content);
 }

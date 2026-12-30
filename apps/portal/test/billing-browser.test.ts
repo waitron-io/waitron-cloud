@@ -176,7 +176,7 @@ test('Remote access offers an explicit trial for the eligible connected box', as
   } finally { await browser.close(); }
 });
 
-for(const status of [403,503])test(`unavailable trial chooser ${status} adds no refused-account panel`,async()=>{
+for(const status of [0,403,503])test(`Billing read ${status} offers only the available actions`,async()=>{
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage();page.setDefaultTimeout(4000);
@@ -185,12 +185,21 @@ for(const status of [403,503])test(`unavailable trial chooser ${status} adds no 
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session'))return route.fulfill({json:{accountId:'ordinary',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
+   if(path.endsWith('/billing/read')&&!status)return route.abort();
    return route.fulfill({status:path.endsWith('/billing/read')?status:503,json:{error:path.endsWith('/billing/read')&&status===403?'permission_denied':'temporarily_unavailable'}});
   });
   await page.goto('https://portal.test/account/billing');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>{const billing=(window as any).app.billing;return billing.loadAttempted&&!billing.pending;});
   assert.equal(await page.getByRole('region',{name:translations.en.billingTitle,exact:true}).count(),0);
-  await page.getByText('We could not load billing details.',{exact:true}).waitFor();
+  const main=page.getByRole('main');
+  if(status===403){
+   assert.equal(await main.getByText('This account cannot view billing.',{exact:true}).count(),1);
+   assert.equal(await main.locator('.permission-actions a').getAttribute('href'),'/account');
+   assert.equal(await main.getByRole('button',{name:'Sign out',exact:true}).count(),1);
+   assert.equal(await main.getByRole('button',{name:'Try again'}).count(),0);
+   return;
+  }
+  assert.equal(await main.getByRole('alert').filter({hasText:status?'Billing could not be loaded.':'Can’t reach Waitron Cloud.'}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Try again',exact:true}).isEnabled(),true);
  }finally{await browser.close();}
 });
