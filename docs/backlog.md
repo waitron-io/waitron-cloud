@@ -175,7 +175,7 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 
 **Online booking (D826).** The [guest gateway](waitron-integration-contract.md#online-booking-version-1)
 passes booking requests in local tests with a stand-in box. The box pages,
-booking email, basic service decision and a check together before launch remain open.
+live booking email and a check together before launch remain open. Booking is included at no extra charge in the trial and paid plans.
 
 **Gateway limits, warnings and staff access (D761, D792, D827, A2407).** Built and tried locally, with no production
 trial. Guests who share an address share its ordering limits across venues, and one address can tie up the free
@@ -300,6 +300,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Prices and allowance sizes wait for measurement, except [traffic limits](#remote-access-traffic-limits-per-level-d733)
    and the decided [SMS figures](superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). Live
    accounts, collection, invoices, lapse and resubscription, and hosted enrolment are open.
+   When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
    [Detail](backlog/billing.md).
 4. **Terms, the data processing agreement and service promises.** These are needed before
    the first customer, paid or not, and a lawyer is needed for each, so the questions should
