@@ -7,7 +7,10 @@ milestone exposes only `/public/availability`. It does not publish menus or book
 
 The [D88 public access/A951 proposal](waitron-integration-contract.md#public-access-and-a951-proposed)
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
-go-live, not go-live itself. It is unapproved and unimplemented. For ordering,
+go-live, not go-live itself. The rest of the proposal still awaits approval and implementation. For [online booking](waitron-integration-contract.md#online-booking-version-1),
+the guest gateway forwards the listed requests and shows the booking phone number
+when known if the box cannot answer. Trying it requires a box serving those pages.
+For ordering,
 [Online ordering, version 1](waitron-integration-contract.md#online-ordering-version-1) replaces it: the owner
 approved the design, and the gateway passes its pages, reads and sends when a guest-menu switch is on, and shows the
 venue's phone number, once its box has sent one, when the box cannot be reached. In Cloud, only SumUp's notification is left to build. The existing
@@ -555,7 +558,7 @@ configured resolver path, not universal router support.
 
 ## Read failures and limits
 
-A public 403 asks the browser to complete the challenge, except under `/_order/api/`, where it
+A public 403 asks the browser to complete the challenge, except under `/_order/api/` and `/_book/api/`, where it
 refuses a `POST` from another website; a 429 means the source or
 upstream concurrency limit has been reached. A 503 means the venue could not provide
 its public response. With a guest-menu switch on, a
@@ -568,7 +571,8 @@ the integration reports health only after the real HTTPS probes succeed.
 The public allowlist rejects manager/setup/sync/media routes, upgrades and arbitrary
 paths. Upstream requests discard cookies and forwarded headers. They discard authorization too,
 except on the order and table [ordering reads](waitron-integration-contract.md#the-paths) and on every
-ordering `POST`, which are open only with a guest-menu switch on. Staff
+ordering `POST`, plus bearer keys for viewing, changing and cancelling a booking.
+These routes require a guest-menu switch. Staff
 passthrough has connection limits but cannot inspect encrypted staff requests. Proof of
 work adds a cost to automation; it does not identify humans or stop a determined client
 with enough resources. Callers sharing an IPv4 address or an IPv6 /64 network

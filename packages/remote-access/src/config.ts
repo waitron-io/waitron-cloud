@@ -139,7 +139,7 @@ backend busy_answer
   timeout http-keep-alive 10s
   stick-table type ipv6 size 10000 expire 1m store conn_cur
   http-request track-sc1 src,ipmask(32,64)
-  http-request deny deny_status 429 content-type application/json string '{"error":{"code":"limit.reached","params":{}}}' hdr Retry-After 1 hdr Cache-Control no-store if { sc1_conn_cur gt ${requestsPerAddress} } { path_beg /_order/api/ }
+  http-request deny deny_status 429 content-type application/json string '{"error":{"code":"limit.reached","params":{}}}' hdr Retry-After 1 hdr Cache-Control no-store if { sc1_conn_cur gt ${requestsPerAddress} } { path_beg /_order/api/ /_book/api/ }
   http-request deny deny_status 429 content-type text/plain string 'Too Many Requests' hdr Retry-After 1 if { sc1_conn_cur gt ${requestsPerAddress} }
   http-request set-header X-Waitron-Client-IP %[src]
   http-request set-header X-Waitron-SNI %[ssl_fc_sni]

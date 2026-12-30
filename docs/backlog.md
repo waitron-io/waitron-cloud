@@ -171,6 +171,10 @@ moves between workers; the running-backup check and the Test Cloud till sale; re
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
+**Online booking (D826).** The [guest gateway](waitron-integration-contract.md#online-booking-version-1)
+passes booking requests in local tests with a stand-in box. The box pages,
+booking email, basic service decision and a check together before launch remain open.
+
 **Gateway limits, warnings and staff access (D761, D792, D827, A2407).** Built and tried locally, with no production
 trial. Guests who share an address share its ordering limits across venues, and one address can tie up the free
 collection times with unpaid orders. Keep the production pilot guest-only: finish the
