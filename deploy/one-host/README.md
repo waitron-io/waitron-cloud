@@ -585,7 +585,7 @@ Keep all enabled profiles in the settings file. When changing the operator accou
 with feedback enabled, recreate all three services with
 `compose up -d account email-worker feedback`.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`) or 144 (`144_release_removed_address.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`), 144 (`144_release_removed_address.sql`) or 148 (`148_booking_mail.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 

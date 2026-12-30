@@ -35,7 +35,9 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
   release and its pins ([detail](backlog/cost-stack-replication.md)).
 - Every message Cloud sends for a venue uses a fixed Cloud template (owner, 2026-11-08),
   for email and SMS. Callers supply a template name and values; refuse free text and values
-  outside the template's allowed type and length. A code is digits; a time is a time.
+  outside the template's allowed type and length. A code is digits and a time is a time.
+  The exception is a staff member’s reason for declining a booking, up to 200 characters
+  of plain text (30 December 2026, booking design, picture 19).
 - A venue's own mail server always sends its email (owner, 2026-11-21). Without one, Cloud
   sends [every email of a connected venue](transactional-email-relay-contract.md#a-connected-box-may-send)
   (owner, 2026-12-26), from the venue's own domain or a Waitron address. The venue decides what
@@ -290,7 +292,9 @@ Every connected venue may send through Cloud (D779). Deploy Cloud with
 [#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike, before a box runs Waitron with
 [#7557](https://github.com/clintongormley/waitron/pull/7557). **Open:** the owner's step of switching on real sending,
 [paired and live delivery checks](backlog/venue-email.md#paired-and-live-delivery-checks), and the production hourly
-limits that order notifications and receipts share. [What is left](backlog/venue-email.md) ·
+limits that booking emails, order notifications and receipts share. Check the seven
+[booking messages](transactional-email-relay-contract.md#booking-emails) with a paired box.
+Real booking mail waits for D102. [What is left](backlog/venue-email.md) ·
 [relay contract](transactional-email-relay-contract.md)
 
 After the Cloud update, the box still has to send the verified Dashboard address for password resets and the greeting for
