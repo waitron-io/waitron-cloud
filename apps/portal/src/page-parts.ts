@@ -13,6 +13,7 @@ export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: 
       @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`;
   return html`<a class="skip-link tap-link" href="#content" @click=${(event: MouseEvent) => {
     event.preventDefault();
+    document.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
     document.querySelector<HTMLElement>('main h1')?.focus();
   }}>${c.skipContent}</a><header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
     ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav" aria-label=${c.menu}><wt-icon name="hamburger"></wt-icon></button>

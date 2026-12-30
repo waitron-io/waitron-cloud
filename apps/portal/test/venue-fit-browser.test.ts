@@ -140,7 +140,11 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   assert.equal(page.url(), address);
   assert.ok((await page.locator('main a[href="/forgot-password"]').boundingBox())!.height >= 44);
   const intro = page.getByText(c.transferIntro, {exact: true});
-  assert.ok(await intro.evaluate(p => p.clientWidth < p.parentElement!.clientWidth && p.clientWidth <= 720));
+  assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
+  const transfers = page.locator('#owner-transfer-section');
+  const refresh = transfers.getByRole('button', {name: c.transferRefresh});
+  const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
+  assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));
   await page.close();
 });
 
@@ -167,6 +171,9 @@ test('Enter saves only the group being edited and registration needs a group', a
   await page.reload();
   const second = page.getByRole('form', {name: c.orgName + ' · Second'});
   const name = second.getByRole('textbox');
+  await name.fill('');
+  await name.press('Enter');
+  assert.ok(await second.getByText('This field is required.', {exact: true}).isVisible());
   await name.fill('Changed');
   await name.press('Enter');
   await second.getByRole('alert').waitFor();
@@ -177,5 +184,22 @@ test('Enter saves only the group being edited and registration needs a group', a
   await add.getByRole('textbox', {name: c.businessTaxNumber}).fill('ES-9999');
   await add.getByRole('button', {name: c.businessRegister}).click();
   assert.equal(await add.locator('select:invalid:focus').count(), 1);
+  await page.close();
+});
+
+test('account headings at the same level share a size', async () => {
+  const {page} = await openScene(browser, 'account');
+  for (const tag of ['h2', 'h3']) {
+    const sizes = await page.locator('main ' + tag).evaluateAll(all => all.map(h => getComputedStyle(h).fontSize));
+    assert.equal(new Set(sizes).size, 1, sizes.join(', '));
+  }
+  await page.close();
+});
+
+test('skip closes the phone menu before focusing the heading', async () => {
+  const {page} = await openScene(browser, 'menu');
+  assert.equal(await page.locator('#account-nav:popover-open').count(), 1);
+  await page.getByRole('link', {name: 'Skip to content'}).press('Enter');
+  assert.equal(await page.locator('main h1:focus').count(), 1);
   await page.close();
 });

@@ -21,13 +21,13 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const form = (event.currentTarget as HTMLElement).closest('form')!;
     const empty = [...form.querySelectorAll<WtInput>('wt-input')].find(input => !input.value);
     if (empty) {
-      empty.invalid = true;
+      empty.error = c.fieldRequired;
       empty.focus();
       return;
     }
     form.requestSubmit();
   };
-  const clearInvalid = (event: Event) => { (event.currentTarget as WtInput).invalid = false; };
+  const clearInvalid = (event: Event) => { (event.currentTarget as WtInput).error = ''; };
   const submit = (path: '/businesses' | '/organisations/rename') => async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
