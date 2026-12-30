@@ -310,14 +310,15 @@ for (const locale of ['en', 'es'] as const) {
         danger.style.color = 'var(--wt-color-danger)';
         const style = getComputedStyle(element), red = getComputedStyle(danger).color;
         danger.remove();
-        return {red: style.borderBottomColor === red, width: style.borderBottomWidth, height: element.getBoundingClientRect().height};
+        return {red: style.boxShadow.includes(red), line: style.boxShadow.replace(red, 'danger'), height: element.getBoundingClientRect().height};
       });
       await choice.waitFor();
+      await choice.focus();
       const before = await look();
       assert.equal(before.red, false);
       await press(page, c.pairApprove);
       await page.locator('#business-error').getByText(c.pairChoice, {exact: true}).waitFor();
-      assert.deepEqual(await look(), {red: true, width: '2px', height: before.height});
+      assert.deepEqual(await look(), {red: true, line: 'danger 0px -2px 0px 0px inset', height: before.height});
       assert.equal(await focused(page), 'legalBusinessId');
       await choice.selectOption(other.legalBusinessId);
       assert.deepEqual(await look(), before);
