@@ -45,6 +45,7 @@ export function signInDevice(userAgent: string | undefined, manyTouchPoints = fa
   const [browser, platforms] = browsers.get(products.replace(/\/\d[\w.]*/g, '')) ?? [];
   const device = platforms?.find(([, pattern]) => pattern.test(platform))?.[0];
   if (!device) return undefined;
-  // An iPad's browser can say Macintosh too; its touch points tell the two apart.
-  return `${browser}/${device === 'mac' && manyTouchPoints ? 'ipad' : device}`;
+  if (!manyTouchPoints) return `${browser}/${device}`;
+  // An iPad's browser can say Macintosh, and Chrome on a large Android tablet says Linux; touch points tell them apart.
+  return `${browser}/${device === 'mac' ? 'ipad' : browser === 'chrome' && device === 'linux' ? 'android' : device}`;
 }

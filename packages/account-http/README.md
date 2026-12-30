@@ -332,7 +332,9 @@ request that creates the session. [sign-in-device.ts](src/sign-in-device.ts) hol
 - `User-Agent` gives the browser and device. Its text is neither stored nor logged. Text over
   512 characters, or that matches no known browser, gives no code.
 - `X-Waitron-Multi-Touch: true` says the device has more than one touch point. An iPad's browser
-  can call itself a Macintosh, so the two together mean an iPad. Any other value counts as no.
+  can call itself a Macintosh, so the two together mean an iPad. Chrome on a large Android tablet
+  calls itself Linux by default, so Chrome on Linux with more than one touch point means an Android
+  device. Any other value counts as no.
   The portal's pages send it on every account request when `navigator.maxTouchPoints` is above 1.
 
 GET `/sessions` returns the code as `device`, and leaves it out when there is none. The portal
@@ -345,8 +347,10 @@ The name helps a person recognise a sign-in. It proves nothing and never decides
   the same name.
 - Firefox on an iPad normally sends Safari's text, so it reads "Safari on an iPad".
 - An iPhone that asks for the desktop page can read as an iPad, because it then calls itself a
-  Macintosh and has more than one touch point. An Android device that asks for it can read as a
-  computer.
+  Macintosh and has more than one touch point.
+- Chrome on a Linux laptop with a touch screen reads as an Android device, because it sends the same
+  answers as a large Android tablet. Another browser on an Android device that asks for the desktop
+  page can still read as a computer.
 - Edge on an iPad that calls itself a Macintosh reads "Unknown device": no published example of
   that text was found.
 - Another browser, or a page opened inside an app, that sends exactly Safari's or Chrome's text

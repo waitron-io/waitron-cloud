@@ -45,11 +45,11 @@ const named: [string, string][] = [
   ['samsung/android', `${android} ${blink} SamsungBrowser/30.0 Chrome/143.0.0.0 Safari/537.36`],
 ];
 
-test('every published browser and device is named, and touch turns only a Mac into an iPad', () => {
+test('every published browser and device is named, and touch turns only a Mac into an iPad and Chrome on Linux into Android', () => {
   for (const [name, userAgent] of named) {
     assert.equal(signInDevice(userAgent), name, userAgent);
     assert.equal(signInDevice(userAgent, false), name, userAgent);
-    assert.equal(signInDevice(userAgent, true), name.replace('/mac', '/ipad'), userAgent);
+    assert.equal(signInDevice(userAgent, true), name.replace('/mac', '/ipad').replace('chrome/linux', 'chrome/android'), userAgent);
   }
 });
 
