@@ -24,6 +24,15 @@ async function setup(){
  return {...f,p,post,read,saveTax,saveMethod};
 }
 
+test('Billing suggests the venue address until the business saves its own',async()=>{
+ const f=await setup();
+ await db.pool.query('UPDATE venues SET setup_address=$2 WHERE id=$1',[f.venueId,JSON.stringify(['Market Street 2','','28001','Madrid','Madrid'])]);
+ assert.equal((await f.read())[0].taxProfile.address,'Market Street 2, 28001, Madrid, Madrid');
+ assert.equal((await db.pool.query('SELECT billing_address FROM legal_businesses WHERE id=$1',[f.legalBusinessId])).rows[0].billing_address,null);
+ await f.saveTax();
+ assert.equal((await f.read())[0].taxProfile.address,tax.address);
+});
+
 test('Start requires a published price and a verified method',async()=>{
  const f=await setup();
  assert.equal((await f.post(trial)).status,200);

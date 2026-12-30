@@ -18,7 +18,7 @@ const backupEndOperation='894e1a8b-639f-40a3-808a-8f9a4f6e70d7';
 const choosePath='/api/account/billing/start';
 export const billingAccountPaths=[choosePath,'/api/account/billing/read','/api/account/billing/start-trial','/api/account/billing/tax/save',backupEndPath];
 type VenueRow={id:string;organisation_id:string;legal_business_id:string;environment:string};
-type ListedVenueRow=VenueRow&{plan_chosen:boolean|null;display_name:string|null};
+type ListedVenueRow=VenueRow&{plan_chosen:boolean|null;display_name:string|null;setup_address:string[]|null};
 type TaxProfile={legalName:string|null;address:string|null;taxNumber:string|null};
 type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
@@ -135,7 +135,7 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
 }
 async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false,pending?:FirstBill[]):Promise<BillingAccountView>{
  await verified(client,accountId);
- const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name,b.plan_chosen FROM venues v
+ const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name,v.setup_address,b.plan_chosen FROM venues v
   LEFT JOIN billing_venues b ON b.venue_id=v.id AND b.organisation_id=v.organisation_id AND b.legal_business_id=v.legal_business_id
   JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id','m.organisation_id')}
   LEFT JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL
@@ -176,6 +176,9 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   const taxProfile=row.environment==='test'?(await client.query<TaxProfile>(`SELECT name AS "legalName",billing_address AS address,tax_number AS "taxNumber"
    FROM legal_businesses b WHERE b.id=$1 AND b.organisation_id=$2 AND NOT EXISTS(
     SELECT 1 FROM venues v WHERE v.legal_business_id=b.id AND v.organisation_id=b.organisation_id AND v.environment<>'test')`,[row.legal_business_id,row.organisation_id])).rows[0]:undefined;
+  if(paymentMethods&&taxProfile&&!taxProfile.address?.trim()){
+   taxProfile.address=row.setup_address?.map(part=>part.trim()).filter(Boolean).join(', ')||null;
+  }
   const first=methodsEnabled&&taxProfile?(await client.query(`SELECT c.id,c.gross_cents,c.net_cents,c.renewal_date::text,a.id AS attempt,a.state
    FROM billing_charges c JOIN billing_payment_attempts a
     ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)

@@ -1123,7 +1123,10 @@ keeps the trimmed number as entered.
 A business sharing any non-test venue has no tax profile and cannot be changed.
 The response and `/billing/read` include optional `taxProfile` with `legalName`,
 `address` and `taxNumber` as strings or null. The business country is unchanged.
-Details apply to the business and every venue sharing it. Billing keeps the tax form hidden while
+With test payment methods enabled, if the business has no billing address,
+`taxProfile.address` suggests this venue’s setup address on one line. Reading
+the suggestion leaves the business record unchanged. When you save the tax
+details, they apply to every venue sharing the business. Billing keeps the tax form hidden while
 payments are off. Spanish tax-number
 validation applies only to this save. Older numbers can still come from account
 business creation or box pairing.
