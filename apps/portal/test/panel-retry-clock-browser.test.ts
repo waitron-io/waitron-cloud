@@ -65,6 +65,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.waitForFunction(() => (window as any).app.translationConsent.loaded);
         await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/translation'),id);
       }
+      if (panel === 'remote') await page.waitForFunction(() => (window as any).app.remote.view);
       const c = translations[locale]; armed = true;
       let retry = page.getByRole('button', {name: c.refreshStatus, exact: true});
       if (panel === 'diagnostics') await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/diagnostics'),id);
@@ -74,10 +75,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.locator('wt-input[name=recoveryCode] input').fill('01234567');
         retry = page.getByRole('button', {name: c.pairInspect, exact: true});
       }
-      if (panel === 'remote') {
-        await page.waitForFunction(() => (window as any).app.remote.view);
-        await retry.click();
-      } else await retry.click();
+      await retry.click();
       await page.waitForFunction(name => (window as any).app[name].error === 'limited', panel);
       assert.equal(attempts, 1); assert.equal(await retry.isDisabled(), true);
       assert.equal(await page.evaluate(name => (window as any).app[name].waiting, panel), 2);

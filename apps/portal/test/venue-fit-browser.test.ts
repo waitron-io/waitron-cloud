@@ -23,11 +23,12 @@ const faults = (page: Page) => page.evaluate(() => {
       range.selectNodeContents(node);
       const text = range.getBoundingClientRect(), said = node.textContent!.trim().replace(/\s+/g, ' ').slice(0, 50);
       if (!text.width) continue;
-      if (text.left < -1 || text.right > innerWidth + 1) wrong.add(`"${said}" runs off the page`);
+      const seen = getComputedStyle(element).textOverflow === 'ellipsis' ? element.getBoundingClientRect() : text;
+      if (seen.left < -1 || seen.right > innerWidth + 1) wrong.add(`"${said}" runs off the page`);
       for (let box: Element | null = element; box; box = parent(box)) {
         const style = getComputedStyle(box), rect = box.getBoundingClientRect();
-        // The business in the header ends in an ellipsis when its name is too long, and Waitron's own bar for ticked rows shortens the word after the number.
-        if (box.matches('html, body, .business') || (box.getRootNode() as ShadowRoot).host?.matches('wt-selecting-header')) break;
+        // The business in the header ends in an ellipsis when its name is too long, and Waitron's own bar for ticked rows shortens the word after the number. So does its field with the label inside an empty box.
+        if (box.matches('html, body, .business, .field-label-text') || (box.getRootNode() as ShadowRoot).host?.matches('wt-selecting-header')) break;
         if ([style.overflowX, style.overflowY].some(value => ['hidden', 'clip'].includes(value)) && (text.left < rect.left - 1 || text.right > rect.right + 1 || text.top < rect.top - 1 || text.bottom > rect.bottom + 1)) wrong.add(`"${said}" is cut by ${box.tagName}`);
       }
     }
