@@ -58,6 +58,18 @@ for (const locale of ['en', 'es'] as const) for (const [size, width, text] of [[
     assert.deepEqual(wrong, {});
   });
 
+for (const locale of ['en', 'es'] as const) for (const width of [390, 320, 1280])
+  test(`${locale}: the top bar and both menus grow with the browser's text and still fit (${width} wide)`, async () => {
+    for (const name of ['menu', 'person'] as const) {
+      const {page} = await openScene(browser, name, {locale, width, text: 200});
+      const small = await page.locator('.account-bar .business, .account-nav:popover-open a, .account-nav:not([popover]) a, #account-menu:popover-open :is(strong, a, label, select, button)').evaluateAll(all =>
+        all.filter(e => e.checkVisibility() && parseFloat(getComputedStyle(e).fontSize) < 28).map(e => e.textContent!.trim() + ' ' + getComputedStyle(e).fontSize));
+      assert.deepEqual({small, faults: await faults(page)}, {small: [], faults: []}, name);
+      if (width < 1280 || name === 'person') assert.equal(await page.locator(':popover-open').count(), 1);
+      await page.close();
+    }
+  });
+
 test('no page below a venue starts with an empty strip in its card', async () => {
   const gaps: Record<string, number> = {};
   for (const name of ['backups', 'backups-none', 'remote', 'remote-blocked', 'remote-stopped', 'details', 'translation', 'reports', 'diagnostics', 'remove'] as const) {
