@@ -1216,7 +1216,10 @@ test('Booking accepts only signed guest facts, including an optional plain decli
 
 test('Booking cleans the name for both copies without refusing the email', () => {
   for (const [guestName, shown] of [
-    ['J.Smith\u202e\n www.Example.org/a', 'J. Smith Example. orga'],
+    ['M.ª José', 'M.ª José'],
+    ['D.º Luis', 'D.º Luis'],
+    ['Ana/Luis', 'Ana Luis'],
+    ['J.Smith\u202e\n www.Example.org/a', 'J. Smith Example. org a'],
     ['casino365.com ana@mail2.com', 'casino365. com ana@mail2. com'],
     ['wwwwww..365.com', 'www. 365. com'],
     ['cafe\u0301.test', 'cafe\u0301. test'],
@@ -1230,7 +1233,7 @@ test('Booking cleans the name for both copies without refusing the email', () =>
     const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
     for (const copy of [mail.html!, mail.text]) {
       assert.ok(copy.includes(shown), shown);
-      assert.ok(!copy.includes(guestName));
+      if (shown !== guestName) assert.ok(!copy.includes(guestName));
       assert.doesNotMatch(copy, /\u202e/);
     }
   }

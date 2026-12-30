@@ -37,8 +37,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  }
  if(isBooking(body)){
   // Mail readers can turn plain guest text into a link even after HTML escaping.
-  const name=body.facts.guestName.replace(/[\p{Cc}\p{Cf}]/gu,'').replace(/:\/\/|\//g,'')
-   .replace(/www\./gi,'').replace(/([\p{L}\p{M}\p{N}])\.(?=[\p{L}\p{N}])/gu,'$1. ');
+  const name=body.facts.guestName.replace(/[\p{Cc}\p{Cf}]/gu,'').replaceAll('://','').replaceAll('/',' ')
+   .replace(/www\./gi,'').replace(/([\p{L}\p{M}\p{N}])\.(?![ªº](?![\p{L}\p{N}]))(?=[\p{L}\p{N}])/gu,'$1. ');
   body.facts.guestName=[...name].slice(0,100).join('');
   return bookingEmail(WAITRON_DEFAULTS,body);
  }
