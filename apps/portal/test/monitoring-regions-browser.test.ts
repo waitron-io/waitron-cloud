@@ -113,7 +113,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[1]!.venueId);await venues.getByRole('group', {name: c.monitoring, exact: true}).waitFor({state: 'detached'});
         assert.equal(await page.getByRole('heading', {name: c.monitoring, exact: true}).count(), 0);
         assert.equal(await venues.locator('.venue-details > :last-child').evaluate(node => node.tagName), 'DL');
-        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[0]!.venueId);await venues.getByText(installations()[0]!.venueId,{exact:true}).waitFor();
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[0]!.venueId);await page.getByRole('link',{name:c.venueTitle+' · 10000000',exact:true}).waitFor();
         assert.equal(await venues.locator('.venue-details > :last-child').evaluate(node => node.tagName), 'DL');
         assert.deepEqual(writes, []);
       });

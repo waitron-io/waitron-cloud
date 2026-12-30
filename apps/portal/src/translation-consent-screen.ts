@@ -9,7 +9,7 @@ export function translationConsentScreen(app:PortalApp,venueId:string){
   <p class="help"><strong>${c.translationConsentDeleted}</strong> ${c.translationConsentDeletedWhen}</p>
   <p class="help">${c.translationConsentPersonal}</p>
   ${t.error&&t.errorVenueId===venueId?html`<p role="alert">${c[t.error]}</p>${permissionActions(app,t.error)}`:nothing}
-  ${(!t.loaded||(t.errorVenueId===venueId&&(t.error==='translationConsentRequestInterrupted'||t.error==='translationConsentRequestSize'||t.error==='translationConsentRequestFormat')))?html`<wt-button aria-label=${`${c.refreshStatus} ${c.translationConsent}`} .disabled=${app.installations.pending||t.pending||!!t.waiting} @click=${()=>{void t.load();}}>${c.refreshStatus}</wt-button>`:nothing}
+  ${(!t.loaded||(t.errorVenueId===venueId&&(t.error==='translationConsentRequestInterrupted'||t.error==='translationConsentRequestSize'||t.error==='translationConsentRequestFormat')))?html`<wt-button aria-label=${`${c.refreshStatus} · ${c.translationConsent}`} .disabled=${app.installations.pending||t.pending||!!t.waiting} @click=${()=>{void t.load();}}>${c.refreshStatus}</wt-button>`:nothing}
   ${on?html`<p role="status">${c.translationConsentOn}</p>`:nothing}
   <wt-button .disabled=${disabled} @click=${()=>{void (on?t.withdraw(venueId):t.agree(venueId));}}>${on?c.translationConsentWithdraw:c.translationConsentAgree}</wt-button></section>`;
 }

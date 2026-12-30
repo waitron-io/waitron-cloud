@@ -160,7 +160,7 @@ addresses when an eligible box submits its signed tunnel key.
 
 The focused browser check exercises both languages, themes and screen widths with
 synthetic server replies. It follows the named setup and refresh controls, checks
-the hostname and pending status, and preserves the distinction between failed,
+the addresses and the state **Not known**, and preserves the distinction between failed,
 unknown and healthy results:
 
 ```sh
@@ -515,7 +515,7 @@ Use the round refresh button beside the title to read the stored observation aga
 This neither probes nor repairs the route. A successful recorded attempt says
 nothing about later visitors; no current result means unknown. For example, after
 a recorded timeout, a newer successful attempt replaces that failure. If no newer
-report arrives before expiry, the panel shows no current result instead of keeping
+report arrives before expiry, the reason disappears instead of keeping
 the timeout visible. Evidence expires on the open screen without another request.
 
 The panel clears its evidence before refresh, on account or venue changes, on

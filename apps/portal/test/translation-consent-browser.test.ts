@@ -51,18 +51,18 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const initialActivity=page.waitForResponse(response=>response.url().endsWith('/api/account/session/activity')&&response.request().method()==='POST'&&response.status()===200);
   const initialReload=page.waitForResponse(response=>response.url().endsWith('/api/account/translation-consent')&&response.request().method()==='GET'&&response.status()===503);
   await Promise.all([initialActivity,readError.getByText(c.unavailable,{exact:true}).click()]);
-  await Promise.all([initialReload,section.getByRole('button',{name:`${c.refreshStatus} ${c.translationConsent}`,exact:true}).click()]);
+  await Promise.all([initialReload,section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click()]);
   await readError.getByText(c.unavailable,{exact:true}).waitFor();
   primingActivity=false;record('initial activity and consent settled');
-  await section.getByRole('button',{name:`${c.refreshStatus} ${c.translationConsent}`,exact:true}).click();
+  await section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click();
   await readError.getByText(c.limited,{exact:true}).waitFor();
-  assert.equal(await section.getByRole('button',{name:`${c.refreshStatus} ${c.translationConsent}`,exact:true}).isEnabled(),false);
+  assert.equal(await section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).isEnabled(),false);
   // Hold activity so the successful manual read completes before its session reply.
   record('manual retry starts');holdActivity=true;
   await page.clock.fastForward(61_000);record('manual clock returned');
   const retryReply=page.waitForResponse(response=>response.url().endsWith('/api/account/translation-consent')&&response.request().method()==='GET'&&response.status()===200);
   record('manual response listener registered');
-  await Promise.all([retryReply,section.getByRole('button',{name:`${c.refreshStatus} ${c.translationConsent}`,exact:true}).click()]);
+  await Promise.all([retryReply,section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click()]);
   record('manual retry replied');holdActivity=false;releaseActivity();
   await section.getByRole('button',{name:allow,exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/account/venues/'+installed.venueId+'/translation');

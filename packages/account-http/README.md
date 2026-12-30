@@ -7,9 +7,9 @@ awaits ingress, service-adapter and deployment checks. The real Waitron administ
 adapter is included in the local integration proof.
 
 Set `CLOUD_COUNTRY_CODE=ES` for Spain's account service. It defaults to `ES` and
-requires two uppercase letters. On **Account**, registering a business in a
-different country returns HTTP 400 `{"error":"country_unavailable"}`. Correct the
-country and retry registration. Only `ES` is configured end to end.
+requires two uppercase letters. A `POST /businesses` for a different country returns
+HTTP 400 `{"error":"country_unavailable"}`. The form on **Account** always sends the
+country this Cloud serves. Only `ES` is configured end to end.
 
 ## Run locally
 
@@ -859,8 +859,10 @@ and remote access. When the current guest domain points away from Cloud,
 has opened, a failed check also raises this warning unless the front page
 returned 404, as it does when you switch off the last menu. For that response
 at the current address, the owner sees `guestMenuOff` during setup. A moved
-domain still takes precedence. These flags appear only
-when true. See the [installation tests](test/installations.test.ts).
+domain still takes precedence. `charges` tells the owner whether removing the venue
+leaves something to pay: `now` for a paid plan that is neither cancelled nor lapsed, or
+`after_trial` for an active trial at a business with a payment method. It is left out
+otherwise, and always for a venue in preparation. The other flags appear only when true. See the [installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
 ## Translation consent
