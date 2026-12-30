@@ -97,6 +97,12 @@ from the venue's page, whatever its check result, and restore that file. A
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
 
+Some copies can never pass the new checker. Until its first real venue, Waitron rewrites its starting
+database in place, so a copy made before the last such change is refused (`target_incompatible`) for as
+long as the new checker is in use. Update or reset the boxes first, then switch and take new copies.
+A box set up with letters in its invoice codes on a Waitron from before #7932 filed its number without them:
+its copies fail (`module_integrity`) until it is reset.
+
 An open recovery pauses until the same copy passes again. If the box accepts the new
 checker’s result, it can then report the restore and finish replacing the old box while
 the recovery is still open. Cloud uses the box description saved at approval.
@@ -192,8 +198,13 @@ without a database change: [when to switch](#switch-to-the-checker-from-another-
 
 On 30 December 2026 both files were rebuilt from Waitron `d6f5035eb5896410fb382644df0e6d1eaf65824a`,
 the open pull request #7932, whose checker accepts a box number that starts with the venue's letters
-(`B2-0FY3V`). The `--amazon-test` and `--streamed` builds accepted them. With `<checker image ID>` from the
-`--amazon-test` build, this checks that such a copy passes and that a wrong number is refused:
+(`B2-0FY3V`). The `--amazon-test` and `--streamed` builds accepted them. **Do not switch a Cloud to this
+build.** Wait until #7932 has landed and both files are built again from the landed commit: the worker
+compares the whole commit, so switching now would mean switching twice.
+
+With `<checker image ID>` from the `--amazon-test` build, this checks that such a copy passes, and one
+without letters too. Ordinary CI skips it, because no workflow builds a checker image. Run it by hand each
+time these files are rebuilt:
 
 ```sh
 TEST_CLOUD_WORKER_VERIFIER_IMAGE=<checker image ID> \
@@ -201,8 +212,8 @@ TEST_CLOUD_WORKER_VERIFIER_IMAGE=<checker image ID> \
 ```
 
 It uses the worker's own container call with 1 GiB of scratch, but no Cloud database job, upload or
-Amazon host. Checkers built from `8eed667ab0` and from the Waitron commit just before #7932 refused the
-`B2-0FY3V` copy.
+Amazon host. A checker built from `2d591d0d5a`, the commit #7932 starts from, refused the copy with letters
+(`module_integrity`) and passed one without.
 
 ## Prepare a customer worker
 
