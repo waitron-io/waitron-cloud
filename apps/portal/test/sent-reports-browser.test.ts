@@ -53,24 +53,58 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    : [{locale: 'en', colorScheme: 'light', width: 390} as const];
   const sentReportsRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
    .update(JSON.stringify(['sent-reports-account', box.accountId])).digest('hex');
+  const allIpKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
+   .update(JSON.stringify(['all-ip', '127.0.0.1'])).digest('hex');
   for (const {locale, colorScheme, width} of layouts) {
    // Each screenshot layout gets its own request budget.
-   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key=$1', [sentReportsRateKey]);
+   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key IN ($1,$2)', [sentReportsRateKey, allIpKey]);
    const label = locale === 'en' ? 'Sent reports' : 'Informes enviados';
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
    await page.goto(f.origin + '/account');
-   await page.goto(f.origin + '/account/venues#lang=' + locale);await openVenueSection(page,'reports');
+   await page.goto(f.origin + '/account/venues#lang=' + locale);
+   const c = translations[locale];
+   const list = '**/api/account/sent-reports/list';
+   let fail!: () => void;
+   const hold = new Promise<void>(resolve => {fail = resolve;});
+   const first = page.waitForRequest(list);
+   await page.route(list, async route => {await hold; await route.fulfill({status: 503});}, {times: 1});
+   await openVenueSection(page,'reports');
    assert.equal(await page.getByRole("button",{name:label,exact:true}).count(),0);
-   const region = page.getByRole('region', {name: label, exact: true});
+   const region = page.getByRole('region', {name: label, exact: true}).and(page.locator('.sent-reports'));
    const heading = page.getByRole('heading', {name: label, exact: true});
    assert.equal(await heading.count(), 1);
    assert.equal(await heading.evaluate(node => node.tagName === 'H1' && node === document.activeElement), true);
+   const refresh = page.locator('.restaurant-title wt-button');
+   await first;
+   assert.equal(await region.innerText(), '');
+   if (!statusSaved) {
+    await region.locator('wt-placeholder').first().waitFor();
+    await region.getByText(c.historyWaiting).waitFor();
+   }
+   fail();
+   await region.getByText(locale === 'en' ? 'Sent reports could not be loaded.' : 'No se pudieron cargar los informes enviados.').waitFor();
+   const picture = async (state: string) => {
+    if (screenshots) await page.screenshot({path: `${screenshots}/${state}-${locale}-${colorScheme}-${width}.png`});
+   };
+   await picture('failed');
+   await page.route(list, route => route.fulfill({json: {venueId: box.venueId, reports: [], nextCursor: null}}), {times: 1});
+   await region.getByRole('button', {name: c.historyRetry}).click();
+   await region.getByText(c.noSentReports).waitFor();
+   assert.equal(await region.getByRole('button').count(), 0);
+   await picture('empty');
+   await page.route(list, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), nextCursor: 'older'}});
+   }, {times: 1});
+   await refresh.click();
+   await region.getByRole('button', {name: c.olderSentReports, disabled: false}).waitFor();
+   await picture('several');
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
      [box.installationId, reportId]);
-    await region.getByRole('button', {name: 'Refresh', exact: true}).click();
+    await refresh.click();
     await region.getByRole('button', {name: /Fixed in version/}).waitFor();
     await page.route('**/api/account/logout', route => route.fulfill({status: 503}), {times: 1});
     await openAccountMenu(page);
@@ -78,7 +112,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
     await page.getByText(translations.en.logoutFailed, {exact: true}).waitFor();
     statusSaved = true;
    }
-   const item = region.getByRole('button', {name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
+   const item = region.getByRole('button', {disabled: false, name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
    await item.waitFor();
    const reportList = region.getByRole('list');
    assert.equal(await reportList.getByRole('listitem').first().evaluate(row => getComputedStyle(row).listStyleType),
@@ -108,7 +142,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    assert.deepEqual(await region.locator('pre').allTextContents(), [automaticBody]);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/automatic-${locale}-${colorScheme}-${width}.png`});
-   await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
+   await page.locator('main a.tap-link[href="/account/venues/' + box.venueId + '"]').press('Enter');
    await page.waitForURL(f.origin + '/account/venues/' + box.venueId);
    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H1');
    if (!compared) {

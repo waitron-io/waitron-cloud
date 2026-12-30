@@ -1,3 +1,4 @@
+import {firstReadNotice, listReadShapes} from '@waitron-io/ui-core/first-read-notice';
 import {html, nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
@@ -14,10 +15,15 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
  if (reports.venueId !== venueId) return nothing;
 
  const detail = reports.detail;
+ const copy = {waiting: c.historyWaiting, retry: c.historyRetry};
+ const failed = !reports.page && reports.error === 'unavailable';
  return html`<section class="sent-reports" aria-label=${c.sentReports}>
-  ${reports.error ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
-  ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
-  ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
+  ${failed ? firstReadNotice({failed: c.sentReportsFailed}, copy, busy ? undefined : () => reports.load(), true)
+   : reports.error ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
+  ${reports.stage === 'quiet' ? nothing : html`<div class="first-content-read">${listReadShapes()}
+   ${reports.stage === 'waiting' ? firstReadNotice(reports.stage, copy) : nothing}</div>`}
+  ${reports.pending && reports.page ? html`<p role="status">${c.wait}</p>` : nothing}
+  ${reports.page && !reports.page.reports.length ? html`<p class="history-empty">${c.noSentReports}</p>` : nothing}
   ${reports.page?.reports.length ? html`<ul role="list">${reports.page.reports.map(report => {
    const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion
     : report.kind === 'automatic' ? `${c.sentAutomaticReport} · ${report.version}` : report.version;
@@ -28,14 +34,10 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
     if (reports.detail?.reportId === report.reportId && reports.detail.installationId === report.installationId) focus(detailId);
    }}><span><time datetime=${report.reportedAt}>${formatDateTime(report.reportedAt, app.locale)}</time> · ${label}${status ? html` · ${status}` : nothing}</span></wt-button>
   </li>`; })}</ul>` : nothing}
-  <div class="sent-reports-actions">
-   <wt-button .disabled=${busy} @click=${() => { void reports.load(); }}>${c.refreshSentReports}</wt-button>
-   ${reports.page?.nextCursor ? html`<wt-button .disabled=${busy} @click=${async () => {
+  ${reports.page?.nextCursor ? html`<div class="sent-reports-actions"><wt-button .disabled=${busy} @click=${async () => {
     await reports.load(true);
     if (!reports.page?.nextCursor) app.focusHeading();
-   }}>${c.olderSentReports}</wt-button>` : nothing}
-   <wt-button @click=${() => app.navigate('/account/venues/' + venueId)}>${c.close}</wt-button>
-  </div>
+   }}>${c.olderSentReports}</wt-button></div>` : nothing}
   ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
    detail ? html`<h3 id=${detailId} tabindex="-1">${c.sentReportBody}</h3><pre>${detail.reportBody}</pre>
     ${detail.kind === undefined && detail.descriptionBody !== null

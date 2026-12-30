@@ -1,3 +1,4 @@
+import {watchFirstRead, type FirstReadView} from '@waitron-io/ui-core/first-read';
 import {accountRequest} from './api.ts';
 import type {Copy} from './locale.ts';
 import type {SentReportDetail, SentReportsPage, SentReportSummary} from './sent-reports-types.ts';
@@ -8,6 +9,15 @@ export class SentReportsController {
  detail: SentReportDetail|undefined;
  error: keyof Copy|undefined;
  pending = false;
+ stage: FirstReadView = 'quiet';
+ #stopRead?: () => void;
+
+ #stopLoading() {
+  this.#stopRead?.();
+  this.#stopRead = undefined;
+  this.stage = 'quiet';
+  this.pending = false;
+ }
  #account: string|undefined;
  #generation = 0;
  #retryUntil = 0;
@@ -42,7 +52,7 @@ export class SentReportsController {
   this.page = undefined;
   this.detail = undefined;
   if (!this.waiting) this.error = undefined;
-  this.pending = false;
+  this.#stopLoading();
  }
 
  async load(older = false) {
@@ -70,12 +80,13 @@ export class SentReportsController {
   if (!this.#account || this.pending || this.waiting) return;
   const generation = this.#generation;
   this.pending = true;
+  if (!this.page) this.#stopRead = watchFirstRead(stage => {this.stage = stage; this.#changed();});
   this.detail = undefined;
   this.error = undefined;
   this.#changed();
   const reply = await this.#request<T>(path, body);
   if (generation !== this.#generation) return;
-  this.pending = false;
+  this.#stopLoading();
   if (reply.ok) {
    if (!apply(reply.value)) this.error = 'unavailable';
   } else {

@@ -171,8 +171,10 @@ export function translationReadError(app:PortalApp,venues:AccountInstallation[])
 
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
+ const reports=app.place?.section==='reports'?app.sentReports:undefined;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
+       .disabled=${!!controller.waiting||!!reports?.waiting||!!reports?.pending||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
+         if(reports)void reports.load();
          if(remote){
           const current=app.sameView();
           void app.remote.load().then(async()=>{
