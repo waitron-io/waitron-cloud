@@ -113,7 +113,7 @@ export async function openScene(browser: Browser, name: SceneName, {locale = 'en
       '/businesses': {organisations: [{id: sol, name: 'Sol Hostelería', canRegister: true}], canStartOrganisation: false, businesses: [{id: sol, organisationId: sol, legalName: 'Sol Hostelería SL', taxNumber: null, countryCode: 'ES'}]},
       '/security-audit/read': {version: 1, nextCursor: null, events: [event('b', 'backup.downloaded', 35), event('c', 'installation.revoked', 1500), event('d', 'recovery.approved', 9000)]},
       '/backups/list': {venueId: body.venueId, points: scene.files === 'none' ? [] : (scene.files === 'old' ? days.slice(4) : days).map((day, index) => point(day, index, scene.files === 'failed' ? 0 : 3)).map(p => state.deleting.includes(p.id) ? {...p, deleting: true} : p), nextCursor: null, defaultPointId: null, exportAvailable: true, deletionAvailable: true,
-        continuousRecovery: scene.files === 'none' ? null : {recoverableAt: scene.files === 'old' ? '2026-12-26T11:16:00.000Z' : '2026-12-29T15:24:00.000Z', checkedAt: now, sourceNodeId: cafe}},
+        continuousRecovery: scene.files === 'none' || scene.files === 'old' ? null : {recoverableAt: '2026-12-29T15:24:00.000Z', checkedAt: now, sourceNodeId: cafe}},
       '/remote-access/status': {installationId: body.installationId, revision: 1, revoked: stopped,
         names: {staff: host('staff-7hq2x9m4tk.es.waitron.io'), public: host('7hq2x9m4tk.es.waitron.io')}, openedAddresses: ['7hq2x9m4tk.es.waitron.io'],
         guestMenu: {version: 1, venueId: cafe, live: true, revision: 1, state: scene.blocked || stopped ? 'blocked' : 'off', ...(scene.blocked && {waitronBlock: law})},
