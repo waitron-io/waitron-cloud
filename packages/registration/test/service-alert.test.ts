@@ -25,7 +25,7 @@ for(const [issue,evidence] of remote)test(`${issue} payload and bilingual mail e
  const alert={...message,issue,...evidence};assert.equal(validServiceAlert(alert),true);
  for(const locale of ['en','es'] as const)for(const state of ['open','recovered'] as const){
   const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...alert,locale,state});
-  assert(mail.text.includes(locale==='en'?(issue.startsWith('public_')?'Public website':'Staff access'):(issue.startsWith('public_')?'Sitio público':'Acceso del personal')));
+  assert(mail.text.includes(locale==='en'?(issue.startsWith('public_')?'Guest address':'Staff address'):(issue.startsWith('public_')?'Dirección para clientes':'Dirección del personal')));
   if('checkedAt' in evidence)assert(mail.text.includes(locale==='en'?'25 Sep 2026 at 14:00 (Central European Time).':'25 sep 2026 a las 14:00 (hora de Europa central).'));
   assert(!mail.text.includes('AA:BB'));assert(!mail.text.includes('timeout'));
  }
@@ -47,7 +47,7 @@ for(const locale of ['en','es'] as const)test('reminder renders the agreed '+loc
  assert.equal(mail.subject,locale==='en'?'Waitron Cloud: a venue still needs attention':'Waitron Cloud: un local sigue necesitando atención');
  assert(mail.text.includes(locale==='en'?'This issue is still open. Open Waitron Cloud to check current service status.':'Esta incidencia sigue abierta. Abre Waitron Cloud para consultar el estado actual de los servicios.'));
  assert(mail.text.includes(message.venueId));assert(mail.text.includes('https://cloud.example.test/account'));
- assert(mail.text.includes(locale==='en'?'Public website':'Sitio público'));assert(mail.text.includes(locale==='en'?'25 Sep 2026 at 14:00 (Central European Time).':'25 sep 2026 a las 14:00 (hora de Europa central).'));
+ assert(mail.text.includes(locale==='en'?'Guest address':'Dirección para clientes'));assert(mail.text.includes(locale==='en'?'25 Sep 2026 at 14:00 (Central European Time).':'25 sep 2026 a las 14:00 (hora de Europa central).'));
  assert(!mail.text.includes(message.incidentId));assert(!mail.text.includes('reminder'));assert(!mail.text.includes('token='));
 });
 
@@ -73,14 +73,16 @@ test('record-moved alerts require two hostnames and refuse probe expiry evidence
 
 test('record-moved opening mail gives the owner the DNS target in their language', () => {
   const expected = [
-    ['en', 'Your DNS record for staff.cafe.example.test no longer points at Waitron Cloud. Point it back to staff-123.cloud.example.test, or this address stops working when its certificate expires.'],
-    ['es', 'Tu registro DNS de staff.cafe.example.test ya no apunta a Waitron Cloud. Vuelve a dirigirlo a staff-123.cloud.example.test; si no, esta dirección dejará de funcionar cuando caduque su certificado.'],
+    ['en', 'staff.cafe.example.test no longer points to Waitron Cloud. Its DNS record must point to staff-123.cloud.example.test.'],
+    ['es', 'staff.cafe.example.test ya no apunta a Waitron Cloud. Su registro DNS debe apuntar a staff-123.cloud.example.test.'],
   ] as const;
   for (const [locale, text] of expected) {
     const mail = accountMail(new URL('https://cloud.example.test'), 'service_alert', {
       ...movedAlert, locale,
     });
     assert(mail.text.split('\n').includes(text), mail.text);
+    for (const [issue, label] of [['staff_record_moved', locale === 'en' ? 'Staff address' : 'Dirección del personal'], ['public_record_moved', locale === 'en' ? 'Guest address' : 'Dirección para clientes']] as const)
+      assert(accountMail(new URL('https://cloud.example.test'), 'service_alert', {...movedAlert, issue, locale}).text.includes(`${label}\n${text}\n`));
   }
 });
 

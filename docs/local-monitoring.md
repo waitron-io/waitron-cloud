@@ -115,7 +115,8 @@ continuous-server recoverability or permission to trade.
 
 On the venue's page, open **More** and choose **Venue details** for individual checks and dates.
 When monitoring is enabled and its report is missing or over five minutes old, this view shows
-monitoring as unknown and keeps the last incident evidence visible.
+**Not known** and keeps the last incident evidence visible. When monitoring is off, it has no
+**Monitoring** part.
 
 You see backup age warnings only while scheduled backups are configured, even if
 monitoring is off. Stopping Cloud access hides the warning on the venue's page. Venue details
@@ -123,11 +124,11 @@ still shows the age warning for a verified file if the schedule remains configur
 The venue's page and Venue details warn after 48 hours on a daily schedule or eight days
 on a weekly schedule. The venue's page uses the verified file in the list when available.
 If no backup has passed verification, it warns once the newest file passes
-that age or while the monitoring alert is open. Venue details shows only that
-alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
+that age or while the monitoring alert is open. While the monitoring alert is
+open, Venue details shows only that alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
 [venue page checks](../apps/portal/test/account-pages-browser.test.ts) and
 [Venue details display](../apps/portal/src/installation-screen.ts).
-When the box is offline, remote access reads **Unknown**.
+When the box is offline, remote access reads **Not known**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 
@@ -138,7 +139,9 @@ service again; known old contact or snapshot evidence retains its age.
 ## Check a remote-access alert
 
 Open the Account link in the email and find the venue with the ID shown in the alert.
-Public website and staff access have separate check results and dates.
+In **Venue details**, **Guest address** and **Staff address** have separate check results and dates.
+Each reads **Working**, **Not working** or **Not known**. If the address's DNS record has moved, it
+says so instead.
 
 - If a recent check failed, check the venue's internet connection. Open **Remote
   access** for that venue and check the address and setup status. For a public menu,

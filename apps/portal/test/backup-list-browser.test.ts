@@ -249,8 +249,21 @@ test('weekly backup warnings agree on the venue page and Venue details', async (
     await openVenueSection(page, 'details');
     await page.locator('.venue-details').waitFor();
     assert.equal(await page.getByText(c.snapshotOld, {exact: true}).count(), 0);
-    assert.equal(await page.getByText('This checked backup is more than eight days old.', {exact: true}).count(), warning);
+    assert.equal(await page.getByText('This checked backup is more than eight days old.', {exact: true}).count(), 0);
     assert.equal(await page.getByText('There is no checked backup from the last eight days.', {exact: true}).count(), warning);
+    await page.close();
+  }
+});
+
+test('Venue details says once that the checked backup is too old', async () => {
+  for (const weekly of [false, true]) for (const incident of [false, true]) {
+    const {page, c, go} = await open([point(9)], {overview: weekly ? {weekly} : {}, incident});
+    await go('');
+    await openVenueSection(page, 'details');
+    await page.locator('.venue-details').waitFor();
+    const warnings = [c.snapshotOld, c.weeklySnapshotOld, c.monitorSnapshotStale, c.monitorWeeklyStale];
+    const shown = (await page.locator('.venue-details p').allTextContents()).filter(text => (warnings as string[]).includes(text));
+    assert.deepEqual(shown, [incident ? (weekly ? c.monitorWeeklyStale : c.monitorSnapshotStale) : weekly ? c.weeklySnapshotOld : c.snapshotOld]);
     await page.close();
   }
 });

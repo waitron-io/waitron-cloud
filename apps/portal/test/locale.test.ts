@@ -70,6 +70,14 @@ test('the plain wording the owner approved for D815', () => {
     remoteNoAnswer: ['The box did not answer.', 'El servidor no ha respondido.'],
     remoteAnswerError: ['The box answered with an error.', 'El servidor ha respondido con un error.'],
     remotePublicUnreachable: ['Waitron Cloud could not open the guest address.', 'Waitron Cloud no ha podido abrir la dirección para clientes.'],
+    healthHealthy: ['Working', 'Funcionando'],
+    healthFailed: ['Not working', 'No funciona'],
+    remoteUnknown: ['Not known', 'No se sabe'],
+    monitorPublic: ['Guest address', 'Dirección para clientes'],
+    monitorStaff: ['Staff address', 'Dirección del personal'],
+    monitorRecordMoved: ['The address no longer points to Waitron Cloud.', 'La dirección ya no apunta a Waitron Cloud.'],
+    monitorDisconnected: ['Not connected for at least 15 minutes.', 'Sin conexión desde hace al menos 15 minutos.'],
+    monitorSnapshotStale: ['There is no checked backup from the last 48 hours.', 'No hay ninguna copia comprobada de las últimas 48 horas.'],
     remoteStaffUnreachable: ['Waitron Cloud could not open the staff address.', 'Waitron Cloud no ha podido abrir la dirección del personal.'],
   } as const;
   const keys = Object.keys(words) as (keyof typeof words)[];

@@ -356,30 +356,30 @@ ${link.href}`};
     }
     const subjects=locale==='es'?{open:'Waitron Cloud: un local necesita atención',recovered:'Waitron Cloud: comprobación recuperada'}:{open:'Waitron Cloud: a venue needs attention',recovered:'Waitron Cloud: venue check recovered'};
     const recordMoved=locale==='es'
-      ? `Tu registro DNS de ${message.hostname} ya no apunta a Waitron Cloud. Vuelve a dirigirlo a ${message.target}; si no, esta dirección dejará de funcionar cuando caduque su certificado.`
-      : `Your DNS record for ${message.hostname} no longer points at Waitron Cloud. Point it back to ${message.target}, or this address stops working when its certificate expires.`;
+      ? `${message.hostname} ya no apunta a Waitron Cloud. Su registro DNS debe apuntar a ${message.target}.`
+      : `${message.hostname} no longer points to Waitron Cloud. Its DNS record must point to ${message.target}.`;
     const issues=locale==='es'?{
       public_record_moved:recordMoved,
       staff_record_moved:recordMoved,
       disconnected:'Cloud no recibe contacto de este local desde hace al menos 15 minutos. Comprueba su conexión a internet y el servidor Waitron.',
       snapshot_stale:message.weekly?'No hay ninguna copia verificada de los últimos ocho días.':'No hay ninguna copia verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',
       verification_failed:'La comprobación de restauración de la última copia de seguridad ha fallado. Cloud vuelve a intentarlo automáticamente.',
-      public_route_failed:'El sitio público falló en la última comprobación externa. Comprueba la conexión a internet del local. Abre Acceso remoto y comprueba el nombre seleccionado y el estado.',
-      staff_route_failed:'El acceso del personal falló en la última comprobación externa. Comprueba la conexión a internet del local. Abre Acceso remoto y comprueba el nombre seleccionado y el estado.',
-      public_probe_stale:'La supervisión del sitio público es desconocida porque no hay una comprobación externa reciente. La falta de una comprobación reciente no confirma una caída.',
-      staff_probe_stale:'La supervisión del acceso del personal es desconocida porque no hay una comprobación externa reciente. La falta de una comprobación reciente no confirma una caída.',
+      public_route_failed:'La dirección para clientes no funciona.',
+      staff_route_failed:'La dirección del personal no funciona.',
+      public_probe_stale:'No hay ninguna comprobación reciente de la dirección para clientes.',
+      staff_probe_stale:'No hay ninguna comprobación reciente de la dirección del personal.',
     }:{
       public_record_moved:recordMoved,
       staff_record_moved:recordMoved,
       disconnected:'Cloud has not heard from this venue for at least 15 minutes. Check its internet connection and its Waitron box.',
       snapshot_stale:message.weekly?'There is no verified backup from the last eight days.':'There is no verified backup from the last 48 hours. Check the box’s backups.',
       verification_failed:'The latest backup failed its restore check. Cloud retries automatically.',
-      public_route_failed:'The public website failed its latest external check. Check the venue internet connection. Open Remote access and check the selected hostname and status.',
-      staff_route_failed:'Staff access failed its latest external check. Check the venue internet connection. Open Remote access and check the selected hostname and status.',
-      public_probe_stale:'Public website monitoring is unknown because no recent external check is available. A missing recent check does not confirm an outage.',
-      staff_probe_stale:'Staff access monitoring is unknown because no recent external check is available. A missing recent check does not confirm an outage.',
+      public_route_failed:'The guest address is not working.',
+      staff_route_failed:'The staff address is not working.',
+      public_probe_stale:'There is no recent check of the guest address.',
+      staff_probe_stale:'There is no recent check of the staff address.',
     };
-    const labels=locale==='es'?{disconnected:'Contacto con Cloud',snapshot_stale:'Antigüedad de las copias de seguridad',verification_failed:'Verificación de copias de seguridad',public_route_failed:'Sitio público',staff_route_failed:'Acceso del personal',public_probe_stale:'Sitio público',staff_probe_stale:'Acceso del personal',public_record_moved:'Sitio público',staff_record_moved:'Acceso del personal'}:{disconnected:'Contact with Cloud',snapshot_stale:'Backup age',verification_failed:'Backup verification',public_route_failed:'Public website',staff_route_failed:'Staff access',public_probe_stale:'Public website',staff_probe_stale:'Staff access',public_record_moved:'Public website',staff_record_moved:'Staff access'};
+    const labels=locale==='es'?{disconnected:'Contacto con Cloud',snapshot_stale:'Antigüedad de las copias de seguridad',verification_failed:'Verificación de copias de seguridad',public_route_failed:'Dirección para clientes',staff_route_failed:'Dirección del personal',public_probe_stale:'Dirección para clientes',staff_probe_stale:'Dirección del personal',public_record_moved:'Dirección para clientes',staff_record_moved:'Dirección del personal'}:{disconnected:'Contact with Cloud',snapshot_stale:'Backup age',verification_failed:'Backup verification',public_route_failed:'Guest address',staff_route_failed:'Staff address',public_probe_stale:'Guest address',staff_probe_stale:'Staff address',public_record_moved:'Guest address',staff_record_moved:'Staff address'};
     const subject=message.notification==='reminder'?(locale==='es'?'Waitron Cloud: un local sigue necesitando atención':'Waitron Cloud: a venue still needs attention'):subjects[message.state];
     const status=locale==='es'?'Abre Waitron Cloud para consultar el estado actual de los servicios.':'Open Waitron Cloud to check current service status.';
     const detail=message.notification==='reminder'

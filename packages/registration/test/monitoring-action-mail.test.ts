@@ -7,26 +7,31 @@ const base = {email: 'owner@example.test', incidentId: '11111111-1111-4111-8111-
   venueId: '22222222-2222-4222-8222-222222222222', revision: 1, state: 'open' as const};
 const checkedAt = '2026-10-24T12:00:00.000Z';
 
+const sentences = {
+  en: {
+    public_route_failed: 'Guest address\nThe guest address is not working.\n',
+    staff_route_failed: 'Staff address\nThe staff address is not working.\n',
+    public_probe_stale: 'Guest address\nThere is no recent check of the guest address.\n',
+    staff_probe_stale: 'Staff address\nThere is no recent check of the staff address.\n',
+  },
+  es: {
+    public_route_failed: 'Dirección para clientes\nLa dirección para clientes no funciona.\n',
+    staff_route_failed: 'Dirección del personal\nLa dirección del personal no funciona.\n',
+    public_probe_stale: 'Dirección para clientes\nNo hay ninguna comprobación reciente de la dirección para clientes.\n',
+    staff_probe_stale: 'Dirección del personal\nNo hay ninguna comprobación reciente de la dirección del personal.\n',
+  },
+} as const;
+
 for (const locale of ['en', 'es'] as const) for (const kind of ['public', 'staff'] as const) {
   for (const condition of ['route_failed', 'probe_stale'] as const) {
-    const issue = `${kind}_${condition}` as ServiceAlert['issue'];
-    test(`${locale} ${issue}: email points to available checks`, () => {
+    const issue = `${kind}_${condition}` as const;
+    test(`${locale} ${issue}: email says what is wrong in one sentence`, () => {
       const alert: ServiceAlert = {...base, locale, issue, checkedAt};
       const mail = accountMail(new URL('https://cloud.example.test'), 'service_alert', alert);
       assert.ok(mail.text.includes('https://cloud.example.test/account'));
       assert.ok(mail.text.includes(base.venueId));
-      if (condition === 'probe_stale') {
-        assert.doesNotMatch(mail.text, /Refresh|Actualiza/);
-        assert.match(mail.text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
-        assert.match(mail.text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
-        assert.doesNotMatch(mail.text, locale === 'en' ? /failed its latest/ : /falló en la última/);
-      } else {
-        assert.ok(mail.text.includes(locale === 'en' ? 'Open Remote access' : 'Abre Acceso remoto'));
-        assert.match(mail.text, locale === 'en' ? /selected hostname and status/ : /nombre seleccionado y el estado/);
-        assert.doesNotMatch(mail.text, /Gateway changes still require operator tools|Los cambios de pasarela aún requieren herramientas de operador/);
-        assert.match(mail.text, locale === 'en' ? /venue internet connection/ : /conexión a internet del local/);
-        assert.doesNotMatch(mail.text, locale === 'en' ? /certificate expires soon/ : /certificado .*caduca pronto/);
-      }
+      assert.ok(mail.text.includes(sentences[locale][issue]), mail.text);
+      assert.doesNotMatch(mail.text, /Remote access|Acceso remoto|outage|caída|certificat|certificad/);
       for (const patch of [{state: 'recovered' as const}, {notification: 'reminder' as const}]) {
         const update = accountMail(new URL('https://cloud.example.test'), 'service_alert', {...alert, ...patch});
         assert.doesNotMatch(update.text, /Open Remote access|Abre Acceso remoto|Set up remote access|Configurar acceso remoto|require operator tools|requieren herramientas de operador/);

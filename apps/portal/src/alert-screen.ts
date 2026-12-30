@@ -42,7 +42,7 @@ export function remoteFaults(i:AccountInstallation){
 }
 export function monitoringScreen(app:PortalApp,installation:AccountInstallation){
  const m=installation.monitoring,c=app.copy;
- if(!m?.enabled)return html`<p>${c.monitorOff}</p>`;
+ if(!m?.enabled)return nothing;
  const cutoff=Date.now()-300000;
  const fresh=m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff;
  const clear=!m.incidents.length&&(!m.remoteChecks||Object.values(m.remoteChecks).every(check=>recentCheck(check,cutoff)==='healthy'));
@@ -50,14 +50,14 @@ export function monitoringScreen(app:PortalApp,installation:AccountInstallation)
  const current=new Set(m.incidents.map(i=>i.kind));
  const remote=(['public','staff'] as const).map(kind=>{
   const check=m.remoteChecks?.[kind],stale=current.has(`${kind}_probe_stale`),result=recentCheck(check??null,cutoff);
-  const state=!fresh||result==='unknown'||stale?(kind==='public'?c.monitorPublicUnknown:c.monitorStaffUnknown):result==='failed'?(kind==='public'?c.monitorPublicFailed:c.monitorStaffFailed):(kind==='public'?c.monitorPublicHealthy:c.monitorStaffHealthy);
-  return html`<section role="group" aria-label=${kind==='public'?c.monitorPublic:c.monitorStaff}><h3>${kind==='public'?c.monitorPublic:c.monitorStaff}</h3><p>${state}</p>
-   ${current.has(`${kind}_record_moved`)?html`<p>${c.monitorRecordMoved}</p>`:nothing}
+  const label=kind==='public'?c.monitorPublic:c.monitorStaff;
+  const state=current.has(`${kind}_record_moved`)?c.monitorRecordMoved:!fresh||result==='unknown'||stale?c.remoteUnknown:result==='failed'?c.healthFailed:c.healthHealthy;
+  return html`<section role="group" aria-label=${label}><h3>${label}</h3><p>${state}</p>
    ${check?html`<p>${c.monitorRouteChecked}: <time datetime=${check.checkedAt}>${formatDateTime(check.checkedAt,app.locale)}</time></p>`:nothing}
    </section>`;
  });
  return html`<section role="group" aria-label=${c.monitoring}><h2>${c.monitoring}</h2>
-  ${!fresh?html`<p role="status">${c.monitorUnknown}</p>`:clear?html`<p>${c.monitorNoAlerts}</p>`:nothing}
+  ${!fresh?html`<p role="status">${c.remoteUnknown}</p>`:clear?html`<p>${c.monitorNoAlerts}</p>`:nothing}
   ${m.checkedAt?html`<p>${c.monitorChecked}: <time datetime=${m.checkedAt}>${formatDateTime(m.checkedAt,app.locale)}</time></p>`:nothing}
   ${m.incidents.filter(i=>Object.hasOwn(copy,i.kind)).map(i=>html`<p>${copy[i.kind as keyof typeof copy]}</p><p>${c.monitorSince}: <time datetime=${i.openedAt}>${formatDateTime(i.openedAt,app.locale)}</time></p>`)}
   ${m.remoteChecks?remote:nothing}

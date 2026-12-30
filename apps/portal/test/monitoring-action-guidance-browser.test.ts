@@ -80,20 +80,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await response;
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
-          const message = group.getByText(c[`monitor${kind}${scenario === 'failed' ? 'Failed' : 'Unknown'}`], {exact: true});
-          await message.waitFor();
-          const text = await message.innerText();
-          if (scenario === 'stale') {
-            assert.doesNotMatch(text, /Refresh|Actualiza/);
-            assert.match(text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
-            assert.match(text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
-            assert.equal(await group.getByText(c[`monitor${kind}Failed`], {exact: true}).count(), 0);
-          } else {
-            assert.ok(text.includes(c.remoteSetup));
-            assert.match(text, locale === 'en' ? /selected hostname and status/ : /nombre seleccionado y el estado/);
-            assert.doesNotMatch(text, /Gateway changes still require operator tools|Los cambios de pasarela aún requieren herramientas de operador/);
-
-          }
+          const state = scenario === 'failed' ? c.healthFailed : c.remoteUnknown;
+          await group.getByText(state, {exact: true}).waitFor();
+          assert.deepEqual(await group.locator('p:not(:has(time))').allTextContents(), [state]);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) {
@@ -128,7 +117,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await monitoring.getByText(c.monitorNoAlerts, {exact: true}).waitFor();
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
-          assert.equal(await group.getByText(c[`monitor${kind}Healthy`], {exact: true}).isVisible(), true);
+          assert.equal(await group.getByText(c.healthHealthy, {exact: true}).isVisible(), true);
         }
         assert.deepEqual(writes, []);
       });
