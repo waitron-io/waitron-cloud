@@ -161,9 +161,10 @@ becomes available.
 
 **Account portal pages (D814).** The account opens on your venue, or on the list when you have several.
 A venue shows its connection, remote access, live backup and backups in one card, and Backups and
-Remote access have their own addresses. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
-waits for each page’s heading before comparing what you see when already signed in with what you see
-after signing in. Open, from the
+Remote access have their own addresses. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
+checks that you see the section name on the page and in the browser tab while the venue list loads.
+Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
+checks that Backups and Remote access reopen on the same venue after sign-in. Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
 - In the list of places where your account is signed in, every other one still reads **Another session**.

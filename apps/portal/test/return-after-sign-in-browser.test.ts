@@ -70,16 +70,17 @@ async function portal(t: TestContext, {signedIn = false, refusal = 'unauthentica
 }
 
 const venueHeadings = new Map([
+  ['/account', c.venues], ['/account/venues', c.venues],
   [venue, 'Zest'], [venue + '/details', c.venueDetails],
   [venue + '/backups', c.snapshotHistory], [venue + '/remote-access', c.remoteAccess],
 ]);
-const kept = ['/account/settings', '/account/venues', ...venueHeadings.keys(),
-  '/account/billing', '/account/staff-history'];
-for (const address of [...kept, '/account']) test(`${address} opens signed in, and again after signing in`, async t => {
+const kept = ['/account/settings', ...venueHeadings.keys(), '/account/billing', '/account/staff-history'];
+for (const address of kept) test(`${address} opens signed in, and again after signing in`, async t => {
   const {page, state, at, signIn, open, nav} = await portal(t, {signedIn: true});
   const readHeading = async () => {
     await nav.waitFor();
     const name = venueHeadings.get(address);
+    if (address.startsWith(venue + '/')) await page.locator('main').getByRole('link', {name: 'Zest', exact: true}).waitFor();
     if (name) await page.getByRole('heading', {level: 1, name, exact: true}).waitFor();
     return page.locator('h1').textContent();
   };
