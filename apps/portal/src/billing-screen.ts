@@ -1,5 +1,5 @@
 import {html,nothing} from 'lit';
-import {firstReadNotice,keptRead} from '@waitron-io/ui-core/first-read-notice';
+import {firstReadNotice,keptRead,listReadShapes} from '@waitron-io/ui-core/first-read-notice';
 import type {PortalApp} from './app.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
@@ -35,15 +35,18 @@ export function billingScreen(app:PortalApp){
  if(controller.readFailure==='denied'||controller.error==='permissionBusiness')return html`<wt-card>
   <p role="alert" class="history-denied">${c.billingDenied}</p>${permissionActions(app,'permissionBusiness')}</wt-card>`;
  const failed=controller.readFailure!==undefined;
+ const copy={waiting:c.historyWaiting,retry:c.historyRetry,unreachable:c.historyOffline};
  const notice=failed?firstReadNotice(controller.readFailure==='offline'?'unreachable':{failed:c.billingReadUnavailable},
-  {waiting:c.historyWaiting,retry:c.historyRetry,unreachable:c.historyOffline},
+  copy,
   disabled||app.pending?undefined:async()=>{await controller.load();focusBillingError(app);},!controller.loaded):nothing;
  if(failed&&!controller.loaded)return notice;
  const retry=controller.loaded?nothing:html`<wt-button .disabled=${disabled} @click=${() => {void controller.load();}}>${c.retry}</wt-button>`;
  if (!controller.loaded && !controller.error) {
-  return controller.pending
-   ? html`<wt-spinner .label=${c.wait}></wt-spinner>`
-   : html`${controller.loadAttempted ? html`<p role="status">${c.billingReadUnavailable}</p>` : nothing}
+  if(controller.pending){
+   const stage=controller.firstRead;
+   return stage==='quiet'?nothing:html`<div class="first-content-read">${listReadShapes()}${stage==='waiting'?firstReadNotice(stage,copy):nothing}</div>`;
+  }
+  return html`${controller.loadAttempted ? html`<p role="status">${c.billingReadUnavailable}</p>` : nothing}
      ${retry}`;
  }
  if(controller.loaded&&!venue&&(!controller.error||failed))return keptRead(notice,html`<wt-card><div class="history-empty">

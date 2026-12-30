@@ -1,3 +1,4 @@
+import {watchFirstRead,type FirstReadView} from '@waitron-io/ui-core/first-read';
 import {accountRequest,type ApiResult} from './api.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import type {Copy} from './locale.ts';
@@ -14,6 +15,17 @@ export class BillingController{
  taxInvalid:keyof TaxDraft|undefined;taxSaved=false;readonly #taxDrafts=new Map<string,TaxDraft>();
  venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;
  readFailure:'offline'|'denied'|'failed'|undefined;
+ #stage:FirstReadView='quiet';
+ #stopRead:(()=>void)|undefined;
+ get firstRead(){
+  this.#stopRead??=watchFirstRead(stage=>{this.#stage=stage;this.#changed();});
+  return this.#stage;
+ }
+ #endRead(){
+  this.#stopRead?.();
+  this.#stopRead=undefined;
+  this.#stage='quiet';
+ }
  #error:keyof Copy|undefined;
  errorAction:'trial'|'backup'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
@@ -22,20 +34,21 @@ export class BillingController{
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
- account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
  select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async load(){
   if(!this.#account||this.pending||this.waiting)return;
   const generation=this.#generation;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
   const result=await this.#request<BillingView>('/billing/read',{});
   if(generation!==this.#generation)return;
+  this.#endRead();
   this.pending=false;
   if(result.ok)this.#apply(result.value);
   else{

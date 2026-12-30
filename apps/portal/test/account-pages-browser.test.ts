@@ -442,6 +442,8 @@ test('a person can sign out from Venues', async t => {
 
 test('opening Billing again retries a read interrupted by leaving the page', async t => {
   const {page} = await account(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now()+60_000));
   let release!: () => void;
   const firstReply = new Promise<void>(resolve => { release = resolve; });
   let reads = 0;
@@ -453,6 +455,16 @@ test('opening Billing again retries a read interrupted by leaving the page', asy
     const firstRead = page.waitForRequest('**/api/account/billing/read');
     await page.goto(origin + '/account/billing');
     await firstRead;
+    const shapes = page.locator('main .read-list-shapes');
+    const waiting = page.getByText('Still waiting for Waitron Cloud…', {exact: true});
+    assert.equal(await page.locator('main wt-spinner').count(), 0);
+    assert.equal(await shapes.count(), 0);
+    await page.clock.fastForward(300);
+    assert.equal(await shapes.isVisible(), true);
+    assert.equal(await waiting.count(), 0);
+    await page.clock.fastForward(4700);
+    assert.equal(await waiting.isVisible(), true);
+    await page.clock.resume();
     const nav = page.getByRole('navigation', {name: 'Cloud account'});
     await nav.getByRole('link', {name: 'Account', exact: true}).click();
     const secondRead = page.waitForResponse('**/api/account/billing/read');
@@ -460,6 +472,8 @@ test('opening Billing again retries a read interrupted by leaving the page', asy
     assert.equal((await secondRead).status(), 200);
     await page.getByText('You have no venues.', {exact: true}).waitFor();
     assert.equal(reads, 2);
+    assert.equal(await waiting.count(), 0);
+    assert.equal(await shapes.count(), 0);
   } finally {
     release();
   }
