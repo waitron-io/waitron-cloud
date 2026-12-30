@@ -52,14 +52,20 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
   if(error instanceof Error&&error.message.startsWith('billing_sandbox.'))throw error;
   reservationError=error;
  }
- let attempt=reserved??await existing();
+ const attempt=reserved??await existing();
  if(!attempt)throw reservationError??new BillingError('billing_state_conflict');
  if(attempt.state!=='pending')return attempt;
  const checkout=reserved&&prepared?prepared:await open(attempt.method,attempt.attemptId);
- const observe=async(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>{
+ return runCheckout(store,scope,attempt,checkout,!!reserved,existing,async(payment,id,state)=>{
   const receipt=await store.execute(scope,event(),{type:'observe_payment',attemptId:payment.attemptId,providerPaymentId:id,state,expectedRevision:payment.revision});
   return receipt.value as PaymentView;
- };
+ });
+}
+
+type Checkout=Awaited<ReturnType<ReturnType<typeof createSumupSandboxPaymentClient>['open']>>;
+async function runCheckout(store:BillingStore,scope:BillingScope,attempt:PaymentView,checkout:Checkout,reserved:boolean,
+ existing:()=>Promise<PaymentView|undefined>,
+ observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>){
  let id=attempt.providerPaymentId;
  if(reserved){
   const created=await providerReply(()=>checkout.create());
@@ -96,28 +102,41 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
 
 export type FirstBill={scope:BillingScope;venueId:string;chargeId:string;attemptId:string};
 
-export async function collectDebit(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
+export async function collectFirstPayment(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
  bill:FirstBill,collect:boolean){
  const {scope,venueId,chargeId,attemptId}=bill,store=new BillingStore(pool);
- const attempt=(await store.payments(scope,chargeId)).find(p=>p.attemptId===attemptId);
- if(!attempt||attempt.state!=='pending'||attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
+ const existing=async()=>(await store.payments(scope,chargeId)).find(p=>p.attemptId===attemptId);
+ const attempt=await existing();
+ if(!attempt||attempt.state!=='pending')return;
  const charge=await store.charge(scope,chargeId);
  const input={method:attempt.method,attemptId,grossCents:charge.totals.grossCents,currency:charge.price.currency};
+ if(attempt.method.provider==='sumup'){
+  if(attempt.method.providerAccountId!==methods.sumupAccount||!methods.client.card)return;
+  const checkout=await providerReply(()=>methods.client.card!(input));
+  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe);
+  return;
+ }
+ if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
  const id=attempt.providerPaymentId;
  const reply=await providerReply(()=>methods.client.debit!(input,collect?'collect':id?'read':'find',id??undefined));
- if(!reply||reply.state==='pending'&&id)return;
- await transaction(pool,async client=>{
-  await store.executeOn(client,scope,event(),{type:'observe_payment',attemptId,providerPaymentId:reply.id,
-   state:reply.state,expectedRevision:attempt.revision});
-  const venue=await readBillingVenue({client,scope},venueId);
-  if(venue.level==='registered'&&!venue.lapsedOn){
-   const active=await client.query(`SELECT 1 FROM venues v WHERE v.id=$1 AND v.environment='test'
-    AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$1 AND state<>'active')
-    AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
-    FOR UPDATE`,[venueId]);
-   if(active.rowCount)await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
-    value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
-  }
- });
- if(reply.state==='failed')await store.applyRenewal(scope,venueId,charge.renewalDate,0);
+ if(reply&&(reply.state!=='pending'||!id))await observe(attempt,reply.id,reply.state);
+
+ async function observe(payment:PaymentView,providerPaymentId:string,state:'pending'|'succeeded'|'failed'){
+  return transaction(pool,async client=>{
+   const receipt=await store.executeOn(client,scope,event(),{type:'observe_payment',attemptId,providerPaymentId,
+    state,expectedRevision:payment.revision});
+   if(state==='pending'&&payment.method.kind==='card')return receipt.value as PaymentView;
+   const venue=await readBillingVenue({client,scope},venueId);
+   if(venue.level==='registered'&&!venue.lapsedOn){
+    const active=await client.query(`SELECT 1 FROM venues v WHERE v.id=$1 AND v.environment='test'
+     AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$1 AND state<>'active')
+     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
+     FOR UPDATE`,[venueId]);
+    if(active.rowCount)await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
+     value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+   }
+   if(state==='failed')await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
+   return receipt.value as PaymentView;
+  });
+ }
 }

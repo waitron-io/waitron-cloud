@@ -1,4 +1,4 @@
-import {collectDebit,type FirstBill} from './billing-sandbox-payment.ts';
+import {collectFirstPayment,type FirstBill} from './billing-sandbox-payment.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
@@ -163,14 +163,14 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   const taxProfile=row.environment==='test'?(await client.query<TaxProfile>(`SELECT name AS "legalName",billing_address AS address,tax_number AS "taxNumber"
    FROM legal_businesses b WHERE b.id=$1 AND b.organisation_id=$2 AND NOT EXISTS(
     SELECT 1 FROM venues v WHERE v.legal_business_id=b.id AND v.organisation_id=b.organisation_id AND v.environment<>'test')`,[row.legal_business_id,row.organisation_id])).rows[0]:undefined;
-  const first=methodsEnabled&&taxProfile?(await client.query(`SELECT c.id,c.gross_cents,a.id AS attempt,a.state,a.provider
+  const first=methodsEnabled&&taxProfile?(await client.query(`SELECT c.id,c.gross_cents,a.id AS attempt,a.state
    FROM billing_charges c JOIN billing_payment_attempts a
     ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
    JOIN billing_events e ON (e.organisation_id,e.legal_business_id,e.id)=(a.organisation_id,a.legal_business_id,a.event_id)
    WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3
    ORDER BY c.renewal_date DESC,(a.state='pending') DESC,e.occurred_at DESC LIMIT 1`,
    [scope.organisationId,scope.legalBusinessId,row.id])).rows[0]:undefined;
-  if(first?.state==='pending'&&first.provider==='stripe')pending?.push({scope,venueId:row.id,chargeId:first.id,attemptId:first.attempt});
+  if(first?.state==='pending')pending?.push({scope,venueId:row.id,chargeId:first.id,attemptId:first.attempt});
   const until=history.paid.filter(p=>p.level==='connected').map(p=>p.until).sort().at(-1);
   result.venues.push({...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state},
    ...(until?{lastPaidDay:addDays(until,-1)}:{})}:{}),...(row.environment==='test'&&connectedPrice?{connectedPrice}:{}),
@@ -245,7 +245,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
      if(chosen.rowCount){
       if((await exitState(client,venue.id,true))?.blocked)conflict();
      }else{
-      if(method.rows[0].kind!=='direct_debit'||!options.methods!.client.debit)conflict();
+      if(!options.methods!.client[method.rows[0].kind==='card'?'card':'debit'])conflict();
       bill=await reserveFirstPayment(client,new BillingStore(pool),venue,method.rows[0].id,today);
      }
     }else{
@@ -255,13 +255,13 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
     }
     await resolveSession(client,token,proof);return bill;
    });
-   if(reserved)await collectDebit(pool,options.methods!,reserved,true);
+   if(reserved)await collectFirstPayment(pool,options.methods!,reserved,true);
    return c.json(await read());
   }
   if(!start){
    const pending:FirstBill[]=[];
    const view=await read(pending);
-   for(const bill of pending)await collectDebit(pool,options.methods!,bill,false);
+   for(const bill of pending)await collectFirstPayment(pool,options.methods!,bill,false);
    return c.json(pending.length?await read():view);
   }
   const store=new BillingStore(pool);

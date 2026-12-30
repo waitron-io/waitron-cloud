@@ -29,10 +29,21 @@ async function owner(){
 }
 function provider(){
  const calls:MethodSetup[]=[];
+ const cards:string[]=[];
+ let cardState:'pending'|'failed'|'succeeded'='pending';
  const debits:string[]=[];
  let reply:'lost'|'pending'|'failed'|'succeeded'='lost';
  let pause:undefined|(()=>Promise<void>),result:MethodVerification|undefined;
- return {debits,setDebit:(state:typeof reply)=>{reply=state;},calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+ return {cards,setCard:(state:typeof cardState)=>{cardState=state;},debits,setDebit:(state:typeof reply)=>{reply=state;},calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+  async card({attemptId,grossCents}:{attemptId:string;grossCents:number}){
+   cards.push('open '+grossCents);
+   return {
+    async create(){cards.push('create');return attemptId;},
+    async process(){cards.push('process');return false;},
+    async read(){cards.push('read');return cardState;},
+    async find(){cards.push('find');return attemptId;},
+   };
+  },
   async debit(input:{attemptId:string},action:string,id?:string){
    debits.push(action);
    if(reply==='lost')throw new Error('billing_methods.provider_unavailable');

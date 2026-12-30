@@ -123,6 +123,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   return value;
  }
  return {
+  card:createSumupSandboxPaymentClient({sumupKey:options.sumupKey,fetcher}).open,
   async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
    action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
    check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);

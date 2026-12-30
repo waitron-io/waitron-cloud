@@ -239,3 +239,80 @@ test('Start at a second venue after the first payment is '+state,async()=>{
  assert.deepEqual(bills.map(row=>row.first_venue_id).sort(),state==='failed'?[venueId,second].sort():[venueId]);
  if(state!=='failed')assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===second).planChosen,true);
 });
+
+async function expiredCard(){
+ const f=await expiredTrial();
+ assert.equal((await f.post(start,{venueId:f.venueId,kind:'card'})).status,200);
+ f.p.setResult({state:'verified',methodId:randomUUID(),mandateId:null,lastFour:'0095'});
+ assert.equal((await f.post(verify)).status,200);
+ return f;
+}
+
+test('a refused card stops service and a same-day retry pays the same bill once',async()=>{
+ const f=await expiredCard();
+ f.p.setCard('failed');
+ const first=await f.post(choose);
+ assert.equal(first.status,200);
+ const declined=(await first.json()).venues[0];
+ assert.deepEqual(declined.firstPayment,{grossCents:1210,state:'failed'});
+ assert.equal(declined.level,'registered');
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+ f.p.setCard('succeeded');
+ const paid=(await (await f.post(choose)).json()).venues[0];
+ assert.equal(paid.level,'connected');
+ assert.equal(paid.firstPayment.state,'succeeded');
+ assert.ok(paid.lastPaidDay);
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'active');
+ assert.deepEqual(f.p.cards,Array(2).fill(['open 1210','create','process','read']).flat());
+ assert.deepEqual(f.p.debits,[]);
+ const attempts=await db.pool.query('SELECT charge_id,request_key FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId]);
+ assert.equal(attempts.rowCount,2);
+ assert.equal(attempts.rows[0].charge_id,attempts.rows[1].charge_id);
+ assert.notEqual(attempts.rows[0].request_key,attempts.rows[1].request_key);
+});
+
+test('Refresh reads a pending card without processing it again or granting service early',async()=>{
+ const f=await expiredCard();
+ const first=await f.post(choose);
+ assert.equal(first.status,200);
+ const waiting=(await first.json()).venues[0];
+ assert.equal(waiting.firstPayment.state,'pending');
+ assert.equal(waiting.level,'registered');
+ f.p.setCard('succeeded');
+ const paid=(await f.read())[0];
+ assert.equal(paid.level,'connected');
+ assert.equal(paid.firstPayment.state,'succeeded');
+ assert.deepEqual(f.p.cards,['open 1210','create','process','read','open 1210','read']);
+});
+
+test('Refresh can finish a refused debit if cancellation was interrupted',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('pending');
+ assert.equal((await f.post(choose)).status,200);
+ f.p.setDebit('failed');
+ await db.pool.query("ALTER TABLE data_lifecycle_operations ADD CONSTRAINT refuse_cancel CHECK(kind<>'cancel') NOT VALID");
+ try{
+  assert.equal((await f.post('/api/account/billing/read',{})).status,503);
+ }finally{
+  await db.pool.query('ALTER TABLE data_lifecycle_operations DROP CONSTRAINT refuse_cancel');
+ }
+ const final=(await f.read())[0];
+ assert.equal(final.firstPayment.state,'failed');
+ assert.equal(final.level,'registered');
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+});
+
+test('with payments off a due card and repeated Start leave the trial, choice and billing records alone',async()=>{
+ const f=await expiredCard(),off=app(f,f.p,false);
+ const snapshot=async()=>Promise.all(['billing_venues','billing_trials','billing_charges','billing_hosted_days',
+  'billing_payment_attempts','billing_paid_periods'].map(async table=>
+  (await db.pool.query('SELECT * FROM '+table+' WHERE organisation_id=$1',[f.organisationId])).rows));
+ const before=await snapshot();
+ for(let i=0;i<2;i++){
+  assert.equal((await request(off,f.session,choose,{venueId:f.venueId})).status,503);
+  assert.equal((await request(off,f.session,'/api/account/billing/read',{})).status,200);
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.deepEqual(f.p.cards,[]);
+ assert.deepEqual(f.p.debits,[]);
+});

@@ -168,9 +168,12 @@ export class BillingStore{
  private readonly pool:Pool;
  constructor(pool:Pool){this.pool=pool;}
  async applyRenewal(input:BillingScope,inputVenueId:string,date:string,quietHourUtc:number){
+  return transaction(this.pool,client=>this.applyRenewalOn(client,input,inputVenueId,date,quietHourUtc));
+ }
+ async applyRenewalOn(client:PoolClient,input:BillingScope,inputVenueId:string,date:string,quietHourUtc:number){
+   await assertBillingTransaction(client);
   const scope=scopeInput(input),venueId=uuid(inputVenueId),renewal=billingDate(date);
   if(!Number.isInteger(quietHourUtc)||quietHourUtc<0||quietHourUtc>23)invalid();
-  return transaction(this.pool,async client=>{
    await lockScope(client,scope);
    const owner=(await client.query('SELECT venue_kind FROM venues WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 FOR UPDATE',
     [scope.organisationId,scope.legalBusinessId,venueId])).rows[0];
@@ -237,7 +240,6 @@ export class BillingStore{
     deadline=lifecycleDownloadDeadline(end);
    }
    return {status:scheduled?'downgraded':'lapsed',deadline:deadline.toISOString()};
-  });
  }
  async business(input:BillingScope):Promise<BusinessBillingView>{
   const scope=scopeInput(input);
