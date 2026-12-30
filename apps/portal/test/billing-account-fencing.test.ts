@@ -213,3 +213,34 @@ test('a saved Spanish tax number opens without its country prefix but edits are 
  c.editTax('taxNumber','ES12345678Z');await c.load();
  assert.equal(c.taxDraft?.taxNumber,'ES12345678Z');
 });
+
+for(const outcome of ['verified','already verified','pending','different owner'] as const)test('Stripe resumes only the owner’s paid steps and draft: '+outcome,async t=>{
+ t.after(()=>sessionStorage.removeItem('billing-debit'));
+ let away=false,verified=false;
+ const calls:string[]=[];
+ const request=async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);
+  if(path==='/billing/method/start')return {ok:true,value:{url:'https://checkout.stripe.com/c/pay/synthetic'} as T};
+  if(path==='/billing/method/verify'){
+   verified=outcome==='verified';
+   return {ok:true,value:{state:outcome} as T};
+  }
+  const venues=taxView.venues.map(v=>({...v,canStartTrial:false,endedTrialLastDay:'2026-12-01',planChosen:false,
+   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:verified?'direct_debit':'card',
+    setup:away&&v.venueId===second?{kind:'direct_debit',state:verified?'verified':'pending'}:null}}));
+  return {ok:true,value:{venues} as T};
+ };
+ const before=new BillingController(()=>{},request,()=>{away=true;verified=outcome==='already verified';});
+ before.account('owner');await before.load();before.select(second);
+ before.planStep='tax';before.editTax('address','Unsaved address');before.planStep='method';
+ await before.startMethod('direct_debit');assert.ok(away);
+ const after=new BillingController(()=>{},request);
+ after.onBilling=()=>true;after.account(outcome==='different owner'?'other':'owner');await after.load();
+ const same=outcome!=='different owner';
+ assert.equal(after.selected,same?second:first);
+ assert.equal(after.taxDraft?.address,same?'Unsaved address':taxProfile.address);
+ assert.equal(after.planStep,same?verified?'tax':'method':undefined);
+ assert.equal(sessionStorage.getItem('billing-debit'),null);
+ assert.deepEqual(calls,['/billing/read','/billing/method/start','/billing/read',...same&&outcome!=='already verified'?['/billing/method/verify']:[],...outcome==='verified'?['/billing/read']:[]]);
+ if(!same){after.onBilling=()=>false;after.select(second);assert.equal(after.taxDraft?.address,taxProfile.address);}
+});

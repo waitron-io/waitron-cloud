@@ -33,20 +33,21 @@ export class BillingController{
  checkingMethod=false;
  get busy(){return this.pending||this.checkingMethod;}
  get pendingDebit(){return this.methodState==='pending'&&!this.methodCheckout&&this.venue?.paymentMethods?.setup?.kind==='direct_debit';}
+ planStep:'method'|'tax'|undefined;
  cardReady=false;checkedCard=false;
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
  onBilling=()=>false;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
- account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
+ account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.planStep=undefined;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async #checkPending(watched:boolean){
   if(this.onBilling()&&this.venue?.connectedPrice&&this.venue.paymentMethods?.setup?.state==='pending')await this.verifyMethod(true,watched);
@@ -57,7 +58,16 @@ export class BillingController{
    sessionStorage.removeItem('billing-debit');
    if(note?.account===this.#account&&note.kind==='direct_debit'&&this.venues.some(v=>v.venueId===note.venue)){
     this.selected=note.venue;
-    return this.venue?.paymentMethods?.setup?.kind==='direct_debit';
+    const venue=this.venue;
+    if(venue?.paymentMethods?.setup?.kind!=='direct_debit')return false;
+    if(note.step==='method'&&venue.connectedPrice&&!venue.planChosen&&venue.taxProfile){
+     this.planStep=venue.paymentMethods.setup.state==='verified'&&venue.paymentMethods.selected==='direct_debit'?'tax':'method';
+     const draft=note.draft;
+     if(typeof draft?.legalName==='string'&&typeof draft.address==='string'&&typeof draft.taxNumber==='string'){
+      this.#taxDrafts.set(venue.venueId,{legalName:draft.legalName,address:draft.address,taxNumber:draft.taxNumber});
+     }
+    }
+    return true;
    }
   }catch{ /* Storage is optional. */ }
   return false;
@@ -163,7 +173,8 @@ export class BillingController{
    this.methodState='pending';
    if('checkoutId' in result.value)this.methodCheckout=result.value.checkoutId;
    else{
-    try{sessionStorage.setItem('billing-debit',JSON.stringify({account:this.#account,venue:venueId,kind}));}catch{ /* Storage is optional. */ }
+    try{sessionStorage.setItem('billing-debit',JSON.stringify({account:this.#account,venue:venueId,kind,step:this.planStep,
+     draft:this.planStep?this.#taxDrafts.get(venueId):undefined}));}catch{ /* Storage is optional. */ }
     this.#redirect(result.value.url);
    }
   }else if(!result.ok)this.#methodFailure(result,true);
@@ -182,7 +193,10 @@ export class BillingController{
   if(result.ok&&validMethodResult(result.value)){
    this.methodState=!watched&&result.value.state==='failed'?undefined:result.value.state;
    if(result.value.state!=='pending')this.methodCheckout=undefined;
-   if(result.value.state==='verified')await this.load(false);
+   if(result.value.state==='verified'){
+    await this.load(false);
+    if(generation===this.#generation&&this.planStep==='method'&&!this.readFailure&&this.venue?.venueId===venueId&&this.venue.paymentMethods?.selected)this.planStep='tax';
+   }
   }else if(!result.ok)this.#methodFailure(result);
   else this.error='billingMethodUncertain';
   if(generation!==this.#generation)return;
@@ -213,7 +227,7 @@ export class BillingController{
  }
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>,initialRead=false){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-  if(result.status===401||result.status===403){this.#taxDrafts.clear();this.taxInvalid=undefined;this.taxSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;}
+  if(result.status===401||result.status===403){this.#taxDrafts.clear();this.planStep=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;}
   // Discovery grants no authority; a first policy refusal keeps the optional panel absent.
   if(initialRead&&result.status===403&&result.code==='permission_denied')return;
   if(result.status===503&&!this.loaded&&result.code==='temporarily_unavailable')return;
