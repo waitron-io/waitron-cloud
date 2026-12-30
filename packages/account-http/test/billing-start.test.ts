@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
+import {validBillingView} from '../../../apps/portal/src/billing-types.ts';
 import {BillingPriceStore} from '@waitron-cloud/registration';
 import {db,owner,app,request,start,verify,provider} from './billing-route-fixture.ts';
 
@@ -61,7 +62,9 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
  for(let i=0;i<2;i++){
   const result=await post(choose);
   assert.equal(result.status,200);
-  assert.deepEqual((await result.json()).venues,await read());
+  const saved=await result.json();
+  assert.deepEqual(saved.venues,await read());
+  assert.equal(validBillingView(saved),true);
  }
  const after=await read();
  assert.equal(after.length,2);

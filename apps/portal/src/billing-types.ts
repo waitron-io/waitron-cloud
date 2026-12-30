@@ -10,7 +10,8 @@ export interface BillingVenue{
  backupEnd?:BackupDates&{scheduled:boolean};
  connectedPrice?:{currency:'EUR';netCents:number;grossCents:number};
  trial:{level:'connected';startedOn:string;endsOn:string;state:'active';extended:boolean}|null;
- paymentMethods?:{selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
+ planChosen?:boolean;
+ paymentMethods?:{lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 }
 export interface BillingView{venues:BillingVenue[]}
 export type MethodPresentation={checkoutId:string}|{url:string};
@@ -38,7 +39,8 @@ function validTaxProfile(value:unknown):value is TaxProfile{
  return object(value)&&exact(value,['legalName','address','taxNumber'])&&Object.values(value).every(field=>field===null||typeof field==='string');
 }
 function validMethods(value:unknown):boolean{
- if(!object(value)||!exact(value,['selected','setup'])||value.selected!==null&&(typeof value.selected!=='string'||!['card','direct_debit'].includes(value.selected)))return false;
+ if(!object(value)||!exact(value,['selected','setup',...(Object.hasOwn(value,'lastFour')?['lastFour']:[])])||value.selected!==null&&(typeof value.selected!=='string'||!['card','direct_debit'].includes(value.selected)))return false;
+ if(Object.hasOwn(value,'lastFour')&&(value.selected===null||typeof value.lastFour!=='string'||!/^\d{4}$/.test(value.lastFour)))return false;
  const setup=value.setup;
  return setup===null||object(setup)&&exact(setup,['kind','state'])&&typeof setup.kind==='string'&&['card','direct_debit'].includes(setup.kind)&&typeof setup.state==='string'&&['pending','failed','verified'].includes(setup.state);
 }
@@ -51,7 +53,8 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','planChosen','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(Object.hasOwn(venue,'planChosen')&&typeof venue.planChosen!=='boolean')return false;
   if(Object.hasOwn(venue,'venueName')&&(typeof venue.venueName!=='string'||!venue.venueName.trim()||[...venue.venueName].length>120))return false;
   if(Object.hasOwn(venue,'connectedPrice')&&!validConnectedPrice(venue.connectedPrice))return false;
   if(Object.hasOwn(venue,'lastTrialWeek')&&(venue.lastTrialWeek!==true||venue.trial===null))return false;

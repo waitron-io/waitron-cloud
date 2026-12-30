@@ -124,3 +124,10 @@ test('payment refusals keep controls and distinguish proof enrollment and a setu
   assert.equal(h.c.error,error);assert.equal(h.c.venue?.venueId,first);assert.equal(h.c.methodCheckout,undefined);
  }
 });
+
+test('the trial reader checks the saved choice and optional bank digits',()=>{
+ const venue=view({selected:'direct_debit',setup:null,lastFour:'0094'}).venues[0]!;
+ for(const planChosen of [false,true])assert.equal(validBillingView({venues:[{...venue,planChosen}]}),true);
+ assert.equal(validBillingView({venues:[{...venue,planChosen:'false'}]}),false);
+ for(const lastFour of [94,'123','12345','abcd'])assert.equal(validBillingView(view({selected:'card',setup:null,lastFour})),false);
+});

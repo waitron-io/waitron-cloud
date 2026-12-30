@@ -133,7 +133,7 @@ For SumUp, your browser enters card details in the provider widget and handles i
 consent/authentication screens. Cloud sends synthetic customer names/email, a
 synthetic customer ID, setup/checkout reference, merchant reference, amount,
 currency, description and recurring-setup purpose to `api.sumup.com/v0.1`.
-Cloud retrieves the checkout and saved-card token/active state. The browser loads
+Cloud retrieves the checkout, saved-card token, active state and available last four digits. The browser loads
 `gateway.sumup.com` and the receipt lists the observed API, authentication-frame
 and static-asset origins. These direct browser requests never pass through the
 generic country-matching function; each recipient needs separate evidence, including its onward chain.
@@ -142,8 +142,10 @@ For Stripe SEPA, your browser enters the IBAN and mandate consent in hosted
 `checkout.stripe.com`. Cloud sends a synthetic customer name/email, customer
 reference, setup mode, currency, payment type and Cloud return URLs to
 `api.stripe.com/v1`. It retrieves checkout/setup-intent, payment-method and mandate
-references and their status. Cloud stores the verified method and mandate IDs;
-it does not treat them as payment or renewal evidence.
+references, their status and the last four digits of the IBAN when supplied.
+Cloud stores the verified method and mandate IDs. For either provider, it also
+keeps the available last four digits in the payment method and billing event.
+These details do not establish payment or renewal.
 
 Provider JSON also reaches Cloud memory before the adapter selects the references
 it stores. Extra response fields, provider metadata and support access still need
