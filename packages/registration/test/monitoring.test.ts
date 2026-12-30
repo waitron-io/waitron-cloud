@@ -699,8 +699,8 @@ async function scan(){
  await due();
  assert.equal(await monitor.runOnce(),true);
 }
-async function sendBoxMail(enabled=true){
- const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{silentBoxAlerts:enabled});
+async function sendBoxMail(enabled=true,weeklyBackupAlerts=false){
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{silentBoxAlerts:enabled,weeklyBackupAlerts});
  for(let n=0;n<10&&await worker.runOnce();n++);
 }
 test('live box settings reads for a day keep it connected without renewal',async()=>{
@@ -877,6 +877,7 @@ test('monitor command records only successful public checks',async()=>{
 
 async function liveWeekly(hours:number){
  await liveBox(0);
+ monitor=new MonitorWorker(db.pool,db.outbox,monitorConfigFromEnv({CLOUD_SILENT_BOX_ALERTS:'1',CLOUD_WEEKLY_BACKUP_ALERTS:'1'}));
  await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
   WHERE service='retained_snapshots' AND installation_id=$1`,[venue.installationId]);
  const id=await snapshot('pending',hours*3600);
@@ -904,7 +905,7 @@ test('live weekly warning waits through holidays and a day after late renewal, t
  await contact(0);await scan();await scan();
  assert.deepEqual(await kinds(),['snapshot_stale']);
  assert.equal((await alerts()).length,1);
- await contact(901);await scan();await sendBoxMail();
+ await contact(901);await scan();await sendBoxMail(true,true);
  assert.equal((await alerts())[0].status,'sent');
  const warning=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: a venue needs attention',email);
  assert.match(warning.Text,/Blue/);
@@ -915,7 +916,7 @@ test('live weekly warning waits through holidays and a day after late renewal, t
  assert.equal((await alerts()).length,1);
  assert.equal((await db.pool.query('SELECT reminder_seconds FROM venue_alert_episodes')).rows[0].reminder_seconds,0);
  await checkSnapshot(fresh,false,true);
- await scan();await scan();await sendBoxMail();
+ await scan();await scan();await sendBoxMail(true,true);
  assert.deepEqual(await kinds(),[]);
  assert.deepEqual((await alerts()).map(r=>r.status),['sent','sent']);
  const recovery=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: venue check recovered',email);
@@ -927,7 +928,7 @@ for(const change of ['daily','fresh copy'])test('live weekly delivery cancelled 
  assert.equal((await alerts()).length,1);
  if(change==='daily')await db.pool.query("UPDATE installation_services SET configuration='{}' WHERE service='retained_snapshots'");
  else await checkSnapshot(await snapshot('pending'),false,true);
- await sendBoxMail();
+ await sendBoxMail(true,true);
  assert.equal((await alerts())[0].status,'cancelled');
 });
 
@@ -946,7 +947,7 @@ test('live weekly replacement inherits the old copy age but gets its own warning
  await renewal(25);await scan();
  assert.deepEqual(await kinds(),[]);
  await db.pool.query("UPDATE backup_points SET captured_at=now()-interval '230 hours' WHERE id=$1",[id]);
- await scan();await sendBoxMail();
+ await scan();await sendBoxMail(true,true);
  assert.deepEqual((await alerts()).map(r=>r.status),['cancelled','sent']);
 });
 
@@ -978,4 +979,35 @@ test('live weekly recheck keeps an earlier pass through uncertainty but not an i
  await scan();
  assert.deepEqual(await kinds(),['snapshot_stale']);
  assert.equal((await alerts()).length,1);
+});
+
+const oneHost=monitorConfigFromEnv({CLOUD_SKIP_TEST_ALERTS:'1',CLOUD_SILENT_BOX_ALERTS:'1'});
+test('Only silent restaurants get alerts even when weekly copies are overdue',async()=>{
+ await liveWeekly(230);await renewal(25);
+ monitor=new MonitorWorker(db.pool,db.outbox,oneHost);
+ await scan();
+ assert.deepEqual(await kinds(),[]);
+ await db.pool.query("UPDATE venue_monitors SET checked_at=now()-interval '16 minutes'");
+ await contact(7201);await scan();await scan();
+ assert.deepEqual(await kinds(),['disconnected']);
+ assert.equal((await alerts()).length,1);
+});
+for(const silentBoxAlerts of [true,false])test('skip Preparation with silent warnings '+silentBoxAlerts,async()=>{
+ await db.pool.query("UPDATE venues SET venue_kind='preparation'");
+ const worker=new MonitorWorker(db.pool,db.outbox,{...oneHost,silentBoxAlerts});
+ await contact(901);
+ assert.equal(await worker.schedule(),0);
+ await monitor.schedule();
+ assert.equal(await worker.runOnce(),false);
+ await scan();
+ assert.equal((await alerts()).length,1);
+ const sender=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{...oneHost,silentBoxAlerts});
+ while(await sender.runOnce()){}
+ assert.equal((await alerts())[0].status,'cancelled');
+});
+test('Cancel queued alerts before the next scan when weekly warnings are off',async()=>{
+ await liveWeekly(230);await renewal(25);await scan();
+ assert.equal((await alerts()).length,1);
+ await sendBoxMail();
+ assert.equal((await alerts())[0].status,'cancelled');
 });

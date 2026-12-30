@@ -55,18 +55,51 @@ CLOUD_MAIL_RECIPIENT_KEYS={"pilot":"<generated-hex-key>"}
 
 The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. The optional feedback reader shares the Paris file and recipient keys. Only the email worker gets the sending password. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
 
-The address opens the signup pages. `--profile email` on the same `up` command starts the email worker, and without it nobody receives the link. Keep the profile on every later command: `down` without it leaves the worker and its network running. If the [guest menu](#add-the-guest-menu) is on, set `COMPOSE_PROFILES=menu,email` in the settings file instead and leave the flag off: the flag replaces that setting, so the command would leave out the gateway and menu worker.
+The address opens the signup pages. Set `COMPOSE_PROFILES=email` in the settings file.
+Keep any other active profiles in the comma-separated list, for example `menu,email`.
+Use the same file for every command, including `down`. An explicit `--profile` replaces that list.
+
+### Check quiet box warnings
+
+The email profile also starts the monitor. **Before the first start on an existing machine**,
+check who owns every Live venue against the [pilot permission](../../docs/production-email-implementation.md#what-the-owner-allowed).
+The signup address does not restrict service alerts. Verified owners without a saved preference
+qualify too. Stop if anyone outside the permission could receive mail. Check the last contact
+of each current box. If any is already silent, stop and ask the owner before switching on.
+Even a box silent for months can trigger a warning. Keep at least 14 days of
+`registrationOperations` plus the longest break you want Cloud to recognise.
+
+Start the account and proxy with the sender first. Check public readiness from the monitor's
+network before starting its loop. Expect `ready`. Keep weekly backup warnings off.
 
 ```sh
-docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
-  -f deploy/one-host/compose.yaml --profile email up -d --wait --wait-timeout 90
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+compose up -d --wait --wait-timeout 90 account proxy email-worker
+compose run --rm --no-deps -T monitor-worker node --input-type=module -e '
+  import {CountryReadiness} from "./packages/registration/src/countries.ts";
+  const [check] = await new CountryReadiness({ES:process.env.CLOUD_PORTAL_ORIGIN}).read();
+  console.log(check.status);
+  if (check.status !== "ready") process.exitCode = 1;'
 ```
+
+Once those checks pass, start the monitor and check it twice a minute apart.
+Expect `checked_at` to advance. The counts include old Preparation rows even though the monitor skips them. The status command reads counts. Avoid `--once` here because it can queue mail.
+
+```sh
+compose up -d --wait --wait-timeout 90 monitor-worker
+compose exec -T monitor-worker node packages/registration/src/monitor-cli.ts --status
+compose exec -T postgres psql -U cloud -d cloud -c 'SELECT checked_at FROM cloud_listening'
+```
+
+To stop warnings, set `CLOUD_SILENT_BOX_ALERTS=0` and recreate both workers with
+`compose up -d email-worker monitor-worker`. Preparation alerts stay off.
+See [how Cloud decides when to write](../../docs/local-monitoring.md#when-a-box-stops-calling-cloud).
 
 `up` succeeds even when a mail setting is wrong or the relay is unreachable. Check delivery yourself: request the owner's link on the signup page, then read the queue counts. `sent` rises when the relay accepts the message; confirm that it arrived in the owner's inbox. `pending` with a rising `failures` count means Cloud is still retrying, and `failed` means it has stopped. If the counts do not move, read the worker's log with `logs email-worker`.
 
 ```sh
 docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
-  -f deploy/one-host/compose.yaml --profile email \
+  -f deploy/one-host/compose.yaml \
   run --rm --no-deps -T email-worker node packages/registration/src/email-worker-cli.ts --status
 ```
 
@@ -585,7 +618,7 @@ Keep all enabled profiles in the settings file. When changing the operator accou
 with feedback enabled, recreate all three services with
 `compose up -d account email-worker feedback`.
 
-Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`), 144 (`144_release_removed_address.sql`) or 148 (`148_booking_mail.sql`), stop the account server and the email worker with `compose --profile email stop account email-worker` (with the reader on, use `compose stop feedback account email-worker` instead), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`), 144 (`144_release_removed_address.sql`) or 148 (`148_booking_mail.sql`), stop the monitor, account server and sender with `compose stop monitor-worker account email-worker` (include `feedback` when enabled), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 
@@ -594,11 +627,13 @@ compose up -d --wait --wait-timeout 90 email-worker feedback
 ```
 
 This waits for the reader to start. [Check its polls](#start-and-check-the-reader) afterwards.
-With only the email worker, run
+Without the reader, run
 
 ```sh
-compose --profile email up -d --wait --wait-timeout 90 email-worker
+compose up -d --wait --wait-timeout 90 email-worker
 ```
+
+In either case, [check and start the monitor](#check-quiet-box-warnings) after updating the account and proxy.
 
 To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the guest gateway fills or the owner's email, a report or a contact message cannot be delivered, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
 

@@ -73,7 +73,7 @@ test('one-host confines credentials and never passes the pilot menu setting', ()
     assert.equal(service.privileged, undefined, name);
     assert.ok(!(service.volumes ?? []).some(volume => volume.source === '/var/run/docker.sock'), name);
     for (const key of ['CLOUD_EMAIL_KEYS', 'CLOUD_FACTOR_KEYS', 'CLOUD_PAIRING_KEYS', 'CLOUD_HTTP_RATE_KEY', 'CLOUD_INSTALLATION_ISSUER_KEY']) {
-      const holders = key === 'CLOUD_EMAIL_KEYS' ? ['account', 'email-worker'] : ['account'];
+      const holders = key === 'CLOUD_EMAIL_KEYS' ? ['account', 'email-worker', 'monitor-worker'] : ['account'];
       assert.equal(env[key], holders.includes(name) ? inputs[key] : undefined, `${name}: ${key}`);
     }
   }
@@ -151,10 +151,24 @@ test('one-host runs the email worker only when its profile is on', () => {
   const smtp = {CLOUD_SMTP_HOST: 'relay.example.test', CLOUD_SMTP_PORT: '2465', CLOUD_SMTP_USER: 'sample-user',
     CLOUD_SMTP_PASSWORD: 'sample-smtp-password', CLOUD_MAIL_FROM: 'accounts@example.test'};
   const {services} = deployment(smtp, {profiles: ['email']});
-  assert.deepEqual(Object.keys(services).sort(), ['account', 'email-worker', 'migrate', 'postgres', 'proxy']);
+  assert.deepEqual(Object.keys(services).sort(), ['account', 'email-worker', 'migrate', 'monitor-worker', 'postgres', 'proxy']);
   const {'email-worker': worker, account} = services;
+  const monitor = services['monitor-worker'];
+  assert.deepEqual(monitor.command, ['node', 'deploy/local-stack/schema-consumer.mjs', 'packages/registration/src/monitor-cli.ts']);
+  assert.equal(monitor.depends_on.migrate.condition, 'service_completed_successfully');
+  assert.equal(monitor.ports, undefined);
+  assert.deepEqual(Object.keys(monitor.networks), ['private']);
+  const alerts = {CLOUD_SKIP_TEST_ALERTS: '1', CLOUD_SILENT_BOX_ALERTS: '1'};
+  assert.deepEqual(monitor.environment, {...alerts, NODE_ENV: 'production',
+    DATABASE_URL: account.environment.DATABASE_URL, CLOUD_PORTAL_ORIGIN: account.environment.CLOUD_PORTAL_ORIGIN,
+    CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS});
+  const stopped = deployment({CLOUD_SILENT_BOX_ALERTS: '0'}, {profiles: ['email']});
+  for (const name of ['monitor-worker', 'email-worker']) {
+    assert.equal(stopped.services[name].environment.CLOUD_SILENT_BOX_ALERTS, '0');
+    assert.equal(stopped.services[name].environment.CLOUD_SKIP_TEST_ALERTS, '1');
+  }
   assert.deepEqual(worker.command, ['node', 'packages/registration/src/email-worker-cli.ts']);
-  assert.deepEqual(worker.environment, {...smtp, NODE_ENV: 'production', CLOUD_MAIL_TRANSPORT: 'smtp',
+  assert.deepEqual(worker.environment, {...alerts, ...smtp, NODE_ENV: 'production', CLOUD_MAIL_TRANSPORT: 'smtp',
     DATABASE_URL: account.environment.DATABASE_URL, CLOUD_PORTAL_ORIGIN: account.environment.CLOUD_PORTAL_ORIGIN,
     CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS,
     NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem', CLOUD_MAIL_PROVIDER: 'generic',

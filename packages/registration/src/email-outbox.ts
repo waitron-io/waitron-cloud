@@ -324,6 +324,8 @@ type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer 
 
 export class EmailWorker {
   readonly #silentBoxAlerts:boolean;
+  readonly #weeklyBackupAlerts:boolean;
+  readonly #skipTestAlerts:boolean;
   readonly #pool: Pool;
   readonly #outbox: EmailOutbox;
   readonly #mailer: AccountMailer;
@@ -333,9 +335,11 @@ export class EmailWorker {
   readonly #paidMailPauseOperatorId:string|undefined;
   readonly #checkClaimConnection: ((client:PoolClient)=>Promise<void>)|undefined;
   readonly #transactionOptions: TransactionOptions;
-  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {silentBoxAlerts?:boolean;sendTimeoutMs?: number;paidMailPauseOperatorId?:string;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
+  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {silentBoxAlerts?:boolean;weeklyBackupAlerts?:boolean;skipTestAlerts?:boolean;sendTimeoutMs?: number;paidMailPauseOperatorId?:string;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
     this.#pool = pool; this.#outbox = outbox; this.#mailer = mailer;
     this.#silentBoxAlerts=options.silentBoxAlerts===true;
+    this.#weeklyBackupAlerts=this.#silentBoxAlerts&&options.weeklyBackupAlerts===true;
+    this.#skipTestAlerts=options.skipTestAlerts===true;
     this.#timeout = options.sendTimeoutMs ?? 20_000;
     this.#checkClaimConnection = options.checkClaimConnection;
     this.#paidMailPauseOperatorId=options.paidMailPauseOperatorId;
@@ -611,10 +615,10 @@ export class EmailWorker {
           AND n.revoked_at IS NULL AND n.superseded_by IS NULL
           AND ((v.environment='production' AND $11 AND i.kind='disconnected' AND d.episode_id IS NOT NULL
             AND date_trunc('milliseconds',n.last_contact_at)=$12::timestamptz)
-           OR (v.environment='production' AND $11 AND i.kind='snapshot_stale' AND d.episode_id IS NOT NULL
+           OR (v.environment='production' AND $13 AND i.kind='snapshot_stale' AND d.episode_id IS NOT NULL
             AND snap.state<>'unconfigured' AND snap.configuration->>'schedule'='weekly'
             AND COALESCE(${lastWeeklyPassSql('v.id')}>clock_timestamp()-interval '8 days',false)=(i.status='recovered'))
-           OR (v.environment='test' AND $12::timestamptz IS NULL
+           OR (NOT $14 AND v.environment='test' AND $12::timestamptz IS NULL
           AND (i.kind<>'verification_failed' OR COALESCE((
             SELECT ${monitoredResultSql('point')}=CASE WHEN i.status='open' THEN 'failed' ELSE 'verified' END
               AND (i.status<>'open' OR EXISTS(SELECT 1 FROM venue_monitors monitor WHERE monitor.venue_id=v.id
@@ -632,7 +636,7 @@ export class EmailWorker {
                AND h.kind=CASE WHEN i.kind LIKE 'public_%' THEN 'public' ELSE 'staff' END
                AND (i.kind NOT IN ('public_record_moved','staff_record_moved') OR i.status<>'open'
                 OR (h.hostname=$10 AND h.record_moved_at IS NOT NULL))))))))`,
-        [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null,this.#silentBoxAlerts,message.lastContactAt??null])).rows[0];
+        [row.id,message.incidentId,message.revision,message.venueId,message.issue,message.state,message.email,row.claim_id,message.notification??'transition',message.hostname??null,this.#silentBoxAlerts,message.lastContactAt??null,this.#weeklyBackupAlerts,this.#skipTestAlerts])).rows[0];
       if(!live)return false;
       message.locale=live.locale??'es';return true;
     }

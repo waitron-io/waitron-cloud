@@ -92,4 +92,8 @@ for contact too. Keep installation IDs out of guest pages, headers and replies.
 Slow uploads on other paths can still occupy all eight account requests and delay contact.
 See [D758](../superpowers/plans/2026-12-23-d758-box-allowance.md).
 Planned and emergency moves to a spare still work on Test Cloud only. The A1018
-retirement adapter remains separate.
+retirement adapter remains separate. In a local Waitron trial at `1a387f29b6`
+(`handover-emergency-followed.test.ts`, “a newer spare takes over”, with a Cloud job
+after placing the copy), the registered box renewed but the spare without a transfer
+sent no request on its first turn as primary. Cloud can therefore warn about the old box
+even while the spare serves the venue.

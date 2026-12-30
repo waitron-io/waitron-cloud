@@ -40,10 +40,11 @@ Keep at least 14 days of `registrationOperations` plus the longest break you wan
 to recognise. A replacement box starts without the old box's history. The last
 contact itself stays on the installation. A box that has never called gets no warning.
 
-Use only synthetic production restaurants in local tests. The local stack does
-not pass this setting to the workers. The tests use the workers directly. Leave
-`CLOUD_SILENT_BOX_ALERTS` unset elsewhere, including in `.env`. Both the monitor and email worker require
-`1`. The verified owner must have **Service alerts** on when the warning becomes due
+The [one-host email profile](../deploy/one-host/README.md#check-quiet-box-warnings)
+sets `CLOUD_SILENT_BOX_ALERTS=1` on both workers and excludes Preparation and test
+venues with `CLOUD_SKIP_TEST_ALERTS=1`. The general local stack leaves both unset.
+Use synthetic restaurants for rehearsals.
+The verified owner must have **Service alerts** on when the warning becomes due
 and still qualify at delivery. This works without a paid service. Cloud queues one
 warning per silence, with the last contact in Madrid time. If contact returns before
 delivery, the warning is cancelled. There is no reminder, recovery email or portal
@@ -56,8 +57,9 @@ as service alerts in [usage reports](usage-metering.md).
 
 ## When a weekly backup is overdue
 
-In the [local rehearsal](../packages/registration/test/monitoring.test.ts), the same switch
-also enables weekly backup alerts for synthetic production restaurants. Leave it off.
+In the [local rehearsal](../packages/registration/test/monitoring.test.ts), weekly warnings for synthetic
+production restaurants require both `CLOUD_SILENT_BOX_ALERTS=1` and
+`CLOUD_WEEKLY_BACKUP_ALERTS=1` on both workers. One-host leaves the second switch off.
 Cloud looks at your restaurant’s newest snapshot that passed its check, even on a previous
 box or after you ordered its deletion. For this email, an inconclusive recheck keeps an
 earlier pass unless a later check found the copy invalid. This does not qualify it for restore.
