@@ -1135,6 +1135,8 @@ Enable test methods, publish a price, verify a method and save tax details first
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
 Start saves only that venue’s choice. It creates no bill or payment schedule.
+When you hand the business over, acceptance clears its selected method, pending
+setup and venue choices. The method history stays with the business.
 
 With methods enabled, `billing/read` includes `paymentMethods` on test venues.
 When available, `lastFour` holds the final four digits of the selected card or bank

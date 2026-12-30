@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {validBillingView} from '../../../apps/portal/src/billing-types.ts';
-import {BillingPriceStore} from '@waitron-cloud/registration';
+import {BillingPriceStore,OwnerTransferStore} from '@waitron-cloud/registration';
 import {db,owner,app,request,start,verify,provider} from './billing-route-fixture.ts';
 
 const choose='/api/account/billing/start',trial='/api/account/billing/start-trial';
@@ -88,4 +88,31 @@ test('Start refuses a venue outside a trial and a business with a production ven
  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'production')",[randomUUID(),f.organisationId,f.legalBusinessId]);
  assert.equal((await f.post(choose)).status,403);
  assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId).planChosen,false);
+});
+
+test('ownership transfer clears the choice and method for both owners but preserves billing history',async()=>{
+ await publish();
+ const from=await setup(),to=await setup();
+ await from.saveTax();
+ await from.saveMethod();
+ assert.equal((await from.post(trial)).status,200);
+ assert.equal((await from.post(choose)).status,200);
+ const previous=(await from.read())[0];
+ assert.equal(previous.planChosen,true);
+ assert.equal(previous.paymentMethods.lastFour,'0094');
+ const history=async()=> (await db.pool.query('SELECT * FROM billing_payment_methods WHERE organisation_id=$1',[from.organisationId])).rows;
+ const methods=await history();
+ assert.equal(methods.length,1);
+ const store=new OwnerTransferStore(db.pool,db.outbox);
+ const email=(await db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[to.accountId])).rows[0].email;
+ const offer=await store.create(from.session.token,from.session.csrfToken,from.organisationId,email);
+ await store.decide(to.session.token,to.session.csrfToken,offer.id,'accept');
+ assert.deepEqual(await from.read(),[]);
+ assert.equal((await from.post(choose)).status,403);
+ const received=(await to.read()).find((v:{venueId:string})=>v.venueId===from.venueId);
+ assert.equal(received.planChosen,false);
+ assert.deepEqual(received.paymentMethods,{selected:null,setup:null});
+ assert.deepEqual(received.trial,previous.trial);
+ assert.equal((await to.post(choose,{venueId:from.venueId})).status,409);
+ assert.deepEqual(await history(),methods);
 });

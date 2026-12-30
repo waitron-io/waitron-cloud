@@ -89,6 +89,9 @@ export class OwnerTransferStore {
     WHERE v.organisation_id=$1 AND (r.status IN ('pending','restored') OR replacement.id IS NOT NULL AND replacement.completed_at IS NULL) LIMIT 1`,[offer.organisation_id])).rowCount)throw new OwnerTransferError('recovery_in_progress');
    await client.query(`UPDATE venues SET waitron_mail_reply_to=NULL,waitron_mail_from=NULL,waitron_mail_dns_token=NULL
     WHERE organisation_id=$1 AND (waitron_mail_reply_to IS NOT NULL OR waitron_mail_from IS NOT NULL)`,[offer.organisation_id]);
+   await client.query('DELETE FROM billing_method_setups WHERE organisation_id=$1',[offer.organisation_id]);
+   await client.query('UPDATE billing_businesses SET current_method_id=NULL,revision=revision+1 WHERE organisation_id=$1 AND current_method_id IS NOT NULL',[offer.organisation_id]);
+   await client.query('UPDATE billing_venues SET plan_chosen=false WHERE organisation_id=$1 AND plan_chosen',[offer.organisation_id]);
    await client.query('UPDATE support_grants SET revoked_at=clock_timestamp(),revoked_by_account_id=$2 WHERE organisation_id=$1 AND approved_by_account_id=$2 AND revoked_at IS NULL',[offer.organisation_id,offer.sender_id]);
    await client.query('UPDATE translation_consents SET withdrawn_at=clock_timestamp() WHERE organisation_id=$1 AND account_id=$2 AND withdrawn_at IS NULL',[offer.organisation_id,offer.sender_id]);
    await client.query(`UPDATE translation_jobs j SET state='failed',reason='consent_required',finished_at=clock_timestamp(),lease_id=NULL,lease_until=NULL,failed=total-done
