@@ -190,6 +190,20 @@ upload and no Amazon host. The service rehearsals that read these files, through
 [release rehearsal's](local-deployment.md) `--streamed` build, were not run with them. A later Waitron can need another rebuild even
 without a database change: [when to switch](#switch-to-the-checker-from-another-waitron-release).
 
+On 30 December 2026 both files were rebuilt from Waitron `d6f5035eb5896410fb382644df0e6d1eaf65824a`,
+the open pull request #7932, whose checker accepts a box number that starts with the venue's letters
+(`B2-0FY3V`). The `--amazon-test` and `--streamed` builds accepted them. With `<checker image ID>` from the
+`--amazon-test` build, this checks that such a copy passes and that a wrong number is refused:
+
+```sh
+TEST_CLOUD_WORKER_VERIFIER_IMAGE=<checker image ID> \
+  node --test deploy/test-cloud/verifier-box-number.test.mjs
+```
+
+It uses the worker's own container call with 1 GiB of scratch, but no Cloud database job, upload or
+Amazon host. Checkers built from `8eed667ab0` and from the Waitron commit just before #7932 refused the
+`B2-0FY3V` copy.
+
 ## Prepare a customer worker
 
 With `NODE_ENV=production`, give each worker its own 16 GiB ext4 disk.
