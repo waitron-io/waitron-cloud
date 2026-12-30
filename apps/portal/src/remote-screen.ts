@@ -202,6 +202,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      const changed=r.installationId===id?r.view?.guestMenu:undefined;
      if(row&&r.failedAction==='menu')focusRedLine(row);
      else if(changed?.waitronBlock||!block&&changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
+     app.readOlderList();
    }}>${menu.state==='blocked'?c.guestMenuEnable:c.guestMenuBlock}</wt-button></wt-form-actions>`}
   </section>`:nothing}
   ${v?.venueEmail&&!v.revoked&&!v.connectedRequired?venueEmailScreen(app,v.venueEmail,disabled):nothing}

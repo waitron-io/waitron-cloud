@@ -413,3 +413,18 @@ for(const way of ['Open remote access','Check address','Check again'] as const)f
   assert.equal(await page.locator(way==='Open remote access'?'main h1':'#remote-name-public').evaluate(el=>el===document.activeElement),true,'the keyboard stays');
  }finally{await browser.close();}
 });
+
+test('a lost reply about menu sharing finds newer settings: the venue list is read once more',async()=>{
+ const {browser,page,installation,view,list,load,words,button,remote}=await portal('en');
+ try{
+  view.guestMenu={version:1,venueId:id,live:true,revision:0,state:'off'};
+  await load('/remote-access');
+  view.revision=installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
+  const reads=list.reads;
+  await button(c.guestMenuBlock).click();
+  await page.locator('.remote-setup').getByText(c.requestFailed,{exact:true}).waitFor();
+  await page.locator('.remote-setup').getByText('Setting up',{exact:true}).waitFor();
+  assert.deepEqual(await words(),['Setting up']);
+  assert.equal(list.reads,reads+1);
+ }finally{await browser.close();}
+});
