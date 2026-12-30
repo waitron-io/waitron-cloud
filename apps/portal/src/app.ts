@@ -912,23 +912,6 @@ export class PortalApp {
       failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
-  async scheduleBackupEnd(opener:HTMLElement,body:()=>unknown){
-    const billing=this.billing,venue=billing.venue;
-    if(!venue?.backupEnd||venue.backupEnd.scheduled)return;
-    billing.error=undefined;
-    await openAction(this,{
-      name:'schedule-backup-end',ask:true,proof:'enrolled',opener,body,
-      heading:()=>this.copy.billingBackupSchedule,verifyHeading:()=>this.copy.billingBackupProof,
-      confirm:()=>this.copy.billingBackupConfirm,valid:billing.backupChoice(venue),
-      run:async()=>{
-        await billing.confirmBackupEnd(venue);
-        if(billing.error==='billingBackupProof'){billing.error=undefined;return 'proof';}
-        return 'done';
-      },
-      after:()=>billing.error?redLineTarget(this.root.querySelector('#billing-backup-open')?.closest('wt-form-actions'))??redLineTarget(this.root.querySelector('#connected-trial wt-form-actions'))??null:
-        this.root.querySelector<HTMLElement>('#billing-backup-confirm'),
-    });
-  }
   #focusRemoteLink() {
     const link = this.#remoteLink, id = this.remote.installationId;
     if (!link || link.path !== this.path || !id || this.remote.pending) return;

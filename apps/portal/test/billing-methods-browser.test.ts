@@ -282,37 +282,17 @@ test('payment limits appear beside the add buttons and take focus',async()=>{
  }finally{await browser.close();}
 });
 
-test('a refused backup schedule focuses the reason beside the reopened scheduling button',async()=>{
- const browser=await chromium.launch({headless:true});try{
-  const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
-  const backupEnd={scheduled:false,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
-  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'connected',trial:null,canStartTrial:false,backupEnd}]}}));
-  await page.route('**/api/account/billing/schedule-test-backup-end',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
-  await page.goto('https://portal.test/account/billing');
-  await page.getByRole('button',{name:translations.en.billingBackupSchedule,exact:true}).click();
-  await page.getByRole('button',{name:translations.en.billingBackupConfirm,exact:true}).click();
-  await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
-  const refusal=page.locator('wt-form-actions:has(#billing-backup-open)').getByRole('alert');
-  assert.equal(await refusal.count(),1);
-  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
- }finally{await browser.close();}
-});
-
-test('email alone cannot verify a scheduled end to test backups',async t=>{
+for(const scheduled of [false,true])test('Billing hides operator backup dates and controls, scheduled='+scheduled,async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
  const server=await fixture(page),c=translations.en;
  server.enrolled=false;server.fresh=false;
- const backupEnd={scheduled:false,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
+ const backupEnd={scheduled,effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'connected',trial:null,canStartTrial:false,backupEnd}]}}));
  await page.goto('https://portal.test/account/billing');
- await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
- const dialog=page.locator('.action-window');
- await dialog.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
- assert.equal(await dialog.locator('[role=alert] a[href="/account/settings"]').count(),1);
- assert.equal(await dialog.getByRole('button',{name:c.billingBackupConfirm}).isDisabled(),true);
- assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
- await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+ await page.getByText(c.billingConnected,{exact:true}).waitFor();
+ assert.equal(await page.getByText(/test backups/i).count(),0);
+ assert.equal(await page.locator('time[datetime="'+backupEnd.deadlineAt+'"]').count(),0);
 });
 
 for(const failure of ['read','proof','after code'])test('Billing focuses the failed action: '+failure,async t=>{

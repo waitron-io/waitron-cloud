@@ -13,10 +13,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
  const browser=await chromium.launch({headless:true});
  try{
   const page=await browser.newPage({locale,colorScheme:theme,timezoneId:'Europe/Madrid',viewport:{width,height:900}});page.setDefaultTimeout(4000);
-  const c=translations[locale];let starts=0,reads=0,schedules=0;
-  const fresh='2099-01-01T00:00:00.000Z';
-  const needsProof=theme==='light'&&width===390;
-  let freshUntil:string|null=needsProof?null:fresh;
+  const c=translations[locale];let starts=0,reads=0;
   const dates={effectiveEndAt:'2026-12-07T00:00:00.000Z',deadlineAt:'2027-03-07T00:00:00.000Z'};
   const hosted='33333333-3333-4333-8333-333333333333',usedTrial='44444444-4444-4444-8444-444444444444';
   const free='55555555-5555-4555-8555-555555555555';
@@ -34,18 +31,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
-   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['app','recovery'],freshUntil}});
-   if(path.endsWith('/action-proof/factor')){freshUntil=fresh;return route.fulfill({status:204});}
+   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['app','recovery'],freshUntil:'2099-01-01T00:00:00.000Z'}});
    if(path.endsWith('/billing/read')){reads++;return route.fulfill({json:{venues}});}
    if(path.endsWith('/billing/start-trial')){
     starts++;assert.deepEqual(route.request().postDataJSON(),{venueId:second});
     venues=venues.map(v=>v.venueId===second?{...v,level:'connected',canStartTrial:false,trial:{level:'connected',startedOn:'2026-11-07',endsOn:'2026-12-07',state:'active',extended:false},backupEnd:{...dates,scheduled:false}}:v);
     return route.fulfill({json:{venues}});
-   }
-   if(path.endsWith('/billing/schedule-test-backup-end')){
-    schedules++;assert.deepEqual(route.request().postDataJSON(),{venueId:second,trialEndsOn:'2026-12-07'});
-    if(needsProof&&schedules===1){freshUntil=null;return route.fulfill({status:403,json:{error:'proof_required'}});}
-    return route.fulfill({json:{venueId:second,...dates}});
    }
    return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
   });
@@ -92,50 +83,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();await page.waitForFunction(()=>(window as any).app.billing.pending===false);
   assert.equal(reads,2);assert.equal(starts,1);assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   const schedule=section.getByRole('button',{name:locale==='en'?'Schedule end of test backups':'Programar el fin de las copias de prueba',exact:true});
-  await schedule.click();
-  const dialog=page.locator('.action-window');
-  const confirm=dialog.getByRole('button',{name:locale==='en'?'Confirm schedule':'Confirmar fechas',exact:true});
-  await confirm.waitFor();assert.equal(schedules,0);
-  assert.equal(await dialog.locator('dd').first().evaluate(el=>getComputedStyle(el).fontWeight),'700');
-  await dialog.getByText(c.billingBackupFixed,{exact:true}).waitFor();
-  await dialog.getByText('Juniper Café · 22222222',{exact:true}).waitFor();
-  for(const value of Object.values(dates))assert.match((await dialog.locator(`time[datetime="${value}"]`).textContent())??'',/\b0{1,2}:00 UTC$/);
-  await dialog.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
-  await dialog.waitFor({state:'detached'});
-  assert.equal(schedules,0);
-  await schedule.click();
-  if(needsProof){
-   await confirm.waitFor();
-   await page.evaluate(([other,original])=>{const billing=(window as any).app.billing;billing.select(other);billing.select(original);},[first,second]);
-   await dialog.waitFor({state:'detached'});
-   assert.equal(schedules,0);
-   await schedule.click();
-  }
-  if(locale==='en'&&theme==='dark'&&width===390){
-   await page.route('**/api/account/billing/schedule-test-backup-end',route=>route.abort(),{times:1});
-   await page.route('**/api/account/billing/read',route=>route.abort(),{times:1});
-   await confirm.click();
-   await section.getByRole('alert').waitFor();
-   await page.waitForFunction(()=>document.querySelector('#connected-trial wt-form-actions')?.shadowRoot?.activeElement?.hasAttribute('data-error'));
-   assert.equal(await schedule.count(),0);
-   await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();
-   await schedule.click();await confirm.waitFor();
-  }
-  if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}-confirm.png`,fullPage:true});}
-  await confirm.click();
-  if(needsProof)for(const attempts of [0,1]){
-   const field=dialog.locator('wt-input[name=actionProofCode] input');
-   await field.waitFor();
-   await dialog.getByRole('dialog',{name:c.billingBackupProof}).waitFor();
-   if(process.env.BILLING_RECEIPT_DIR&&!attempts)await page.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}-verify.png`});
-   assert.equal(schedules,attempts);
-   const expired=attempts?undefined:page.waitForResponse(response=>response.url().endsWith('/billing/schedule-test-backup-end')&&response.status()===403);
-   await field.fill('11111111222222223333333344444444');
-   await dialog.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
-   await expired;
-  }
-  await section.getByText(locale==='en'?'End of test backups scheduled':'Fin de las copias de prueba programado',{exact:true}).waitFor();
-  assert.equal(schedules,needsProof?2:1);assert.equal(await schedule.count(),0);
+  assert.equal(await schedule.count(),0);
+  for(const value of Object.values(dates))assert.equal(await section.locator('time[datetime="'+value+'"]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>(await (window as any).axe.run(document)).violations)).map((v:any)=>({id:v.id,nodes:v.nodes.map((n:any)=>n.target)})),[]);
   if(process.env.BILLING_RECEIPT_DIR){await mkdir(process.env.BILLING_RECEIPT_DIR,{recursive:true});await section.screenshot({path:`${process.env.BILLING_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}

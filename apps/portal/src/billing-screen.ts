@@ -6,7 +6,7 @@ import './billing-card.ts';
 import {enrollmentError,focusRedLine} from './page-parts.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {LitElement} from 'lit';
-import {formatDate, formatDateTime} from './dates.ts';
+import {formatDate} from './dates.ts';
 
 function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').BillingVenue['connectedPrice']){
  const c=app.copy;
@@ -45,11 +45,6 @@ export function billingScreen(app:PortalApp){
  };
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
- const backupEnd=venue?.backupEnd;
- const backupError=backupEnd&&!backupEnd.scheduled&&controller.errorAction==='backup'&&controller.error&&controller.error!=='billingBackupProof'?c[controller.error]:'';
- const timestamp=(value:string)=>html`<time datetime=${value}>${formatDateTime(value,app.locale,'UTC')} UTC</time>`;
- const dates=()=>backupEnd?html`<dl><dt>${app.copy.billingBackupCutoff}</dt><dd>${timestamp(backupEnd.effectiveEndAt)}</dd>
-    <dt>${app.copy.billingBackupDeadline}</dt><dd>${timestamp(backupEnd.deadlineAt)}</dd></dl>`:nothing;
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
@@ -62,7 +57,7 @@ export function billingScreen(app:PortalApp){
    ${monthlyPrice?html`<p>${monthlyPrice}</p>`:nothing}
    ${price&&price.netCents>0?html`<p>${c.billingFirstCharge}</p>`:nothing}
    ${!venue.canStartTrial&&!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}
-  <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${trialError||(controller.error&&!methodError&&!taxError&&!backupError&&controller.error!=='billingBackupProof'?c[controller.error]:'')}>
+  <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches&&!!venue?.canStartTrial} .error=${trialError||(controller.error&&!methodError&&!taxError?c[controller.error]:'')}>
    <wt-button slot="start" .disabled=${disabled} @click=${()=>runAction(controller.load())}>${c.billingRefresh}</wt-button>
    ${venue?.canStartTrial?html`
     <wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${async()=>{
@@ -71,14 +66,6 @@ export function billingScreen(app:PortalApp){
     }}>${c.billingStart}</wt-button>
    `:nothing}
   </wt-form-actions>
-  ${venue&&backupEnd?(backupEnd.scheduled?html`<section aria-labelledby="billing-backup-confirm">
-   <h3 id="billing-backup-confirm" tabindex="-1">${c.billingBackupScheduled}</h3>
-   ${dates()}
-  </section>`:html`<wt-form-actions class="in-place" .error=${controller.error==='billingBackupEnrollment'?enrollmentError(app):backupError}>
-    <wt-button id="billing-backup-open" .disabled=${disabled||app.actionProof.pending}
-     @click=${(event:Event)=>app.scheduleBackupEnd(event.currentTarget as HTMLElement,()=>html`
-      <p>${choiceLabels[controller.venues.indexOf(venue)]}</p>${dates()}<p>${app.copy.billingBackupFixed}</p>`)}>${c.billingBackupSchedule}</wt-button>
-   </wt-form-actions>`):nothing}
   ${draft?html`<form id="billing-tax-form" method="post" action="/api/account/billing/tax/save" aria-labelledby="billing-tax-title"
     @submit=${(event:SubmitEvent)=>{event.preventDefault();void saveTax(event.currentTarget as HTMLFormElement);}}>
    <h3 id="billing-tax-title">${c.billingTaxTitle}</h3><p>${c.billingTaxIntro}</p><p class="help">${c.billingTaxLimits}</p>
