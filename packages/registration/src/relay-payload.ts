@@ -311,7 +311,7 @@ function validNotice(kind: unknown, facts: unknown): boolean {
     case 'monthly_hours_reminder':
       return exact(facts, ['periodStart', 'scheduledCloseAt', 'count', 'hoursUrl'])
         && calendarDate(facts.periodStart) && paidTimestamp(facts.scheduledCloseAt) && whole(facts.count, 1)
-        && typeof facts.hoursUrl === 'string' && facts.hoursUrl.length <= 259;
+        && typeof facts.hoursUrl === 'string' && facts.hoursUrl.length <= 273;
     case 'email_changed':
       return exact(facts, ['editorName', 'at']) && noticeLabel(facts.editorName) && date(facts.at);
     case 'security_change':

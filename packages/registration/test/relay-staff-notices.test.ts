@@ -905,6 +905,13 @@ test('a masked account can still name a bank with a year in its label', () => {
   assert.match(renderPaid({class: 'box_alert', facts}).text, /Caja Rural 2024 Oficina principal/);
 });
 
+test('monthly reminders reach the closing month at the longest verified address', () => {
+  const hoursUrl = longestOrigin + '/hours/month/2026-01';
+  const submitted = {...common, locale: 'en-GB', ...hours, facts: {...hours.facts, hoursUrl}};
+  const body = relayBody(JSON.stringify(submitted), true);
+  assert.ok(relayTemplate({...body, managementOrigin: longestOrigin}).text.endsWith(hoursUrl));
+});
+
 test('monthly reminders link to the month being closed on the accepted Dashboard', () => {
   const render = (hoursUrl: string) => renderPaid({...hours, facts: {...hours.facts, periodStart: '2025-12-01', hoursUrl}});
   const link = hoursOrigin + '/hours/month/2025-12';

@@ -236,7 +236,7 @@ Each line names what Cloud needs before a box runs that Waitron change.
 
 | Waitron | Cloud first |
 | --- | --- |
-| A2677 monthly hours reminders | Upgrade the mail workers, then the API, to accept [links to the closing month](transactional-email-relay-contract.md). Until both are live, boxes send `/hours` through Cloud. |
+| A2677 monthly hours reminders | Upgrade the mail workers, then the API, to accept [links to the closing month](transactional-email-relay-contract.md#paid-venue-notices-in-test-cloud). Until both are live, boxes send `/hours` through Cloud. |
 | [#7592](https://github.com/clintongormley/waitron/pull/7592): language-first links, collection flag and phone number | A gateway with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802 ([#1820](https://github.com/waitron-io/waitron-cloud/pull/1820)) |
 | [#7575](https://github.com/clintongormley/waitron/pull/7575): grouped temporary passwords and login codes | The mail workers, then the API, with [A2407 login codes](transactional-email-relay-contract.md#proposed-wire-exchange). Check the full reset on a test box and test Cloud before release |
 | [#7569](https://github.com/clintongormley/waitron/pull/7569): linked password resets, greetings, built-in roles, refund details and invoice languages | The mail workers, then the API, at `c38938115` or later. Clock emails without a staff name also need [#1881](https://github.com/waitron-io/waitron-cloud/pull/1881) |
