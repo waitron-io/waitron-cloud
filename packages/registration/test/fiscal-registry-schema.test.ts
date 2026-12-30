@@ -108,7 +108,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
     }
     const { backup_verification_attempts, backup_verification_policy, remote_forward_observations, remote_forward_reporters, ...retained } = after;
     const expectedSessions=(before.cloud_sessions as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,
-      action_proved_at:null,action_proof_method:null,action_credential_fingerprint:null,action_security_revision:0}}));
+      action_proved_at:null,action_proof_method:null,action_credential_fingerprint:null,action_security_revision:0,signed_in_on:null}}));
     const connectionDefaults=(rows:typeof expectedSessions)=>rows.map(({value})=>({value:{...value,cloud_session_id:null,cloud_security_revision:null}}));
     const expectedVenues=(before.venues as {value:Record<string,unknown>}[]).map(({value})=>{
       const {local_venue_id,...retained}=value;return {value:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,
