@@ -70,8 +70,8 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 ## Manage your businesses
 
 Open **Account** to see your businesses grouped by their shared name, including
-businesses without venues. Use **Add business** to add its legal name,
-tax ID. The form shows the country this Cloud serves. If you can register businesses under more than one
+businesses without venues. Use **Add business** to add its legal name
+and tax ID. The form shows the country this Cloud serves. If you can register businesses under more than one
 name, choose one. Retrying the same name and tax number keeps one business.
 Cloud refuses details that conflict with an existing registration
 for that tax number. If you have no group yet, Cloud uses the name of your
