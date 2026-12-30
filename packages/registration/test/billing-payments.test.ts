@@ -540,3 +540,22 @@ test('same-day first bills cover only their venue and leave hosted days for the 
   assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,next.id);
  }finally{await f.close();}
 });
+
+test('a refused first payment returns only its venue to Registered and a same-day retry pays the same bill once',async()=>{
+ const f=await fixture();try{
+  const [venueId,sibling]=f.venues;
+  await clock(f,'2027-03-01T10:00:00');
+  const bill=await charge(f,{...march,firstVenueId:venueId});
+  const first=await attempt(f,bill.id);
+  await observe(f,first.command.attemptId,'failed',0,'declined',event(randomUUID(),'2027-03-01T09:00:00.000Z'));
+  assert.equal((await apply(f)).status,'lapsed');
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
+  assert.equal((await f.store.venue(f.scope,sibling)).level,'connected');
+  const retry={...first.command,attemptId:randomUUID()};
+  await noEffect(f,()=>f.store.execute(f.scope,event(),retry),'billing_state_conflict');
+  await f.store.execute(f.scope,event(),{...retry,requestKey:randomUUID()});
+  await observe(f,retry.attemptId,'succeeded',0,'accepted',event(randomUUID(),'2027-03-01T10:00:00.000Z'));
+  assert.deepEqual((await f.pool.query('SELECT charge_id,attempt_id FROM billing_paid_periods WHERE venue_id=$1',[venueId])).rows,
+   [{charge_id:bill.id,attempt_id:retry.attemptId}]);
+ }finally{await f.close();}
+});
