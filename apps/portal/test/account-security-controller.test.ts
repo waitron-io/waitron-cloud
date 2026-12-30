@@ -217,3 +217,15 @@ for(const status of [502,503,504])test('an unreadable password reply checks the 
   assert.deepEqual(paths,['/security/password','/session']);
   assert.equal(c.error,'credentialChangeUncertain');
 });
+
+test('a repeated email confirmation shows uncertainty at sign-out when the session ended',async()=>{
+  const paths:string[]=[],notices:string[]=[];
+  const c=new AccountSecurityController(()=>{},()=>notices.push(c.notice??''),async path=>{
+    paths.push(path);
+    return {ok:false,status:401,code:'unauthenticated',retryAfterMs:0};
+  });
+  c.account('owner');
+  await c.change('verify','en','confirmation-token');
+  assert.deepEqual(notices,['credentialChangeUncertain']);
+  assert.deepEqual(paths,['/security/email/verify','/session']);
+});
