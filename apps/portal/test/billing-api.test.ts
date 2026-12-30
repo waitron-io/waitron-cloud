@@ -79,3 +79,10 @@ test('a published Connected price requires both EUR totals in whole cents',()=>{
   assert.equal(validBillingView({venues:[{...venue,connectedPrice}]}),false);
  }
 });
+
+test('Billing accepts the last free day of an ended trial only as a calendar date',()=>{
+ const venue={venueId,level:'registered',trial:null,canStartTrial:false};
+ const accepts=(endedTrialLastDay:string)=>validBillingView({venues:[{...venue,endedTrialLastDay}]});
+ assert.equal(accepts('2028-02-29'),true);
+ assert.equal(accepts('2027-02-29'),false);
+});

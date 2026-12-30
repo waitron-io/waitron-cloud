@@ -327,14 +327,48 @@ Each message gives the last day in UTC and links to **Billing**. Saving a test
 payment method leaves the trial end and any scheduled backup cutoff in place.
 The reminders are unavailable while the Amazon email provider pilot is enabled.
 
-During a Connected trial with exit downloads configured, open **Billing** and
-choose **Schedule end of test backups**. Check the venue and both UTC dates,
-then choose **Confirm schedule**. If asked, verify it’s you in the same window
-with a passkey, your authenticator app or a recovery code. New snapshots stop at midnight UTC after the
-last trial day. The verified archive, key and manifest remain available until the
-download deadline 90 days later. Reopen **Billing** to see the saved dates. The
-schedule is final, even if you add a payment method later. Schedule and check
-the dates before removing the venue.
+### Schedule the end of test backups
+
+This schedule is final. Check the venue and both dates before you confirm it.
+Use a listed test owner with exit downloads configured. Sign in to Test Cloud
+and verify again with a passkey or authenticator app. Run this in the browser
+console on that HTTPS portal so the session cookie stays in the browser.
+
+```js
+const billingPost = async (action, body) => {
+  const csrf = document.cookie.split('; ').find(c => c.startsWith('__Host-cloud_csrf='))
+  if (!csrf) throw new Error('Missing Test Cloud session')
+  const response = await fetch('/api/account/billing/' + action, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf.slice('__Host-cloud_csrf='.length)},
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Billing request failed with HTTP ' + response.status)
+  return response.json()
+}
+const {venues} = await billingPost('read', {})
+console.table(venues.map(({venueName, venueId, trial, backupEnd}) => ({
+  venueName, venueId, trialEndsOn: trial?.endsOn, ...backupEnd
+})))
+```
+
+Choose the row with your venue and `scheduled` set to `false`. New snapshots
+stop at `effectiveEndAt`, midnight UTC after the last free day. The download
+deadline is 90 days later. Use the preview's `trialEndsOn`, the first day
+after the trial. Replace both sample values before running the final command.
+It sends `POST /api/account/billing/schedule-test-backup-end`.
+
+```js
+await billingPost('schedule-test-backup-end', {
+  venueId: '11111111-1111-4111-8111-111111111111',
+  trialEndsOn: '2027-01-31'
+})
+```
+
+Check the returned venue and both timestamps against the preview before
+removing the venue. Adding a payment method leaves the schedule in place.
+
+### Payment setup on Test Cloud
 
 To rehearse payment setup on **Billing**, put these settings in the same
 private `test.env`, with access limited to the deployment operator:

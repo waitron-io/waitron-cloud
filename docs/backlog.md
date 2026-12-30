@@ -300,6 +300,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Prices and allowance sizes wait for measurement, except [traffic limits](#remote-access-traffic-limits-per-level-d733)
    and the decided [SMS figures](superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). Live
    accounts, collection, invoices, lapse and resubscription, and hosted enrolment are open.
+   The [Billing page](superpowers/plans/2026-12-30-d825-billing.md) stays limited to listed
+   test accounts. The API supplies the last free day after a trial ends
+   (`packages/account-http/test/billing-account.test.ts`, expired trials).
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
    [Detail](backlog/billing.md).
 4. **Terms, the data processing agreement and service promises.** These are needed before

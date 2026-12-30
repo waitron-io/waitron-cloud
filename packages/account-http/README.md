@@ -1046,7 +1046,12 @@ current venue view. Starting a trial from a tab that still shows a removed venue
 returns that conflict. If a write reply is lost, the portal reads the current plan
 before offering another choice, because the write may have committed.
 
-With exit downloads configured, Billing shows `backupEnd` for a test venue with
+After a Connected trial reaches its end date without conversion, the read
+returns `trial: null` and `endedTrialLastDay`, the last free day in UTC.
+For example, a trial with `endsOn` set to `2020-01-31` has a last free day of
+`2020-01-30` (see the expired trial case in `test/billing-account.test.ts`).
+
+With exit downloads configured, the Billing API returns `backupEnd` for a test venue with
 an eligible Connected trial or a saved schedule. It includes `effectiveEndAt`,
 `deadlineAt` and `scheduled`. To confirm the preview, send a POST to
 `/api/account/billing/schedule-test-backup-end` with `venueId` and the exclusive
