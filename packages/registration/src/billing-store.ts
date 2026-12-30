@@ -44,11 +44,14 @@ function eventInput(input:unknown):BillingEvent{
 }
 function methodInput(input:unknown):ProviderMethod|null{
  if(input===null)return null;
- const m=billingRecord(input,['id','kind','provider','providerAccountId','customerId','methodId','mandateId']);
+ const keys=['id','kind','provider','providerAccountId','customerId','methodId','mandateId'];
+ if(input&&Object.hasOwn(input,'lastFour'))keys.push('lastFour');
+ const m=billingRecord(input,keys);
+ if(Object.hasOwn(m,'lastFour')&&(typeof m.lastFour!=='string'||!/^\d{4}$/.test(m.lastFour)))invalid();
  if((m.kind!=='card'&&m.kind!=='direct_debit')||(m.provider!=='sumup'&&m.provider!=='stripe'))invalid();
  if(m.kind==='card'&&m.mandateId!==null)invalid();
  if(m.kind==='direct_debit'&&(m.provider!=='stripe'||m.mandateId===null))invalid();
- return {id:uuid(m.id),kind:m.kind,provider:m.provider,providerAccountId:reference(m.providerAccountId),customerId:reference(m.customerId),methodId:reference(m.methodId),mandateId:m.mandateId===null?null:reference(m.mandateId)};
+ return {...(typeof m.lastFour==='string'?{lastFour:m.lastFour}:{}),id:uuid(m.id),kind:m.kind,provider:m.provider,providerAccountId:reference(m.providerAccountId),customerId:reference(m.customerId),methodId:reference(m.methodId),mandateId:m.mandateId===null?null:reference(m.mandateId)};
 }
 function commandInput(input:unknown):BusinessCommand|VenueCommand|PaymentCommand{
  const c=input as Record<string,unknown>|null;
@@ -123,10 +126,10 @@ async function lockScope(client:PoolClient,scope:BillingScope):Promise<void>{
  if(!business.rowCount)throw new BillingError('billing_scope_not_found');
 }
 function methodRow(row:Record<string,unknown>):ProviderMethod{
- return {id:row.id as string,kind:row.kind as ProviderMethod['kind'],provider:row.provider as ProviderMethod['provider'],providerAccountId:row.provider_account_id as string,customerId:row.customer_id as string,methodId:row.method_id as string,mandateId:row.mandate_id as string|null};
+ return {...(typeof row.last_four==='string'?{lastFour:row.last_four}:{}),id:row.id as string,kind:row.kind as ProviderMethod['kind'],provider:row.provider as ProviderMethod['provider'],providerAccountId:row.provider_account_id as string,customerId:row.customer_id as string,methodId:row.method_id as string,mandateId:row.mandate_id as string|null};
 }
 async function readBusiness(client:PoolClient,scope:BillingScope,lock:'SHARE'|'NO KEY UPDATE'):Promise<BusinessBillingView>{
- const row=(await client.query(`SELECT b.anchor_date::text,b.anchor_day,b.revision,m.id,m.kind,m.provider,m.provider_account_id,m.customer_id,m.method_id,m.mandate_id
+ const row=(await client.query(`SELECT b.anchor_date::text,b.anchor_day,b.revision,m.id,m.kind,m.provider,m.provider_account_id,m.customer_id,m.method_id,m.mandate_id,m.last_four
   FROM billing_businesses b LEFT JOIN billing_payment_methods m ON (m.organisation_id,m.legal_business_id,m.id)=(b.organisation_id,b.legal_business_id,b.current_method_id)
   WHERE b.organisation_id=$1 AND b.legal_business_id=$2 FOR ${lock} OF b`,[scope.organisationId,scope.legalBusinessId])).rows[0];
  if(!row)throw new BillingError('billing_scope_not_found');
@@ -137,8 +140,8 @@ async function applyBusiness(client:PoolClient,scope:BillingScope,eventId:string
  if(command.type==='set_method'){
   const method=command.method;
   if(method){
-   await client.query(`INSERT INTO billing_payment_methods(organisation_id,legal_business_id,id,kind,provider,provider_account_id,customer_id,method_id,mandate_id,event_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,[...args,method.id,method.kind,method.provider,method.providerAccountId,method.customerId,method.methodId,method.mandateId,eventId]);
+   await client.query(`INSERT INTO billing_payment_methods(organisation_id,legal_business_id,id,kind,provider,provider_account_id,customer_id,method_id,mandate_id,event_id,last_four)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`,[...args,method.id,method.kind,method.provider,method.providerAccountId,method.customerId,method.methodId,method.mandateId,eventId,method.lastFour??null]);
    const saved=(await client.query('SELECT * FROM billing_payment_methods WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3',[...args,method.id])).rows[0];
    if(!saved||canonical(methodRow(saved))!==canonical(method))throw new BillingError('billing_state_conflict');
   }

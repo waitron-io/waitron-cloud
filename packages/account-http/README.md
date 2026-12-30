@@ -1103,8 +1103,9 @@ POST `/api/account/billing/method/start` with
 `kind: "direct_debit"`, using the same origin, session cookie and CSRF header as the
 chooser. Cards return a `checkoutId` for SumUp's widget; direct debit returns a
 `url` restricted to `https://checkout.stripe.com`, which returns to `/account/billing`.
-The SumUp setup is a €1 sandbox checkout, as recorded in the
-[provider test](../../docs/billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge).
+The client requests a zero-value checkout for card setup. The earlier
+[provider test](../../docs/billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge)
+used €1. Zero-value setup still needs a sandbox run.
 Before starting, enroll a passkey or authenticator app and verify it’s you in the
 shared ten-minute window. Billing has no payment controls, even in test mode.
 Use the route tests below to check the server with local provider substitutes.
@@ -1128,7 +1129,19 @@ your browser. The response is `{"state":"pending"}`, `{"state":"failed"}` or
 succeeds. Starting again replaces the pending setup; a late response cannot select
 the replaced method. An uncertain provider write is never automatically repeated.
 
-With methods enabled, billing/read adds `paymentMethods` to test venues, for example
+To save a plan choice during a Connected trial, POST `/api/account/billing/start`
+with just `venueId` and the same session and CSRF header. You must own the venue.
+Enable test methods, publish a price, verify a method and save tax details first.
+Use a business with test venues only. Saving the method alone chooses no plan.
+Read `planChosen` on each test venue in the reply or through `billing/read`.
+Start saves only that venue’s choice. It creates no bill or payment schedule.
+When you hand the business over, acceptance clears its selected method, pending
+setup and venue choices. The method history stays with the business.
+
+With methods enabled, `billing/read` includes `paymentMethods` on test venues.
+When available, `lastFour` holds the final four digits of the selected card or bank
+account. A method without those digits can look like this
+
 `{"selected":"card","setup":{"kind":"direct_debit","state":"pending"}}`.
 This view contains no private provider references. Read state is derived from the
 saved binding and completed method row; a provider refusal appears in the verify

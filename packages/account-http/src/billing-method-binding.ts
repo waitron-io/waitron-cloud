@@ -45,14 +45,14 @@ export class BillingMethodSetups{
    [expected.organisationId,expected.legalBusinessId,value.customerId,value.providerReference]);
   return (await this.readOn(client,expected))!;
  }
- async completeOn(client:PoolClient,expected:MethodSetup,value:{methodId:string;mandateId:string|null}):Promise<BusinessBillingView>{
+ async completeOn(client:PoolClient,expected:MethodSetup,value:{methodId:string;mandateId:string|null;lastFour?:string}):Promise<BusinessBillingView>{
   await this.current(client,expected);
   if(!expected.customerId||!expected.providerReference)conflict();
   const provider=parseTestBillingProviderAccount(expected.providerAccountId).provider;
   const result=await this.store.executeOn(client,{organisationId:expected.organisationId,legalBusinessId:expected.legalBusinessId},
    {key:expected.id,occurredAt:expected.createdAt,source:{kind:'internal'}},
    {type:'set_method',method:{id:expected.methodId,kind:expected.kind,provider,providerAccountId:expected.providerAccountId,
-    customerId:expected.customerId,methodId:value.methodId,mandateId:value.mandateId}});
+    customerId:expected.customerId,methodId:value.methodId,mandateId:value.mandateId,...(value.lastFour?{lastFour:value.lastFour}:{})}});
   return result.value as BusinessBillingView;
  }
  private async current(client:PoolClient,expected:MethodSetup):Promise<void>{

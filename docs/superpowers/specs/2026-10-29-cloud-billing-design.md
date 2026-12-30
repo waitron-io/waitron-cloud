@@ -141,6 +141,11 @@ measurement does not charge anyone; it feeds §11 and §4.
 
 ## 4. Trials
 
+> **30 December 2026 · [D825 B](../plans/2026-12-30-d825-billing.md).**
+> For the local test, saving a payment method leaves every venue’s choice alone.
+> You choose Start for each venue separately. During a trial this saves your choice
+> without scheduling a payment. Automatic joining and collection remain open.
+
 - **A new venue can try level 2 free for 30 days**, once per venue (owner: yes to a trial;
   30 days and once per venue are the driver's call).
 - **No payment details are needed to start** (owner: asking first is "a bit of a put off").

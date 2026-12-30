@@ -21,7 +21,7 @@ async function fixture(t:TestContext,change?:(path:string,value:Record<string,an
   '/v1/mandates/mandate_synthetic':{id:'mandate_synthetic',livemode:false,status:'active',payment_method:'pm_synthetic'},
   '/v0.1/me':{merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}},
   '/v0.1/customers':{customer_id:'cloud-test-'+intent.id},
-  '/v0.1/checkouts':{id:'checkout_synthetic',status:'PENDING',merchant_code:'MSYNTHETIC',customer_id:'cloud-test-'+intent.id,purpose:'SETUP_RECURRING_PAYMENT'},
+  '/v0.1/checkouts':{id:'checkout_synthetic',status:'PENDING',amount:0,currency:'EUR',merchant_code:'MSYNTHETIC',customer_id:'cloud-test-'+intent.id,purpose:'SETUP_RECURRING_PAYMENT'},
   '/v0.1/checkouts/checkout_synthetic':{id:'checkout_synthetic',status:'PAID',merchant_code:'MSYNTHETIC',customer_id:'cloud-test-'+intent.id,purpose:'SETUP_RECURRING_PAYMENT',payment_instrument:{token:'token_synthetic'}},
   ['/v0.1/customers/cloud-test-'+intent.id+'/payment-instruments']:[{type:'card',active:true,token:'token_synthetic'}],
  };
@@ -60,12 +60,12 @@ test('Stripe setup creates a fresh synthetic customer and a SEPA-only hosted ses
  assert.ok(f.requests.every(r=>r.authorization==='Bearer sk_test_synthetic'));
 });
 
-test('SumUp setup creates a fresh synthetic customer and EUR1 recurring sandbox checkout',async t=>{
+test('SumUp setup creates a fresh synthetic customer and zero-value recurring sandbox checkout',async t=>{
  const f=await fixture(t),client=f.make();
  assert.deepEqual(await client.start(sumup),{customerId:'cloud-test-'+intent.id,providerReference:'checkout_synthetic',presentation:{checkoutId:'checkout_synthetic'}});
  assert.deepEqual(f.requests.map(r=>r.method+' '+r.path),['GET /v0.1/me','POST /v0.1/customers','POST /v0.1/checkouts']);
  assert.deepEqual(f.requests[1]!.body,{customer_id:'cloud-test-'+intent.id,personal_details:{first_name:'Synthetic',last_name:'Cloud billing',email:'billing-test@example.invalid'}});
- assert.deepEqual(f.requests[2]!.body,{checkout_reference:intent.id,amount:1,currency:'EUR',merchant_code:'MSYNTHETIC',description:'Synthetic Cloud card setup',customer_id:'cloud-test-'+intent.id,purpose:'SETUP_RECURRING_PAYMENT'});
+ assert.deepEqual(f.requests[2]!.body,{checkout_reference:intent.id,amount:0,currency:'EUR',merchant_code:'MSYNTHETIC',description:'Synthetic Cloud card setup',customer_id:'cloud-test-'+intent.id,purpose:'SETUP_RECURRING_PAYMENT'});
  assert.ok(f.requests.every(r=>r.authorization==='Bearer synthetic-sandbox-key'));
 });
 
@@ -118,6 +118,7 @@ for(const [path,patch,setup] of [
  ['/v1/checkout/sessions',{livemode:true},stripe],['/v1/checkout/sessions',{mode:'payment'},stripe],
  ['/v1/checkout/sessions',{customer:'cus_other'},stripe],['/v1/checkout/sessions',{id:'bad\n'},stripe],
  ['/v0.1/customers',{customer_id:'another-customer'},sumup],['/v0.1/checkouts',{merchant_code:'MOTHER'},sumup],
+ ['/v0.1/checkouts',{amount:1},sumup],['/v0.1/checkouts',{currency:'USD'},sumup],
  ['/v0.1/checkouts',{customer_id:'another-customer'},sumup],['/v0.1/checkouts',{purpose:'CHECKOUT'},sumup],
 ] as const)test('setup response correlation refuses '+path+' '+JSON.stringify(patch),async t=>{
  const f=await fixture(t,(p,v)=>p===path?{...v,...patch}:v);
@@ -250,4 +251,26 @@ test('an unknown SumUp checkout status cannot be accepted',async t=>{
  const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status:'UNKNOWN'}:value);
  const checkout=await paymentClient(f).open(savedPayment);
  await assert.rejects(()=>checkout.read('checkout_payment'),/billing_methods.provider_mismatch/);
+});
+
+test('verified methods return only four digits supplied by the matching instrument',async t=>{
+ const f=await fixture(t,(path,value)=>{
+  if(path.endsWith('/payment-instruments'))value[0].card={last_4_digits:'0123'};
+  if(path.endsWith('/pm_synthetic'))value.sepa_debit={last4:'6094'};
+  return value;
+ });
+ const client=f.make();
+ assert.deepEqual(await client.verify({...stripe,customerId:'cus_synthetic',providerReference:'cs_test_synthetic'}),
+  {state:'verified',methodId:'pm_synthetic',mandateId:'mandate_synthetic',lastFour:'6094'});
+ assert.deepEqual(await client.verify({...sumup,customerId:'cloud-test-'+intent.id,providerReference:'checkout_synthetic'}),
+  {state:'verified',methodId:'token_synthetic',mandateId:null,lastFour:'0123'});
+});
+
+test('discard an overlong provider value instead of returning it as the last four',async t=>{
+ const f=await fixture(t,(path,value)=>{
+  if(path.endsWith('/pm_synthetic'))value.sepa_debit={last4:'123456789'};
+  return value;
+ });
+ assert.deepEqual(await f.make().verify({...stripe,customerId:'cus_synthetic',providerReference:'cs_test_synthetic'}),
+  {state:'verified',methodId:'pm_synthetic',mandateId:'mandate_synthetic'});
 });
