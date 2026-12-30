@@ -1137,6 +1137,8 @@ Read `planChosen` on each test venue in the reply or through `billing/read`.
 During the trial, Start saves only that venue’s choice. It creates no bill or payment
 schedule. After the trial, Start can reserve a first test payment for that venue.
 While the payment is pending, pressing Start again keeps the same attempt.
+If another venue of the business has a pending or successful Connected payment,
+Start saves the second venue’s choice without taking another payment.
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 

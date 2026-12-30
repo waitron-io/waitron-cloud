@@ -89,6 +89,18 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:Ve
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
  if(!ended||current.level!=='registered'||history.paid.length||(!current.lapsedOn&&lifecycleDownloadDeadline(new Date(ended.endsOn+'T00:00:00Z')).toISOString().slice(0,10)<=today))conflict();
+ const sibling=await client.query(`SELECT 1 FROM billing_payment_attempts a
+  JOIN billing_charge_lines l ON (l.organisation_id,l.legal_business_id,l.charge_id)=(a.organisation_id,a.legal_business_id,a.charge_id)
+  WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3
+   AND l.kind='connected_month' AND a.state IN ('pending','succeeded')`,args);
+ if(sibling.rowCount){
+  if((await exitState(client,venue.id,true))?.blocked)conflict();
+  const saved=await client.query(`UPDATE billing_venues SET plan_chosen=true
+   WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3
+    AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,args);
+  if(!saved.rowCount)conflict();
+  return;
+ }
  const existing=await client.query(`SELECT c.id,a.state FROM billing_charges c
   LEFT JOIN billing_payment_attempts a ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3

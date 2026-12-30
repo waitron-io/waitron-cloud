@@ -175,3 +175,28 @@ test('after trial two simultaneous Starts and a replay reserve one payment for t
  assert.equal(bills.rows[0].venue_id,venueId);
  assert.equal(Number(bills.rows[0].gross_cents),1210);
 });
+
+for(const state of ['failed','succeeded','pending'] as const)
+test('Start at a second venue after the first payment is '+state,async()=>{
+ await publish();
+ const f=await setup(),second=randomUUID();
+ const {venueId,organisationId,legalBusinessId}=f;
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const on=addDays(new Date().toISOString().slice(0,10),-31);
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await store.execute(scope,event(),{type:'ensure_business'});
+ for(const id of [venueId,second])await store.transition(scope,event(),{type:'start_trial',venueId:id,level:'connected',on});
+ await f.saveTax();
+ await f.saveMethod();
+ assert.equal((await f.post(choose)).status,200);
+ const attempts=async()=> (await db.pool.query(`SELECT a.id,c.first_venue_id FROM billing_charges c
+  JOIN billing_payment_attempts a ON a.charge_id=c.id WHERE c.organisation_id=$1`,[organisationId])).rows;
+ const [first]=await attempts();
+ if(state!=='pending')await store.execute(scope,event(),{type:'observe_payment',attemptId:first.id,
+  providerPaymentId:randomUUID(),state,expectedRevision:0});
+ assert.equal((await f.post(choose,{venueId:second})).status,200);
+ const bills=await attempts();
+ assert.deepEqual(bills.map(row=>row.first_venue_id).sort(),state==='failed'?[venueId,second].sort():[venueId]);
+ if(state!=='failed')assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===second).planChosen,true);
+});
