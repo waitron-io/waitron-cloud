@@ -194,7 +194,7 @@ for(const status of [0,403,503])test(`Billing read ${status} offers only the ava
   const main=page.getByRole('main');
   if(status===403){
    assert.equal(await main.getByText('This account cannot view billing.',{exact:true}).count(),1);
-   assert.equal(await main.locator('.permission-actions a').getAttribute('href'),'/account');
+   assert.equal(await main.locator('.permission-actions a').getAttribute('href'),'/account/settings');
    assert.equal(await main.getByRole('button',{name:'Sign out',exact:true}).count(),1);
    assert.equal(await main.getByRole('button',{name:'Try again'}).count(),0);
    return;
