@@ -1,5 +1,5 @@
 import {refreshDeadline} from './billing-method-providers.ts';
-import {collectFirstPayment,type FirstBill} from './billing-sandbox-payment.ts';
+import {collectFirstPayment,otherPayment,type FirstBill} from './billing-sandbox-payment.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
@@ -93,15 +93,13 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:Ve
    AND (c.renewal_date=$4 OR a.state='pending')`,[...args,today]);
  if(existing.rows.some(row=>row.state==='pending'))return;
  const current=await readBillingVenue({client,scope},venue.id);
+ if(current.level==='connected'&&(await client.query('SELECT 1 FROM billing_venues WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3 AND plan_chosen',args)).rowCount)return;
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
  if(!ended||current.level!=='registered'||history.paid.length||(!current.lapsedOn&&lifecycleDownloadDeadline(new Date(ended.endsOn+'T00:00:00Z')).toISOString().slice(0,10)<=today))conflict();
- const sibling=await client.query(`SELECT a.state FROM billing_payment_attempts a
-  JOIN billing_charge_lines l ON (l.organisation_id,l.legal_business_id,l.charge_id)=(a.organisation_id,a.legal_business_id,a.charge_id)
-  WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3
-   AND l.kind='connected_month' AND a.state IN ('pending','succeeded')`,args);
- if(sibling.rowCount){
-  await store.checkFirstRefusalOn(client,scope,venue.id,sibling.rows.some(row=>row.state==='succeeded')?today:null,'start');
+ const sibling=await otherPayment(client,scope,venue.id,today);
+ if(sibling){
+  await store.checkFirstRefusalOn(client,scope,venue.id,sibling==='succeeded'?today:null,'start');
   const saved=await client.query(`UPDATE billing_venues SET plan_chosen=true
    WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3
     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,args);

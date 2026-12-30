@@ -1150,11 +1150,12 @@ Once the bank is processing the first debit, service starts. A refusal ends
 service. If you retry after a refusal, service resumes on confirmed payment.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
-If another venue of the business has a pending or successful Connected payment,
-Start saves the second venue’s choice without taking another payment. That choice
-alone does not start service. If a refused first bill stopped your venue and you
-press Start again, confirmation for the other venue clears that refusal within
-the download window. Your own cancellation stays in place. Automatic renewal for that venue is still [open](../../docs/backlog/billing.md).
+If another venue is still on the plan and has paid for today, Start connects
+your venue for the rest of that period at no extra charge. While the other payment
+is pending, Start saves your choice. Confirmation connects your venue. If a
+refused first payment stopped your venue, choosing again also clears that refusal
+on confirmation within the download window. Your own cancellation stays in place.
+Automatic renewal is still [open](../../docs/backlog/billing.md).
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 

@@ -1,3 +1,4 @@
+import {Pool} from 'pg';
 import {createTestBillingMethodClient} from '../src/billing-method-providers.ts';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -229,12 +230,10 @@ test('Start at a second venue after the first payment is '+state,async()=>{
  for(const id of [venueId,second])await store.transition(scope,event(),{type:'start_trial',venueId:id,level:'connected',on});
  await f.saveTax();
  await f.saveMethod();
+ f.p.setDebit(state);
  assert.equal((await f.post(choose)).status,200);
  const attempts=async()=> (await db.pool.query(`SELECT a.id,c.first_venue_id FROM billing_charges c
   JOIN billing_payment_attempts a ON a.charge_id=c.id WHERE c.organisation_id=$1`,[organisationId])).rows;
- const [first]=await attempts();
- if(state!=='pending')await store.execute(scope,event(),{type:'observe_payment',attemptId:first.id,
-  providerPaymentId:randomUUID(),state,expectedRevision:0});
  assert.equal((await f.post(choose,{venueId:second})).status,200);
  const bills=await attempts();
  assert.deepEqual(bills.map(row=>row.first_venue_id).sort(),state==='failed'?[venueId,second].sort():[venueId]);
@@ -418,7 +417,11 @@ test('a refused venue chooses again while another venue has '+outcome,async()=>{
   await f.read();
  }
  if(outcome==='pending then refused')assert.deepEqual(await lifecycle.read(venueId),stopped);
- else assert.equal((await lifecycle.read(venueId)).state,'active');
+ else {
+  assert.equal((await lifecycle.read(venueId)).state,'active');
+  assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===venueId).level,'connected');
+  assert.equal((await f.post(choose)).status,200);
+ }
 });
 
 for(const kind of ['card','debit','existing debit'])test(kind+' creation refused or uncertain',async()=>{
@@ -498,4 +501,48 @@ for(const replace of [true,false])test('parallel Starts recheck the selected met
  const replies=await Promise.all([1,2].map(()=>request(target,f.session,choose,{venueId:f.venueId})));
  assert.deepEqual(replies.map(r=>r.status),replace?[409,409]:[200,200]);
  assert.equal(writes,replace?0:1);
+});
+
+for(const state of ['current','pending','stopped','expired','cancelled while pending'] as const)
+test('Start at a second venue with the other venue '+state,async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const today=new Date().toISOString().slice(0,10);
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(today,-31)});
+ const waiting=state.includes('pending'),separate=state==='stopped'||state==='expired';
+ f.p.setDebit(waiting?'pending':'succeeded');
+ assert.equal((await f.post(choose)).status,200);
+ if(state==='stopped')await store.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:(await store.venue(scope,venueId)).revision,
+  value:{level:'registered',connectedFrom:null,lapsedOn:today,scheduledLevel:null,scheduledOn:null}});
+ const clock=state==='expired'?new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`}):undefined;
+ try{
+  if(clock){
+   await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '32 days'$$`);
+   assert.equal((await clock.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day,addDays(today,32));
+   await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  }
+  const target=app(f,f.p,true,clock??db.pool);
+  const press=()=>request(target,f.session,choose,{venueId:second});
+  assert.equal((await press()).status,200);
+  assert.deepEqual(f.p.debits,separate?['collect','collect']:['collect']);
+  if(waiting){
+   assert.equal((await store.venue(scope,second)).level,'registered');
+   if(state==='cancelled while pending')await new LifecycleStore(db.pool).request({venueId:second,operationId:randomUUID(),
+    expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+   f.p.setDebit('succeeded');
+   await f.read();
+  }
+  const joined=await store.venue(scope,second);
+  if(state==='cancelled while pending'){assert.equal(joined.level,'registered');return;}
+  assert.equal(joined.level,'connected');
+  assert.equal(joined.connectedFrom,state==='expired'?addDays(today,32):today);
+  assert.equal((await press()).status,200);
+  assert.deepEqual(await store.venue(scope,second),joined);
+  assert.equal(f.p.debits.filter(action=>action==='collect').length,separate?2:1);
+ }finally{
+  await clock?.end();
+  if(clock)await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
 });

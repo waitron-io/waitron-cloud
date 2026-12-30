@@ -298,11 +298,6 @@ export class BillingStore{
    [scope.organisationId,scope.legalBusinessId,venueId,payment.attemptId,payment.chargeId])).rowCount)
    throw new BillingError('billing_state_conflict');
   await this.checkFirstRefusalOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
-  if(!reserving){
-   const waiting=await client.query(`SELECT venue_id FROM billing_venues WHERE organisation_id=$1 AND legal_business_id=$2
-    AND venue_id<>$3 AND plan_chosen AND lapsed_on IS NOT NULL`,[...args.slice(0,2),venueId]);
-   for(const row of waiting.rows)await this.checkFirstRefusalOn(client,scope,row.venue_id,bill.renewal_date,'sibling');
-  }
  }
  async checkFirstRefusalOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
   await assertBillingTransaction(client);
@@ -324,11 +319,12 @@ export class BillingStore{
    if(mode==='start')throw new BillingError('billing_state_conflict');
    return;
   }
-  if(!paidOn||!restoring)return;
+  if(!paidOn||!restoring&&mode==='own')return;
   const venue=await readBillingVenue({client,scope},venueId);
   const event:BillingEvent={key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}};
   const receipt=await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
    value:{level:'connected',connectedFrom:paidOn,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  if(!restoring)return;
   await client.query("UPDATE data_lifecycles SET state='active',effective_end_at=NULL,deadline_at=NULL WHERE venue_id=$1",[venueId]);
   await new LifecycleStore(this.pool).requestOn(client,{venueId,kind:'resubscribe',operationId:receipt.eventId,
    fingerprint:createHash('sha256').update(receipt.eventId).digest('hex'),expectedRevision:exit.revision});
