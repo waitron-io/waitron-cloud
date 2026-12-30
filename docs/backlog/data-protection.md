@@ -7,22 +7,10 @@ best guess and ask for confirmation from the specialist later”. The
 [provisional privacy answers](../superpowers/specs/2026-11-24-d101-privacy-answers.md)
 record the research for the specialist to confirm. The
 [test-Cloud owner download](../test-cloud.md#save-a-verified-backup-while-the-test-box-stays-online)
-covers a verified version 2 backup, its checksum manifest and a browser save of the venue’s
-SQLite database through the fixed 90-day deadline in a disposable owner-only rehearsal.
-Recording service end also stops new snapshot grants and publication in the test modes
-while the venue keeps its paid plan. Ordinary cleanup stops starting snapshot deletions
-at that time. The rehearsal runs cleanup on a simulated day 90 and saves an older
-verified snapshot that would have expired under the daily retention rule.
-In an opted-in LAN test account, the [private stage](../local-backups.md#use-disk-stages-for-the-local-publication-trial)
-holds a single verified copy for 4 MiB replies. The
-[LAN checker pinned then](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker), from Waitron `71daa2410a`,
-verified a 512 MiB synthetic archive. The
-[matched browser runs](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#isolate-and-fix-browser-memory-growth)
-saved identical SQLite from a near-508 MiB archive, with peak memory above idle of 189 MiB in
-Chromium, 333 MiB in Firefox and 459 MiB in WebKit. The watcher accepted those
-measurements before the HTTPS rehearsal. That rehearsal compared browser
-saves of the encrypted archive and SQLite from a second snapshot of about
-20 MiB while the original box stayed online.
+passed as a disposable, owner-only rehearsal through the fixed 90-day deadline, in Chromium
+with archives up to about 20 MiB. Separate
+[browser runs](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#isolate-and-fix-browser-memory-growth)
+before it saved a near-508 MiB archive in Chromium, Firefox and WebKit.
 Real venue exit still needs the
 [support controls](../superpowers/plans/2026-10-22-cloud-data-protection.md#slice-6-every-action-support-audit-cancellation-and-emergency-route)
 and [machine-key controls](../superpowers/plans/2026-10-22-cloud-data-protection.md#slice-7-machine-scoped-key-service-separate-human-paths).
@@ -60,8 +48,7 @@ you can reopen the link after the same backup passes again, close the recovery a
 approve another immediately. D795 checks the restore,
 sale, next backup and reconnection after expiry on a box.
 Deployment configuration and the joint restore
-rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
-deadline, it saves the older of two backups in a browser (D772).
+rehearsal remain open.
 
 ## Decisions and limits
 

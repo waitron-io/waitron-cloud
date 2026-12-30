@@ -17,36 +17,26 @@ a small admin passkey console for health and deploy starts plus the apex/Spain r
 with no country customer data or operator authority. A future owner transfer must be
 country-scoped verified transfer or recovery, without a second owner or automatic support
 takeover. P6/D115 owns delivery with P1/P4/P7, D608's owner checks, A951 and D101.
-The [local hosted venue rehearsal](../local-deployment.md#rehearse-a-hosted-venue-restart)
-renders two gVisor demos from one template. Each keeps its data through reapply and
-replacement of one pod, with its own storage claim backed by a directory on the same
-kind node. The [local isolation rehearsal](../local-deployment.md#rehearse-isolation-between-hosted-venues)
-checks that the two demos on one worker keep separate disks, accept connections
-from the cell client and cannot reach the other test targets. Calico blocks connections
-to the shared worker in that cluster. Both demos have CPU and memory limits, and
-one stays responsive while the other reaches its CPU limit. Replace the local template
-with workloads from the production release when the deployment renderer supports
-them. Qualify runtime, storage and resource limits, and all network boundaries on
-the production layout. The EKS template leaves Amazon VPC CNI policy enforcement
-off. Start with that networking design and check venue-to-worker traffic as part
-of production qualification. Review any plugin replacement as a separate design
-choice. [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
-The [local placement rehearsal](../local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours)
-uses sample busy hours and spare capacity to place new demos on two workers. Production
-load measurement, the threshold for measured busy hours, and moves between workers remain open.
-The [local backup rehearsal](../local-deployment.md#verify-a-hosted-demo-backup-in-a-fresh-pod)
-checks a stopped demo's backup under a synthetic venue grant's storage prefix and
-restores it into a fresh verification pod. The [running-backup check](../superpowers/plans/2026-12-04-d115-running-managed-backup.md)
-passed the private TLS and network isolation checks and stopped at Cloud password
-sign-in before pairing the demo. The local account pod had no email sign-in policy.
-An isolated account check reproduced HTTP 503 with those settings and received an
-email challenge after supplying the existing Test Cloud policy. The [Test Cloud
-till rehearsal](../test-cloud.md#check-a-hosted-till-through-the-test-cloud-gateway)
-still needs the shared-cell sale, trusted TLS, route withdrawal and the owner’s
-phone check. Production venue-to-prefix assignment, activation and production
-recovery remain open. The country deployment starts no backup verifier. Use bounded
-disk scratch when wiring it. The [test verifier notes](../test-cloud.md#rehearse-backup-on-the-amazon-test-cloud)
-explain why the 256 MiB memory setting leaves no room to unpack a backup.
+
+Local rehearsals pass for [two demos from one template](../local-deployment.md#rehearse-a-hosted-venue-restart),
+[isolation between them](../local-deployment.md#rehearse-isolation-between-hosted-venues),
+[placement by busy hours](../local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours) and
+[a stopped demo's backup](../local-deployment.md#verify-a-hosted-demo-backup-in-a-fresh-pod). Open:
+
+- Replace the local template with workloads from the production release when the deployment renderer supports them.
+- Qualify runtime, storage and resource limits, and all network boundaries, on the production layout. The EKS
+  template leaves Amazon VPC CNI policy enforcement off
+  ([defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)); check venue-to-worker
+  traffic, and review any plugin replacement as a separate design choice.
+- Production load measurement, the threshold for measured busy hours, and moves between workers.
+- The [running-backup check](../superpowers/plans/2026-12-04-d115-running-managed-backup.md) stopped at Cloud password
+  sign-in because the local account pod had no email sign-in policy. Supply the Test Cloud policy and repeat it.
+- The [Test Cloud till rehearsal](../test-cloud.md#check-a-hosted-till-through-the-test-cloud-gateway)
+  still needs the shared-cell sale, trusted TLS, route withdrawal and the owner’s phone check.
+- Production venue-to-prefix assignment, activation and recovery. The country deployment starts no backup verifier.
+  Use bounded disk scratch when wiring it: the
+  [256 MiB memory setting](../test-cloud.md#rehearse-backup-on-the-amazon-test-cloud) leaves no room to unpack a backup.
+
 The [first hosted venue plan](../superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.

@@ -36,111 +36,11 @@ judges Cloud's sending account by every bounce (see *Abuse limits* below).
 
 ## Set up the sending domain
 
-In the Connected and Hosted test setup, open your venue and choose **Remote access**.
-Set `CLOUD_VENUE_MAIL_DNS_SUFFIX` to a test DNS suffix in the account server to
-enable **Your domain**. You can save your sending address and copy each DNS
-value or download the same email and remote-access records as a PDF to forward.
-The round refresh button checks whether the aliases point to the requested names.
-Replies go to your sending address unless you save a separate reply address.
-Save an empty reply address to go back to
-your sending address and keep your DNS setup. Choose **Use standard sender**
-to clear both addresses.
-If domain setup is disabled, **Replies go to** still shows the active address
-so you can change or clear it. An accepted ownership transfer clears both
-settings in the transferred business.
-
-Gmail and Mailgun verified the 27 November Stockholm sandbox message using
-an alias in the venue's DNS zone and a signing key in Waitron's zone.
-Gmail reported no DMARC record and put the message in spam. The trial sender,
-both trial records and the temporary permissions were removed.
-
-After you save an allowed address and publish its exact alias, the opt-in test
-email worker can set up and verify signing. The worker checks at startup and
-waits one minute between passes. It also checks existing signing records so it
-can retire a setup after you change or clear the saved address. A replacement
-can be set up on a later pass.
-
-For local proof, run the owner-save rehearsal and the signing tests against a
-throwaway database. They use fake providers.
-
-```sh
-node scripts/test-postgres.mjs exec node --test deploy/test-cloud/free-services-relay.test.mjs
-node scripts/test-postgres.mjs exec pnpm --dir packages/remote-access exec node --test test/venue-mail-signing.test.ts
-```
-
-The worker's opt-in is `CLOUD_TEST_VENUE_MAIL_SIGNING=1` in the nonproduction
-email runtime with test venue levels. It uses the `CLOUD_VENUE_MAIL_*` settings
-in `.env.example`, including the signing account, and the account server's DNS
-suffix. The stock Test Cloud Compose file omits these email-worker settings.
-The local rehearsal passes them directly to the worker with fake providers.
-Get separate approval before enabling it with real providers.
-
-Clear the sending address or move it to another domain to retire the old
-signing setup. If your venue downgrades or loses its last paired installation,
-the worker keeps the saved signing records and requires a fresh check before the
-venue sender can return.
-
-The operator command
-`pnpm --dir packages/remote-access venue-mail:signing <venue-id>` contacts the
-configured SES and Route 53 services. Get separate approval before running it
-with the `CLOUD_VENUE_MAIL_*` settings in `.env.example`. Before you verify a
-saved sender, use the test capture worker’s `CLOUD_EMAIL_ACTIVE_KEY_ID` and
-`CLOUD_EMAIL_KEYS` so it can open queued notices. Rerun after the alias points
-at the hosted key, or after a sender reset or an accepted transfer. After
-migration 090, rerun for any sender you verified on the previous schema.
-The one-venue command can retire signing when the venue is ineligible.
-
-A `held` result keeps the claim. Check the configured provider scope, the saved
-SES identity tag and the exact DNS TXT record before retrying. If you changed
-the scope or removed the domain from the test list, restore the original
-settings to retire that identity. If an interrupted run leaves both provider
-records absent, the command keeps the claim while you investigate the
-interrupted operation. Disable the signing pass and wait for the email worker
-to exit before running the command in the same scope.
-[Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
-
-In **Remote access**, the signing status and the usual From explain what new
-email will use in the test inbox. The round refresh button checks the DNS alias
-and reads the signing worker's latest result. **Signing not started** means the
-saved address has no matching signing record. If it persists after the alias
-is verified, ask the test Cloud operator to check whether the domain is
-already set up for signing elsewhere.
-
-If setup is held before it saves a signing record, check for an existing SES
-identity for the sending domain and a TXT record at the DNS alias target.
-The worker leaves those existing provider records in place.
-
-When signing fails, **Use
-standard sender** clears the saved sender and any custom reply address. Save
-the sender again, publish its new DNS alias and add your custom reply address
-again. If you use the operator command, run it after clearing the sender and
-wait for `retired` before saving again.
-The test Cloud email worker delivers to Mailpit from the venue’s From after
-signing is verified. When a later check confirms loss, email
-returns to the Waitron sender and the same worker delivers an owner notice.
-To refresh existing signing records for the offline SES path, run the same signing
-command with `--watch` in place of a venue ID. Set `CLOUD_VENUE_MAIL_SES_ACCOUNT_ID`
-to the signing account and keep the existing mail keys. The watch checks saved
-signing records at startup and every 15 minutes without changing provider records.
-The deployed Stockholm trial pins one venue identity. The offline shared relay
-test supplies a binding without that pin and delivers mail from two venues to
-Mailpit. It checks each From and Reply-To and each saved attempt's sender identity.
-The shared relay uses the Waitron address if the saved identity names another
-domain or falls outside the configured SES account or region.
-An inconclusive check keeps the previous result. After an hour without verification,
-the SES relay selects the Waitron sender. A permanent rejection at the SMTP
-recipient step ends with `recipient_refused` if the reply identifies a problem
-with the address. Other permanent SMTP refusals on a venue sender queue a retry
-using Waitron if the message can still be sent after backoff.
-Feedback must match the identity saved for the attempt. A mismatched identity
-for a known attempt is reported as a conflict and the feedback remains unacknowledged.
-Live shared delivery still needs deployment wiring and provider qualification.
-In the local rehearsal, an operator replaces a signing key without changing the
-venue’s DNS alias. Email continues from the Waitron address with the venue’s
-name and Reply-To. The next successful signing check restores the venue’s address.
-Live rotation still needs provider qualification.
-[Rotation steps](../test-cloud-service-controls.md#rotate-a-venue-email-signing-key).
-See the [approved design](../superpowers/specs/2026-11-23-venue-email-paid-design.md#approaches-for-the-domain-step-owner-chose-2).
+The [test Cloud guide](../test-cloud-service-controls.md#set-up-a-venues-sending-domain) covers saving an
+address, publishing its records, signing, retiring and the operator command. **Open:** deployment wiring and
+provider qualification of shared delivery, and live key rotation. The stock Test Cloud Compose file omits the
+signing settings of the email worker. Get separate approval before running signing with real providers. The
+27 November Stockholm trial message was signed correctly, reported no DMARC record and reached spam.
 
 ## Abuse limits
 
@@ -200,16 +100,13 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Paired and live delivery checks
 
-Check live Amazon delivery with PDFs up to 1 MiB and open them in mail apps.
-The relay reports permanent recipient refusal in message status. Verify the
-protected report download and repeat the paired delivery checks. With Waitron A2010,
-check that staff can use the emailed invitation digits to choose a first PIN on a
-paired till or set a password on the Dashboard. Check the time zone on each code’s expiry time.
-Check that the digits from the two recovery emails work in **Forgot PIN?** on the till and in the **Password** field on the Dashboard sign-in screen.
-Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs a pause
-notice checked through real Amazon, processor terms and the
-[paid mail cleanup option enabled in the country render](../history-cleanup.md#paid-venue-mail).
-Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
-The production mail limits are undecided; booking and “order ready” emails share the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
-Check all seven booking emails with a paired box on Test Cloud. Settle the shared pause and
-D102 before switching on real delivery. A Mailpit capture only checks local delivery.
+- Live Amazon delivery with PDFs up to 1 MiB, opened in mail apps, and the protected report download.
+- With Waitron A2010 on a paired box: the invitation digits choose a first PIN on a till or set a password on the
+  Dashboard, the recovery digits work in **Forgot PIN?** and in the **Password** field, and each expiry time shows
+  the right time zone.
+- A collection order’s receipt with its link, its “order ready” email and all seven booking emails, with a paired
+  box on Test Cloud. Local Mailpit tests check only local delivery.
+- A pause notice through real Amazon, live invitation delivery, feedback and retry.
+- The production mail limits are undecided. Booking and “order ready” emails share the bounce pause, the hourly
+  limit per recipient and the queue’s size with receipts, so they can stop receipts too. Settle the shared pause and
+  D102 before switching on real delivery.

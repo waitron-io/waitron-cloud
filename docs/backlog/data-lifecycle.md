@@ -66,7 +66,8 @@ activation.
   23 hours after its check, about a kept weekly backup whose check gave up, and once when a connected box with scheduled backups configured
   stops sending copies or never sends one.
   Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
-  email service, the backup settings in the one-host Compose file, which today passes only the folder, the checker's private disk space and a
+  email service, values for the backup settings the one-host Compose file now passes, a backup worker there with the
+  checker's private disk space, and a
   [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
   The Amazon and LAN checkers (`amazon-test-target.json` and `streamed-target.json`) are built from
   Waitron `794cc3e172`, which accepts a box number that starts with the venue's letters, and
@@ -83,9 +84,9 @@ activation.
   synthetic database, about 1 GB compressed, and ask Lane I for private transfer into one isolated
   55-minute Linux slot (an estimate). At the measured growth a venue reaches the 4 GiB expanded
   limit after about 15–16 months; Cloud then reports capture failure and keeps the last copy.
-  The earlier LAN checker, from Waitron `71daa2410a`, verified an encrypted archive of exactly
-  512 MiB with a 1 GiB memory limit and private disk scratch following the
-  [local qualification](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker).
+  The earlier LAN checker, from Waitron `71daa2410a`,
+  [verified an archive of exactly 512 MiB](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker)
+  with a 1 GiB memory limit.
   The year-sized capture, preview and staging still need testing. Copies over 512 MiB also wait for the
   machine's size (watcher, 28 December 2026): a check of 1 GB ran past Cloud's 270 seconds on a busy Mac, and by
   the documents the checker does not fit beside the Madrid server's other programs.

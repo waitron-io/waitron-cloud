@@ -1,31 +1,19 @@
 # Guest-menu delivery and online ordering
 
-On 24 November 2026 the [customer-menu design](https://github.com/clintongormley/waitron/blob/bd5d2dbf1976ede08efc2ebaf0e01b9063aaf884/docs/superpowers/specs/2026-11-24-customer-menu-design.md#7-cloud-in-waitron-cloud-its-own-plan) chose live delivery from the serving box with HTTP caching. This replaces the offline-copy decision below for customer menus. Follow the [Cloud build plan](../superpowers/plans/2026-11-25-d643-public-customer-menu.md) for the live gate and hosted-copy retirement.
-
-## Hosted copy retirement
-
-Waitron stopped the sender in [#4266](https://github.com/clintongormley/waitron/pull/4266). Cloud migration 098 removes the saved pages and keeps existing venue blocks. The old `/m/<venue>` address retires before the [paired phone rehearsal](../superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable). Use the [test Cloud guide](../test-cloud-service-controls.md) for the live block control.
+On 24 November 2026 the [customer-menu design](https://github.com/clintongormley/waitron/blob/bd5d2dbf1976ede08efc2ebaf0e01b9063aaf884/docs/superpowers/specs/2026-11-24-customer-menu-design.md#7-cloud-in-waitron-cloud-its-own-plan) chose live delivery from the serving box with HTTP caching. Follow the [Cloud build plan](../superpowers/plans/2026-11-25-d643-public-customer-menu.md) for the live gate. Use the [test Cloud guide](../test-cloud-service-controls.md) for the live block control.
 
 ## Handover and the Spain guest check
 
-The 14 December paired [planned handover](../superpowers/plans/2026-12-02-d684-menu-handover.md)
-restored the original guest and staff addresses on the spare over trusted HTTPS.
-The guest probe saw 18 failures between successful replies 183 seconds apart.
-Both links still reached the spare after the former box was wiped and rejoined.
-The 5 December early-reset refusal evidence still stands. The 14 December probe
-missed the hold when the spare's local certificate changed, so the planned reset during the hold needs a fresh
-observation. A late confirmation
-after the former box returns still needs a same-pair check.
+Both the [planned handover](../superpowers/plans/2026-12-02-d684-menu-handover.md) and the
+[emergency takeover](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
+restored the original guest and staff links on the spare on 14 December, with gaps between good replies of 183 and
+67 seconds. The links kept working after the former box rejoined. Open:
 
-The 14 December [emergency takeover](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
-restored both original links on the nominated spare. The former box stepped
-down after reading the signed chart over its separate Cloud connection, and both
-links kept working on the spare after the former box rejoined. The guest probe
-saw 20 HTTP 503 replies between confirmed successes 67.406 seconds apart. A
-cached guest response arrived while the route changed. The staff probe
-reconnected during the run, so closure of one continuously held connection needs
-a fresh observation. The separate emergency switch defaults to off. Recovery at
-the same address in production still needs qualification.
+- A planned reset during the hold: the probe missed it when the spare's local certificate changed. The 5 December
+  early-reset refusal evidence still stands.
+- A late confirmation after the former box returns, on the same pair.
+- Whether one continuously held staff connection closes at an emergency takeover.
+- Recovery at the same address in production. The separate emergency switch defaults to off.
 
 The production pilot switches default to off. Before switching on Spain's
 production menus, qualify the production box, worker and gateway together.
@@ -50,7 +38,7 @@ and excludes a disputed name and a custom domain. The full proxy check for a cho
 
 ## Live ordering
 
-[Waitron A509](https://github.com/clintongormley/waitron/blob/main/docs/backlog/till.md#a509-online-ordering-for-collection-at-the-counter) owns online ordering. The 13 November 2026 design expected a stored read-only fallback for menus. The 24 November customer-menu design above supersedes that choice.
+[Waitron A509](https://github.com/clintongormley/waitron/blob/main/docs/backlog/till.md#a509-online-ordering-for-collection-at-the-counter) owns online ordering.
 
 The owner’s 13 November direction still applies: “Online ordering requires forwarding cloud requests to the server.”
 The [ordering contract](../waitron-integration-contract.md#online-ordering-version-1) (D751, cleared by the watcher on 22 December 2026) gives ordering its own
