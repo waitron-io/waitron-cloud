@@ -34,16 +34,15 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    for(const [cause,key] of [['remote_plan_required','remotePlanRequired'],['remote_setup_required','remoteSetupRequired'],['remote_test_only','remoteTestOnly'],['revoked','remoteRevoked']] as const){
     for(const action of ['dns','apply']){
-     denied='';revoked=false;await page.goto('https://portal.test/account/remote-access');
-     await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
+     denied='';revoked=false;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
      const section=page.locator('.remote-setup');await section.locator('input').fill('staff.cafe.example');
      code=cause;denied='remote-access/'+action;
      await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
      if(action==='apply')await section.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
      await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
      assert.equal(await section.locator('input').count(),0);assert.equal(await section.getByRole('group').count(),0);
-     if (cause === 'remote_test_only') assert.ok((await section.getByRole('alert').innerText()).includes(
-      locale === 'en' ? 'Choose a test venue here.' : 'Elige aquí un local de prueba.'));
+     if (cause === 'remote_test_only') assert.equal((await section.getByRole('alert').innerText()).trim(),
+      locale === 'en' ? 'This local remote-access trial supports test venues only.' : 'Esta prueba local de acceso remoto solo admite locales de prueba.');
      const back=section.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true});await back.waitFor();
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
      if(process.env.REMOTE_REFUSAL_RECEIPT_DIR&&action==='dns'){
@@ -59,16 +58,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      }else{await back.click();await page.getByRole('heading',{name:c.account,exact:true}).waitFor();}
     }
    }
-   denied='';revoked=false;statusRevoked=true;await page.goto('https://portal.test/account/remote-access');
-   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
+   denied='';revoked=false;statusRevoked=true;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
    await page.locator('.remote-setup').getByRole('status').filter({hasText:c.remoteRevoked}).waitFor();
-   assert.equal(await page.locator('.remote-setup').getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'revoked status names its existing refresh control');
+   assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'the page of a venue whose Cloud access was stopped keeps its one Refresh');
    assert.equal(await page.locator('.remote-setup input').count(),0);
    assert.equal(await page.locator('.remote-setup a[target=_blank]').count(),0);
    assert.equal(writes.filter(path=>path==='remote-access/apply').length,4,'one deliberate save refusal per cause; no automatic replay');
    assert.equal(writes.includes('installations/remove'),false);
-   connectedRequired=true;await page.goto('https://portal.test/account/remote-access');
-   await page.getByRole('button',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true}).click();
+   connectedRequired=true;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
    const panel=page.locator('.remote-setup');
    await panel.getByRole('status').filter({hasText:locale==='en'?'Remote access comes with Connected.':'El acceso remoto está incluido en Connected.'}).waitFor();
    assert.equal(await panel.locator('input').count(),0);

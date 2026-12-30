@@ -125,6 +125,7 @@
   "monitoring-browser.test.ts": 15229,
   "monitoring-check-status-browser.test.ts": 63658,
   "monitoring-regions-browser.test.ts": 20230,
+  "old-addresses-browser.test.ts": 16644,
   "operator-venues-boundary.test.ts": 37,
   "owner-recovery-browser.test.ts": 17807,
   "owner-transfer-browser.test.ts": 77612,
@@ -203,6 +204,7 @@
   "remote-hostname-enter-browser.test.ts": 12033,
   "remote-hostname-field-browser.test.ts": 8491,
   "remote-hostname-length.test.ts": 14,
+  "remote-page-browser.test.ts": 9414,
   "remote-read-transport-boundary.test.ts": 80,
   "remote-record-moved-browser.test.ts": 3266,
   "remote-refusal-guidance-browser.test.ts": 37785,
@@ -252,5 +254,8 @@
   "translation-refresh-pending-browser.test.ts": 14524,
   "usage-browser.test.ts": 14073,
   "venue-email-browser.test.ts": 2481,
+  "venue-fit-browser.test.ts": 221077,
+  "venue-menu-browser.test.ts": 25042,
+  "venue-rows-browser.test.ts": 28766,
   "worldwide-browser.test.ts": 1596
 }

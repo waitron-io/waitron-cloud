@@ -52,12 +52,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.deepEqual(await page.locator('.venue-details time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),Array(7).fill(stamp));
   await assertTimes(7);
   await page.locator('main a.tap-link').click();
+  const contact=page.locator('.venue-fact time').first();
+  await contact.waitFor();
+  assert.equal(await contact.getAttribute('datetime'),stamp);
+  assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
+  await page.locator('main a[href$="/backups"]').click();
   const newest=page.getByRole('button',{name:locale==='en'?'Download backup from 10 Nov 2026 10:05:09':'Descargar copia del 10 nov 2026 10:05:09',exact:true});
   await newest.waitFor();
   if(width===1280)assert.ok((await page.locator('.file-line').first().boundingBox())!.height<=65);
-  const contact=page.locator('main [role=status] time');
-  assert.equal(await contact.getAttribute('datetime'),stamp);
-  assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
   const older=page.getByRole('button',{name:locale==='en'?'Download backup from 10 Nov 2026 10:05:01':'Descargar copia del 10 nov 2026 10:05:01',exact:true});
   await older.waitFor();
   assert.ok(await newest.isVisible());

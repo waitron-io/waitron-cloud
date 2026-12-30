@@ -66,8 +66,10 @@ loads `index.html`, `app.js`, `app.css`, `backup-download-worker.js` and `venue-
 Use the complete build directory. You can omit the setting to run the API on its own.
 
 The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password`
-and `/account` for sign-in settings, also at `/account/settings`. From Account, choose Restaurants (`/account/venues`),
-Remote access (`/account/remote-access`) or Billing (`/account/billing`, when available).
+and the account pages. `/account` lists your venues, or opens your venue when you have one. A venue's
+address is `/account/venues/<venue>`; its Backups, Remote access and other pages follow that address,
+as in `/account/venues/<venue>/remote-access`. The older `/account/remote-access/<venue>` leads there.
+Sign-in settings are at `/account/settings`, and Billing, when available, at `/account/billing`.
 An account page opened from a link while signed out opens again after signing in. Reloading
 the sign-in page, or leaving it to sign up or reset the password, ends on `/account`.
 Handover invitations open the public `/receive-business` page. Use `/connect` for
@@ -82,7 +84,7 @@ operation slots. Rebuild and restart after frontend changes.
 
 New email links carry their token and language in the URL fragment. The portal
 removes them before rendering and sends a token only in the completion POST body.
-Opening a link never completes signup, resets a password or changes your email automatically. Email-change links use a separate `change` fragment on `/account`, bound to the browser session that requested them. Previously
+Opening a link never completes signup, resets a password or changes your email automatically. Email-change links use a separate `change` fragment on `/account`, which leads to `/account/settings`, bound to the browser session that requested them. Previously
 issued query-token links still work on the two completion pages; their initial HTTP
 request contains the token, so do not log query strings at an ingress. Reloading a
 scrubbed completion page requires reopening the email or requesting another link.
@@ -712,10 +714,10 @@ From the account portal, you can inspect your organisation's installations. The
 account API provides GET `/api/account/installations`. POST
 `/api/account/installations/revoke` stops the Cloud connection. POST
 `/api/account/installations/remove` stops the connection if active and records the
-time it was hidden from Restaurants and Remote access. Both writes take
+time it was hidden from the account's list of venues. Both writes take
 `{"installationId":"<uuid>"}`. The list and removal reply include
 `portalRemovedAt`, which is null on a listed connection you can still see.
-Removed restaurants remain available in Recovery.
+Removed venues remain available in Recovery.
 
 All three routes require a live customer membership. The writes also require
 ownership, the exact Origin and an anti-forgery token (CSRF). Account routes
@@ -734,11 +736,11 @@ adapters must supply actual measurements and separately scoped authority.
 
 ## Browse backups
 
-If you own the organisation, open the restaurant to see its backups, newest first. The page shows seven,
+If you own the organisation, open the venue and choose **Backups** to see them, newest first. The page shows seven,
 or more if it takes more to reach the newest checked one. Choose **Show more** for the rest.
 The page shows at most the newest 400.
 After go-live, look under **Preparation backups** for files from practice sales.
-Choose **Download** on the row with the time you need. **Live backup**
+Choose **Download** on the row with the time you need. **Live backup**, on the venue's own page,
 shows how far you could recover and has no download button.
 Where the list says `deletionAvailable:true`, **Select** opens the whole list and the preparation backups, and gives
 each one a tick box. **Select** is not there while a download runs, when no backup can be ticked, or when the venue has
@@ -966,7 +968,7 @@ fresh recovery request after that refusal; do not raise the guess allowance with
 deployment threat assessment.
 
 See the [wire contract](../../docs/superpowers/specs/2026-09-24-customer-recovery-design.md)
-and [local walkthrough](../../docs/local-backups.md#recover-a-restaurant-from-cloud).
+and [local walkthrough](../../docs/local-backups.md#recover-a-venue-from-cloud).
 These endpoints refuse a production venue unless customer snapshot settings are on. For
 [live recovery](../../docs/waitron-integration-contract.md#requesting-a-live-copy-in-local-recovery-a2330),
 the venue also needs live access and the replacement must request it in version 2. Recovery reports do
@@ -1014,7 +1016,7 @@ a false or malformed value makes the portal treat the session reply as unavailab
 Remove this temporary hint with the synthetic-account allowlist rather than
 extending it to advertise other features.
 
-Sign in as a verified owner and open **Account → Connected trial**. Choose your
+Sign in as a verified owner and open **Billing**. Choose your
 venue, then **Start free trial**. The screen shows the current plan and last trial
 day; that day is the day before the stored exclusive `endsOn` date. You need no
 card. A venue that has already trialled or paid for Connected cannot start another
@@ -1034,7 +1036,7 @@ The browser sends same-origin, CSRF-protected POST requests to
 `{"venueId":"11111111-1111-4111-8111-111111111111"}`. Each returns
 `{"venues":[{"venueId":"11111111-1111-4111-8111-111111111111","level":"registered","trial":null,"canStartTrial":true,"taxProfile":{"legalName":null,"address":null,"taxNumber":null}}]}`
 when reading an eligible synthetic venue before starting. A named venue also carries
-`venueName`, the display name shown under **Restaurants**. These views omit venues
+`venueName`, the display name shown under **Venues**. These views omit venues
 whose current installation was removed from the portal. Removing a venue keeps
 any existing trial and its end date. If a price is effective
 on the database's UTC day, the test venue also carries

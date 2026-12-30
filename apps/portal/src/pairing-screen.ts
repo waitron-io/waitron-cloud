@@ -15,7 +15,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     const data = app.businesses.data;
     const canRegister = data?.canStartOrganisation || data?.organisations.some(group => group.canRegister);
     return html`<p>${c.pairNoBusinesses}</p>
-      ${canRegister ? html`<p><a href="/account" @click=${(event: MouseEvent) => app.follow(event, '/account')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
+      ${canRegister ? html`<p><a href="/account/settings" @click=${(event: MouseEvent) => app.follow(event, '/account/settings')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
       ${signoutRow()}`;
   }
   const view = p.view;
@@ -36,7 +36,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
   if(approved)return html`
     ${p.error?nothing:html`<p role="status">${view.state === 'complete' ? c.pairComplete : c.pairApproved}</p>
     ${details}`}
-    <p><a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.pairBackToAccount}</a></p>
+    <p><a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.installations}</a></p>
     ${signoutRow()}`;
   const refusal=redLine();
   return html`${replacing?nothing:html`<p>${c.pairIntro}</p>`}

@@ -69,7 +69,7 @@ async function portal(t: TestContext, {signedIn = false, refusal = 'unauthentica
   return {page, state, reads, at, signIn, open, nav};
 }
 
-const kept = ['/account/settings', '/account/venues', venue, venue + '/details', '/account/remote-access', '/account/remote-access/' + venueId,
+const kept = ['/account/settings', '/account/venues', venue, venue + '/details', venue + '/backups', venue + '/remote-access',
   '/account/billing', '/account/staff-history'];
 for (const address of [...kept, '/account']) test(`${address} opens signed in, and again after signing in`, async t => {
   const {page, state, at, signIn, open, nav} = await portal(t, {signedIn: true});
@@ -185,12 +185,12 @@ test('the logo on the sign-in page keeps the page to return to', async t => {
   assert.equal(new URL(page.url()).pathname, '/account/settings');
 });
 
-test('an email change link opens Account after sign-in, without its secret', async t => {
+test('an email change link opens the Account settings after sign-in, without its secret', async t => {
   const {page, at, signIn, open} = await portal(t);
   await open('/account#change=' + token);
   await at('/login');
   await signIn();
-  await at('/account');
+  await at('/account/settings');
   assert.equal(await page.evaluate(secret => JSON.stringify([history.state, {...sessionStorage}, {...localStorage}, location.href]).includes(secret), token), false);
 });
 
@@ -265,9 +265,11 @@ for (const address of ['/account/settings', venue]) test(`Back after the logo re
 });
 
 test('the logo adds nothing to Back when Account is already open', async t => {
-  const {page, at, open, nav} = await portal(t, {signedIn: true});
+  const {page, at, open} = await portal(t, {signedIn: true});
   await open(venue);
-  await nav.getByRole('link', {name: 'Account', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: c.venues, exact: true}).click();
+  await at('/account/venues');
+  await page.locator('header .brand').click();
   await at('/account');
   const entries = await page.evaluate(() => history.length);
   const checked = page.waitForResponse('**/api/account/session');
@@ -276,7 +278,7 @@ test('the logo adds nothing to Back when Account is already open', async t => {
   await at('/account');
   assert.equal(await page.evaluate(() => history.length), entries);
   await page.goBack();
-  await at(venue);
+  await at('/account/venues');
 });
 
 const beforeCloud = 'https://before.test/';
@@ -322,7 +324,7 @@ test('Back goes one page further each time after a session ended in use', async 
   await comeFrom(page);
   await open('/account/settings');
   await nav.getByRole('link', {name: c.venues, exact: true}).click();
-  await at('/account/venues');
+  await at('/account');
   state.account = undefined;
   await nav.getByRole('link', {name: c.billing, exact: true}).click();
   // The pages in between are Venues and Account settings.

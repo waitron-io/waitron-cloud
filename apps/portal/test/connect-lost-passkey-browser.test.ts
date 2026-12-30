@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page, Route} from 'playwright';
@@ -193,7 +194,7 @@ test('a request the box already used is said on the recovery step when the hour 
   assert.deepEqual(await redLines(page), [c.connectTaken]);
   await page.locator('input[name=factorProof]').fill(codes[0]!);
   await press(page, c.factorVerify);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
 });
 
 for (const step of ['recovery', 'email'] as const)

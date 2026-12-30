@@ -80,7 +80,7 @@ async function open(options: {locale?: 'en' | 'es'; methods?: Method[]; fresh?: 
     if (path === '/backups/list') return route.fulfill({json: {venueId: venue, points: cloud.points, nextCursor: null, defaultPointId: null, exportAvailable: true, deletionAvailable: true, continuousRecovery: null, ...options.answer}});
     return route.fulfill({status: 503, json: {error: 'unavailable'}});
   });
-  await page.goto('https://portal.test/account/venues/' + venue);
+  await page.goto('https://portal.test/account/venues/' + venue + '/backups');
   await page.addStyleTag({content: styles});
   await page.addScriptTag({content: script});
   await page.waitForFunction(() => !!(window as any).app.backups.page);
@@ -153,7 +153,7 @@ test('preparation backups that first arrive while selecting are in sight of Sele
 });
 
 /** Where the keyboard is: the heading of the list, the account menu, or neither. */
-const keyboard = async ({page}: Opened) => { await page.waitForTimeout(100); return page.evaluate(() => { const e = document.activeElement!; return e.matches('.backup-list h2') ? 'heading' : e.matches('.account-toggle') ? 'elsewhere' : e.tagName; }); };
+const keyboard = async ({page}: Opened) => { await page.waitForTimeout(100); return page.evaluate(() => { const e = document.activeElement!; return e.matches('main h1') ? 'heading' : e.matches('.account-toggle') ? 'elsewhere' : e.tagName; }); };
 for (const [name, change] of [['deleting is switched off', {deletionAvailable: undefined}], ['the list is no longer whole', {nextCursor: 'more'}]] as const) test(`selecting ends by itself when ${name}, and only a keyboard that was in it moves`, async () => {
   for (const place of ['bar', 'row', 'window', 'elsewhere']) {
     const answer: Record<string, unknown> = {}, app = await open({points: withPractice, answer}), {page, dialog, cancel} = app, {select, bar, box, boxes, remove} = parts(app);
@@ -309,7 +309,7 @@ test('the bar and a ticked row run to the edges of the card, and the bar stays a
   const app = await open({points: [...Array(30).keys()].map(n => point(n))}), {page} = app, {select, box, bar} = parts(app);
   for (const [width, text] of [[390, ''], [1280, ''], [320, '200%']] as const) {
     await page.setViewportSize({width, height: 900}); await page.evaluate(size => { document.documentElement.style.fontSize = size; }, text);
-    const heading = page.locator('.backup-list h2'), at = () => heading.evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY)), before = await at();
+    const heading = page.locator('main h1'), at = () => heading.evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY)), before = await at();
     await select.click(); await box(1).check();
     assert.equal(await at(), before, 'the heading does not move');
     const card = (await page.locator('wt-card').filter({has: page.locator('.backup-list')}).boundingBox())!;
@@ -361,7 +361,6 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: with text at twice 
       }).map(e => e.textContent!.trim())];
     }), [9, []], String(width));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, String(width));
-    assert.equal(await page.locator('.continuous-copy time').evaluate(e => e.getBoundingClientRect().right <= e.closest('.continuous-copy')!.getBoundingClientRect().right + 1), true, `the continuous copy’s time at ${width}`);
   }
   await page.setViewportSize({width: 390, height: 900}); await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
   for (const row of await page.locator('.file-line').all()) {
@@ -539,7 +538,7 @@ test('with no passkey or app the window says so, links to Account security and c
   assert.deepEqual([await del.isDisabled(), await focused(), (await said()).includes(c.deleteForGood)], [true, c.billingBackupCancel, false]);
   await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click();
   await dialog.waitFor({state: 'detached'});
-  assert.equal(new URL(page.url()).pathname, '/account');
+  assert.equal(new URL(page.url()).pathname, '/account/settings');
   assert.deepEqual(sent(), []);
   await page.close();
 });

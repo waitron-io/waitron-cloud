@@ -381,7 +381,7 @@ ${link.href}`};
     };
     const labels=locale==='es'?{disconnected:'Contacto con Cloud',snapshot_stale:'Antigüedad de las copias de seguridad',verification_failed:'Verificación de copias de seguridad',public_route_failed:'Sitio público',staff_route_failed:'Acceso del personal',public_probe_stale:'Sitio público',staff_probe_stale:'Acceso del personal',public_record_moved:'Sitio público',staff_record_moved:'Acceso del personal'}:{disconnected:'Contact with Cloud',snapshot_stale:'Backup age',verification_failed:'Backup verification',public_route_failed:'Public website',staff_route_failed:'Staff access',public_probe_stale:'Public website',staff_probe_stale:'Staff access',public_record_moved:'Public website',staff_record_moved:'Staff access'};
     const subject=message.notification==='reminder'?(locale==='es'?'Waitron Cloud: un local sigue necesitando atención':'Waitron Cloud: a venue still needs attention'):subjects[message.state];
-    const status=locale==='es'?'En Cloud, abre Restaurantes para consultar el estado actual de los servicios.':'In Cloud, open Restaurants to check current service status.';
+    const status=locale==='es'?'Abre Waitron Cloud para consultar el estado actual de los servicios.':'Open Waitron Cloud to check current service status.';
     const detail=message.notification==='reminder'
       ? (locale==='es'?'Esta incidencia sigue abierta. ':'This issue is still open. ')+status
       : message.state==='open'?`${issues[message.issue]}\n${status}`

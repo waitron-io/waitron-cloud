@@ -4,10 +4,12 @@ import type {Copy} from './locale.ts';
 import type {AccountInstallation} from './installation-types.ts';
 export class InstallationController {
  selectedOrganisation:string|undefined;
+ /** The list has been read, so an empty one means that there are none. */
+ known=false;
  installations:AccountInstallation[]=[];confirming:string|undefined;pending=false;loaded=false;error:keyof Copy|undefined;
  #account:string|undefined;#recovery=false;#recoveryOrganisation:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
- account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;this.pending=false;this.loaded=false;this.error=undefined;}}
+ account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;this.pending=false;this.loaded=this.known=false;this.error=undefined;}}
  get #offered(){return this.#recovery?this.installations:this.installations.filter(i=>!i.portalRemovedAt);}
  showRecovery(recovery:boolean){
   if(recovery===this.#recovery)return;
@@ -41,7 +43,7 @@ export class InstallationController {
  async load(){
   if(!this.#account||this.pending||this.waiting)return;const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
   const result=await this.#request<{installations:AccountInstallation[]}>('/installations');if(generation!==this.#generation)return;this.pending=false;this.loaded=true;
-  if(result.ok){this.installations=result.value.installations;this.#reconcile();}else{if(result.status===401||result.status===403){this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;}this.#failure(result);}this.#changed();
+  if(result.ok){this.installations=result.value.installations;this.known=true;this.#reconcile();}else{if(result.status===401||result.status===403){this.installations=[];this.known=false;this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;}this.#failure(result);}this.#changed();
  }
  async remove(){
   if(!this.#account||this.pending||this.waiting||!this.confirming)return;const selected=this.installations.find(i=>i.installationId===this.confirming&&i.canRevoke&&!i.portalRemovedAt);if(!selected)return;

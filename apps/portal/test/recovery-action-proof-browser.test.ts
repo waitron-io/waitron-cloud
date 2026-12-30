@@ -35,7 +35,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});await approve.click();await page.waitForLoadState('networkidle');
   assert.equal(approvals,0,'an unenrolled session never queues recovery approval');await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
   const security=page.getByRole('link',{name:c.accountSecurity,exact:true});
-  assert.equal(await security.getAttribute('href'),'/account');
+  assert.equal(await security.getAttribute('href'),'/account/settings');
   await security.evaluate(el=>el.scrollIntoView({block:'center'}));
   await security.click({trial:true});
   const capture=async(state:string)=>{await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RECOVERY_PROOF_RECEIPT_DIR){await mkdir(process.env.RECOVERY_PROOF_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_PROOF_RECEIPT_DIR}/${locale}-${theme}-${width}-${state}.png`,fullPage:state!=='enroll'});}};

@@ -192,7 +192,7 @@ Cloud, do not put the old machine back into service: they would refuse its lower
 Also before opening traffic, ask each business owner which boxes they removed since the backup, because
 the restored data does not say. Ask at the same time about the stored backups they deleted: step 3 of
 [the check below](#check-the-venues-stored-backups) says which. The removed boxes can renew again until the business owner signs in and
-chooses **Remove venue** for each one, so have them do that as soon as they can reach the portal. An
+chooses **Remove**, with the venue's name, under **More** for each one, so have them do that as soon as they can reach the portal. An
 owner without an authenticator app or passkey needs an emailed code, so the email worker must be
 running by then.
 

@@ -32,7 +32,7 @@ function stop(app:PortalApp,moveKeyboard=true){
  app.draw();
  const group=preparation(app);
  if(group)group.open=preparationWasOpen;
- if(moveKeyboard||!held?.isConnected)void focusControl(app.root,b.canSelect?'[data-select]':'.backup-list h2');
+ if(moveKeyboard||!held?.isConnected)void focusControl(app.root,b.canSelect?'[data-select]':'main h1');
 }
 export const escapeStops=(app:PortalApp)=>(event:KeyboardEvent)=>{if(app.backups.selecting)selectionEscape(event,()=>stop(app));};
 

@@ -44,6 +44,7 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
       '/alerts': {enabled: false, locale: 'en'},
       '/translation-consent': {consents: []},
       '/billing/read': {venues: []},
+      '/owner-transfers': {organisations: [], offers: []},
     };
     return endpoint in data ? route.fulfill({json: data[endpoint]})
       : route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
@@ -53,39 +54,40 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
 
 test('the account navigation opens distinct pages and restores the selection on Back and reload', async t => {
   const {page, calls} = await account(t);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   const current = nav.locator('a[aria-current="page"]');
   await current.waitFor();
   assert.equal(await current.textContent(), 'Account');
   assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
-  assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'), calls.join(', '));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
+  assert.ok(!calls.includes('/billing/read'), calls.join(', '));
 
-  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
-  await page.waitForURL(origin + '/account/venues');
-  const heading = page.getByRole('heading', {level: 1, name: 'Restaurants', exact: true});
+  await nav.getByRole('link', {name: 'Venue', exact: true}).click();
+  await page.waitForURL(origin + '/account');
+  const heading = page.getByRole('heading', {level: 1, name: 'Connect your venue', exact: true});
   assert.equal(await heading.evaluate(element => document.activeElement === element), true);
   await page.getByRole('region', {name: 'Your venues', exact: true}).waitFor();
-  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Restaurants']);
+  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Connect your venue']);
   assert.equal(await page.getByRole('heading', {name: 'Account security', exact: true}).count(), 0);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
   const historyLength = await page.evaluate(() => history.length);
-  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await nav.getByRole('link', {name: 'Venue', exact: true}).click();
   assert.equal(await page.evaluate(() => history.length), historyLength);
   assert.ok(await heading.evaluate(el => document.activeElement === el));
 
-  await nav.getByRole('link', {name: 'Remote access', exact: true}).click();
-  await page.waitForURL(origin + '/account/remote-access');
-  await page.getByRole('heading', {level: 1, name: 'Remote access', exact: true}).waitFor();
-  assert.equal(await current.textContent(), 'Remote access');
+  await nav.getByRole('link', {name: 'Activity history', exact: true}).click();
+  await page.waitForURL(origin + '/account/staff-history');
+  await page.getByRole('heading', {level: 1, name: 'Activity history', exact: true}).waitFor();
+  assert.equal(await current.textContent(), 'Activity history');
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account/venues');
-  assert.equal(await current.textContent(), 'Restaurants');
+  await page.waitForURL(origin + '/account');
+  assert.equal(await current.textContent(), 'Venue');
   await page.reload();
   await heading.waitFor();
-  assert.equal(await current.textContent(), 'Restaurants');
+  assert.equal(await current.textContent(), 'Venue');
 
   await nav.getByRole('link', {name: 'Billing', exact: true}).click();
   await page.waitForURL(origin + '/account/billing');
@@ -115,22 +117,16 @@ test('secondary account controls start collapsed and remain available', async t 
   await sessions.waitFor();
 });
 
-test('the Account page answers at both of its addresses under one menu link', async t => {
+test('the Account page has one address under one menu link', async t => {
   const {page} = await account(t);
-  const drawn = async (address: string) => {
-    await page.goto(origin + address);
-    await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
-    assert.equal(new URL(page.url()).pathname, address);
-    return {
-      title: await page.getByRole('heading', {level: 1}).textContent(),
-      sections: await page.locator('main').getByRole('region').evaluateAll(all => all.map(one => one.getAttribute('aria-labelledby'))),
-      menu: await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
-        .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])),
-    };
-  };
-  const settings = await drawn('/account/settings');
-  assert.deepEqual(settings, await drawn('/account'));
-  assert.deepEqual(settings.menu.filter(link => link[2]), [['Account', '/account', 'page']]);
+  await page.goto(origin + '/account/settings');
+  await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
+  assert.equal(new URL(page.url()).pathname, '/account/settings');
+  assert.equal(await page.getByRole('heading', {level: 1}).textContent(), 'Your account');
+  const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
+    .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]));
+  assert.deepEqual(menu.filter(link => link[2]), [['Account', '/account/settings', 'page']]);
+  assert.equal(menu.filter(link => link[0] === 'Account').length, 1);
 });
 
 const first='11111111-1111-4111-8111-111111111111';
@@ -145,7 +141,7 @@ const installation=(digit:string,venueName?:string)=>{
     }))};
 };
 
-test('restaurant and remote links open only the requested venue in the second business', async t => {
+test('venue and remote links open only the requested venue in the second business', async t => {
   const target = installation('3', 'Zest Café');
   target.organisationId = target.venueId;
   target.overview.organisationName = 'Zest Group';
@@ -155,24 +151,25 @@ test('restaurant and remote links open only the requested venue in the second bu
   const {page} = await account(t, true, false, [installation('2', 'Alba'), target, sibling]);
   await page.goto(origin + '/account/venues/' + target.venueId);
   await page.getByRole('heading', {name: 'Zest Café'}).waitFor();
-  const link = page.locator('main a[href^="/account/remote-access/"]');
+  const link = page.locator('main a[href$="/remote-access"]');
   assert.equal(await link.count(), 1);
   const cards = page.locator('.restaurant-cards > wt-card');
-  await cards.nth(0).getByRole('heading', {name:'Live backup'}).waitFor();
-  assert.equal(await cards.count(), 4);
-  await cards.nth(1).getByRole('region', {name:'Backups'}).waitFor();
-  assert.ok(await cards.nth(2).getByRole('link', {name:/Remote access/}).isVisible());
-  assert.ok(await cards.nth(3).getByRole('button', {name:'More'}).isVisible());
+  assert.equal(await cards.count(), 2);
+  assert.deepEqual(await cards.nth(0).locator('.fact-label').allTextContents(), ['Connection', 'Remote access', 'Live backup', 'Backups']);
+  assert.ok(await cards.nth(0).getByRole('link', {name:/Remote access/}).isVisible());
+  assert.ok(await cards.nth(0).getByRole('link', {name:/Backups/}).isVisible());
+  assert.ok(await cards.nth(1).getByRole('button', {name:'More'}).isVisible());
   await link.click();
-  await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
+  await page.waitForURL(origin + '/account/venues/' + target.venueId + '/remote-access');
   await page.goBack();
   await page.waitForURL(origin + '/account/venues/' + target.venueId);
-  for (const section of ['venues', 'remote-access']) {
-    await page.goto(origin + '/account/' + section + '/' + target.venueId);
+  for (const section of ['', '/remote-access']) {
+    await page.goto(origin + '/account/venues/' + target.venueId + section);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
-      await page.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
-      assert.equal(await page.locator('header .business').textContent(), 'Zest Group');
+      await page.getByRole('heading', {level: 1, name: section ? 'Remote access' : 'Zest Café', exact: true}).waitFor();
+      if (section) assert.equal(await page.locator('main').getByRole('link', {name: 'Zest Café', exact: true}).count(), 1);
+      assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
       assert.doesNotMatch(await page.locator('main').innerText(), /Alba|Other Café/);
       assert.equal(await page.locator('#venue-organisation').count(), 0);
     }
@@ -189,17 +186,17 @@ test('Cloud can confirm a live guest address before the first box report',async 
   const link=page.getByRole('link',{name:/Alba/});
   assert.match(await link.innerText(),/No problems/);
   await link.click();
-  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Working/);
+  assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Working/);
 });
 
 test('the Spanish block label agrees with Remote access on the venue card',async t=>{
   const {page}=await account(t,true,false,[{...installation('2','Alba'),menuBlockedByWaitron:true}]);
   await page.addInitScript(()=>localStorage.setItem('cloud.locale','es'));
   await page.goto(origin+'/account/venues');
-  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Bloqueado por Waitron/);
+  assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Bloqueado por Waitron/);
 });
 
-test('a live restaurant uses the box report until it expires without a refresh', async t => {
+test('a live venue uses the box report until it expires without a refresh', async t => {
   const venue = installation('2', 'Alba');
   venue.environment = 'production';
   Object.assign(venue,{lastContactAt:'2026-12-24T11:59:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z'});
@@ -210,13 +207,13 @@ test('a live restaurant uses the box report until it expires without a refresh',
   await page.clock.pauseAt(new Date('2026-12-24T12:00:00Z'));
   await page.goto(origin + '/account/venues');
   await page.getByRole('heading', {name: 'Alba'}).waitFor();
-  const row = page.locator('main a[href^="/account/remote-access/"]');
+  const row = page.locator('main a[href$="/remote-access"]');
   assert.equal(await row.getByText('Working', {exact: true}).count(), 1);
   await page.clock.runFor(2000);
   assert.equal(await row.getByText('Not known',{exact:true}).count(), 1);
 });
 
-test('a preparation restaurant links back to all businesses even when alone in its business', async t => {
+test('a preparation venue links back to all businesses even when alone in its business', async t => {
   const prep = installation('3', 'Zest Café');
   prep.organisationId = prep.legalBusinessId = prep.venueId;
   prep.overview.businessName = 'Zest SL';
@@ -227,7 +224,7 @@ test('a preparation restaurant links back to all businesses even when alone in i
   await main.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
   assert.ok(await main.locator('wt-lozenge').filter({hasText:/^Preparation$/}).isVisible());
   assert.equal(await main.locator('a[href="/account/venues"] wt-icon[name="chevron-left"]').count(),1);
-  await main.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await main.getByRole('link', {name: 'Venues', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
   assert.equal(await main.locator('select').count(),0);
   assert.equal(await page.locator("header .business").textContent(),"");
@@ -242,7 +239,7 @@ test('a preparation restaurant links back to all businesses even when alone in i
   assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
 });
 
-test('a removed restaurant link returns to the list without opening a different restaurant', async t => {
+test('a removed venue link returns to the list without opening a different venue', async t => {
   const stamp = '2026-12-01T10:00:00Z';
   const removed = {...installation('3', 'Gone'), revokedAt: stamp, portalRemovedAt: stamp};
   const {page} = await account(t, true, false, [installation('2', 'Alba'), removed]);
@@ -255,18 +252,18 @@ test('a removed restaurant link returns to the list without opening a different 
 test('one venue replaces the list address so Back returns to Account', async t => {
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
-  await page.goto(origin + '/account');
-  await page.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await page.goto(origin + '/account/settings');
+  await page.getByRole('link', {name: 'Venue', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.equal(await page.evaluate(()=>history.length),length);
-  assert.equal(await page.locator('main').getByRole('link', {name: 'Restaurants', exact: true}).count(), 0);
+  assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account');
+  await page.waitForURL(origin + '/account/settings');
 });
 
-test('connected restaurants rank service faults before backup trouble even without monitoring',async t=>{
+test('connected venues rank service faults before backup trouble even without monitoring',async t=>{
   const now='2026-12-29T10:00:00Z',old='2026-12-26T10:00:00Z';
   const live=(id:string,name:string)=>{
     const base=installation(id,name);
@@ -313,14 +310,14 @@ test('connected restaurants rank service faults before backup trouble even witho
     service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}
   }}));
   await page.getByRole('link',{name:/Hill/}).click();
-  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Blocked by Waitron/);
+  assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Blocked by Waitron/);
   const remoteDetail=page.locator('.venue-details dt:text-is("Remote access") + dd');
   await page.goto(page.url()+'/details');
   const blocked=await remoteDetail.innerText();
   await page.goBack();
   await page.goBack();
   await page.getByRole('link',{name:/Ivy/}).click();
-  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
+  assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Not working/);
   await page.goto(page.url()+'/details');
   assert.deepEqual([blocked,await remoteDetail.innerText()],['Blocked by Waitron','Not working']);
   await page.goBack();
@@ -332,7 +329,7 @@ test('connected restaurants rank service faults before backup trouble even witho
     service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
   }}));
   delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
-  await panel.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
   await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
   await page.goBack();
   await page.locator('.venue-step').waitFor({state:'detached'});
@@ -349,7 +346,7 @@ test('venue links rank problems before names and open the selected box', async t
   const links=page.locator('main a[href^="/account/venues/"]');
   await page.getByText('Alba Bakery',{exact:true}).waitFor();
   assert.equal(await page.locator('main wt-card h1,main wt-card wt-button').count(),0);
-  assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
+  assert.equal(await page.locator("header .business").textContent(), "Cloud Company SL");
   assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
     'Bay Cloud access stopped','Venue · 33333333 Not connected yet','Zest Café Not connected since '+await links.nth(2).locator('time').innerText(),
@@ -360,23 +357,23 @@ test('venue links rank problems before names and open the selected box', async t
   assert.equal(await links.locator('dashboard-status-dot[tone=warning]').count(),5);
   assert.equal(await page.locator('article.installation').count(),0);
   await links.nth(2).click();
-  const offline=page.locator('main [role="status"]').filter({hasText:'Box not connected'});
+  const offline=page.locator('.venue-fact').first().filter({hasText:'Not connected since'});
   await offline.waitFor();
   assert.match(await offline.locator('time').innerText(),/^(today|yesterday) [0-9]{2}:[0-9]{2}$/);
   const step=page.locator('.venue-step');
-  assert.equal(await page.getByText('Box not connected',{exact:true}).count(),1);
+  assert.equal(await page.getByText('Box not connected',{exact:true}).count(),0);
   assert.match(await step.innerText(),/Check the box is switched on and has internet/);
   const gap=await step.evaluate(card=>card.nextElementSibling!.getBoundingClientRect().top-card.getBoundingClientRect().bottom);
   assert.ok(gap>=8,'next step needs space above services');
-  assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);
+  assert.equal(await page.locator('.venue-fact').last().locator('dashboard-status-dot[tone=warning]').count(),1);
   assert.deepEqual(await offline.locator('time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),[old]);
   await page.goBack();
   await links.last().click();
   await page.waitForURL(origin+'/account/venues/'+live.venueId);
   const venue=page.locator('article.installation');
-  await page.getByText('Box connected',{exact:true}).waitFor();
+  await page.locator('.venue-fact').first().getByText('Connected',{exact:true}).waitFor();
   const cards = page.locator('main wt-card');
-  assert.equal(await cards.getByText('Box connected',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Box connected',{exact:true}).count(),0);
   assert.equal(await cards.locator('h1, [icon="menu-retry"]').count(),0);
   assert.equal(await venue.count(),1);
   assert.deepEqual(await page.locator("main h1").allTextContents(), ["Alba Bakery"]);
@@ -401,7 +398,7 @@ test('venue links rank problems before names and open the selected box', async t
   await page.getByRole('group',{name:'Menu translation'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Menu translation',exact:true}).count(),1);
   await page.getByRole('link', {name: 'Account', exact: true}).click();
-  assert.equal(await page.locator('header .business').textContent(), '');
+  assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
 });
 
 test('direct Billing hides the link and returns to Account when Billing is unavailable', async t => {
@@ -571,7 +568,7 @@ test('staff history makes no audit request without an owned organisation', async
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [], businesses: [], canStartOrganisation: true,
   }}));
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
   await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
@@ -708,7 +705,7 @@ test('activity history names the venue and actor without depending on billing or
   const installationId = '98765432-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: organisationId, name: 'Café Group', canRegister: false}],
-    businesses: [], canStartOrganisation: false,
+    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false,
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
@@ -726,7 +723,7 @@ test('activity history names the venue and actor without depending on billing or
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
   await activity.first().getByText('Olive’s box connected to Waitron Cloud', {exact: true}).waitFor();
   assert.equal(await activity.first().locator('strong').innerText(), 'Olive');
-  assert.equal(await page.locator('header').getByText('Café Group').count(), 1);
+  assert.equal(await page.locator('header .business').textContent(), 'Café Group SL');
   assert.equal(await page.locator('h1 + wt-button[aria-label="Refresh"]').count(), 1);
   const [venue, organisation] = await activity.allTextContents();
   assert.match(await activity.first().locator('time').innerText(),/^Today /);
@@ -735,7 +732,8 @@ test('activity history names the venue and actor without depending on billing or
   assert.match(organisation!, /A box of Café Group was allowed to connect to Waitron Cloud/);
   assert.match(organisation!, /You/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
-  assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
+  assert.ok(!calls.includes('/billing/read'));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
 });
 
 for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
@@ -759,7 +757,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     else reads++;
     await route.fulfill({json: {enabled: write, locale: 'en'}});
   });
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const choice = page.locator('#service-alerts-enabled');
   await choice.check();
   if (saving) {
@@ -799,7 +797,7 @@ test('the service alert action stays below its language selector while scrolling
 
 test('account reload keeps the desktop column while checking without exposing account controls', async t => {
   const {page} = await account(t);
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   await nav.waitFor();
   const bounds = (selector: string) => page.locator(selector).evaluate(el => {
@@ -831,7 +829,7 @@ test('account reload keeps the desktop column while checking without exposing ac
 test('phone Menu opens from the keyboard, dismisses and follows a page without extra reads', async t => {
   const {page, calls} = await account(t, false);
   await page.setViewportSize({width: 390, height: 844});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security'}).waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.locator('wt-icon[name=hamburger] svg').isVisible());
@@ -856,20 +854,21 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await menu.click();
   await page.mouse.click(380, 600);
   await nav.waitFor({state: 'hidden'});
-  assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
+  assert.ok(!calls.includes('/billing/read'));
   await menu.click();
-  await nav.getByRole('link', {name: 'Restaurants'}).click();
+  await nav.getByRole('link', {name: 'Venue'}).click();
   await nav.waitFor({state: 'hidden'});
-  assert.equal(await page.locator('h1:focus').textContent(), 'Restaurants');
+  assert.equal(await page.locator('h1:focus').textContent(), 'Connect your venue');
   await page.setViewportSize({width: 1280, height: 844});
   await nav.waitFor();
-  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Restaurants');
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Venue');
 });
 
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
   const {page} = await account(t);
   await page.setViewportSize({width, height: 844});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security'}).waitFor();
   const accountButton = page.getByRole('button', {name: 'Account menu', exact: true});
   const language = page.getByRole('combobox', {name: 'Language', exact: true});
@@ -896,9 +895,9 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
 for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 812});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
-  await page.getByRole('link', {name: 'Restaurants'}).click();
+  await page.getByRole('link', {name: 'Venue'}).click();
   await page.getByRole('button', {name, exact: true}).click();
   await page.locator(':popover-open').waitFor();
   await page.goBack();
@@ -934,7 +933,7 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 320, height: 256});
   await page.route(origin + '/api/account/logout', r => r.fulfill({status: 413}));
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await openAccountMenu(page);
   const signout = page.getByRole('button', {name: 'Sign out', exact: true});
   await signout.click();
@@ -963,7 +962,7 @@ test('the signed-in logo keeps the account frame until Home finishes checking', 
 test('the tablet boundary uses the full height drawer below the banner', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 768, height: 900});
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   await page.locator('.account-toggle').waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.isVisible());
@@ -978,7 +977,7 @@ test('pressing the dimmed page dismisses the drawer without pressing Add a passk
   await page.setViewportSize({width: 390, height: 1100});
   const authenticator = await addVirtualAuthenticator(page.context(), page);
   t.after(() => authenticator.close());
-  await page.goto(origin + '/account');
+  await page.goto(origin + '/account/settings');
   const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
   await add.waitFor();
   const box = (await add.boundingBox())!;
@@ -992,7 +991,7 @@ test('pressing the dimmed page dismisses the drawer without pressing Add a passk
   assert.equal(await add.getAttribute('data-pressed'), null);
 });
 
-test('More opens one restaurant section at a time without starting an action', async t => {
+test('More opens one venue section at a time without starting an action', async t => {
   const venue = {...installation('3','Zest'), countryFeatureRequestsAvailable:true};
   const {page,calls} = await account(t,true,false,[venue]);
   const base = '/account/venues/'+venue.venueId;
@@ -1001,14 +1000,14 @@ test('More opens one restaurant section at a time without starting an action', a
   assert.equal(await page.locator('main wt-disclosure').count(),1);
   for(const section of ['details','translation','reports','requests','diagnostics','remove']){
     await page.getByRole('button',{name:'More'}).click();
-    assert.equal(await page.getByRole('link',{name:'Download diagnostic report',exact:true}).count(),1);
+    assert.equal(await page.getByRole('link',{name:'Diagnostics',exact:true}).count(),1);
     await page.locator('a[href="'+base+'/'+section+'"]').click();
     await page.waitForURL(origin+base+'/'+section);
     await page.reload();
     await page.locator('main a[href="'+base+'"]').waitFor();
     assert.equal(await page.locator('main wt-disclosure').count(),0);
     assert.equal(await page.getByRole('button',{name:'Download diagnostic report'}).count(),Number(section==='diagnostics'));
-    assert.equal(await page.getByRole('button',{name:'Remove venue'}).count(),Number(section==='remove'));
+    assert.equal(await page.getByRole('button',{name:'Remove Zest'}).count(),Number(section==='remove'));
     await page.locator('main a[href="'+base+'"]').click();
     await page.waitForURL(origin+base);
   }
@@ -1019,7 +1018,7 @@ test('direct links obey the same permissions as More', async t => {
   const venue = {...installation('4','Zest'),canRevoke:false};
   const {page,calls} = await account(t,true,false,[venue]);
   const base = '/account/venues/'+venue.venueId;
-  for(const section of ['translation','reports','requests','diagnostics','remove']){
+  for(const section of ['backups','remote-access','translation','reports','requests','diagnostics','remove']){
     await page.goto(origin+base+'/'+section);
     await page.getByRole('heading',{name:'Zest'}).waitFor();
     assert.equal(page.url(),origin+base);
@@ -1028,7 +1027,7 @@ test('direct links obey the same permissions as More', async t => {
   assert.equal(calls.includes('/backups/list'),false);
 });
 
-test('the sole restaurant loads its backups once on entry and again on Refresh',async t=>{
+test('the sole venue loads its backups once on entry and again on Refresh',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue]);
   const requests:unknown[]=[];
@@ -1037,7 +1036,10 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
     return route.fulfill({json:{venueId:venue.venueId,points:[],nextCursor:null,defaultPointId:null,continuousRecovery:null}});
   });
   await page.goto(origin+'/account/venues');
+  await page.getByRole('link',{name:/^Backups/}).click();
   await page.getByText('No backups',{exact:true}).waitFor();
+  await page.goBack();
+  await page.locator('.venue-fact').last().waitFor();
   assert.deepEqual(requests,[{venueId:venue.venueId}]);
   const refreshed=page.waitForResponse('**/api/account/backups/list');
   await page.getByRole('button',{name:'Refresh status'}).click();
@@ -1045,7 +1047,7 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
   assert.deepEqual(requests,[{venueId:venue.venueId},{venueId:venue.venueId}]);
 });
 
-test('the restaurant keeps backup alerts by backups and quiet services compact',async t=>{
+test('the venue page keeps the backup warning on the Backups row and its rows compact',async t=>{
   const now=new Date().toISOString();
   const check={status:'healthy',checkedAt:now,certificateNotAfter:null};
   const venue={...installation('6','Olive'),lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',monitoring:{enabled:true,fresh:true,checkedAt:now,
@@ -1056,20 +1058,21 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
   assert.match(await page.locator('.venue-step').innerText(),/Latest backup failed its check/);
-  const cards=page.locator('.restaurant-cards > wt-card');
+  const rows=page.locator('.venue-fact');
   assert.match(await page.locator('.venue-step').innerText(),/Check Backups in the Dashboard/);
-  assert.doesNotMatch(await cards.nth(2).innerText(),/backup|Monitoring/);
-  for(const index of [0,2,3])assert.equal((await cards.nth(index).boundingBox())?.height,64);
+  assert.doesNotMatch(await rows.nth(1).innerText(),/backup|Monitoring/);
+  for(const index of [1,3])assert.ok((await rows.nth(index).boundingBox())!.height>=44);
   const file={id:first,capturedAt:now,verification:'failed',retention:'daily',expiresAt:'2099-01-01T00:00:00.000Z',protection:'fallback'};
   await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
     venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
   }}));
   await page.getByRole('button',{name:'Refresh status'}).click();
-  await cards.nth(1).locator('wt-lozenge').filter({hasText:'Failed'}).waitFor();
-  assert.equal(await cards.nth(1).locator('wt-banner').count(),0);
+  await rows.nth(3).click();
+  await page.locator('main wt-lozenge').filter({hasText:'Failed'}).waitFor();
+  assert.equal(await page.locator('main wt-banner').count(),0);
 });
 
-test('retry a restaurant link after the first read fails',async t=>{
+test('retry a venue link after the first read fails',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   const url=origin+'/account/venues/'+venue.venueId+'/details';
@@ -1086,27 +1089,27 @@ test('retry a restaurant link after the first read fails',async t=>{
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 
-test('the sole restaurant takes focus from the loading heading',async t=>{
+test('the sole venue takes focus from the loading heading',async t=>{
   const {page}=await account(t,true,false,[installation('2','Alba')]);
   await page.route('**/api/account/installations',async route=>{
     await new Promise(resolve=>setTimeout(resolve,500));
     await route.fallback();
   });
-  await page.goto(origin+'/account');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.goto(origin+'/account/settings');
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
 });
 
-test('a removal warning and confirmation stay off other restaurants',async t=>{
+test('a removal warning and confirmation stay off other venues',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.route('**/api/account/installations/remove',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
   await page.goto(origin+'/account/venues/'+venue.venueId);
   await openVenueSection(page,'remove');
-  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
   await page.locator('.action-window').getByRole('button',{name:'Remove',exact:true}).click();
   await page.getByRole('alert').waitFor();
   await page.goBack();
@@ -1124,10 +1127,10 @@ test('a blocked menu changes the status of an otherwise working service',async t
   const {page}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
-  const remote=page.locator('.restaurant-cards > wt-card').nth(2);
-  assert.ok((await remote.getByRole('link').boundingBox())!.height>=44);
+  const remote=page.locator('.venue-fact').nth(1);
+  assert.ok((await remote.boundingBox())!.height>=44);
   const block=page.getByRole('link',{name:'Guest menu blocked by Waitron'});
-  assert.equal(await block.getAttribute('href'),'/account/remote-access/'+venue.venueId+'#guest-menu-status-'+venue.installationId);
+  assert.equal(await block.getAttribute('href'),'/account/venues/'+venue.venueId+'/remote-access#guest-menu-status-'+venue.installationId);
   assert.match(await remote.innerText(),/Blocked by Waitron/);
   assert.doesNotMatch(await remote.innerText(),/Guest menu ·/);
   await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
@@ -1160,7 +1163,7 @@ test('leaving removal keeps the server wait without showing a stale refusal',asy
   });
   await page.goto(origin+'/account/venues/'+venue.venueId);
   await openVenueSection(page,'remove');
-  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
   await page.locator('.action-window').getByRole('button',{name:'Remove',exact:true}).click();
   await held;
   await page.goBack();
@@ -1181,13 +1184,13 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('alert').waitFor();
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
-  assert.equal(page.url(),origin+'/account/venues');
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
+  assert.equal(page.url(),origin+'/account');
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });
 
-test('trading restaurants show overdue backups without monitoring and hide healthy reports while offline',async t=>{
+test('trading venues show overdue backups without monitoring and hide healthy reports while offline',async t=>{
   const now=new Date().toISOString(),old=new Date(Date.now()-49*3600000).toISOString();
   const base=installation('2','Olive');
   const venue={...base,environment:'production',lastContactAt:'2020-12-21T12:00:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z',
@@ -1195,14 +1198,15 @@ test('trading restaurants show overdue backups without monitoring and hide healt
     monitoring:{enabled:false,fresh:false,checkedAt:null,incidents:[],remoteChecks:null}};
   const {page}=await account(t,true,false,[{...venue,overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:old}}]);
   await page.goto(origin+'/account/venues');
-  const remote=page.locator('article .venue-link').first();
+  const remote=page.locator('.venue-fact').nth(1);
   await remote.waitFor();
   assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
-  assert.match(await page.locator('.contact time').innerText(),/21 Dec/);
-  assert.equal(await page.getByRole('heading',{name:'Backups',exact:true}).getAttribute('aria-description'),'Last checked backup too old');
+  assert.match(await page.locator('.venue-fact').first().locator('time').innerText(),/21 Dec/);
+  assert.equal(await page.locator('.venue-fact').last().locator('time').getAttribute('datetime'),old);
   assert.match(await remote.innerText(),/Not known/);
-  assert.match(await page.locator('.venue-step').innerText(),/Selling doesn't need Cloud/);
-  assert.equal(await page.locator('.backup-list dashboard-status-dot[tone=warning]').count(),1);
+  assert.match(await page.locator('.venue-step').innerText(),/Selling doesn’t need Cloud/);
+  assert.equal(await page.getByRole('link',{name:/^Backups/}).getAttribute('aria-description'),'Last checked backup too old');
+  assert.equal(await page.locator('.venue-fact').last().locator('dashboard-status-dot[tone=warning]').count(),1);
   assert.equal(await page.locator('main wt-banner').count(),0);
 });
 
@@ -1213,7 +1217,7 @@ test('an old unverified first file warns until access stops',async t=>{
   const {page}=await account(t,true,false,[venue,{...venue,venueId:first,installationId:first,revokedAt:old}]);
   for(const id of [venue.venueId,first]){
     await page.goto(origin+'/account/venues/'+id);
-    await page.locator('article .venue-link').first().waitFor();
+    await page.locator('.venue-fact').nth(1).waitFor();
     assert.match(await page.locator('.venue-step').innerText(),id===first?/This venue no longer uses Cloud/:/No checked backup/);
   }
 });
@@ -1237,15 +1241,15 @@ test('only the worst problem gives advice, with Contact when served and dots for
     const meta=document.createElement('meta');meta.name='contact-page';document.head.append(meta);
   }));
   await page.goto(origin+'/account/venues');
-  await page.locator('.backup-list').waitFor();
+  await page.locator('.venue-fact').last().waitFor();
   const step=page.locator('.venue-step');
   assert.equal(await step.count(),1);
-  assert.equal(await step.getByRole('link',{name:'Remote access not working'}).getAttribute('href'),'/account/remote-access/'+venue.venueId);
+  assert.equal(await step.getByRole('link',{name:'Remote access not working'}).getAttribute('href'),'/account/venues/'+venue.venueId+'/remote-access');
   assert.equal(await step.getByRole('link',{name:'Contact Waitron'}).getAttribute('href'),'/contact#lang=en');
-  assert.equal(await page.locator('.continuous-copy dashboard-status-dot, .backup-list dashboard-status-dot').count(),2);
+  assert.equal(await page.locator('.venue-fact:nth-child(n+3) dashboard-status-dot').count(),2);
   assert.doesNotMatch(await page.locator('main').innerText(),/Check Backups|Set up backups/);
-  assert.match(await page.locator('.restaurant-cards .venue-link').first().innerText(),/Not working/);
-  assert.match(await page.locator('.continuous-copy').innerText(),/Not working/);
+  assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Not working/);
+  assert.match(await page.locator('.venue-fact').nth(2).innerText(),/Not working/);
 });
 
 test('a venue without backups offers a trial only when Billing confirms that venue',async t=>{
@@ -1253,7 +1257,7 @@ test('a venue without backups offers a trial only when Billing confirms that ven
   const venue={...base,lastContactAt:new Date().toISOString(),leaseExpiresAt:'2099-01-01T00:00:00Z'};
   const {page,calls}=await account(t,true,false,[venue]);
   await page.goto(origin+'/account/venues');
-  await page.locator('.backup-list').waitFor();
+  await page.locator('.venue-fact').last().waitFor();
   const step=page.locator('.venue-step');
   assert.match(await step.innerText(),/Set up backups in the Dashboard/);
   assert.equal(await step.getByRole('link').count(),0);
@@ -1265,11 +1269,13 @@ test('a venue without backups offers a trial only when Billing confirms that ven
       {...offer,venueId:first,canStartTrial:true},{...offer,venueId:venue.venueId,canStartTrial}
     ]}}));
     await Promise.all([page.waitForResponse('**/api/account/billing/read'),page.reload()]);
-    await page.locator('.backup-list').waitFor();
+    await page.locator('.venue-fact').last().waitFor();
     assert.match(await step.innerText(),/Remote access and backups come with the Connected plan/);
-    const trial=step.getByRole('link',{name:'Start free trial'});
+    const trial=step.getByRole('button',{name:'Start free trial'});
+    assert.equal(await trial.count(),Number(canStartTrial));
     if(canStartTrial){
-      assert.match(await step.innerText(),/€10.00.*€12.10/);
+      await step.getByText('€10 a month + VAT, free for 30 days.',{exact:true}).waitFor();
+      assert.equal(await step.locator('wt-button').getAttribute('variant'),'primary');
       await trial.click();
       await page.locator('#connected-trial-start').waitFor();
       assert.equal(await page.locator('#billing-venue').inputValue(),venue.venueId);
@@ -1282,7 +1288,7 @@ test('a venue without backups offers a trial only when Billing confirms that ven
       await page.getByText('Last trial day',{exact:true}).waitFor();
       await page.goBack();
       await step.getByText('Set up backups in the Dashboard.',{exact:true}).waitFor();
-    }else assert.doesNotMatch(await step.innerText(),/Start free trial|€/);
+    }else assert.doesNotMatch(await step.innerText(),/Start free trial|€|30 days/);
   }
 });
 
@@ -1313,7 +1319,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   assert.ok(await dialog.getByRole('button',{name:'Send transfer',exact:true}).isDisabled());
   assert.ok(await dialog.getByRole('button',{name:'Try again'}).isVisible());
   await page.keyboard.press('Escape');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByRole('heading',{name:'Market Square',exact:true}).waitFor();
   await page.goBack();
   await page.locator('#account-businesses').getByText('Cloud Company SL',{exact:false}).first().waitFor();
@@ -1455,16 +1461,16 @@ test('a removal permission refusal keeps Account and Sign out inside the questio
   const {page}=await account(t,true,false,[venue]);
   await page.route('**/api/account/installations/remove',r=>r.fulfill({status:403,json:{error:'permission_denied'}}));
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
-  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
   const dialog=page.locator('.action-window');
   await dialog.getByRole('button',{name:'Remove',exact:true}).click();
   await dialog.getByText('This account cannot remove this venue.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Sign out'}).click({trial:true});
   await dialog.getByRole('link',{name:'Account'}).click();
-  await page.waitForURL(origin+'/account');
+  await page.waitForURL(origin+'/account/settings');
 });
 
-test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
+test('a venue list retry delay leaves Refresh visible on the first page',async t=>{
   const {page,dialog}=await transferQuestion(t);
   await dialog.getByText('Market SL',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
@@ -1474,7 +1480,7 @@ test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
   await page.locator('#owner-transfer-create').click();
   await dialog.getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
 });
 
@@ -1482,7 +1488,7 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
-  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
   if(lostRead)await page.route('**/api/account/installations',route=>route.abort(),{times:1});
   let writes=0;
   const stamp='2026-12-01T10:00:00Z';
@@ -1551,11 +1557,11 @@ test('without files an old alert gives setup advice and an ineligible account ne
     monitoring:{enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}],remoteChecks:null}};
   const {page,calls}=await account(t,false,false,[venue]);
   await page.goto(origin+'/account/venues');
-  await page.locator('.backup-list').waitFor();
+  await page.locator('.venue-fact').last().waitFor();
   assert.match(await page.locator('.venue-step').innerText(),/Set up backups/);
   Object.assign(venue.overview,{needsPlan:true});
   await page.reload();
-  await page.locator('.backup-list').waitFor();
+  await page.locator('.venue-fact').last().waitFor();
   assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
   assert.ok(!calls.includes('/billing/read'));
 });
@@ -1565,7 +1571,7 @@ test('an ended plan with failed files still explains how to restore service',asy
   const {page}=await account(t,false,false,[{...base,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',
     overview:{...base.overview,latestSnapshotAt:now,latestSnapshotVerification:'failed',needsPlan:true}}]);
   await page.goto(origin+'/account/venues');
-  await page.locator('.backup-list').waitFor();
+  await page.locator('.venue-fact').last().waitFor();
   assert.match(await page.locator('.venue-step').innerText(),/Connected plan/);
 });
 
@@ -1584,7 +1590,7 @@ test('service setup ends with the first backup and distinguishes a switched-off 
   Object.assign(venue.overview,{latestSnapshotAt:now,guestMenuOff:true});
   assert.deepEqual(await details(),['Configured','Guest menu off']);
   await page.goto(url);
-  const remote=page.locator('.restaurant-cards .venue-link').first();
+  const remote=page.locator('.venue-fact').nth(1);
   assert.match(await remote.innerText(),/Guest menu off/);
   assert.equal(await remote.locator('dashboard-status-dot[tone=warning]').count(),0);
   venue.services[2]!.state='unconfigured';

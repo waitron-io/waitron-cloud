@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
@@ -259,7 +260,7 @@ test("on the box's first page, once the request is gone after a failed return, t
   assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
   calls.length = 0;
   await press(page, c.passkeySignIn);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.deepEqual(calls.slice(0, 2), ['/passkeys/authentication/options', '/passkeys/authentication/verify']);
 });
 

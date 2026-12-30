@@ -78,7 +78,7 @@ test('expiry and visibility rechecks do not renew, and 401 fences a delayed acti
     await page.route('**/api/account/session',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
     await page.getByRole('link',{name:'Waitron Cloud',exact:true}).click();
     await page.getByText('We could not check your session.', {exact: true}).waitFor();
-    assert.equal(await page.getByText('You are signed in to Waitron Cloud.').count(),0);
+    assert.equal(await page.getByRole('navigation',{name:'Cloud account'}).count(),0);
   } finally {await f.close();}
 });
 
@@ -97,6 +97,6 @@ test('initial signed-in miss reports real portal startup without accepting a sig
   assert.equal(report.snapshot.heading,'Your account');
   assert.match(report.snapshot.clock,/^2030-01-01T12:00:0/);
   assert.ok(report.browser.some((entry:{event:string,path:string,status:number})=>entry.event==='response'&&entry.path==='/api/account/session'&&entry.status===503));
-  assert.equal(await page.getByText('You are signed in to Waitron Cloud.').count(),0);
+  assert.equal(await page.getByRole('navigation',{name:'Cloud account'}).count(),0);
  } finally {await f.close();}
 });

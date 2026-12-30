@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -31,7 +31,9 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByLabel(c.email).fill(email);
     await page.locator('input[name=password]').fill(password);
     assert.equal(await page.locator('input[name=password]').getAttribute('autocomplete'),'current-password');
-    await page.locator('input[name=password]').press('Enter');await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
+    await page.locator('input[name=password]').press('Enter');await completeBrowserEmail(f,page,email,locale);
+    // The click counts as activity, which has to be recorded before the reload below is judged.
+    await Promise.all([page.waitForResponse('**/session/activity'),openAccountSettings(page, c)]);
     const session=(await context.cookies()).find(cookie=>cookie.name==='cloud_session');assert.ok(session?.httpOnly);
     assert.equal((await context.cookies()).find(cookie=>cookie.name==='cloud_csrf')?.httpOnly,false);
     const before=(await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString();
@@ -42,7 +44,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
     assert.equal((await context.request.get(`${f.origin}/api/account/session`)).status(),401);
     await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
+    await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
     const old=await f.browser.newContext({storageState:await context.storageState()});
     await page.getByRole('link',{name:c.forgot,exact:true}).click();await page.getByLabel(c.email).fill(email);
     await page.getByRole('button',{name:c.sendReset,exact:true}).click();await page.getByRole('heading',{name:c.checkEmail}).waitFor();
@@ -57,7 +59,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByLabel(c.email).fill(email);
     await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
     await page.getByText(c.credentials).waitFor();await page.locator('input[name=password]').fill(replacement);
-    await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
+    await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
     trace!.stage('reuse reset link');await page.goto(resetLink);await page.locator('input[name=password]').fill(replacement);
     await page.getByRole('button',{name:c.savePassword,exact:true}).click();await page.getByText(c.linkUnavailable).waitFor();
     const storage=await page.evaluate(()=>({local:{...localStorage},session:{...sessionStorage}}));
@@ -87,7 +89,7 @@ test('another account can complete signup without changing the existing session;
     assert.equal((await (await context.request.get(`${f.origin}/api/account/session`)).json()).accountId,owner.accountId);
     await page.getByRole('link',{name:'Sign in',exact:true}).click();await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
     await page.getByLabel('Email').fill(second);await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,page,second);await page.getByText(translations.en.accountIntro).waitFor();
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,page,second);await openAccountSettings(page, translations.en);
     assert.notEqual((await (await context.request.get(`${f.origin}/api/account/session`)).json()).accountId,owner.accountId);
     await page.getByRole('link',{name:'Forgot your password?',exact:true}).click();await page.getByLabel('Email').fill(second);
     await page.getByRole('button',{name:'Send reset link',exact:true}).click();await page.getByRole('heading',{name:'Check your email'}).waitFor();await f.drainMail();

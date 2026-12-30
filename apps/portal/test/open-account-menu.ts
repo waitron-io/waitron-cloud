@@ -7,6 +7,13 @@ export async function openNavigation(page: Page, c: Copy) {
   }
 }
 
+/** Goes to the sign-in settings by the menu, which only somebody signed in has. */
+export async function openAccountSettings(page: Page, c: Copy) {
+  await openNavigation(page, c);
+  await page.getByRole('navigation', {name: c.accountNav, exact: true}).getByRole('link', {name: c.accountLink, exact: true}).click();
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+}
+
 export async function openAccountMenu(page: Page) {
   await page.locator('header button[popovertarget="account-menu"]').click();
 }

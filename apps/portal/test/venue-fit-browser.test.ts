@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {chromium, type Browser, type Page} from 'playwright';
+import {openScene, scenes, type SceneName} from './venue-pages.ts';
+
+let browser: Browser;
+before(async () => { browser = await chromium.launch({headless: true}); });
+after(async () => { await browser?.close(); });
+const names = Object.keys(scenes) as SceneName[];
+
+/** What a person cannot read, reach or press on the page as it stands. */
+const faults = (page: Page) => page.evaluate(() => {
+  const wrong = new Set<string>(), all: Element[] = [];
+  const walk = (root: ParentNode) => { for (const element of root.querySelectorAll('*')) { all.push(element); if (element.shadowRoot) walk(element.shadowRoot); } };
+  walk(document);
+  const parent = (element: Element): Element | null => element.assignedSlot ?? element.parentElement ?? ((element.getRootNode() as ShadowRoot).host ?? null);
+  const shown = (element: Element) => element.checkVisibility({visibilityProperty: true, opacityProperty: true});
+  if (document.documentElement.scrollWidth > innerWidth) wrong.add('the page scrolls sideways');
+  for (const element of all) {
+    if (!shown(element) || element.closest('svg, option')) continue;
+    for (const node of element.childNodes) if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim() && element.tagName !== 'STYLE') {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect(), said = node.textContent!.trim().replace(/\s+/g, ' ').slice(0, 50);
+      if (!text.width) continue;
+      const seen = getComputedStyle(element).textOverflow === 'ellipsis' ? element.getBoundingClientRect() : text;
+      if (seen.left < -1 || seen.right > innerWidth + 1) wrong.add(`"${said}" runs off the page`);
+      for (let box: Element | null = element; box; box = parent(box)) {
+        const style = getComputedStyle(box), rect = box.getBoundingClientRect();
+        // The business in the header ends in an ellipsis when its name is too long, and Waitron's own bar for ticked rows shortens the word after the number. So does its field with the label inside an empty box.
+        if (box.matches('html, body, .business, .field-label-text') || (box.getRootNode() as ShadowRoot).host?.matches('wt-selecting-header')) break;
+        if ([style.overflowX, style.overflowY].some(value => ['hidden', 'clip'].includes(value)) && (text.left < rect.left - 1 || text.right > rect.right + 1 || text.top < rect.top - 1 || text.bottom > rect.bottom + 1)) wrong.add(`"${said}" is cut by ${box.tagName}`);
+      }
+    }
+    if (element.matches('button, a[href], select, summary, input:not([type=hidden]), textarea') && !element.matches('p a, dd a, li > a:not(nav a), .picking input')) {
+      const rect = element.matches('.tick input, .alert-choice input') ? element.closest('label, .alert-choice')!.getBoundingClientRect() : element.getBoundingClientRect();
+      const name = (element.getAttribute('aria-label') ?? element.textContent!.trim()) || element.getAttribute('name') || element.tagName;
+      if (rect.height < 43.5 || rect.width < 43.5) wrong.add(`${name.slice(0, 50)} is only ${Math.round(rect.width)} × ${Math.round(rect.height)} to press`);
+      const icon = element.querySelector('wt-icon')?.getBoundingClientRect();
+      if (icon?.width && (icon.left < rect.left - .5 || icon.right > rect.right + .5 || icon.top < rect.top - .5 || icon.bottom > rect.bottom + .5)) wrong.add(`the sign of ${name.slice(0, 50)} is larger than its button`);
+    }
+  }
+  let level = 0;
+  const headings = all.filter(element => element.matches('h1, h2, h3, h4, h5, h6') && shown(element)).map(element => Number(element.tagName[1]));
+  for (const next of headings) { if (next > level + 1) wrong.add(`a heading ${next} follows a heading ${level}`); level = next; }
+  if (headings.filter(value => value === 1).length !== 1) wrong.add('the page has not one main title');
+  return [...wrong];
+});
+
+for (const locale of ['en', 'es'] as const) for (const [size, width, text] of [['phone', 390, 100], ['narrow phone', 320, 100], ['desktop', 1280, 100], ['phone with text at twice the size', 390, 200]] as const)
+  test(`${locale}: every page can be read, reached and pressed (${size})`, async () => {
+    const wrong: Record<string, string[]> = {};
+    for (const name of names) {
+      const {page} = await openScene(browser, name, {locale, width, text});
+      const found = await faults(page);
+      if (found.length) wrong[name] = found;
+      await page.close();
+    }
+    assert.deepEqual(wrong, {});
+  });
+
+for (const locale of ['en', 'es'] as const) for (const width of [390, 320, 1280])
+  test(`${locale}: the top bar and both menus grow with the browser's text and still fit (${width} wide)`, async () => {
+    for (const name of ['menu', 'person'] as const) {
+      const {page} = await openScene(browser, name, {locale, width, text: 200});
+      const small = await page.locator('.account-bar .business, .account-nav:popover-open a, .account-nav:not([popover]) a, #account-menu:popover-open :is(strong, a, label, select, button)').evaluateAll(all =>
+        all.filter(e => e.checkVisibility() && parseFloat(getComputedStyle(e).fontSize) < 28).map(e => e.textContent!.trim() + ' ' + getComputedStyle(e).fontSize));
+      assert.deepEqual({small, faults: await faults(page)}, {small: [], faults: []}, name);
+      if (width < 1280 || name === 'person') assert.equal(await page.locator(':popover-open').count(), 1);
+      await page.close();
+    }
+  });
+
+test('no page below a venue starts with an empty strip in its card', async () => {
+  const gaps: Record<string, number> = {};
+  for (const name of ['backups', 'backups-none', 'remote', 'remote-blocked', 'remote-stopped', 'details', 'translation', 'reports', 'diagnostics', 'remove'] as const) {
+    const {page} = await openScene(browser, name);
+    gaps[name] = await page.locator('.installation > wt-card').evaluate(card => {
+      const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = document.createRange();
+      while (words.nextNode()) {
+        range.selectNodeContents(words.currentNode);
+        const text = range.getBoundingClientRect();
+        if (words.currentNode.textContent!.trim() && text.height)
+          return Math.round((words.currentNode.parentElement!.closest('wt-button')?.getBoundingClientRect() ?? text).top - card.getBoundingClientRect().top);
+      }
+      return Infinity;
+    });
+    await page.close();
+  }
+  assert.deepEqual(Object.entries(gaps).filter(([, gap]) => gap > 24), []);
+});
+
+for (const name of ['first-none', 'first-one', 'first-two', 'backups', 'remote', 'history'] as const)
+  test(`Refresh keeps the keyboard once the page is read again: ${name}`, async () => {
+    const {page, c} = await openScene(browser, name);
+    const refresh = page.getByRole('button', {name: name === 'history' ? c.refreshSentReports : c.refreshStatus, exact: true});
+    await refresh.focus();
+    const answered = page.waitForResponse(name === 'history' ? '**/security-audit/read' : '**/installations');
+    await page.keyboard.press('Enter');
+    await answered;
+    await page.waitForFunction(() => document.activeElement?.matches('.restaurant-title wt-button'), undefined, {timeout: 3000});
+    await page.close();
+  });
+
+test('the keyboard follows a person into a page, back, out of a window and past a deletion', async () => {
+  const at = (page: Page, selector: string, text: string) => page.locator(selector).filter({hasText: new RegExp('^' + text + '$')}).waitFor();
+  const {page, c} = await openScene(browser, 'first-one');
+  const main = page.getByRole('main');
+  await main.getByRole('link', {name: /^Backups/}).press('Enter');
+  await at(page, 'h1:focus', 'Backups');
+  await page.goBack();
+  await at(page, 'h1:focus', 'Café Sol');
+  await main.getByRole('link', {name: /^Backups/}).press('Enter');
+  await at(page, 'h1:focus', 'Backups');
+  await main.getByRole('button', {name: c.selectFiles, exact: true}).press('Enter');
+  await page.locator('.picking input').first().press('Space');
+  await main.getByRole('button', {name: c.deleteFiles, exact: true}).press('Enter');
+  const dialog = page.locator('wt-delete-dialog');
+  await dialog.getByRole('button', {name: c.billingBackupCancel, exact: true}).press('Enter');
+  await page.waitForFunction(() => document.activeElement?.matches('wt-selecting-header'));
+  await main.getByRole('button', {name: c.deleteFiles, exact: true}).press('Enter');
+  await dialog.getByRole('button', {name: c.deleteFiles, exact: true}).press('Enter');
+  await page.getByText(c.fileDeleting, {exact: true}).waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('main') && document.activeElement !== document.body);
+  await main.getByRole('link', {name: 'Café Sol', exact: true}).press('Enter');
+  await at(page, 'h1:focus', 'Café Sol');
+  await page.close();
+});

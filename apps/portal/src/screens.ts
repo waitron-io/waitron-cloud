@@ -1,7 +1,7 @@
 import {browserCheck, cooldown, footLinks, pageHeader, retryBrowserCheck} from './page-parts.ts';
 import {accountBusinessesScreen} from './account-businesses-screen.ts';
 import {ownerRecoveryScreen} from './owner-recovery-screen.ts';
-import {ownerTransferScreen} from './owner-transfer-screen.ts';
+import {offeredBusinesses,ownerTransferScreen} from './owner-transfer-screen.ts';
 import {cloudActionsScreen} from './cloud-actions-screen.ts';
 import {operatorVenuesScreen} from './operator-venues-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
@@ -65,8 +65,8 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
-  const restaurant = signedIn && accountPage === 'venues' && app.venueRoute
-    ? app.installations.visible.find(i => i.venueId === app.venueRoute?.[2]) : undefined;
+  const restaurant = signedIn && app.place?.venueId
+    ? app.installations.visible.find(i => i.venueId === app.place?.venueId) : undefined;
   const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
   const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
@@ -75,10 +75,9 @@ export function screen(app: PortalApp) {
     actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
       <wt-button .loading=${app.pending} .disabled=${app.logoutDisabled || app.diagnostics.pending}
         @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
-    business: accountPage === 'staffHistory' && app.businesses.data?.organisations.length === 1
-      ? app.businesses.data.organisations[0]?.name ?? c.unnamedBusiness
-      : accountPage === 'remoteAccess' || (accountPage === 'venues' && (app.venueRoute || app.installations.organisations.length === 1))
-      ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
+    person: state.kind === 'authenticated' ? html`${state.email ? html`<strong>${state.email}</strong>` : nothing}
+      <a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.follow(event, '/account/settings', true)}>${c.accountSettings}</a>` : html``,
+    business: signedIn ? app.businessName : undefined,
   } : undefined;
   const accountNav = accountPage && signedIn
     ? html`<nav id="account-nav" @beforetoggle=${(event: ToggleEvent) => {
@@ -86,8 +85,11 @@ export function screen(app: PortalApp) {
         if (event.newState === 'open') nav.style.setProperty('--drawer-top', nav.previousElementSibling!.getBoundingClientRect().bottom + 'px');
       }} popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
       ${Object.entries(accountPages).filter(([, page]) => page !== 'billing' || state.billingTrialAvailable === true)
-        .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
-          @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}
+        .map(([address, page]) => {
+          const path = page === 'venues' ? app.venueLink : address;
+          return html`<li><a href=${path} aria-current=${page === (accountPage === 'remoteAccess' ? 'venues' : accountPage) ? 'page' : nothing}
+          @click=${(event: MouseEvent) => app.follow(event, path, true)}>${page === 'account' ? c.accountLink : page === 'venues' ? app.venueWord : c[page]}</a></li>`;
+        })}
       </ul></nav>` : nothing;
   let content;
   const hasSetupMethod = app.setupPairing && (app.passkeys.passkeys.length > 0 || app.authenticator.status?.active);
@@ -110,8 +112,7 @@ export function screen(app: PortalApp) {
     const accountContent = () => {
       switch (accountPage) {
         case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
-        case 'venues': return html`${installationScreen(app)}`;
-        case 'remoteAccess': return installationScreen(app, true);
+        case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return billingScreen(app);
       }
@@ -141,6 +142,7 @@ export function screen(app: PortalApp) {
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${app.path === '/signup' ? c.loginLink + ' ' : nothing}${link('/login', c.login)}</p>`;
+  const offers = signedIn && app.firstPage ? offeredBusinesses(app) : nothing;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   const form = html`<form class=${app.path === '/reset-password' ? 'password-reset' : nothing} novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
@@ -154,9 +156,9 @@ export function screen(app: PortalApp) {
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      ${restaurant ? form : signedIn && (accountPage === 'staffHistory' || (accountPage === 'venues' && !app.venueRoute)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${restaurant ? html`${offers}${form}` : signedIn && (accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${offers}${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
-        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
+        ${state.kind === 'authenticated' ? html`<nav>${link('/account/settings', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>
             <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
       ${form}`}</wt-card>`}</main>${actionWindow(app)}${footLinks(app)}`;

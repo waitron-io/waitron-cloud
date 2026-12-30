@@ -52,9 +52,9 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await page.addStyleTag({content:styles});
   await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.getByRole('link',{name:c.remoteTrouble,exact:true}).waitFor();
-  await page.locator('main .venue-link').getByText(c.healthFailed,{exact:true}).waitFor();
+  await page.locator('main .venue-fact').getByText(c.healthFailed,{exact:true}).waitFor();
   await page.getByRole('link',{name:c.remoteTrouble,exact:true}).click();
-  const panel=page.getByRole('region',{name:c.remoteSetupTitle,exact:true});
+  const panel=page.getByRole('region',{name:c.remoteAccess,exact:true});
   const sentence=locale==='en'
    ? 'Your DNS record for staff.cafe.example.test no longer points at Waitron Cloud. Point it back to staff.venue.example.test, or this address stops working when its certificate expires.'
    : 'Tu registro DNS de staff.cafe.example.test ya no apunta a Waitron Cloud. Vuelve a dirigirlo a staff.venue.example.test; si no, esta dirección dejará de funcionar cuando caduque su certificado.';

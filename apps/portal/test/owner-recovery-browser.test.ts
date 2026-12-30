@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
 import assert from 'node:assert/strict';
@@ -88,7 +88,7 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
    await page.mouse.up();
    step('waiting for Add a passkey to acknowledge the press');
    await Promise.all([
-    page.getByText(c.accountIntro,{exact:true}).waitFor(),
+    openAccountSettings(page, c),
     page.locator('#passkey-add button[aria-busy=true]').waitFor().then(()=>{
      step('waiting for Account after Add a passkey');
      list.release();
@@ -141,7 +141,7 @@ test('reset link recovers through the real Cloud box decision, then enrolls a ne
    step('waiting for proof while passkey list is held');
    proof.release();await page.getByText(translations.en.actionProofReady,{exact:true}).waitFor();
    step('proof ready, waiting for Account');
-   list.release();await page.getByText(translations.en.accountIntro,{exact:true}).waitFor();
+   list.release();await openAccountSettings(page, translations.en);
    step('clearing test routes');
    await page.unrouteAll({behavior:'wait'});
   }catch(error){
@@ -155,15 +155,15 @@ test('reset link recovers through the real Cloud box decision, then enrolls a ne
   const confined=async()=>{const response=await context.request.get(f.origin+'/api/account/installations');assert.equal(response.status(),200);assert.deepEqual((await response.json()).installations.map((i:{installationId:string})=>i.installationId),[box.installationId]);};
   const signout=async()=>{await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();};
   const passwordLogin=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill('A fresh box recovered password');await page.getByRole('button',{name:c.login,exact:true}).click();await page.locator('input[name=factorProof]').waitFor();};
-  await confined();await signout();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await page.getByText(c.accountIntro,{exact:true}).waitFor();await confined();
+  await confined();await signout();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await confined();
   await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
   await page.locator('.factor-secret').waitFor();assert.equal(await page.locator('.action-window').count(),0);const secret=(await page.locator('.factor-secret').textContent())!;
   await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.locator('.factor-codes').waitFor();const codes=await page.locator('.factor-codes code').allTextContents();await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
-  await passwordLogin();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await page.getByText(c.accountIntro,{exact:true}).waitFor();await confined();
-  await signout();await passwordLogin();await page.getByLabel(c.factorProofType,{exact:true}).selectOption('recovery');await page.locator('input[name=factorProof]').fill(codes[0]!);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await page.getByText(c.accountIntro,{exact:true}).waitFor();await confined();
+  await passwordLogin();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await confined();
+  await signout();await passwordLogin();await page.getByLabel(c.factorProofType,{exact:true}).selectOption('recovery');await page.locator('input[name=factorProof]').fill(codes[0]!);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await confined();
   await f.db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[box.accountId]);
   const ordinary=await resetLink(f,box.accountId);await page.goto(f.origin+'/reset-password#token='+ordinary);await page.locator('input[name=password]').fill('Another long recovered account password');await page.locator('input[name=password]').press('Enter');await page.getByText(c.resetReady,{exact:true}).waitFor();
-  await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await page.getByText(c.accountIntro,{exact:true}).waitFor();await confined();
+  await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await confined();
 
  }finally{await virtual?.close();await context.close();await f.close();}
 });

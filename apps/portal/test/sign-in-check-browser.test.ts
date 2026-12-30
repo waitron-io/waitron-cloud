@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -35,7 +35,7 @@ test(`email sign-in ${locale} ${colorScheme} ${width}: password waits for the ma
     await page.locator('input[name=factorProof]').fill('12345');await refused.waitFor({state:'detached'});
     await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await refused.waitFor();assert.equal((await context.cookies()).some(cookie=>cookie.name==='cloud_session'),false);
     if(process.env.EMAIL_SIGN_IN_RECEIPT_DIR)await page.screenshot({path:`${process.env.EMAIL_SIGN_IN_RECEIPT_DIR}/${locale}-${colorScheme}-${width}-incorrect.png`,fullPage:true});
-    await page.locator('input[name=factorProof]').fill(code);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await page.getByText(c.accountIntro).waitFor();
+    await page.locator('input[name=factorProof]').fill(code);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);
     assert.equal((await context.cookies()).some(cookie=>cookie.name==='cloud_session'),true);
   }finally{await context.close();await f.close();}
 });
@@ -59,11 +59,11 @@ test(`password-only recognition ${locale} ${colorScheme} ${width}`,async()=>{
     await page.goto(`${f.origin}/login#lang=${locale}`);await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
     const remember=page.getByRole('checkbox',{name:c.rememberBrowser});assert.equal(await remember.isChecked(),false);await remember.check();
     if(process.env.EMAIL_SIGN_IN_RECEIPT_DIR)await page.screenshot({path:`${process.env.EMAIL_SIGN_IN_RECEIPT_DIR}/remember-${locale}-${colorScheme}-${width}.png`,fullPage:true});
-    await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
+    await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
     const cookie=(await context.cookies()).find(cookie=>cookie.name==='cloud_browser');assert.ok(cookie?.httpOnly);assert.equal(cookie.sameSite,'Lax');
     await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
     await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);
-    const reply=page.waitForResponse('**/api/account/login');await page.getByRole('button',{name:c.login,exact:true}).click();assert.equal((await reply).status(),200);await page.getByText(c.accountIntro).waitFor();
+    const reply=page.waitForResponse('**/api/account/login');await page.getByRole('button',{name:c.login,exact:true}).click();assert.equal((await reply).status(),200);await openAccountSettings(page, c);
     assert.equal((await f.db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='sign_in_check'")).rows[0].count,'1');
   }finally{await context.close();await f.close();}
 });

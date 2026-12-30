@@ -83,5 +83,5 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
         <p><strong>${usingContinuous&&continuous?`${c.recoveryLoss} ${formatDateTime(continuous.recoverableAt,app.locale)}`:c.recoveryBeforeApproval}</strong></p>
         ${approval}`:nothing}
       </section>`:nothing}`:nothing}
-  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account" @click=${(e:MouseEvent)=>app.follow(e,'/account')}>${c.account}</a></wt-form-actions>`}`;
+  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account/settings" @click=${(e:MouseEvent)=>app.follow(e,'/account/settings')}>${c.account}</a></wt-form-actions>`}`;
 }

@@ -140,7 +140,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(await page.locator('dt, dd').allTextContents(), locale === 'en'
         ? ['Venue identifier', 'New venue', 'Installation', 'Test installation', 'Businesses', 'Bar Luna', 'Legal business', 'Luna SL']
         : ['Identificador del local', 'Nuevo local', 'Instalación', 'Instalación de prueba', 'Negocios', 'Bar Luna', 'Negocio legal', 'Luna SL']);
-      const accountLink = page.getByRole('link', {name: locale === 'en' ? 'Back to your account' : 'Volver a tu cuenta'});
+      const accountLink = page.getByRole('link', {name: locale === 'en' ? 'Your venues' : 'Tus locales'});
       assert.equal(await accountLink.getAttribute('href'), '/account');
       if (process.env.PAIRING_CHOICE_RECEIPT_DIR) await page.screenshot({
         path: `${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-approved.png`, fullPage: true,
@@ -255,7 +255,7 @@ test('a refused approval check removes the instruction to confirm on the box', a
       route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
     await page.getByText(c.pairUnavailable, {exact: true}).waitFor();
     assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
-    assert.equal(await page.getByRole('link', {name: c.pairBackToAccount}).count(), 1);
+    assert.equal(await page.getByRole('link', {name: c.installations, exact: true}).count(), 1);
     await page.evaluate(() => (window as any).app.logout());
     assert.equal(await page.getByText(c.pairApproved, {exact: true}).count(), 0);
   } finally { await browser.close(); }

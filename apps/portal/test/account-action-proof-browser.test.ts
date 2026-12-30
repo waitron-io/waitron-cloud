@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {windowButton} from './action-window-button.ts';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -16,7 +17,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
  const id=randomUUID(),email=`proof-${id}@example.test`,password='Synthetic action proof password';page.setDefaultTimeout(7000);
  try{
   await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[id]);await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash) VALUES($1,$2,$3)',[id,email,await hashSecret(password)]);
-  await page.goto(f.origin+`/login#lang=${locale}`);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
+  await page.goto(f.origin+`/login#lang=${locale}`);await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
   assert.equal(await page.locator('.action-proof').count(),0,'the Account page has no separate identity section');
   await page.getByRole('button',{name:c.factorEnable,exact:true}).focus();await page.keyboard.press('Enter');
   const dialog=page.locator('.action-window');await page.getByRole('dialog').waitFor();

@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {dropReturn, failedReturn, logIn, losePasskeyAnswer, redLineFocused, reloadWithoutSession, tooMany} from './connect-dropout-fixture.ts';
@@ -139,7 +140,7 @@ for (const way of ['passkey', 'password'] as const)
     calls.length = 0;
     if (way === 'passkey') {
       await press(page, c.passkeySignIn);
-      await page.getByText(c.accountIntro, {exact: true}).waitFor();
+      await openAccountSettings(page, c);
       assert.deepEqual(calls.slice(0, 2), ['/passkeys/authentication/options', '/passkeys/authentication/verify']);
     } else {
       await page.getByLabel(c.email).fill(email);

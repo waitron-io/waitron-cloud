@@ -25,8 +25,9 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       await page.route('**/api/account/alerts', route => route.fulfill({json: {enabled: false, locale}}));
       await page.route('**/api/account/billing/read', route => route.fulfill({json: {venues: []}}));
       const c = translations[locale];
+      const remote = '/account/venues/'+id+'/remote-access', backups = '/account/venues/'+id+'/backups';
       const headings: Record<string, string> = {
-        '/account/settings': c.account, '/account/venues': c.venueTitle+' · '+id.slice(0,8), '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
+        '/account/settings': c.account, '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);await page.locator('wt-card').first().waitFor();
@@ -66,7 +67,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await openVenueSection(page,'diagnostics');
           await page.getByRole('button', {name: c.diagnosticDownload, exact: true}).waitFor();
         }
-        if (route === '/account/remote-access') await page.getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
+        if (route === remote) await page.locator('.remote-setup').getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
         if (route === '/account/billing') await page.getByRole('heading', {name: c.billingTitle, exact: true}).waitFor();
         await page.evaluate(axe.source);
         const violations=await page.evaluate(async()=> (await window.axe.run(document)).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));

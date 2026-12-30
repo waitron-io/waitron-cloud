@@ -31,7 +31,7 @@ for(const locale of ['en','es'] as const)test(`${locale} current snapshot eviden
   await page.goto(f.origin+'/recover#request='+t.id);await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.getByLabel(c.pairCode).fill(t.code);await page.getByRole('button',{name:c.pairInspect,exact:true}).click();await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(v.venueId);
   const history=await context.newPage();history.setDefaultTimeout(4000);
-  await history.goto(f.origin+'/account/venues');
+  await history.goto(f.origin+'/account/venues/'+v.venueId+'/backups');
   const refresh=async()=>{
    const refreshed=page.waitForResponse(response=>response.url().endsWith('/api/account/backups/list'));
    await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();

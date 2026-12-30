@@ -44,7 +44,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   refused=true;await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
   await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('listitem').count(),0);assert.equal(reads,2);
   await page.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true}).click();
-  assert.equal(new URL(page.url()).pathname,'/account');
+  assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.getByRole('link',{name:title,exact:true}).count(),0);
   await page.evaluate(()=>(window as any).app.navigate('/operator/actions'));
   await page.getByRole('alert').waitFor();assert.equal(reads,3);

@@ -316,7 +316,7 @@ backups covered the deletion itself, the monthly copy to Paris and the replaceme
 ## Delete the copies an owner orders
 
 A venue's owner can order copies deleted, the last good one too. Cloud's server takes the
-[order](../packages/account-http/README.md#browse-backups). The restaurant's page sends one from **Select** and **Delete**, which it shows
+[order](../packages/account-http/README.md#browse-backups). The venue's Backups page sends one from **Select** and **Delete**, which it shows
 only once [deletion is switched on](#switch-deletion-on-in-a-running-cloud), or with stand-in storage. Each ordered copy gets a date in
 `backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
 
@@ -378,7 +378,7 @@ This is a live step that nobody has run: the owner approves it first. Keep this 
    `snapshots/<id>` in both places and under `incoming/<id>` in Spain, as in
    [this check](database-recovery.md#check-the-venues-stored-backups), until nothing is left. Write down how long each took.
 7. Once step 6 has passed and the owner agrees, give the account server the same two settings and restart it.
-   Owners then see **Select** when they next open or refresh a restaurant's page.
+   Owners then see **Select** when they next open or refresh a venue's Backups page.
 
 ## Get told about backup problems
 

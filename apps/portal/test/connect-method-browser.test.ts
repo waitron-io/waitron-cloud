@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -252,7 +253,7 @@ for (const next of ['passkey', 'app', 'app code'] as const)
     await device(t, other);
     await other.page.goto(f.origin + '/login');
     await kit.signIn(other.page);
-    await other.page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(other.page, c);
     await prepareBrowserActionWindow(f, other.page);
     await press(other.page, c.passkeyAdd);
     await other.page.getByText(c.passkeyAdded, {exact: true}).waitFor();
@@ -324,7 +325,7 @@ test('an account that already has a passkey connects the box with the password a
   const first = await addVirtualAuthenticator(context, page);
   await page.goto(f.origin + '/login');
   await kit.signIn(page);
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   await prepareBrowserActionWindow(f, page);
   await press(page, c.passkeyAdd);
   await page.getByText(c.passkeyAdded, {exact: true}).waitFor();

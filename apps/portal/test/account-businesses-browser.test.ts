@@ -1,6 +1,7 @@
 import {SignupStore} from '@waitron-cloud/registration';
 import {signupVerification} from '../../../packages/account-http/test/fixtures.ts';
 import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
 import {test} from 'node:test';
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
@@ -23,7 +24,10 @@ test('Account owners can register a business and rename the group', async t => {
     const owner = await signup.complete(token, {password, organisationName: 'Café Group', legalBusinessName: 'First SL', countryCode: 'ES'});
     await f.db.pool.query('INSERT INTO legal_businesses (id,organisation_id,name,country_code,tax_number) VALUES (gen_random_uuid(),$1,$2,$3,$4)',
       [owner.organisationId, 'Second SL', 'ES', 'ES-0123']);
+    const allIpKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex')).update(JSON.stringify(['all-ip', '127.0.0.1'])).digest('hex');
     for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
+      // Eight visits share one minute of the fixture’s request limit; the limit itself is unchanged.
+      await f.db.pool.query("UPDATE account_rate_limits SET expires_at=clock_timestamp()-interval '1 second' WHERE key=$1", [allIpKey]);
       await t.test(`${locale} ${colorScheme} ${width}`, async () => {
         const c = copy[locale];
         const context = await f.browser.newContext({locale, colorScheme, viewport: {width, height: 900}});

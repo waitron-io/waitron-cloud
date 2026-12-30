@@ -26,7 +26,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       page.on('request', request => {if (request.url().includes('/api/') && request.url().includes('fiscal-allocations')) registryRequests.push(request.url());});
       const c = translations[locale];
       let ended = false;
-      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html',
+      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html',
         body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -42,7 +42,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/translation-consent') return route.fulfill({json: {consents: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account');
+      await page.goto('https://portal.test/account/settings');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
@@ -55,7 +55,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);
       await page.locator('a.brand').click();
-      await page.getByRole('heading', {name: c.account, exact: true}).waitFor();
+      await page.getByRole('heading', {name: c.connect, exact: true}).waitFor();
       await page.evaluate(() => (window as unknown as {removalApp: {navigate(path: string): void}}).removalApp.navigate('/recover'));
       await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);

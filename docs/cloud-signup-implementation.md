@@ -100,7 +100,7 @@ pending offer with **Cancel transfer**. Each choice asks for confirmation.
 The invitation always uses the same wording, including for an unavailable address.
 It does not tell you whether that address has an account.
 
-To accept, the recipient signs in and reviews the offer on **Account**.
+To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
 They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
 When they accept, they become the sole owner of all the businesses in the offer.

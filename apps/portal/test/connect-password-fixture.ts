@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import type {BrowserContext, Page} from 'playwright';
 import {createAccountRecoveryCodes} from '../../../packages/registration/src/account-recovery-codes.ts';
@@ -103,7 +104,7 @@ export async function knownAccount(t: Parameters<typeof setup>[0], {passkey = fa
   if (passkey || app) {
     assert.equal((await contextSignIn(f, context, email, fixturePassword, locale)).status(), 200);
     await page.goto(`${f.origin}/account/settings`);
-    await page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(page, c);
     if (passkey) {
       await prepareBrowserActionWindow(f, page);
       await press(page, c.passkeyAdd);

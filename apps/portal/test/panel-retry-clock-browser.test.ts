@@ -48,6 +48,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           assert.deepEqual(route.request().postDataJSON(), {venueId: id});
           return route.fulfill({json: {venueId: id, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null}});
         }
+        if (path.endsWith('/remote-access/status')) return route.fulfill({json: {installationId: id, revision: 1, revoked: false, names: null,
+          service: {state: 'unconfigured', health: 'unknown', observedAt: null, validUntil: null}}});
         if (path.endsWith('/installations')) return route.fulfill({json: {installations: [installation]}});
         if (path.endsWith('/authenticator')) return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}});
         if (path.endsWith('/passkeys')) return route.fulfill({json: {passkeys: []}});
@@ -56,13 +58,14 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});
         unexpected.push(path); return route.fulfill({status: 500, json: {error: 'unplanned_request'}});
       });
-      await page.goto(`https://portal.test/${panel === 'recovery' ? 'recover#request=' + id : panel === 'remote' ? 'account/remote-access' : 'account/venues'}`);
+      await page.goto(`https://portal.test/${panel === 'recovery' ? 'recover#request=' + id : panel === 'remote' ? 'account/venues/' + id + '/remote-access' : 'account/venues'}`);
       await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.waitForFunction(() => (window as any).app.installations.loaded);
       if (panel === 'translationConsent') {
         await page.waitForFunction(() => (window as any).app.translationConsent.loaded);
         await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/translation'),id);
       }
+      if (panel === 'remote') await page.waitForFunction(() => (window as any).app.remote.view);
       const c = translations[locale]; armed = true;
       let retry = page.getByRole('button', {name: c.refreshStatus, exact: true});
       if (panel === 'diagnostics') await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/diagnostics'),id);
@@ -72,10 +75,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.locator('wt-input[name=recoveryCode] input').fill('01234567');
         retry = page.getByRole('button', {name: c.pairInspect, exact: true});
       }
-      if (panel === 'remote') {
-        await page.getByRole('button', {name: c.remoteSetup, exact: true}).click();
-        retry = page.getByRole('region', {name: c.remoteSetupTitle, exact: true}).getByRole('button', {name: c.refreshStatus, exact: true});
-      } else await retry.click();
+      await retry.click();
       await page.waitForFunction(name => (window as any).app[name].error === 'limited', panel);
       assert.equal(attempts, 1); assert.equal(await retry.isDisabled(), true);
       assert.equal(await page.evaluate(name => (window as any).app[name].waiting, panel), 2);

@@ -178,9 +178,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
-  assert.equal(await panel.locator('[data-error] a[href="/account"]').count(),1);
+  assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
   await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
-  assert.equal(new URL(page.url()).pathname,'/account');
+  assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
   server.enrolled=true;
   await openNavigation(page, c);
@@ -309,7 +309,7 @@ test('email alone cannot verify a scheduled end to test backups',async t=>{
  await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
  const dialog=page.locator('.action-window');
  await dialog.getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
- assert.equal(await dialog.locator('[role=alert] a[href="/account"]').count(),1);
+ assert.equal(await dialog.locator('[role=alert] a[href="/account/settings"]').count(),1);
  assert.equal(await dialog.getByRole('button',{name:c.billingBackupConfirm}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();

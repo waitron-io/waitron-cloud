@@ -8,7 +8,7 @@ async function fixture(run:(page:Page)=>Promise<void>) {
  try {
   const page=await browser.newPage();page.setDefaultTimeout(500);
   await page.clock.setFixedTime(new Date('2030-01-01T12:00:00Z'));
-  await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:`<h1>Your account</h1><script>
+  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:`<h1>Your account</h1><script>
    fetch('/api/account/session?token=private-query',{headers:{Authorization:'private-header'}}).then(async response=>{
     await response.text();throw new Error('private-browser-error');
    });
@@ -39,7 +39,7 @@ test('initial session miss reports request stages, safe heading and fake-clock t
 test('initial session success emits no failure report and keeps the page timeout',async()=>{
  assert.equal(typeof startup.waitForInitialSession,'function');
  await fixture(async page=>{
-  await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<h1>Your account</h1><p>You are signed in to Waitron Cloud.</p>'}));
+  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<h1>Your account</h1><p>You are signed in to Waitron Cloud.</p>'}));
   const reports:string[]=[];
   await startup.waitForInitialSession(page,'https://portal.test',details=>reports.push(details));
   assert.deepEqual(reports,[]);
@@ -50,7 +50,7 @@ test('initial session success emits no failure report and keeps the page timeout
 test('initial session miss redacts an unexpected heading and a reporting failure cannot replace the timeout',async()=>{
  assert.equal(typeof startup.waitForInitialSession,'function');
  await fixture(async page=>{
-  await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<h1>private-heading</h1>'}));
+  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<h1>private-heading</h1>'}));
   let details='';
   await assert.rejects(startup.waitForInitialSession(page,'https://portal.test',value=>{details=value;throw new Error('reporter failed');}),{name:'TimeoutError'});
   assert.equal(JSON.parse(details).snapshot.heading,'other');

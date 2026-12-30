@@ -5,7 +5,7 @@ import {translations} from '../src/locale.ts';
 
 const venueId='12345678-1234-4234-8234-123456789abc';
 const installationId='12345678-1234-4234-8234-123456789def';
-const remote='/account/remote-access/'+venueId;
+const remote='/account/venues/'+venueId+'/remote-access';
 const c=translations.en;
 
 for(const entry of ['late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
@@ -122,8 +122,8 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       return;
     }
     await page.waitForLoadState('networkidle');
-    assert.equal(new URL(page.url()).pathname,remote);
-    const opens=check||login||entry==='signed in';
+    assert.equal(new URL(page.url()).pathname,entry==='non-owner'?'/account/venues/'+venueId:remote);
+    const opens=entry!=='non-owner';
     assert.deepEqual(reads,opens?[{installationId}]:[]);
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
@@ -414,7 +414,6 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       assert.ok(await field.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(checks,['admin','offline','new-name'].map(label=>({installationId,label})));
     }
-    if(opens)await page.getByRole('button',{name:c.remoteClose,exact:true}).click();
-    assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),entry==='non-owner'?0:1);
+    assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
   });
 }

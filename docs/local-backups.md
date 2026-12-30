@@ -423,7 +423,7 @@ versions this only hides the incoming copy; the worker destroys it about a day a
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
 recording the result. After a master-key error, a copy that had passed goes back to pending. Subscription
-cancellation is not implemented. An owner's deletion of chosen backups works on the server and on the restaurant's page, where the list
+cancellation is not implemented. An owner's deletion of chosen backups works on the server and on the venue's Backups page, where the list
 [offers it](authenticated-captures.md#switch-deletion-on-in-a-running-cloud). Cloud's retained-snapshot
 publication, conditional-conflict comparison, verification and local recovery proof stream
 through bounded private stages. The end-to-end archive ceiling remains 512 MiB because
@@ -432,14 +432,14 @@ has local synthetic transfer/concurrency evidence through that ceiling; deployme
 uplinks, actual archive assembly/restoration and live-provider validation remain open.
 Callers own and close their object clients.
 
-## Recover a restaurant from Cloud
+## Recover a venue from Cloud
 
 Start with **Restore from Waitron Cloud** on the replacement server's setup screen.
 Open its Cloud link, sign in as an owner and enter the eight-digit code shown on the
 replacement. The link identifies the request; it deliberately excludes the code.
-Under **Businesses**, choose the name and then the restaurant. In customer mode, use a checked daily
-or monthly backup for a Live or Preparation restaurant. In trial mode, you can
-recover only a test restaurant. If the test request uses continuous recovery,
+Under **Businesses**, choose the name and then the venue. In customer mode, use a checked daily
+or monthly backup for a Live or Preparation venue. In trial mode, you can
+recover only a test venue. If the test request uses continuous recovery,
 check the recoverable time before accepting the loss of later changes.
 Confirm that the old server and any surviving server with newer data are stopped
 or permanently unavailable. Choose **Authorise recovery**. If Cloud asks you to

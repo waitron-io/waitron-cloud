@@ -315,7 +315,7 @@ or restore a backup, the printed name stays the same even if another venue has t
 the old tunnel address. A backup restore can finish while the gateway is full. The new box
 gets its tunnel address on the first request with a free slot.
 
-In **Billing**, choose the venue by the name shown under **Restaurants**. If names
+In **Billing**, choose the venue by the name shown under **Venues**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from
 Billing. Its Connected trial keeps its original end date.
 
@@ -1302,7 +1302,7 @@ test Cloud, with one synthetic venue, is the exception.
 
 ### Delete chosen backups
 
-With its stand-in storage, Test Cloud offers deletion, so a restaurant's **Backups** has **Select**. Tick the backups and
+With its stand-in storage, Test Cloud offers deletion, so a venue's **Backups** page has **Select**. Tick the backups and
 choose **Delete**; [what follows](authenticated-captures.md#delete-the-copies-an-owner-orders) needs the backup worker.
 
 ### Save a verified backup while the test box stays online
@@ -1321,8 +1321,8 @@ the download in Activity and queues an email to the owner before sending the
 file, even if the transfer then stops. Retrying creates another entry.
 See the [owner download checks](../packages/account-http/test/backups.test.ts).
 
-Sign in as the owner of a synthetic test venue. Open the restaurant and
-find a verified file under **Backups**. Select **Download database** to save the venue’s
+Sign in as the owner of a synthetic test venue. Open the venue, choose
+**Backups** and find a verified file. Select **Download database** to save the venue’s
 SQLite database. If the sign-in prompt opens, confirm your sign-in to start
 the download. If the download pauses, choose **Continue** to verify your identity and
 resume the transfer. Closing the check leaves the download paused.

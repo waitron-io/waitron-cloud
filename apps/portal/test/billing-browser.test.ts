@@ -158,7 +158,7 @@ test('Remote access offers an explicit trial for the eligible connected box', as
     const stopped='44444444-4444-4444-8444-444444444444';
     const connected='55555555-5555-4555-8555-555555555555';
     let started:unknown;
-    await page.route('https://portal.test/account/remote-access',route=>route.fulfill({
+    await page.route('https://portal.test/account/venues/'+second+'/remote-access',route=>route.fulfill({
       contentType:'text/html',body:'<!doctype html><div id="portal" class="portal"></div>'
     }));
     await page.route('**/api/account/**',route=>{
@@ -181,7 +181,7 @@ test('Remote access offers an explicit trial for the eligible connected box', as
       }
       return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
     });
-    await page.goto('https://portal.test/account/remote-access');
+    await page.goto('https://portal.test/account/venues/'+second+'/remote-access');
     await page.addScriptTag({content:bundle.outputFiles[0]!.text});
     const start=page.getByRole('link',{name:'Start free trial',exact:true});
     await start.click();

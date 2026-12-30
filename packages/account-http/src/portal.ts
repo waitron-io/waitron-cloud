@@ -54,7 +54,7 @@ export async function loadPortalAssets(directory: string): Promise<PortalAssets>
 }
 const venueId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const venueDocument = new RegExp(
-  '^/account/(?:venues/' + venueId + '(?:/(?:details|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
+  '^/account/(?:venues/' + venueId + '(?:/(?:backups|remote-access|details|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
 );
 const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history', '/connect', '/recover']);
 const errors = {

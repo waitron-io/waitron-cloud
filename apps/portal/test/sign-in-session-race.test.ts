@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import {windowButton} from './action-window-button.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
@@ -42,7 +43,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
     try {
       await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [owner.id]);
       await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,$2,$3,clock_timestamp())', [owner.id, owner.email, await hashSecret(password)]);
-      await page.goto(`${f.origin}/login`); await login(); await completeBrowserEmail(f,page,owner.email); await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
+      await page.goto(`${f.origin}/login`); await login(); await completeBrowserEmail(f,page,owner.email); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
        await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click(); await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
        await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
       const secret = await page.locator('.factor-secret').textContent(); assert.ok(secret);
@@ -51,7 +52,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       const codes = await page.locator('.factor-codes code').allTextContents(); assert.equal(codes.length, 10);
       await page.getByRole('button', {name: c.factorCodesSaved, exact: true}).click(); await login(); await page.getByText(c.factorLoginHelp, {exact: true}).waitFor();
       await page.getByLabel(c.factorProofType).selectOption('recovery'); await page.locator('input[name=factorProof]').fill(codes[0]!);
-      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page); await page.getByText(c.factorOn, {exact: true}).waitFor();
+      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page); await page.getByText(c.factorOn, {exact: true}).waitFor();
       const lost = mode === 'passkey after lost regeneration'; let reads = 0;
       await page.route('**/api/account/session', async route => {
         reads++;
@@ -82,7 +83,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
         const code=message.match(/^([0-9]{6})$/m)?.[1];assert.ok(code);
         await page.locator('input[name=factorProof]').fill(code);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
       }
-      await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
+      await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
       assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL', [owner.id])).rows[0].count, '1');
       assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_authenticator_factors WHERE account_id=$1 AND secret_envelope IS NOT NULL', [owner.id])).rows[0].count, lost ? '1' : '0');
     } finally {
@@ -121,7 +122,7 @@ for (const signedIn of [false, true]) for (const [moment, first] of [['while the
     await emailCode.waitFor();
     assert.equal(calls.some(path => path.startsWith('/passkeys')), false);
     await completeBrowserEmail(f, page, email);
-    await page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await openAccountSettings(page, c);
   });
 const sessionPath = '**/api/account/session';
 const changeSession = (page: Page, change: object) => page.route(sessionPath, async route => {
@@ -157,6 +158,7 @@ for (const end of ['goes through', 'is refused', 'loses that session', 'loses th
       await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
       await page.locator('a[href="/"]').first().click();
     }
+    await openAccountSettings(page, c);
     await page.getByText(c.factorOff, {exact: true}).waitFor();
     assert.deepEqual(calls.filter(path => path.startsWith('/login')), codeSent ? ['/login', '/login/email'] : ['/login']);
   });
@@ -174,7 +176,7 @@ test('the message of a refused password stays when the first session check then 
   await hearSession(page, async () => first.resolve());
   assert.equal(await refused.isVisible(), true);
 });
-for (const path of ['/account', '/login', 'the page for a waiting box'])
+for (const path of ['/account/settings', '/login', 'the page for a waiting box'])
   test(`authenticator settings still being read on ${path} are dropped when another account is found`, async t => {
     const {f, email, open, start, signIn} = await setup(t), {context, page} = await open(), c = translations.en, other = await otherAccount(f), reply = latch();
     const settings = '**/api/account/authenticator', button = (name: string) => page.getByRole('button', {name, exact: true, disabled: false});
@@ -189,7 +191,7 @@ for (const path of ['/account', '/login', 'the page for a waiting box'])
     await Promise.all([page.waitForRequest(settings), page.goto(url).then(() => path.startsWith('/') ? undefined : signIn(page))]);
     assert.equal((await contextSignIn(f, context, other.email, setupPassword)).status(), 200);
     await hearSession(page);
-    const settled = path === '/account' ? page.getByText(c.factorOff, {exact: true}) : button(path === '/login' ? c.login : c.connectUseApp);
+    const settled = path === '/account/settings' ? page.getByText(c.factorOff, {exact: true}) : button(path === '/login' ? c.login : c.connectUseApp);
     await settled.waitFor();
     await Promise.all([page.waitForResponse(settings), reply.resolve()]);
     await page.waitForTimeout(300);
@@ -212,7 +214,7 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
       SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials WHERE email=$1`, [email]);
   }
   if (action === 'remove') await page.route('**/api/account/authenticator', async route => { const response = await route.fetch(); await route.fulfill({response, json: {...await response.json() as object, active: true, version: 1}}); });
-  await page.goto(f.origin + '/account');
+  await page.goto(f.origin + '/account/settings');
   await page.getByText(action === 'remove' ? c.factorOn : c.factorOff, {exact: true}).waitFor();
   await prepareBrowserActionWindow(f, page);
   if (action === 'activate') {
@@ -307,7 +309,7 @@ for (const later of ['fails', 'finds the account again'] as const)
     if (later === 'fails') await hearAnswer(page, 500); else await hearSession(page);
     await Promise.all([page.waitForResponse(activate), sent.resolve()]);
     await page.getByText(later === 'fails' ? c.sessionExpired : c.factorSetupUnavailable, {exact: true}).waitFor();
-    assert.equal(new URL(page.url()).pathname, later === 'fails' ? '/login' : '/account');
+    assert.equal(new URL(page.url()).pathname, later === 'fails' ? '/login' : '/account/settings');
   });
 test('an end of the session heard before the person left the page does not undo the page they went to, when the change is then refused', async t => {
   const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate', account = page.getByText(c.accountIntro, {exact: true});
@@ -315,10 +317,11 @@ test('an end of the session heard before the person left the page does not undo 
   await press();
   await hearAnswer(page, 401);
   await Promise.all([page.waitForResponse(sessionPath), page.locator('a[href="/"]').first().click()]);
+  await openAccountSettings(page, c);
   await page.getByText(c.factorOff, {exact: true}).waitFor();
   await Promise.all([page.waitForResponse(activate), sent.resolve()]);
   await page.waitForTimeout(300);
-  assert.deepEqual([await account.isVisible(), new URL(page.url()).pathname], [true, '/account']);
+  assert.deepEqual([await account.isVisible(), new URL(page.url()).pathname], [true, '/account/settings']);
 });
 for (const heard of ['before', 'after'] as const)
   test(`a session that is heard to end ${heard} a change breaks off with an error leads to the sign-in page`, async t => {

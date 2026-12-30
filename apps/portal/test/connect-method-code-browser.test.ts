@@ -1,3 +1,4 @@
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Page} from 'playwright';
@@ -135,7 +136,7 @@ async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
   await page.locator('input[name=rememberBrowser]').check();
   await enter('factorProof');
   await page.locator('#submit').click();
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   await context.clearCookies({name: 'cloud_session'});
   await forgetMail(email);
   await page.goto((await kit.start()).authorizationUrl);
