@@ -162,8 +162,8 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Remaining paid delivery checks
 
-- Have the box request each invoice’s language for English, Spanish, Catalan, Valencian
-  and Galician. Check that the guest receives the translated email with the original PDF.
+- The box asks for each invoice’s language, except Basque, since Waitron
+  [#7569](https://github.com/clintongormley/waitron/pull/7569). Check that the guest receives the translated email with the original PDF.
   Add Basque (`eu-ES`) to the shared invoice template and Cloud’s accepted languages
   before switching Basque invoices from Spanish.
 
