@@ -44,13 +44,14 @@ test('billing eligibility and elapsed retry delay prevent duplicate actions',asy
 });
 
 test('an uncertain billing write honors the server wait before refreshing or writing again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
  let now=0;t.mock.method(performance,'now',()=>now);const calls:string[]=[];
  const c=await controller(async<T>(path:string):Promise<ApiResult<T>>=>{
   calls.push(path);return path.endsWith('start-trial')?{ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:5000}:{ok:true,value:view as T};
- });c.account('owner');await c.load();await c.start();
- assert.equal(c.waiting,5);assert.deepEqual(calls,['/billing/read','/billing/start-trial']);assert.deepEqual(c.venues,[]);
+ });c.account('owner');await c.load();const pending=c.start();await Promise.resolve();
+ assert.equal(c.waiting,5);assert.deepEqual(calls,['/billing/read','/billing/start-trial']);assert.deepEqual(c.venues,view.venues);
  await c.load();await c.start();assert.equal(calls.length,2);
- now=5000;await c.load();assert.deepEqual(calls,['/billing/read','/billing/start-trial','/billing/read']);assert.equal(c.loaded,true);
+ now=5000;t.mock.timers.tick(5000);await pending;assert.deepEqual(calls,['/billing/read','/billing/start-trial','/billing/read']);assert.equal(c.loaded,true);
 });
 
 test('ordinary accounts see no trial error panel but an established owner sees lost authority',async()=>{
@@ -176,7 +177,7 @@ test('a failed reread after Start keeps the venue and the failed-read notice',as
   return {ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0};
  });
  c.account('owner');await c.load();await c.start();
- assert.equal(c.readFailure,'failed');assert.equal(c.selected,first);
+ assert.equal(c.readFailure,'failed');assert.equal(c.loaded,true);assert.equal(c.venue?.venueId,first);
 });
 
 test('returning to Billing requests a new read even after the last read finished',async()=>{

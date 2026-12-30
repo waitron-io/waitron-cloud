@@ -440,6 +440,26 @@ test('a person can sign out from Venues', async t => {
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
 });
 
+test('Billing stays quiet during the session check before the first read',async t=>{
+  const {page,calls}=await account(t);
+  await page.goto(origin+'/account/settings');
+  const link=page.getByRole('navigation',{name:'Cloud account'}).getByRole('link',{name:'Billing',exact:true});
+  await link.waitFor();
+  let release!:()=>void;
+  const reply=new Promise<void>(done=>{release=done;});
+  await page.route('**/api/account/session',async route=>{await reply;await route.fallback();});
+  await page.route('**/api/account/session/activity',async route=>{await reply;await route.fallback();});
+  const check=page.waitForRequest('**/api/account/session');
+  try{
+    await link.click();await check;
+    await page.getByRole('heading',{name:'Billing',exact:true}).waitFor();
+    assert.equal(calls.includes('/billing/read'),false);
+    assert.equal(await page.locator('main .first-read-notice').count(),0);
+    assert.equal(await page.getByRole('main').getByRole('alert').count(),0);
+  }finally{release();}
+  await page.getByText('You have no venues.',{exact:true}).waitFor();
+});
+
 test('opening Billing again retries a read interrupted by leaving the page', async t => {
   const {page} = await account(t);
   await page.clock.install();

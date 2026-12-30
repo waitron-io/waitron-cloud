@@ -1025,8 +1025,8 @@ trial, and production venues cannot start one here.
 To see the price on a throwaway Cloud, publish a price effective today or earlier
 through `BillingPriceStore.publish()`. For example, use 1,000 Connected monthly
 cents and 2,100 VAT basis points (21%). When your venue can start a trial or is
-already on one, Billing shows **€10.00/month + VAT (€12.10)** and lists the
-four services. You can start the trial without a card or a published price.
+already on one, Billing lists the four services. It shows **€10.00/month + VAT (€12.10)**
+until the last week, when it explains what stops after the last free day. You can start the trial without a card or a published price.
 See the [trial browser checks](../../apps/portal/test/billing-browser.test.ts).
 
 The browser sends same-origin, CSRF-protected POST requests to

@@ -35,7 +35,7 @@ export class BillingController{
  readonly #redirect:(url:string)=>void;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
  account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
@@ -69,7 +69,12 @@ export class BillingController{
   if(result.ok)this.#apply(result.value);
   else if(result.code==='conflict'||result.status===0||result.status>=500){
    // A lost write reply may have committed. Read the current choice before offering another action.
-   if(this.waiting){this.venues=[];this.loaded=false;}
+   if(this.waiting){
+    this.pending=true;this.#changed();
+    await new Promise(resolve=>setTimeout(resolve,Math.ceil(result.retryAfterMs)));
+    if(generation!==this.#generation)return;
+    this.pending=false;
+   }
    await this.load();
    if(generation!==this.#generation)return;
    if(!this.readFailure&&!this.error&&this.selected===venueId&&this.venue?.canStartTrial)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';

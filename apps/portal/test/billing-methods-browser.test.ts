@@ -16,7 +16,7 @@ async function fixture(page:Page,ordinary=false){
   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
   if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{paymentMethods:{selected:'direct_debit',setup:{kind:'card',state:'pending'}}}}))}});
-  return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
+  return route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}});
  });
 }
 for(const ordinary of [true,false])test((ordinary?'ordinary billing discovery':'a saved debit and pending card')+' neither shows payment controls nor downloads a provider script',async t=>{
@@ -57,7 +57,7 @@ test('a failed trial start keeps the offer and focuses the refusal after reloadi
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({locale:'es'});page.setDefaultTimeout(3000);await fixture(page);
  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'registered',trial:null,canStartTrial:true}]}}));
- await page.route('**/api/account/billing/start-trial',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ await page.route('**/api/account/billing/start-trial',route=>route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}}));
  await page.goto('https://portal.test/account/billing');
  const start=page.locator('#connected-trial-start');
  await start.click();
@@ -90,7 +90,7 @@ test('Billing focuses the failed read',async t=>{
  await page.goto('https://portal.test/account/billing');
  const button=page.getByRole('button',{name:c.refreshSentReports,exact:true});
  await button.waitFor();
- await page.route('**/api/account/billing/read',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ await page.route('**/api/account/billing/read',route=>route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}}));
  await button.click();
  await page.getByRole('alert').waitFor();
  const alert=page.getByRole('alert');
@@ -100,7 +100,9 @@ test('Billing focuses the failed read',async t=>{
  assert.ok(await chooser.isEnabled());
  const box=await chooser.boundingBox(),notice=await alert.boundingBox();
  assert.ok(box&&notice&&box.y+box.height<=notice.y);
- await chooser.selectOption(second);
+ await chooser.focus();await chooser.selectOption(second);
+ assert.equal(await alert.innerText(),'Billing could not be loaded.');
+ assert.ok(await chooser.evaluate(el=>el.matches(':focus')));
  assert.equal(await chooser.inputValue(),second);
  assert.equal(await page.getByText('Connected',{exact:true}).count(),1);
  await page.unroute('**/api/account/billing/read');
@@ -115,7 +117,7 @@ test('Refresh leaves the keyboard on the link the person moved to',async t=>{
  await page.goto('https://portal.test/account/billing');
  const refresh=page.getByRole('button',{name:'Refresh',exact:true});await refresh.waitFor();
  let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});
- await page.route('**/api/account/billing/read',async route=>{await promise;await route.fulfill({status:503,json:{error:'temporarily_unavailable'}});});
+ await page.route('**/api/account/billing/read',async route=>{await promise;await route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}});});
  await refresh.click();
  const link=page.getByRole('navigation').getByRole('link',{name:'Account',exact:true}).first();
  try{await link.focus();}finally{resolve();}
