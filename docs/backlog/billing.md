@@ -89,7 +89,8 @@ or an active trial at a business with a payment method when the owner chose the 
 or the business pays for another venue. It never counts a venue in Preparation.
 Nothing turns a trial into a paid plan yet (`trialOutcome` has no caller outside its tests).
 Whoever builds that keeps this rule in step, or an owner removes a venue and is charged without
-being told.
+being told. Two cases to settle then: a second venue on trial when the first one starts to pay,
+and a choice left over from an earlier trial.
 
 ## Remote-access traffic limits (D733)
 

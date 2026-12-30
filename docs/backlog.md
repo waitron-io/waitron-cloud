@@ -166,6 +166,8 @@ Remote access have their own addresses. Open, from the
 
 - In the list of places where your account is signed in, every other one still reads **Another session**.
   Naming them by browser and device comes next (D815).
+- Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
+  check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - Remote access still has its old look. Its new layout, with windows to choose the name and use your
   own domain, and a page for Venue email come next.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.

@@ -141,7 +141,8 @@ Select **Use this address** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
 and retry. In the panel with both choices, **Use the Waitron address** shows while you use
 your own domain. It asks you to confirm the switch back, which needs no records.
-After you save an address, the first line goes until Cloud has read your venues again.
+After you save an address, the first line goes until Cloud has read your venues again. If that
+read fails, the line stays away: use the round refresh button beside the title.
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
