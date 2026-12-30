@@ -238,6 +238,12 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 #connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
 #connected-trial dd { text-align: end; font-weight: 700; }
 #connected-trial wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
+.billing-tax { margin-block-start: 1rem; }
+.billing-tax wt-disclosure::part(header) { padding-block: .375rem .625rem; border-radius: var(--wt-radius-lg); }
+.billing-tax wt-disclosure::part(heading) { font-weight: 600; }
+.billing-tax form { padding-block-end: .5rem; }
+.billing-tax form > p:first-child { margin-block-start: 0; }
+.billing-tax form > wt-input:first-of-type { margin-block-start: .75rem; }
 .billing-empty p { margin: 0; }
 .billing-empty a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 .billing-offer { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: .25rem; }
@@ -314,7 +320,7 @@ section > .venue-link strong { min-width: min(30%, 9rem); }
 .fact-value dashboard-status-dot { vertical-align: middle; }
 .venue-fact wt-icon { flex: none; color: var(--wt-color-text-muted); }
 a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
-.restaurant-cards > wt-card > wt-disclosure {
+.restaurant-cards > wt-card > wt-disclosure, .billing-tax > wt-disclosure {
   margin: calc(-1 * var(--wt-space-4));
 }
 
@@ -329,7 +335,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .installation > wt-card > :is(p, .remote-setup):first-child, .installation > wt-card > :is(section, .venue-details, .remote-setup) > p:first-child,
 .installation > wt-card > .remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
 .installation :is(h2,h3) { font-size: 1rem; }
-.restaurant-cards wt-disclosure::part(section) { padding: 0; }
+:is(.restaurant-cards, .billing-tax) wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {
   grid-template-rows: minmax(calc(4rem - 2px), auto) auto; border-radius: var(--wt-radius-md);
 }
@@ -337,7 +343,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
   border-radius: var(--wt-radius-md) var(--wt-radius-md) 0 0;
   border-block-end: 1px solid var(--wt-color-border);
 }
-.restaurant-cards wt-disclosure::part(heading) { font-size: 1rem; }
+:is(.restaurant-cards, .billing-tax) wt-disclosure::part(heading) { font-size: 1rem; }
 .restaurant-cards wt-disclosure .venue-link { min-height: 3.25rem; box-sizing: border-box; }
 .restaurant-cards wt-disclosure strong { font-weight: 500; }
 .restaurant-cards wt-banner { border-radius: var(--wt-radius-md); font-size: .875rem; }

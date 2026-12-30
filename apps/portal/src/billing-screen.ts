@@ -1,4 +1,5 @@
-import {html,nothing} from 'lit';
+import {html,nothing,type LitElement} from 'lit';
+import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {firstReadNotice,keptRead,listReadShapes} from '@waitron-io/ui-core/first-read-notice';
 import {detailListStyles,detailRow} from '@waitron-io/ui-core';
 import type {PortalApp} from './app.ts';
@@ -61,7 +62,7 @@ export function billingScreen(app:PortalApp){
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- const error=controller.error;
+ const error=controller.errorAction==='tax'?undefined:controller.error;
  const message=error==='billingChanged'||error==='billingUncertain'?c.requestFailed:error?c[error]:'';
  const choice=html`
   <div class="billing-venue">
@@ -98,5 +99,41 @@ export function billingScreen(app:PortalApp){
    `:nothing}
   </wt-form-actions>`:nothing}
  </section></wt-card>`;
- return html`${choice}${keptRead(notice,content)}`;
+ return html`${choice}${keptRead(notice,html`${content}${venue.planChosen&&venue.level==='connected'?taxCard(app,disabled||failed):nothing}`)}`;
+}
+
+function taxCard(app:PortalApp,disabled:boolean){
+ const b=app.billing,c=app.copy,draft=b.taxDraft,profile=b.venue?.taxProfile;
+ if(!draft||!profile)return nothing;
+ const changed=(Object.keys(draft) as (keyof typeof draft)[]).some(key=>draft[key]!== (profile[key]??''));
+ const error=b.errorAction==='tax'&&b.error?c[b.error]:'';
+ const save=async(form:HTMLFormElement)=>{
+  await b.saveTax();
+  if(b.taxInvalid){
+   const field=form.querySelector<LitElement>('wt-input[name="billingTax-'+b.taxInvalid+'"]');
+   await field?.updateComplete;field?.focus();
+  }else if(b.errorAction==='tax')focusRedLine(form);
+ };
+ return html`<wt-card class="billing-tax"><wt-disclosure heading=${c.billingTaxTitle}
+  .summary=${[profile.legalName,profile.taxNumber].filter(Boolean).join(' · ')} .hasError=${!!b.taxInvalid||!!error}>
+  <form id="billing-tax-form" aria-label=${c.billingTaxTitle} @submit=${(event:SubmitEvent)=>{
+   event.preventDefault();if(changed&&!disabled)void save(event.currentTarget as HTMLFormElement);
+  }}>
+   <p>${c.billingTaxIntro}</p>
+   ${([
+    ['legalName',c.billingTaxName,200,'organization'],
+    ['address',c.billingTaxAddress,600,'billing address-line1'],
+    ['taxNumber',c.billingTaxNumber,32,'off']
+   ] as const).map(([field,label,limit,autocomplete])=>html`<wt-input name=${'billingTax-'+field} .label=${label}
+    .hint=${field==='taxNumber'?c.billingTaxNumberHint:''} .value=${draft[field]} .required=${true}
+    .maxlength=${limit} .autocomplete=${autocomplete} .spellcheck=${field!=='taxNumber'} .disabled=${disabled}
+    .error=${b.taxInvalid===field?c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
+    @wt-change=${(event:CustomEvent<{value:string}>)=>b.editTax(field,event.detail.value)}
+    @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
+   ${b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
+   <wt-form-actions class="in-place" .error=${error}>
+    <wt-button id="billing-tax-save" variant=${changed?'primary':'secondary'} .disabled=${disabled||!changed} .loading=${b.pending}
+     @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${c.billingTaxSave}</wt-button>
+   </wt-form-actions>
+  </form></wt-disclosure></wt-card>`;
 }
