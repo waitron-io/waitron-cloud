@@ -35,8 +35,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const c=translations[locale],list=page.getByRole('region',{name:c.translationConsent,exact:true}),group=list.getByRole('group',{name:c.translationConsent,exact:true});
   const refresh=group.locator('wt-button').first().getByRole('button');
   await t.test('translation retry has a distinct accessible name from list refresh',async()=>{
-   assert.equal(await group.getByRole('button',{name:locale==='en'?'Refresh translation status':'Actualizar estado de traducción',exact:true}).count(),1);
+   assert.equal(await group.getByRole('button',{name:locale==='en'?'Refresh Menu translation':'Actualizar Traducción de la carta',exact:true}).count(),1);
    assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1);
+   assert.equal((await group.locator('wt-button').first().innerText()).trim(),locale==='en'?'Refresh':'Actualizar');
   });
   await t.test(handler==='missing'?'missing installation handler signal refuses within the observation budget':'translation retry is disabled throughout a held installation refresh',async()=>{
    gate=new Promise<void>(resolve=>{release=resolve;});let handlerEntered=false;entered=()=>{handlerEntered=true;};
@@ -63,7 +64,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.TRANSLATION_REFRESH_RECEIPT_DIR){await mkdir(process.env.TRANSLATION_REFRESH_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.TRANSLATION_REFRESH_RECEIPT_DIR}/${locale}-${theme}-${width}-ready${handler==='normal'?'':`-${handler}`}.png`,fullPage:true});}
    status=200;await refresh.click();await page.waitForFunction(()=>{const app=(window as any).app;return app.translationConsent.loaded&&!app.translationConsent.pending&&!app.installations.pending;});
-   assert.equal(await group.getByRole('button',{name:locale==='en'?'Refresh translation status':'Actualizar estado de traducción',exact:true}).count(),0);
+   assert.equal(await group.getByRole('button',{name:locale==='en'?'Refresh Menu translation':'Actualizar Traducción de la carta',exact:true}).count(),0);
    await group.getByRole('button',{name:c.translationConsentAgree,exact:true}).click({trial:true});
    assert.equal(await group.getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),true);
    assert.equal(await group.getByRole('alert').count(),0);
