@@ -161,6 +161,8 @@ export class LifecycleStore {
    if(end&&input.effectiveEndAt!==undefined&&end.toISOString()!==input.effectiveEndAt)fail('lifecycle_conflict');
    end??=input.effectiveEndAt===undefined?now:new Date(input.effectiveEndAt);
   }
+  if(input.kind==='cancel'||input.kind==='delete')
+   await client.query('UPDATE billing_venues SET plan_chosen=false WHERE venue_id=$1 AND plan_chosen',[input.venueId]);
   const deadline=end?lifecycleDownloadDeadline(end):null;
   const next=input.expectedRevision+1;
   const state=(!row||row.state==='active')&&(input.kind==='cancel'||input.kind==='delete')?'exit preparing':row?.state??'active';

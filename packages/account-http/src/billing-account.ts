@@ -37,7 +37,7 @@ async function exitState(client:PoolClient,venueId:string,lock=false):Promise<Ex
  const {rows:[state]}=await client.query<ExitState>(`SELECT l.revision, o.effective_end_at, o.deadline_at,
   (l.state<>'active' OR l.effective_end_at IS NOT NULL OR EXISTS(SELECT 1 FROM data_lifecycle_operations
    WHERE venue_id=l.venue_id AND kind IN ('cancel','delete'))) AS blocked
-  FROM data_lifecycles l LEFT JOIN data_lifecycle_operations o ON o.venue_id=l.venue_id AND o.operation_id=$2 AND o.kind='cancel'
+  FROM data_lifecycles l LEFT JOIN data_lifecycle_operations o ON o.venue_id=l.venue_id AND o.operation_id=$2 AND o.kind='cancel' AND o.effective_end_at=l.effective_end_at
   WHERE l.venue_id=$1 ${lock?'FOR UPDATE OF l':''}`,[venueId,backupEndOperation]);
  return state;
 }
@@ -84,30 +84,44 @@ async function readConnectedPrice(client:PoolClient,venueId:string,on:string):Pr
   throw error;
  }
 }
-async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:VenueRow,methodId:string,today:string,prepare:boolean){
+async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycle:LifecycleStore,venue:VenueRow,methodId:string,today:string,prepare:boolean){
  const scope={organisationId:venue.organisation_id,legalBusinessId:venue.legal_business_id};
  const args=[scope.organisationId,scope.legalBusinessId,venue.id];
  const existing=await client.query(`SELECT c.id,a.state FROM billing_charges c
   LEFT JOIN billing_payment_attempts a ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3
    AND (c.renewal_date=$4 OR a.state='pending')`,[...args,today]);
- if(existing.rows.some(row=>row.state==='pending'))return;
+ const pending=existing.rows.some(row=>row.state==='pending');
  const current=await readBillingVenue({client,scope},venue.id);
  if(current.level==='connected'&&(await client.query('SELECT 1 FROM billing_venues WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3 AND plan_chosen',args)).rowCount)return;
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
- if(!ended||current.level!=='registered'||history.paid.length||(!current.lapsedOn&&lifecycleDownloadDeadline(new Date(ended.endsOn+'T00:00:00Z')).toISOString().slice(0,10)<=today))conflict();
- const sibling=await otherPayment(client,scope,venue.id,today);
+ const paid=history.paid.filter(p=>p.level==='connected');
+ if(!ended&&!paid.length)conflict();
+ const periods=paid.filter(p=>p.from<=today&&today<p.until);
+ const covered=periods.length&&(await client.query(`SELECT 1 FROM billing_payment_attempts
+  WHERE organisation_id=$1 AND legal_business_id=$2 AND state='succeeded' AND charge_id=ANY($3::uuid[])`,
+  [scope.organisationId,scope.legalBusinessId,periods.map(p=>p.chargeId)])).rowCount;
+ if(current.level!=='registered'&&!(current.level==='connected'&&(pending||covered)))conflict();
+ const sibling=covered?'succeeded':pending?'pending':await otherPayment(client,scope,venue.id,today);
+ if(!sibling&&prepare)return {methodId};
+ if(current.level==='registered'&&ended&&!paid.length&&!current.lapsedOn){
+  const end=new Date(ended.endsOn+'T00:00:00Z');
+  if(lifecycleDownloadDeadline(end).toISOString().slice(0,10)<=today){
+   const exit=(await client.query('SELECT revision, state, deadline_at FROM data_lifecycles WHERE venue_id=$1 FOR UPDATE',[venue.id])).rows[0];
+   if(!exit||exit.state==='active'&&!exit.deadline_at){
+    const operationId=randomUUID();
+    await lifecycle.requestOn(client,{venueId:venue.id,kind:'cancel',operationId,expectedRevision:exit?.revision??0,
+     fingerprint:createHash('sha256').update(operationId).digest('hex'),effectiveEndAt:end.toISOString()});
+   }
+  }
+ }
+ await client.query('UPDATE billing_venues SET plan_chosen=true WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3',args);
  if(sibling){
-  await store.checkFirstRefusalOn(client,scope,venue.id,sibling==='succeeded'?today:null,'start');
-  const saved=await client.query(`UPDATE billing_venues SET plan_chosen=true
-   WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3
-    AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,args);
-  if(!saved.rowCount)conflict();
+  await store.checkRestartOn(client,scope,venue.id,sibling==='succeeded'?today:null,'start');
   return;
  }
  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
- if(prepare)return {methodId};
  const chargeId=existing.rows[0]?.id??randomUUID();
  if(!existing.rowCount){
   const price=await readBillingPrice(client,{on:today});
@@ -117,7 +131,6 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:Ve
  }
  const attemptId=randomUUID();
  await store.executeOn(client,scope,event(),{type:'begin_attempt',chargeId,methodId,attemptId,requestKey:randomUUID()});
- await client.query('UPDATE billing_venues SET plan_chosen=true WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3',args);
  return {scope,venueId:venue.id,chargeId,attemptId};
 }
 async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false,pending?:FirstBill[]):Promise<BillingAccountView>{
@@ -251,7 +264,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
       if(!options.methods!.client[method.rows[0].kind==='card'?'card':'debit'])conflict();
       const selected=method.rows[0];
       if(preparedId&&preparedId!==selected.id)conflict();
-      const result=await reserveFirstPayment(client,new BillingStore(pool),venue,selected.id,today,!preparedId&&!!options.methods!.client.prepare);
+      const result=await reserveFirstPayment(client,new BillingStore(pool),new LifecycleStore(pool),venue,selected.id,today,!preparedId&&!!options.methods!.client.prepare);
       bill=result&&'methodId' in result?{...result,kind:selected.kind,providerAccountId:selected.provider_account_id}:result;
      }
     }else{

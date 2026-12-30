@@ -95,7 +95,9 @@ deadline, it saves the older of two backups in a browser (D772).
   all copies eligible for deletion by day 120. On 2026-12-25 at 14:19 the owner
   answered “Yes, delete by day 120 (Recommended)” (lane B questions): backups go by
   day 120 even if the venue never downloaded one. The page shows the date from the
-  start and an email goes out a week before; neither is built. For other venue data,
+  start and an email goes out a week before; neither is built.
+  Before real charging, pause day 120 deletion when the customer presses Start, cancel deletion on confirmation and keep the original date on refusal.
+  For other venue data,
   require proof of return before destruction, and seal it if it has not been returned.
   Spanish law may forbid destroying data the venue must keep, and the
   [question drafted for the lawyer](../superpowers/specs/2026-11-24-d101-privacy-answers.md#1-the-agreement-the-90-days-and-return-before-deletion)

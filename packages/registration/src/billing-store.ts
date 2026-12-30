@@ -297,24 +297,25 @@ export class BillingStore{
     AND (a.state='pending' OR a.succeeded_at IS NOT NULL AND c.id=$5)`,
    [scope.organisationId,scope.legalBusinessId,venueId,payment.attemptId,payment.chargeId])).rowCount)
    throw new BillingError('billing_state_conflict');
-  await this.checkFirstRefusalOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
+  await this.checkRestartOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
  }
- async checkFirstRefusalOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
+ async checkRestartOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
   await assertBillingTransaction(client);
   const args=[scope.organisationId,scope.legalBusinessId];
   if(!(await client.query('SELECT id FROM venues WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 FOR UPDATE',[...args,venueId])).rowCount)
    throw new BillingError('billing_state_conflict');
   const removed=await client.query('SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL',[venueId]);
   const exit=(await client.query(`SELECT l.revision,l.state,l.deadline_at>clock_timestamp() AS open,
+   EXISTS(SELECT 1 FROM billing_venues WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3 AND plan_chosen) AS chosen,
+   EXISTS(SELECT 1 FROM data_lifecycle_operations WHERE venue_id=$1 AND kind='delete') AS deleting,
    EXISTS(SELECT 1 FROM data_lifecycle_operations o
     JOIN billing_events e ON e.id=o.operation_id AND e.organisation_id=$2 AND e.legal_business_id=$3
     JOIN billing_charges c ON c.organisation_id=e.organisation_id AND c.legal_business_id=e.legal_business_id
      AND c.first_venue_id=o.venue_id AND e.event_key='first-refusal:'||c.id::text
-    WHERE o.venue_id=l.venue_id AND o.revision=l.revision AND o.kind='cancel' AND e.source='internal'
-     AND NOT EXISTS(SELECT 1 FROM data_lifecycle_operations d WHERE d.venue_id=l.venue_id AND d.kind='delete')) AS refusal
+    WHERE o.venue_id=l.venue_id AND o.revision=l.revision AND o.kind='cancel' AND e.source='internal') AS refusal
    FROM data_lifecycles l WHERE l.venue_id=$1 FOR UPDATE`,[venueId,...args.slice(0,2)])).rows[0];
-  const restoring=exit?.refusal&&['exit preparing','read-only until deadline'].includes(exit.state);
-  if(removed.rowCount||exit&&exit.state!=='active'&&!restoring||mode!=='own'&&restoring&&!exit.open){
+  const restoring=(exit?.chosen||exit?.refusal&&(mode==='own'||exit.open))&&['exit preparing','read-only until deadline'].includes(exit.state);
+  if(removed.rowCount||exit?.deleting||exit&&exit.state!=='active'&&!restoring){
    // A later customer decision must survive even when a bank confirms money already sent.
    if(mode==='start')throw new BillingError('billing_state_conflict');
    return;
