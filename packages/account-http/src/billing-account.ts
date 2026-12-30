@@ -37,7 +37,7 @@ async function exitState(client:PoolClient,venueId:string,lock=false):Promise<Ex
  const {rows:[state]}=await client.query<ExitState>(`SELECT l.revision, o.effective_end_at, o.deadline_at,
   (l.state<>'active' OR l.effective_end_at IS NOT NULL OR EXISTS(SELECT 1 FROM data_lifecycle_operations
    WHERE venue_id=l.venue_id AND kind IN ('cancel','delete'))) AS blocked
-  FROM data_lifecycles l LEFT JOIN data_lifecycle_operations o ON o.venue_id=l.venue_id AND o.operation_id=$2 AND o.kind='cancel'
+  FROM data_lifecycles l LEFT JOIN data_lifecycle_operations o ON o.venue_id=l.venue_id AND o.operation_id=$2 AND o.kind='cancel' AND o.effective_end_at=l.effective_end_at
   WHERE l.venue_id=$1 ${lock?'FOR UPDATE OF l':''}`,[venueId,backupEndOperation]);
  return state;
 }
@@ -97,14 +97,15 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
  const paid=history.paid.filter(p=>p.level==='connected');
- if(current.level!=='registered'||!ended&&!paid.length&&!current.lapsedOn)conflict();
+ if(!ended&&!paid.length&&!current.lapsedOn)conflict();
  const periods=paid.filter(p=>p.from<=today&&today<p.until);
  const covered=periods.length&&(await client.query(`SELECT 1 FROM billing_payment_attempts
   WHERE organisation_id=$1 AND legal_business_id=$2 AND state='succeeded' AND charge_id=ANY($3::uuid[])`,
   [scope.organisationId,scope.legalBusinessId,periods.map(p=>p.chargeId)])).rowCount;
+ if(current.level!=='registered'&&!(current.level==='connected'&&(pending||covered)))conflict();
  const sibling=covered?'succeeded':pending?'pending':await otherPayment(client,scope,venue.id,today);
  if(!sibling&&prepare)return {methodId};
- if(ended&&!paid.length&&!current.lapsedOn){
+ if(current.level==='registered'&&ended&&!paid.length&&!current.lapsedOn){
   const end=new Date(ended.endsOn+'T00:00:00Z');
   if(lifecycleDownloadDeadline(end).toISOString().slice(0,10)<=today){
    const exit=(await client.query('SELECT revision, state, deadline_at FROM data_lifecycles WHERE venue_id=$1 FOR UPDATE',[venue.id])).rows[0];

@@ -1161,6 +1161,7 @@ your venue for the rest of that period at no extra charge. While the other payme
 is pending, Start saves your choice. Confirmation connects your venue.
 
 You can also press Start after the 90-day download window closes. Your venue
+For an unpaid trial with no saved end date, Start records the original trial end. A refused payment leaves the expired download window closed.
 stays stopped until payment is confirmed. If you cancel while payment is pending,
 you need to press Start again. If your venue has already paid for today, Start
 uses that payment. See the winter cases in [the Start tests](test/billing-start.test.ts).

@@ -558,3 +558,13 @@ test('a saved card can start the free trial without an effective price',async()=
  assert.equal(venue.trial.state,'active');
  assert.equal(Object.hasOwn(venue,'connectedPrice'),false);
 });
+
+test('Billing drops a scheduled backup deadline after restart',async()=>{
+ const f=await backupTrial();
+ assert.equal((await f.confirm()).status,200);
+ await db.pool.query("UPDATE billing_trials SET started_on='2020-01-01',ends_on='2020-01-31' WHERE venue_id=$1",[f.venueId]);
+ const read=async()=> (await (await request(f.target,f.session)).json()).venues[0];
+ assert.equal((await read()).backupEnd.scheduled,true);
+ await db.pool.query("UPDATE data_lifecycles SET state='active',effective_end_at=NULL,deadline_at=NULL WHERE venue_id=$1",[f.venueId]);
+ assert.equal((await read()).backupEnd,undefined);
+});

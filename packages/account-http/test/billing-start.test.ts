@@ -625,3 +625,19 @@ for(const share of [false,true])test('winter return after a paid month without a
  assert.equal((await store.venue(scope,venueId)).level,'connected');
  assert.equal((await life.read(venueId)).state,'active');
 });
+
+for(const again of [true,false])test('Start after cancellation of a connected debit, before confirmation '+again,async()=>{
+ const f=await expiredTrial(),life=new LifecycleStore(db.pool);
+ f.p.setDebit('pending');
+ assert.equal((await (await f.post(choose)).json()).venues[0].level,'connected');
+ await life.request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'c'.repeat(64)});
+ if(again)assert.equal((await f.post(choose)).status,200);
+ f.p.setDebit('succeeded');
+ assert.equal((await f.read())[0].planChosen,again);
+ if(!again){
+  assert.equal((await life.read(f.venueId)).state,'exit preparing');
+  assert.equal((await f.post(choose)).status,200);
+ }
+ assert.equal((await life.read(f.venueId)).state,'active');
+ assert.deepEqual(f.p.debits,['collect','read']);
+});
