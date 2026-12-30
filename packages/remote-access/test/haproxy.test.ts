@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {randomUUID,randomBytes} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {guestConnections,renderHaproxy,renderWireGuard} from '../src/config.ts';
 const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostnames:['sol.example.test'],address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
@@ -64,4 +66,21 @@ test('the printed and preferred names reach the same guest proxy and busy page',
    assert.ok(lines.some(line=>line.includes(rule)&&line.split(' ').includes(host)),rule+' '+host);
  }
  assert.throws(()=>renderHaproxy([{...both,publicHostnames:[...route.publicHostnames,'bad name']}],options),/invalid_route/);
+});
+
+test('through the real proxy, a guest who leaves while their send waits sends nothing',{timeout:240000},t=>{
+ const root=fileURLToPath(new URL('../../../',import.meta.url)),tag='cloud-left-guest-'+randomUUID();
+ const docker=(args:string[],timeout=30000)=>execFileSync('docker',args,{cwd:root,timeout,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']});
+ let image=false,container=false;
+ try{
+  docker(['build','-f','deploy/local-remote/Dockerfile','-t',tag,'.'],150000);image=true;
+  // The traffic fixtures check that no other container changes, except those with this label.
+  docker(['create','--name',tag,'--label','io.waitron.traffic-owner='+tag,'--network','none',tag,'node','--test','--test-reporter=tap','--test-timeout=25000','test/fixtures/left-guest-haproxy.ts']);container=true;
+  docker(['cp','packages/remote-access/test',tag+':/app/test']);
+  const result=spawnSync('docker',['start','--attach',tag],{cwd:root,timeout:45000,encoding:'utf8'});
+  for(const line of (result.stdout+result.stderr).split('\n'))t.diagnostic(line);
+  assert.equal(result.status,0);assert.match(result.stdout,/^# pass 1$/m);
+ }finally{
+  try{if(container)docker(['rm','--force',tag]);}finally{if(image)docker(['image','rm',tag]);}
+ }
 });

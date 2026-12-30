@@ -166,7 +166,10 @@ interface CachedMenu<R> {
  route:R;status:200|302;headers:Record<string,string>;body:Buffer;
  startedAt:number;age:number;expiresAt:number;
 }
-interface MenuSlots {active:number;box:number}
+/** `next` are the guests already holding a place whose stored copy ran out, so they need the box after all. */
+interface MenuSlots {active:number;box:number;next:Set<{page:boolean;sharedRead?:string}>}
+type Waiting=Record<MenuKind|'order'|'send',number>;
+const waitingPerVenue=300,waitingPerKind=240;
 /** Menus, ordering reads and sends each count their own places, so none can use up another's. */
 interface Lane {
  perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
@@ -201,6 +204,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
+ /** For each venue, how many requests of each kind wait for a place. */
+ const waiting=new Map<string,Waiting>();
  // Only outstanding reads need ordering. A newer answer retires older reads for its venue.
  const pendingPages=new Set<{venue:string}>();
  const contacts=options.contacts??new VenueContacts();
@@ -273,11 +278,27 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   const unanswered=(error:unknown):never=>{if(!visitor.signal.aborted)silentRoutes.set(venue,route);throw error;};
   const releaseBox=()=>{if(boxReserved){boxReserved=false;slots!.box--;}};
   const endFetch=()=>{if(fetching){fetching=false;orderFetches.delete(sharedRead!);}};
+  const sort=sent?'send':kind,self={page:kind==='page',sharedRead};
+  let line:Waiting|undefined;
+  const leaveLine=()=>{
+   if(!line)return;
+   line[sort]--;line=undefined;
+   if(!Object.values(waiting.get(venue)!).some(Boolean))waiting.delete(venue);
+  };
   try{
-   const deadline=performance.now()+(kind==='asset'||sent?5000:1000);
+   // Cloud's own readiness check, a HEAD, gives up after 5 seconds, box time included.
+   const deadline=performance.now()+(kind==='asset'||sent?5000:req.method==='HEAD'?1000:3000);
    // A silent box holds each place for 5 seconds, so after an unanswered request a full venue most likely means the box is gone, not that guests ask too much.
    const noPlace=()=>refuse(isDeepStrictEqual(silentRoutes.get(venue),route)&&(kind==='page'||order?.api===false)?503:429);
-   const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces&&(sharedRead===undefined||!orderFetches.has(sharedRead));
+   const beingFetched=(read?:string)=>read!==undefined&&orderFetches.has(read);
+   const boxAvailable=()=>{
+    const venueSlots=lane.byHost.get(host),holding=venueSlots?.next.has(self);
+    if((venueSlots?.box??0)>=lane.boxPlaces||beingFetched(sharedRead))return false;
+    // Guests who hold a place go before those who wait for one, and pages before photos. Whoever waits for another guest's copy needs no place.
+    for(const other of venueSlots?.next??[])
+     if(other!==self&&(!holding||kind==='asset'&&other.page)&&!beingFetched(other.sharedRead))return false;
+    return holding||kind!=='asset'||!waiting.get(venue)?.page;
+   };
    const stored=()=>{
     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
     return candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)?candidate:undefined;
@@ -288,10 +309,16 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      cached=stored();
      if(cached||boxAvailable())break;
     }
+    if(!line){
+     const found=waiting.get(venue)??{page:0,asset:0,order:0,send:0};
+     if(found[sort]>=waitingPerKind||Object.values(found).reduce((a,b)=>a+b)>=waitingPerVenue){noPlace();return;}
+     waiting.set(venue,found);line=found;line[sort]++;
+    }
     if(performance.now()>=deadline){noPlace();return;}
     await wait(20,undefined,{signal});
    }
-   slots=lane.byHost.get(host)??{active:0,box:0};
+   leaveLine();
+   slots=lane.byHost.get(host)??{active:0,box:0,next:new Set()};
    lane.byHost.set(host,slots);
    lane.active++;slots.active++;
    while(cached){
@@ -307,12 +334,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     }
     // Eligibility can consume the remaining freshness. Fall through using the original slot deadline.
     cached=undefined;
+    slots.next.add(self);
     while(true){
      if(sharedRead!==undefined)cached=stored();
      if(cached||boxAvailable())break;
      if(performance.now()>=deadline){noPlace();return;}
      await wait(20,undefined,{signal});
     }
+    slots.next.delete(self);
    }
    slots.box++;boxReserved=true;
    if(sharedRead!==undefined){orderFetches.add(sharedRead);fetching=true;}
@@ -444,6 +473,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    else if(!res.writableFinished)res.destroy();
   }finally{
    pendingPages.delete(pageRead);
+   leaveLine();slots?.next.delete(self);
    upstream?.destroy();res.off('close',close);endFetch();
    if(slots){
     releaseBox();

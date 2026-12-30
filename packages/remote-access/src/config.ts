@@ -147,6 +147,7 @@ backend busy_answer
   default_backend public_gate
 backend public_gate
   mode http
+  option abortonclose
   server gate 127.0.0.1:${o.gatePort} maxconn ${guestConnections}
 ${backends}
 ${staffTables}${hosted?`backend hosted_staff\n  server till ${hosted.address}:${hosted.port} maxconn 32\n`:``}${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;

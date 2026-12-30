@@ -880,20 +880,22 @@ test('public menu keeps forward slots while bodies stream and waits briefly for 
 const waitingPhoto='/synthetic-menu/abc.jpg';
 const waitingDish='/synthetic-menu/es/dish/30000000-0000-4000-8000-000000000022';
 
-async function occupyMenuBox(t:TestContext){
+async function occupyMenuBox(t:TestContext,more:Partial<NonNullable<Parameters<typeof fixture>[1]>>={}){
+ let asked=0;
  const arrivals:ServerResponse[]=[];
  const pending:Promise<Response>[]=[];
  const f=await fixture(undefined,{
-  match:path=>path===waitingPhoto?'asset':'page',
+  match:path=>{asked++;return path===waitingPhoto?'asset':'page';},
   respond:(_req,response)=>{arrivals.push(response);response.write('part');},
+  ...more,
  });
  t.after(async()=>{
   const settled=Promise.allSettled(pending);
   await f.close();
   await settled;
  });
- const send=(path:string)=>{
-  const response=f.send(path);
+ const send=(path:string,headers?:Record<string,string>)=>{
+  const response=f.send(path,headers);
   pending.push(response);
   void response.catch(()=>{});
   return response;
@@ -904,7 +906,7 @@ async function occupyMenuBox(t:TestContext){
  };
  for(let i=0;i<4;i++)send(menuPath);
  await waitFor(4);
- return {arrivals,send,waitFor};
+ return {f,arrivals,asked:()=>asked,send,waitFor};
 }
 
 test('a cached photo loads while a dish is waiting for a box slot',async t=>{
@@ -962,6 +964,155 @@ test('a photo still returns 429 when a box slot stays busy for five seconds',{ti
   assert.ok(elapsed<5600,`the photo should stop waiting at five seconds, took ${elapsed} ms`);
   assert.equal(f.arrivals.length,4);
  }finally{clearInterval(heartbeat);}
+});
+
+const luna={host:'luna.example.test','x-waitron-sni':'luna.example.test'};
+const lunaRoute={venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostnames:[luna.host],staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1};
+const guest=(n:number)=>({'x-waitron-client-ip':'198.51.100.'+n});
+
+test('40 guests who open a table page at once all get it',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>{setTimeout(()=>res.end('table'),90);}});
+ t.after(()=>f.close());
+ const replies=await Promise.all(Array.from({length:40},(_,i)=>f.send(orderPages[1]!,{...menuAccept,...guest(i)})));
+ assert.equal(replies.filter(({status})=>status===200).length,40);
+ assert.equal(f.count(),40);
+});
+
+test('100 guests who open one menu page at once all get it',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>{setTimeout(()=>res.writeHead(200,pageCache).end('menu'),90);}});
+ t.after(()=>f.close());
+ const replies=await Promise.all(Array.from({length:100},(_,i)=>f.send(menuPath,{...menuAccept,...guest(i)})));
+ assert.equal(replies.filter(({status})=>status===200).length,100);
+});
+
+for(const first of ['were served','were refused','left'])test(`240 photos wait at a venue and the next is refused at once, also after 240 that ${first}`,{timeout:20000},async t=>{
+ const {f,arrivals,asked,send,waitFor}=await occupyMenuBox(t,{additionalRoutes:[lunaRoute]});
+ let answering=false;
+ const box=setInterval(()=>{for(const res of arrivals)if(answering)res.end();else res.write('.');},10);
+ t.after(()=>clearInterval(box));
+ const line=async()=>{
+  const before=asked(),phones=Array.from({length:240},()=>openPhone(f.bound.port,waitingPhoto));
+  for(const {headers} of phones)void headers.catch(()=>{});
+  await until(()=>asked()===before+240);
+  return phones;
+ };
+ const statuses=async(phones:Awaited<ReturnType<typeof line>>)=>[...new Set(await Promise.all(phones.map(async({headers})=>{const [reply]=await headers;reply.resume();return reply.statusCode;})))];
+ const before=await line();
+ if(first==='left'){for(const {phone} of before)phone.destroy();await delay(100);}
+ else{
+  answering=first==='were served';
+  assert.deepEqual(await statuses(before),[answering?200:429]);
+  if(answering){
+   await until(()=>f.gate.stats().menu?.active===0);
+   answering=false;
+   const count=arrivals.length;
+   for(let i=0;i<4;i++)send(menuPath);
+   await waitFor(count+4);
+  }
+ }
+ const waiting=await line(),started=performance.now(),count=arrivals.length;
+ assert.equal((await send(waitingPhoto)).status,429);
+ const others=[send('/_order/api/order'),send(waitingPhoto,luna)];
+ await waitFor(count+2);
+ assert.ok(performance.now()-started<1000);
+ answering=true;
+ for(const reply of others)assert.equal((await reply).status,200);
+ assert.deepEqual(await statuses(waiting),[200]);
+});
+
+test('300 requests wait at a venue and the next is refused at once',async t=>{
+ const {arrivals,asked,send}=await occupyMenuBox(t);
+ const waiting=[...Array<string>(240).fill(menuPath),...Array<string>(60).fill(waitingPhoto)].map(path=>send(path));
+ await until(()=>asked()===304);
+ const started=performance.now();
+ assert.equal((await send(waitingPhoto)).status,429);
+ assert.ok(performance.now()-started<1000);
+ const box=setInterval(()=>{for(const res of arrivals)res.end();},10);
+ t.after(()=>clearInterval(box));
+ assert.deepEqual([...new Set((await Promise.all(waiting)).map(({status})=>status))],[200]);
+});
+
+test('waiting pages go to the box before photos that waited longer, and a page that left holds no photo back',async t=>{
+ const {f,arrivals,send,waitFor}=await occupyMenuBox(t);
+ // Spread out, so that one of them looks for a place every few milliseconds.
+ for(let i=0;i<8;i++){send(waitingPhoto);await delay(3);}
+ const {phone,headers}=openPhone(f.bound.port,menuPath);
+ void headers.catch(()=>{});
+ await delay(60);
+ for(let i=0;i<4;i++)send(menuPath);
+ phone.destroy();
+ await delay(50);
+ for(const res of arrivals.slice(0,4))res.end();
+ await waitFor(8);
+ assert.deepEqual(arrivals.slice(4).map(({req})=>req.url),Array(4).fill(menuPath));
+ // The fourth page is still being answered, so it waits for nothing.
+ for(const res of arrivals.slice(4,7))res.end();
+ await waitFor(11);
+ assert.deepEqual(arrivals.slice(8).map(({req})=>req.url),Array(3).fill(waitingPhoto));
+});
+
+test('guests whose stored copy ran out while they held a place go to the box before those still waiting for one',async t=>{
+ let hold=false;
+ const checks:(()=>void)[]=[],arrivals:ServerResponse[]=[],pending:Promise<Response>[]=[];
+ const f=await fixture(undefined,{
+  match:path=>path===waitingPhoto?'asset':'page',
+  authorize:async()=>{if(hold)await new Promise<void>(resolve=>{checks.push(resolve);});return true;},
+  respond:(_req,res)=>{if(f.count()<=2)res.writeHead(200,pageCache).end('copy');else arrivals.push(res);},
+ });
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ const send=(path:string)=>{const reply=f.send(path);void reply.catch(()=>{});pending.push(reply);};
+ for(const path of [menuPath,waitingPhoto])assert.equal((await f.send(path)).status,200);
+ for(let i=0;i<4;i++)send('/busy');
+ await until(()=>arrivals.length===4);
+ hold=true;
+ for(const path of [waitingPhoto,menuPath,menuPath])send(path);
+ const {phone,headers}=openPhone(f.bound.port,menuPath);
+ void headers.catch(()=>{});
+ await until(()=>checks.length===4);
+ for(let i=0;i<8;i++){send('/outside');await delay(3);}
+ await delay(60);
+ hold=false;f.advance(61_000);
+ for(const release of checks)release();
+ await delay(30);phone.destroy();await delay(20);
+ for(const res of arrivals.slice(0,2))res.end();
+ await until(()=>arrivals.length===6);
+ arrivals[2]!.end();
+ await until(()=>arrivals.length===7);
+ arrivals[3]!.end();
+ await until(()=>arrivals.length===8);
+ assert.deepEqual(arrivals.slice(4).map(({req})=>req.url),[menuPath,menuPath,waitingPhoto,'/outside']);
+});
+
+test('a guest who waits for another guest’s copy leaves the free ordering place to others',async t=>{
+ let hold=false,live:ServerResponse|undefined;
+ const checks:(()=>void)[]=[];
+ const f=await fixture(undefined,{
+  authorize:async()=>{if(hold)await new Promise<void>(resolve=>{checks.push(resolve);});return true;},
+  respond:(req,res)=>{if(req.url!==orderLive)res.end('private');else if(f.count()===1)res.writeHead(200,pageCache).end('old');else live=res;},
+ });
+ t.after(()=>f.close());
+ assert.equal((await f.send(orderLive)).status,200);
+ hold=true;
+ const phones=[f.send(orderLive),f.send(orderLive)];
+ void Promise.allSettled(phones);
+ await until(()=>checks.length===2);
+ hold=false;f.advance(5000);
+ for(const release of checks)release();
+ await until(()=>live!==undefined);
+ await delay(60);
+ const started=performance.now();
+ assert.equal(await (await f.send('/_order/api/order')).text(),'private');
+ assert.ok(performance.now()-started<1000);
+ live!.writeHead(200,pageCache).end('new');
+ for(const phone of phones)assert.equal(await (await phone).text(),'new');
+});
+
+test('a readiness check still gives up its wait after a second',async t=>{
+ const {f}=await occupyMenuBox(t);
+ const started=performance.now();
+ assert.equal((await f.send(menuPath,{},'HEAD')).status,429);
+ const waited=performance.now()-started;
+ assert.ok(waited>=900&&waited<2000,String(waited));
 });
 
 test('the menu has its own allowance of 1,200 requests a minute for one address, separate from availability',async t=>{
