@@ -173,7 +173,8 @@ test('Enter saves only the group being edited and registration needs a group', a
   const name = second.getByRole('textbox');
   await name.fill('');
   await name.press('Enter');
-  assert.ok(await second.getByText('This field is required.', {exact: true}).isVisible());
+  assert.ok(await name.evaluate(input => input.matches(':focus[aria-invalid=true]')));
+  assert.equal(await second.locator('[data-error]').count(), 0);
   await name.fill('Changed');
   await name.press('Enter');
   await second.getByRole('alert').waitFor();
