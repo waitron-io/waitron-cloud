@@ -294,7 +294,8 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
 .tick label { display: flex; align-items: flex-start; gap: var(--wt-space-2); padding-block: .75rem; margin-block: -.75rem; cursor: pointer; }
 .tick input { flex: none; width: 1.25rem; height: 1.25rem; margin: .125rem 0 0; accent-color: var(--wt-color-primary); }
 .tick p { position: relative; margin: 0; padding-inline-start: calc(1.25rem + var(--wt-space-2)); color: var(--wt-color-text-muted); font-size: var(--wt-font-size-sm); }
-.tick .star { margin-inline-start: var(--wt-space-1); }
+.business-choice .star, .tick .star { margin-inline-start: var(--wt-space-1); }
+.business-choice label:has(+ select[aria-invalid="true"]),
 .business-choice .star, .tick .star, .tick p.error { color: var(--wt-color-danger); }
 .tap-link { display: flex; align-items: center; width: fit-content; min-height: var(--wt-tap-min); overflow-wrap: anywhere; }
 .app-stores { white-space: nowrap; }

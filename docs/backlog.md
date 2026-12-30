@@ -147,6 +147,8 @@ The [Account browser test](../apps/portal/test/account-businesses-browser.test.t
 checks that you can rename the group separately from each legal business and keep your entries
 if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
 cover skipping the menu and saving the group you are editing with Enter.
+In the 30 December browser pictures, leaving the group, business name and tax ID empty
+marked all three labels and fields in red in English and Spanish at 390 and 1280 pixels.
 The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or shared name and who acted in each entry. The local
 [venue list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping

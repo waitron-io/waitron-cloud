@@ -423,6 +423,7 @@ test('a lost reply about menu sharing finds newer settings: the venue list is re
   const reads=list.reads;
   await button(c.guestMenuBlock).click();
   await page.locator('.remote-setup').getByText(c.requestFailed,{exact:true}).waitFor();
+  assert.equal(await page.locator('.remote-setup > .snapshot-actions:not(:has(a, wt-button))').count(),0);
   await page.locator('.remote-setup').getByText('Setting up',{exact:true}).waitFor();
   assert.deepEqual(await words(),['Setting up']);
   assert.equal(list.reads,reads+1);

@@ -182,13 +182,15 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      </wt-form-actions>
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
+ const backToAccount=r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error);
+ const retry=opened&&!v&&!r.pending;
  return html`<div class="remote-setup">
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
-  ${!opened||r.error||(!v&&!r.pending)?html`<div class="snapshot-actions">
+  ${r.error==='pairEnrollment'||backToAccount||retry?html`<div class="snapshot-actions">
   ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
-  ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
+  ${backToAccount?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'&&!revokedAt?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{app.focusHeading();void app.installations.load();}}>${c.refreshStatus}</wt-button>`:nothing}
-  ${opened&&!v&&!r.pending?openAgain():nothing}
+  ${retry?openAgain():nothing}
   </div>`:nothing}
   ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${state?html`<div role="status"><p>${state}</p>${reason?html`<p>${c[reason]}</p>`:nothing}</div>`:nothing}

@@ -192,8 +192,17 @@ test('Enter saves only the group being edited and registration needs a group', a
   await register.click();
   assert.equal(await add.locator('select:invalid:focus[aria-invalid=true]').count(), 1);
   assert.equal(await add.locator('input[aria-invalid=true]').count(), 2);
+  const star = add.locator('label[for=business-group] .star');
+  assert.deepEqual(await star.evaluate(el => [
+    getComputedStyle(el).marginInlineStart,
+    getComputedStyle(el.parentElement!).color === getComputedStyle(el).color,
+  ]), ['4px', true]);
   assert.ok(await register.isDisabled());
   await add.getByRole('textbox', {name: c.legalName}).fill('New SL');
+  assert.equal(await second.getByRole('alert').count(), 1);
+  await name.fill('Second');
+  assert.equal(await second.getByRole('alert').count(), 0);
+  assert.ok(await save.isDisabled());
   await add.getByRole('textbox', {name: c.businessTaxNumber}).fill('ES-9999');
   assert.ok(await register.isDisabled());
   await add.locator('select').selectOption(organisations[0]!.id);

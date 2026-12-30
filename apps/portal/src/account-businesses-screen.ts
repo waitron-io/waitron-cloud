@@ -35,7 +35,16 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const sync = (button?: Element) => {
     if (button) update(button.closest('form')!);
   };
-  const edit = (event: Event) => update(event.currentTarget as HTMLFormElement);
+  const edit = (event: Event) => {
+    const form = event.currentTarget as HTMLFormElement;
+    update(form);
+    if (!controller.error) return;
+    const rename = form.dataset.saved === undefined ? undefined : form.querySelector<HTMLInputElement>('[name=organisationId]')!.value;
+    if (controller.refusedRename === rename) {
+      controller.error = controller.refusedRename = undefined;
+      app.draw();
+    }
+  };
   const enter = (event: KeyboardEvent) => {
     const form = event.currentTarget as HTMLFormElement;
     const button = form.querySelector('wt-button')!;
