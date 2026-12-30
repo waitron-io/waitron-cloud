@@ -15,7 +15,10 @@ Test Cloud inbox in a local rehearsal. Open:
   make Go live settle any uncharged practice billing link automatically when the
   company changes. Keep the original company’s billing history with it (A2581).
 - Keep live Cloud backups off until Billing applies Connected downgrades at renewal and Hosted lapses after retries (A2330).
-- [Local renewal tests](../superpowers/plans/2026-12-29-g-d810-renewal.md) call Billing directly.
+- **Automatic renewals.** Add automatic joining, the one-time trial extension and collection at trial end.
+  Include scheduled retries, hosted-day totals, automatic endings, Pay and Keep when payment is due.
+  Refuse Pay on a shared bill containing a stopped venue until the bill is corrected.
+  [Local renewal tests](../superpowers/plans/2026-12-29-g-d810-renewal.md) call Billing directly.
   Before rollout, automate the changes, settle pending debits and restore access after exit.
   On a shared bill, a Hosted retry must exclude the stopped Connected month. The restaurant
   owes nothing for that month (§6 of the design).
@@ -66,7 +69,9 @@ services, usage accounting, trials, failed payment and cancellation. Item 3 of
 Listed test accounts can start a Connected trial and see its price when published.
 The [test routes](../../packages/account-http/README.md#test-tax-details) still accept
 tax details and payment setup under their respective settings. Billing keeps both
-forms hidden. The [sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)
+forms hidden. When opening the paid page, update both reminder emails and check that
+signing in from either link opens the right venue for an owner with two venues.
+The [sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)
 describes the earlier page.
 The [supplier inventory](../cloud-data-processing-register.md#trace-the-current-payment-test-paths)
 records SumUp card and Stripe SEPA test paths; both suppliers and their live country
