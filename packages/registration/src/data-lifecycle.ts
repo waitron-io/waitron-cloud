@@ -98,7 +98,8 @@ export class LifecycleStore {
    await client.query('UPDATE organisations SET name=NULL WHERE id=$1',[organisationId]);
    await client.query('DELETE FROM owner_transfers WHERE organisation_id=$1',[organisationId]);
    await client.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[organisationId]);
-   await client.query('UPDATE venues SET display_name=NULL,setup_address=NULL WHERE id=$1',[venueId]);
+   await client.query(`UPDATE venues SET display_name=NULL,setup_address=NULL,
+    invoice_letters=NULL,invoice_letters_tax_number=NULL WHERE id=$1`,[venueId]);
    await client.query('DELETE FROM translation_consents WHERE venue_id=$1',[venueId]);
    const {rows:installations}=await client.query<{id:string}>(`SELECT id FROM installations
     WHERE venue_id=$1 ORDER BY id FOR UPDATE`,[venueId]);

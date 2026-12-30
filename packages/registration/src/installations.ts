@@ -11,6 +11,7 @@ import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verif
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
 import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-connection.ts';
 import {lockPaidMailPause,readPaidMailPause,resumePaidMail} from './paid-mail-pause.ts';
+import {answerSameTaxId,readSameTaxIdQuestion,type SameTaxIdVenue} from './venue-letters.ts';
 import {readEmergencySpareRenewal,type EmergencySpare} from '@waitron-io/contract';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
 type Service=typeof names[number];
@@ -24,7 +25,7 @@ export interface InstallationView {
   demoExpiresAt?:string;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;needsPlan?:true;canRevoke?:boolean;portalRemovedAt?:string|null;
-  emailRelay?:RelayConfiguration;
+  emailRelay?:RelayConfiguration;sameTaxId?:SameTaxIdVenue[];
 }
 export interface EmergencyHandoverState {
   spare:EmergencySpare;
@@ -163,7 +164,9 @@ export class InstallationStore {
     const routing=readMachineClaims(envelope);
     return transaction(this.#pool,async client=>{
       const initial=(await client.query('SELECT public_key,venue_id FROM installations WHERE id=$1',[routing.installationId])).rows[0];
-      if(!initial)fail('unavailable');verifyMachine(envelope,initial.public_key,this.#origin,action);
+      if(!initial)fail('unavailable');const claims=verifyMachine(envelope,initial.public_key,this.#origin,action);
+      const question=action==='configuration'?readSameTaxIdQuestion(claims.body):undefined;
+      const sameTaxId=question&&await answerSameTaxId(client,initial.venue_id,routing.installationId,claims.operationId,question);
       const plan=await installationPlan(client,initial.venue_id,this.#planMode);
       const row=await lock(client,routing.installationId),now=Date.now();
       if(row.venue_id!==initial.venue_id)fail('invalid_proof');
@@ -175,7 +178,7 @@ export class InstallationStore {
       if(row.environment==='test'&&row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
       const spare=action==='renew'&&row.environment==='test'&&this.#emergencyHandover?readEmergencySpareRenewal(c):undefined;
       if(spare?.cloudPublicKey===row.public_key)fail('invalid_proof');
-      const body=spare?undefined:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
+      const body=spare?undefined:question?{servicesVersion:2 as const}:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
         if((action==='configuration'||action==='renew')&&this.#customerGuestMenu&&paidInstallationPlan(plan,this.#planMode)){
@@ -207,7 +210,7 @@ export class InstallationStore {
           if(this.#typedRetry&&emailRelay.grant?.paid)emailRelay.paidFailures.typedRetry=true;
         }
         verifyMachine(envelope,row.public_key,this.#origin,action);
-        return {...result,emailRelay};
+        return {...result,emailRelay,...(sameTaxId&&{sameTaxId})};
       };
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];
