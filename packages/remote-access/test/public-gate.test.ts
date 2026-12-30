@@ -422,7 +422,7 @@ for(const locale of ['en','es'])for(const failure of [403,404,503,'disconnect'] 
    assert.doesNotMatch(body,/temporar|temporal|in a moment|en unos momentos|staff\.|database|internal failure|upstream|127\.0\.0/i);
    const retry=body.match(/<a href="([^"]+)">([^<]+)<\/a>/);
    assert.ok(retry);assert.equal(retry[1],'/public/availability');
-   assert.equal(retry[2],locale==='es'?'Volver a intentar':'Try again');path=retry[1];
+   assert.equal(retry[2],locale==='es'?'Reintentar':'Try again');path=retry[1];
    assert.equal(f.count(),attempt);assert.equal(f.gate.stats().active,0);
   }
   f.recover();const recovered=await f.send(path,headers);
@@ -487,7 +487,10 @@ test('warm menu replies require a current signed route and sharing permission',a
  assert.equal(await (await f.send(menuPath)).text(),'1');
  allowed=false;
  const refused=await f.send(menuPath,{accept:'text/html'});
- assert.equal(refused.status,404);assert.match(await refused.text(),/<p>This menu is unavailable\.<\/p><p><span lang="es">Esta carta no está disponible\.<\/span><\/p>/);
+ assert.equal(refused.status,404);assert.match(await refused.text(),/<main><h1>This page is unavailable\.<\/h1><\/main>/);
+ const spanish=await f.send(menuPath,{accept:'text/html','accept-language':'ca'});
+ assert.equal(spanish.status,404);assert.equal(spanish.headers.get('content-language'),'es');assert.equal(spanish.headers.get('vary'),'Accept-Language');
+ assert.match(await spanish.text(),/<main><h1>Esta página no está disponible\.<\/h1><\/main>/);
  allowed=true;replaceDuringRead=true;
  assert.equal((await f.send(menuPath)).status,404);
  replaceDuringRead=false;
@@ -840,11 +843,9 @@ for(const [change,status] of [['off',404],['blocked',404],['read failure',503],[
    assert.doesNotMatch(body,/private/);
    if(change!=='off'){
     assert.doesNotMatch(body,/public\/availability/);
-    if(status===503){
-     const style=body.match(/<style>(.*?)<\/style>/)?.[1];assert.ok(style);
-     const hash=createHash('sha256').update(style).digest('base64');
-     assert.equal(response.headers.get('content-security-policy'),`default-src 'none'; style-src 'sha256-${hash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
-    }else assert.equal(response.headers.get('content-security-policy'),"default-src 'none'; base-uri 'none'");
+    const style=body.match(/<style>(.*?)<\/style>/)?.[1];assert.ok(style);
+    const hash=createHash('sha256').update(style).digest('base64');
+    assert.equal(response.headers.get('content-security-policy'),`default-src 'none'; style-src 'sha256-${hash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
    }
    assert.equal(f.count(),change.endsWith('headers')?1:0);
   }finally{await f.close();}
@@ -1290,6 +1291,10 @@ test('production gate forwards only menu and ordering traffic',async t=>{
     '/setup','/app','/till','/assets','/api/es?guest=1']){
     assert.equal((await f.send(path,{cookie})).status,404,path+' with switch '+enabled);
    }
+   const refused=await f.send('/pos',menuAccept),card=await refused.text();
+   assert.equal(refused.status,404);assert.match(card,/<main><h1>This page is unavailable\.<\/h1><\/main>/);
+   const style=card.match(/<style>(.*?)<\/style>/)?.[1];assert.ok(style);
+   assert.equal(refused.headers.get('content-security-policy'),`default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
    assert.equal((await f.send('/_cloud/solve',{cookie},'POST','{}')).status,404);
    assert.equal(f.count(),0,'no denied request should reach the box');
    if(enabled==='1'){
@@ -1632,7 +1637,7 @@ test('box replies that are not usable become Cloud’s own refusals',async t=>{
   assert.equal(page.status,status,name);
   assert.match(page.headers.get('content-type')!,/^text\/html/);
   assert.match(page.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
-  assert.match(await page.text(),status===404?/This menu is unavailable/:status===429?/Too many requests/:/We can’t take online orders right now/);
+  assert.match(await page.text(),status===404?/<main><h1>This page is unavailable\.<\/h1><\/main>/:status===429?/<h1>Too many people are using this right now\.<\/h1><a href="">Try again<\/a>/:/We can’t take online orders right now/);
  }
 });
 
@@ -1642,6 +1647,11 @@ test('a full menu address table does not report a single guest address reaching 
  t.after(()=>f.close());
  for(let i=0;i<4096;i++)assert.equal((await f.send(menuPath,{'x-waitron-client-ip':'2001:db8:'+i.toString(16)+'::1'},'POST')).status,405);
  assert.equal((await f.send(menuPath)).status,429);
+ const busy=await f.send(menuPath,{accept:'text/html','accept-language':'es'}),body=await busy.text();
+ assert.equal(busy.status,429);assert.equal(busy.headers.get('retry-after'),null);assert.equal(busy.headers.get('content-language'),'es');
+ assert.match(body,/<h1>Hay demasiadas personas conectadas ahora mismo\.<\/h1><a href="">Reintentar<\/a>/);
+ const script=body.match(/<script>(.*?)<\/script>/)?.[1];assert.ok(script);
+ assert.ok(busy.headers.get('content-security-policy')!.endsWith(`; script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`));
  assert.deepEqual(warnings,[]);
 });
 
@@ -2217,6 +2227,10 @@ test('ordering pages show the venue’s name and phone number while its box cann
   assert.equal(headers.get('content-language'),language);
   assert.match(headers.get('content-security-policy')!,/style-src 'sha256-[^']+'; frame-ancestors 'none'/);
   assert.ok(body.includes('<title>Casa Sol</title>'));
+  const [light,dark]=body.split('prefers-color-scheme:dark');
+  assert.match(light!,/a\{[^}]*background:#007392;color:#fff;.*a:hover\{background:#09607a\}/);
+  assert.match(light!,/a:focus-visible\{outline:2px solid #007392;/);assert.match(dark!,/a:focus-visible\{outline-color:#71cfeb\}/);
+  assert.match(dark!,/a\{background:#71cfeb;color:#001016\}a:hover\{background:#8ae2fd\}/);
   assert.ok(body.includes(`<h1>Casa Sol</h1><p>${orderWords[language]}</p><a href="tel:922123456">${call} 922 123 456</a></main>`),body);
  }
  assert.match((await page(menuPath)).body,/We can’t open this menu right now.*Try again/);
@@ -2999,12 +3013,15 @@ test('a full booking counter still admits a new guest after the minute rolls ove
  assert.equal((await send(4096)).status,200);
 });
 
-test('a missing booking page reports only that page in both languages and keeps the page framing rule',async t=>{
+test('a missing booking page gets the plain card in the browser’s language and keeps the page framing rule',async t=>{
  const {f}=await venueBox(t,{respond:(_,res)=>res.writeHead(404).end()});
  for(const path of ['/book','/book/bad-',privatePage]){
+  const spanish=await f.send(path,{accept:'text/html','accept-language':'ca'});
+  assert.equal(spanish.status,404);
+  assert.match(await spanish.text(),/<main><h1>Esta página no está disponible\.<\/h1><\/main>/);
   const reply=await f.send(path,{accept:'text/html'});
   assert.equal(reply.status,404);
-  assert.match(await reply.text(),/This page is unavailable.*Esta página no está disponible/);
+  assert.match(await reply.text(),/<main><h1>This page is unavailable\.<\/h1><\/main>/);
   assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
  }
 });

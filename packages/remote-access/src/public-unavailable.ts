@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {type GatewayRoute} from './manifest.ts';
 import {createHash} from 'node:crypto';
 
-const style=`:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:#111827;background:#f7f8fa}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#f7f8fa;display:grid;place-items:center;padding:24px}main{width:100%;max-width:480px;padding:32px;border:1px solid #d1d5db;border-radius:16px;background:#fff}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;margin:0 0 16px;overflow-wrap:anywhere}h2{font-size:1.25rem;font-weight:600;margin:0 0 8px}p{line-height:1.6;margin:0 0 24px;color:#4b5563}main>:last-child{margin-bottom:0}a{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;line-height:1.25;text-wrap:balance}h1+a{margin-top:8px}a:hover{background:#1e40af}a:focus-visible{outline:3px solid #111827;outline-offset:4px}@media(prefers-color-scheme:dark){:root{color:#f9fafb;background:#111827}body{background:#111827}main{background:#1f2937;border-color:#4b5563}p{color:#d1d5db}a{background:#93c5fd;color:#111827}a:hover{background:#bfdbfe}a:focus-visible{outline-color:#f9fafb}}`;
+const style=`:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:#111827;background:#f7f8fa}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#f7f8fa;display:grid;place-items:center;padding:24px}main{width:100%;max-width:480px;padding:32px;border:1px solid #d1d5db;border-radius:16px;background:#fff}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;margin:0 0 16px;overflow-wrap:anywhere;text-wrap:balance}h2{font-size:1.25rem;font-weight:600;margin:0 0 8px}p{line-height:1.6;margin:0 0 24px;color:#4b5563}main>:last-child{margin-bottom:0}a{display:inline-block;padding:12px 20px;background:#007392;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;line-height:1.25;text-wrap:balance}h1+a{margin-top:8px}a:hover{background:#09607a}a:focus-visible{outline:2px solid #007392;outline-offset:4px}@media(prefers-color-scheme:dark){:root{color:#f9fafb;background:#111827}body{background:#111827}main{background:#1f2937;border-color:#4b5563}p{color:#d1d5db}a{background:#71cfeb;color:#001016}a:hover{background:#8ae2fd}a:focus-visible{outline-color:#71cfeb}}`;
 const policy=`default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 
 function preferences(header:string|undefined){
@@ -42,9 +42,17 @@ const busyPolicy=policy+"; script-src 'sha256-"+createHash('sha256').update(relo
 export function menuUnreachable(language:string|undefined,busy=false){
  const locale=chosenLocale(language);
  const title=busy?(locale==='es'?'Hay demasiadas personas conectadas ahora mismo.':'Too many people are using this right now.'):locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
- const retry=locale==='es'?'Volver a intentar':'Try again';
+ const retry=locale==='es'?'Reintentar':'Try again';
  return {body:card(locale,title,`<a href="">${retry}</a>`+(busy?`<script>${reload}</script>`:'')),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':busy?busyPolicy:policy}};
+}
+
+/** For a name with no current venue, or a page that is missing or withheld. */
+export function addressUnavailable(language:string|undefined,knownVenue:boolean){
+ const locale=chosenLocale(language);
+ const title=knownVenue?(locale==='es'?'Esta página no está disponible.':'This page is unavailable.'):locale==='es'?'Este enlace no está disponible.':'This link is unavailable.';
+ return {body:card(locale,title,''),type:'text/html; charset=utf-8',
+  headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 
 export function publicUnavailable(accept:string|undefined,language:string|undefined){
@@ -54,7 +62,7 @@ export function publicUnavailable(accept:string|undefined,language:string|undefi
  const headers:Record<string,string>={'Retry-After':'30','Vary':'Accept, Accept-Language'};
  if(json>0&&json>=html)return {body:JSON.stringify({error:'venue_unavailable'}),type:'application/json',headers};
  const locale=chosenLocale(language);
- const text=locale==='es'?{title:'Local no disponible',message:'La página de este local no está disponible. Puedes volver a intentarlo.',retry:'Volver a intentar'}:{title:'Venue unavailable',message:'This venue’s page is unavailable. You can try again.',retry:'Try again'};
+ const text=locale==='es'?{title:'Local no disponible',message:'La página de este local no está disponible. Puedes volver a intentarlo.',retry:'Reintentar'}:{title:'Venue unavailable',message:'This venue’s page is unavailable. You can try again.',retry:'Try again'};
  headers['Content-Language']=locale;headers['Content-Security-Policy']=policy;
  return {body:card(locale,text.title,`<p>${text.message}</p><a href="/public/availability">${text.retry}</a>`),type:'text/html; charset=utf-8',headers};
 }
