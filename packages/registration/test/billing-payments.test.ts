@@ -541,21 +541,62 @@ test('same-day first bills cover only their venue and leave hosted days for the 
  }finally{await f.close();}
 });
 
-test('a refused first payment returns only its venue to Registered and a same-day retry pays the same bill once',async()=>{
+for(const scenario of ['same day','later','cancel','delete','earlier deletion','removed','expired'])
+test('retry a refused first payment - '+scenario,async()=>{
  const f=await fixture();try{
   const [venueId,sibling]=f.venues;
   await clock(f,'2027-03-01T10:00:00');
   const bill=await charge(f,{...march,firstVenueId:venueId});
   const first=await attempt(f,bill.id);
+  const {LifecycleStore}=await import('../src/data-lifecycle.ts');
+  const lifecycle=new LifecycleStore(f.pool);
+  const read=()=>lifecycle.read(venueId!);
+  if(scenario==='earlier deletion')await lifecycle.request({venueId:venueId!,operationId:randomUUID(),
+   kind:'delete',expectedRevision:0,fingerprint:'a'.repeat(64)});
   await observe(f,first.command.attemptId,'failed',0,'declined',event(randomUUID(),'2027-03-01T09:00:00.000Z'));
   assert.equal((await apply(f)).status,'lapsed');
   assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
   assert.equal((await f.store.venue(f.scope,sibling)).level,'connected');
   const retry={...first.command,attemptId:randomUUID()};
   await noEffect(f,()=>f.store.execute(f.scope,event(),retry),'billing_state_conflict');
-  await f.store.execute(f.scope,event(),{...retry,requestKey:randomUUID()});
-  await observe(f,retry.attemptId,'succeeded',0,'accepted',event(randomUUID(),'2027-03-01T10:00:00.000Z'));
+  assert.equal((await read()).deadlineAt,'2027-05-30T10:00:00.000Z');
+  if(scenario==='cancel'||scenario==='delete')await lifecycle.request({venueId:venueId!,operationId:randomUUID(),
+   kind:scenario,expectedRevision:1,fingerprint:'a'.repeat(64)});
+  if(scenario==='expired')await clock(f,'2027-05-30T10:00:00');
+  if(scenario==='removed')await f.pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',[randomUUID(),venueId,randomUUID()]);
+  if(scenario!=='same day'&&scenario!=='later'){
+   const before=await read();
+   await noEffect(f,()=>f.store.execute(f.scope,event(),{...retry,requestKey:randomUUID()}),'billing_state_conflict');
+   assert.deepEqual(await read(),before);
+   return;
+  }
+  const on=scenario==='later'?'2027-03-16':'2027-03-01';
+  if(scenario==='later'){
+   await clock(f,on+'T10:00:00');
+   retry.chargeId=(await charge(f,{...freeze(),firstVenueId:venueId,renewalDate:on,connectedUntil:'2027-04-16'})).id;
+  }
+  const race=await Promise.allSettled([f.store,f.otherStore].map(store=>store.execute(f.scope,event(),
+   {...retry,attemptId:randomUUID(),requestKey:randomUUID()})));
+  const winners=race.filter(result=>result.status==='fulfilled');
+  assert.equal(winners.length,1);
+  assert.equal(race.find(result=>result.status==='rejected')?.reason.code,'billing_state_conflict');
+  retry.attemptId=winners[0]!.value.value.attemptId;
+  await observe(f,retry.attemptId,'pending',null,'accepted');
+  assert.equal((await read()).state,'exit preparing');
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
+  await observe(f,retry.attemptId,'succeeded',0,'accepted',event(randomUUID(),on+'T10:00:00.000Z'));
+  const restored=await read();
+  assert.equal(restored.state,'active');
+  assert.equal(restored.deadlineAt,null);
+  assert.equal(restored.effectiveEndAt,null);
+  const venue=await f.store.venue(f.scope,venueId);
+  assert.equal(venue.level,'connected');
+  assert.equal(venue.connectedFrom,on);
+  assert.equal(venue.lapsedOn,null);
+  await observe(f,retry.attemptId,'succeeded',1,'accepted',event(randomUUID(),on+'T10:01:00.000Z'));
+  assert.deepEqual(await read(),restored);
+  assert.deepEqual(await f.store.venue(f.scope,venueId),venue);
   assert.deepEqual((await f.pool.query('SELECT charge_id,attempt_id FROM billing_paid_periods WHERE venue_id=$1',[venueId])).rows,
-   [{charge_id:bill.id,attempt_id:retry.attemptId}]);
+   [{charge_id:retry.chargeId,attempt_id:retry.attemptId}]);
  }finally{await f.close();}
 });

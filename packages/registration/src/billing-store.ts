@@ -220,6 +220,9 @@ export class BillingStore{
     if(trials.some(t=>t.state==='active'&&t.startedOn<=today&&today<t.endsOn))
      return {status:'active_trial',resolution:'retry_after_trial'};
    }
+   if(!scheduled&&bill&&(await client.query(`SELECT 1 FROM billing_charges WHERE organisation_id=$1
+    AND legal_business_id=$2 AND id=$3 AND first_venue_id=$4`,[scope.organisationId,scope.legalBusinessId,bill.charge.id,venueId])).rowCount)
+    event.key='first-refusal:'+bill.charge.id;
    const receipt=await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
     value:{level:'registered',connectedFrom:null,lapsedOn:scheduled?null:today,scheduledLevel:null,scheduledOn:null}});
    const exit=(await client.query('SELECT revision,deadline_at FROM data_lifecycles WHERE venue_id=$1 FOR UPDATE',[venueId])).rows[0];
@@ -280,6 +283,43 @@ export class BillingStore{
   const input=billingInput(inputScope,inputEvent,inputCommand,enrol);
   return transaction(this.pool,client=>this.applyOn(client,input));
  }
+ private async firstPayment(client:PoolClient,scope:BillingScope,payment:PaymentView,reserving:boolean){
+  const args=[scope.organisationId,scope.legalBusinessId,payment.chargeId];
+  const bill=(await client.query(`SELECT first_venue_id,renewal_date::text FROM billing_charges
+   WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 AND first_venue_id IS NOT NULL`,args)).rows[0];
+  if(!bill)return;
+  const venueId=bill.first_venue_id;
+  await client.query('SELECT id FROM venues WHERE id=$1 FOR UPDATE',[venueId]);
+  if(reserving&&(await client.query(`SELECT 1 FROM billing_payment_attempts a JOIN billing_charges c
+   ON (c.organisation_id,c.legal_business_id,c.id)=(a.organisation_id,a.legal_business_id,a.charge_id)
+   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3 AND a.id<>$4
+    AND (a.state='pending' OR a.succeeded_at IS NOT NULL AND c.id=$5)`,
+   [scope.organisationId,scope.legalBusinessId,venueId,payment.attemptId,payment.chargeId])).rowCount)
+   throw new BillingError('billing_state_conflict');
+  const removed=await client.query('SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL',[venueId]);
+  const exit=(await client.query(`SELECT l.revision,l.state,l.deadline_at>clock_timestamp() AS open,
+   EXISTS(SELECT 1 FROM data_lifecycle_operations o
+    JOIN billing_events e ON e.id=o.operation_id AND e.organisation_id=$2 AND e.legal_business_id=$3
+    JOIN billing_charges c ON c.organisation_id=e.organisation_id AND c.legal_business_id=e.legal_business_id
+     AND c.first_venue_id=o.venue_id AND e.event_key='first-refusal:'||c.id::text
+    WHERE o.venue_id=l.venue_id AND o.revision=l.revision AND o.kind='cancel' AND e.source='internal'
+     AND NOT EXISTS(SELECT 1 FROM data_lifecycle_operations d WHERE d.venue_id=l.venue_id AND d.kind='delete')) AS refusal
+   FROM data_lifecycles l WHERE l.venue_id=$1 FOR UPDATE`,[venueId,...args.slice(0,2)])).rows[0];
+  const restoring=exit?.refusal&&['exit preparing','read-only until deadline'].includes(exit.state);
+  if(removed.rowCount||exit&&exit.state!=='active'&&!restoring||reserving&&restoring&&!exit.open){
+   // A later customer decision must survive even when a bank confirms money already sent.
+   if(reserving)throw new BillingError('billing_state_conflict');
+   return;
+  }
+  if(reserving||!restoring)return;
+  const venue=await readBillingVenue({client,scope},venueId);
+  const event:BillingEvent={key:randomUUID(),occurredAt:payment.succeededAt!,source:{kind:'internal'}};
+  const receipt=await this.executeOn(client,scope,event,{type:'set_venue',venueId,expectedRevision:venue.revision,
+   value:{level:'connected',connectedFrom:bill.renewal_date,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  await client.query("UPDATE data_lifecycles SET state='active',effective_end_at=NULL,deadline_at=NULL WHERE venue_id=$1",[venueId]);
+  await new LifecycleStore(this.pool).requestOn(client,{venueId,kind:'resubscribe',operationId:receipt.eventId,
+   fingerprint:createHash('sha256').update(receipt.eventId).digest('hex'),expectedRevision:exit.revision});
+ }
  private async applyOn(client:PoolClient,{scope,event,command,enrol}:ReturnType<typeof billingInput>):Promise<BillingReceipt>{
    await lockScope(client,scope);
    const args=[scope.organisationId,scope.legalBusinessId];
@@ -304,6 +344,8 @@ export class BillingStore{
     ?await applyPaymentCommand({client,scope,eventId,occurredAt:event.occurredAt,source},command)
     :command.type==='hosted_day'?await applyVenueCommand({client,scope,eventId,occurredAt:event.occurredAt},command)
     :await applyPermissionTransition({client,scope,eventId,occurredAt:event.occurredAt},command,enrol);
+   if(command.type==='begin_attempt'||command.type==='observe_payment'&&command.expectedRevision!==null&&command.state==='succeeded')
+    await this.firstPayment(client,scope,value as PaymentView,command.type==='begin_attempt');
    const inserted=await client.query(`INSERT INTO billing_events(id,organisation_id,legal_business_id,source,provider,provider_account_id,event_key,occurred_at,command,result)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,[eventId,...args,source.kind,source.kind==='provider'?source.provider:null,source.kind==='provider'?source.accountId:null,event.key,event.occurredAt,command,value]);
    if(!inserted.rowCount)throw new BillingError('billing_event_conflict');

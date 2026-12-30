@@ -46,7 +46,7 @@ async function freeze(context:BillingContext,command:Extract<PaymentCommand,{typ
  if(price.revision!==command.priceRevision)throw new BillingError('billing_price_conflict');
  const all=await readRenewalViews(context,command.window,command.renewalDate);
  const views=command.firstVenueId?all.filter(v=>v.venueId===command.firstVenueId)
-  .map(v=>({...v,hostedDays:0,hostedDaysCoveredByConnected:0})):all;
+  .map(v=>({...v,connectedFrom:command.renewalDate,hostedDays:0,hostedDaysCoveredByConnected:0})):all;
  // B uses Number arithmetic; refuse before any intermediate loses whole-cent precision.
  for(const view of views){
   const hosted=billingWhole(view.hostedDays*price.prices.hostedMonthlyCents);

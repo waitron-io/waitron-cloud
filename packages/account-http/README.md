@@ -1134,7 +1134,9 @@ with just `venueId` and the same session and CSRF header. You must own the venue
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
-Start saves only that venue’s choice. It creates no bill or payment schedule.
+During the trial, Start saves only that venue’s choice. It creates no bill or payment
+schedule. After the trial, Start can reserve a first test payment for that venue.
+While the payment is pending, pressing Start again keeps the same attempt.
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 

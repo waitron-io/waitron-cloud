@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {BillingPriceStore,LifecycleStore,OwnerTransferStore} from '@waitron-cloud/registration';
+import {addDays,BillingStore,BillingPriceStore,LifecycleStore,OwnerTransferStore} from '@waitron-cloud/registration';
 import {db,owner,app,request,start,verify,provider} from './billing-route-fixture.ts';
 
 const choose='/api/account/billing/start',trial='/api/account/billing/start-trial';
@@ -150,3 +150,28 @@ for(const reason of ['ended trial','already paid','leaving','removed','invalid S
   assert.equal((await choosePlan()).status,409);
   assert.deepEqual((await db.pool.query('SELECT plan_chosen FROM billing_venues WHERE venue_id=$1',[venueId])).rows,[{plan_chosen:false}]);
  });
+
+test('after trial two simultaneous Starts and a replay reserve one payment for the selected venue',async()=>{
+ await publish();
+ const f=await setup();
+ const {venueId,organisationId,legalBusinessId}=f;
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const on=addDays(new Date().toISOString().slice(0,10),-31);
+ const event=()=>({key:randomUUID(),occurredAt:on+'T00:00:00.000Z',source:{kind:'internal' as const}});
+ await store.execute(scope,event(),{type:'ensure_business'});
+ await store.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on});
+ await f.saveTax();
+ await f.saveMethod();
+ const off=app(f,f.p,false);
+ for(let i=0;i<2;i++)assert.equal((await request(off,f.session,choose,{venueId})).status,503);
+ assert.equal((await db.pool.query('SELECT 1 FROM billing_charges WHERE organisation_id=$1',[organisationId])).rowCount,0);
+ const responses=await Promise.all([f.post(choose),f.post(choose)]);
+ assert.deepEqual(responses.map(response=>response.status),[200,200]);
+ assert.equal((await f.post(choose)).status,200);
+ const bills=await db.pool.query(`SELECT l.venue_id,c.gross_cents,a.request_key FROM billing_charges c
+  JOIN billing_charge_lines l ON l.charge_id=c.id JOIN billing_payment_attempts a ON a.charge_id=c.id
+  WHERE c.organisation_id=$1`,[organisationId]);
+ assert.equal(bills.rowCount,1);
+ assert.equal(bills.rows[0].venue_id,venueId);
+ assert.equal(Number(bills.rows[0].gross_cents),1210);
+});
