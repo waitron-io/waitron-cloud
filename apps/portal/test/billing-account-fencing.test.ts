@@ -111,6 +111,10 @@ for(const status of [0,400])test('tax draft survives '+(status?'a correction res
   calls.push(path);return path.endsWith('/save')?{ok:false,status,code:status?'invalid_input':'network_error',retryAfterMs:0}:{ok:true,value:taxView as T};
  });c.account('owner');await c.load();c.editTax('address','Unsaved address');await c.saveTax();
  assert.equal(c.taxDraft?.address,'Unsaved address');assert.equal(c.error,status?'billingTaxInvalid':'billingTaxUncertain');
+ if(status){
+  c.editTax('address','Corrected street');assert.equal(c.error,'billingTaxInvalid');
+  c.editTax('taxNumber','12345678Z');assert.equal(c.error,undefined);
+ }
  assert.deepEqual(calls,status?['/billing/read','/billing/tax/save']:['/billing/read','/billing/tax/save','/billing/read']);
 });
 test('tax save keeps the existing guidance for an unrecognised 400 response',async()=>{
@@ -200,4 +204,12 @@ for(const finish of ['leave','reply'])test('a later Billing read starts quietly 
  const retry=c.load();
  assert.equal(c.firstRead,'quiet');
  await retry;
+});
+test('a saved Spanish tax number opens without its country prefix but edits are kept',async()=>{
+ const saved={venues:[{...view.venues[0]!,taxProfile:{...taxProfile,taxNumber:'ESB12345674'}}]};
+ const c=await controller(async<T>():Promise<ApiResult<T>>=>({ok:true,value:saved as T}));
+ c.account('owner');await c.load();
+ assert.equal(c.taxDraft?.taxNumber,'B12345674');
+ c.editTax('taxNumber','ES12345678Z');await c.load();
+ assert.equal(c.taxDraft?.taxNumber,'ES12345678Z');
 });

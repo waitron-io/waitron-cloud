@@ -105,8 +105,10 @@ export function billingScreen(app:PortalApp){
 function taxCard(app:PortalApp,disabled:boolean){
  const b=app.billing,c=app.copy,draft=b.taxDraft,profile=b.venue?.taxProfile;
  if(!draft||!profile)return nothing;
+ const missing=!!b.taxInvalid&&Object.values(draft).some(value=>!value.trim());
  const changed=(Object.keys(draft) as (keyof typeof draft)[]).some(key=>draft[key]!== (profile[key]??''));
- const error=b.errorAction==='tax'&&b.error?c[b.error]:'';
+ const wrongNumber=b.taxInvalid==='taxNumber'&&b.error==='billingTaxInvalid';
+ const error=b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
  const save=async(form:HTMLFormElement)=>{
   await b.saveTax();
   if(b.taxInvalid){
@@ -117,7 +119,7 @@ function taxCard(app:PortalApp,disabled:boolean){
  return html`<wt-card class="billing-tax"><wt-disclosure heading=${c.billingTaxTitle}
   .summary=${[profile.legalName,profile.taxNumber].filter(Boolean).join(' · ')} .hasError=${!!b.taxInvalid||!!error}>
   <form id="billing-tax-form" aria-label=${c.billingTaxTitle} @submit=${(event:SubmitEvent)=>{
-   event.preventDefault();if(changed&&!disabled)void save(event.currentTarget as HTMLFormElement);
+   event.preventDefault();if(changed&&!disabled&&!missing)void save(event.currentTarget as HTMLFormElement);
   }}>
    <p>${c.billingTaxIntro}</p>
    ${([
@@ -127,12 +129,12 @@ function taxCard(app:PortalApp,disabled:boolean){
    ] as const).map(([field,label,limit,autocomplete])=>html`<wt-input name=${'billingTax-'+field} .label=${label}
     .hint=${field==='taxNumber'?c.billingTaxNumberHint:''} .value=${draft[field]} .required=${true}
     .maxlength=${limit} .autocomplete=${autocomplete} .spellcheck=${field!=='taxNumber'} .disabled=${disabled}
-    .error=${b.taxInvalid===field?c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
+    .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field?wrongNumber?c.billingTaxWrong:c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
     @wt-change=${(event:CustomEvent<{value:string}>)=>b.editTax(field,event.detail.value)}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
    ${b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
    <wt-form-actions class="in-place" .error=${error}>
-    <wt-button id="billing-tax-save" variant=${changed?'primary':'secondary'} .disabled=${disabled||!changed} .loading=${b.pending}
+    <wt-button id="billing-tax-save" variant=${changed?'primary':'secondary'} .disabled=${disabled||!changed||missing} .loading=${b.pending}
      @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${c.billingTaxSave}</wt-button>
    </wt-form-actions>
   </form></wt-disclosure></wt-card>`;

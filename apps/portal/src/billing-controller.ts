@@ -99,8 +99,9 @@ export class BillingController{
  }
  editTax(field:keyof TaxDraft,value:string){
   const venue=this.venue,draft=this.taxDraft;if(!venue||!draft||this.pending)return;draft[field]=value;this.#taxDrafts.set(venue.venueId,draft);
-  if(this.taxInvalid===field)this.taxInvalid=undefined;this.taxSaved=false;
-  if(this.error==='billingTaxInvalid'||this.error==='billingTaxUncertain')this.error=undefined;
+  if(this.taxInvalid===field)this.taxInvalid=(Object.keys(draft) as (keyof TaxDraft)[]).find(key=>!draft[key].trim());
+  this.taxSaved=false;
+  if(this.error==='billingTaxUncertain'||(this.error==='billingTaxInvalid'&&this.taxInvalid!=='taxNumber'))this.error=undefined;
   this.#changed();
  }
  async saveTax(){
@@ -120,6 +121,8 @@ export class BillingController{
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
    if(result.status===0||result.status>=500||result.status===409){
     await this.load();if(generation!==this.#generation)return;if(!this.error)this.error='billingTaxUncertain';
+   }else if(result.status===400&&result.code==='invalid_input'){
+    this.taxInvalid='taxNumber';this.error='billingTaxInvalid';
    }else if(result.status===400&&result.code!=='malformed_json')this.error='billingTaxInvalid';
    else this.#failure(result);
    if(this.error&&this.selected===venueId)this.errorAction='tax';
@@ -168,12 +171,17 @@ export class BillingController{
   else this.error=billingBodyError(result)??(result.status===429?'limited':result.status===409?'billingMethodChanged':'billingMethodUncertain');
  }
  #apply(view:BillingView){
+  const venues=view.venues.map(venue=>{
+   const profile=venue.taxProfile;
+   return profile?.taxNumber&&/^ES[a-z0-9]{9}$/i.test(profile.taxNumber)
+    ?{...venue,taxProfile:{...profile,taxNumber:profile.taxNumber.slice(2)}}:venue;
+  });
   // Retain unsaved field differences while refreshing values shared by the business's venues.
   for(const [id,draft] of this.#taxDrafts){
-   const before=this.venues.find(venue=>venue.venueId===id)?.taxProfile,after=view.venues.find(venue=>venue.venueId===id)?.taxProfile;
+   const before=this.venues.find(venue=>venue.venueId===id)?.taxProfile,after=venues.find(venue=>venue.venueId===id)?.taxProfile;
    if(before&&after)for(const field of ['legalName','address','taxNumber'] as const)if(draft[field]===(before[field]??''))draft[field]=after[field]??'';
   }
-  this.venues=view.venues;this.loaded=true;if(!this.venues.some(venue=>venue.venueId===this.selected))this.selected=this.venues[0]?.venueId;
+  this.venues=venues;this.loaded=true;if(!this.venues.some(venue=>venue.venueId===this.selected))this.selected=this.venues[0]?.venueId;
  }
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>,initialRead=false){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);

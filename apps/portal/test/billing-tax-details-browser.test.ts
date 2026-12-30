@@ -60,7 +60,17 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': only p
   }),true);
   assert.equal((await fixture.db.pool.query('SELECT name FROM legal_businesses WHERE id=$1',[businessId])).rows[0].name,null);
   if(process.env.BILLING_TAX_RECEIPT_DIR){await mkdir(process.env.BILLING_TAX_RECEIPT_DIR,{recursive:true});await page.screenshot({animations:'disabled',fullPage:true,path:process.env.BILLING_TAX_RECEIPT_DIR+'/refused-'+locale+'-'+theme+'-'+width+'.png'});}
-  await name.fill('Synthetic café');await address.fill('Synthetic street 1');await number.fill('B12345674');
+  assert.equal(await number.getAttribute('aria-invalid'),'true');
+  const save=form.getByRole('button',{name:c.billingTaxSave,exact:true});
+  assert.ok(await save.isDisabled());
+  await name.fill('Synthetic café');assert.ok(await save.isDisabled());await address.fill('Synthetic street 1');await number.fill('B12345674');
+  await number.fill('12345678A');await number.press('Enter');
+  await form.getByText(locale==='en'?'This tax number is not valid.':'Este número fiscal no es válido.',{exact:true}).waitFor();
+  assert.equal(await number.getAttribute('aria-invalid'),'true');
+  assert.ok(await number.evaluate(element=>element.matches(':focus')));
+  assert.equal(await address.inputValue(),'Synthetic street 1');
+  if(process.env.BILLING_TAX_RECEIPT_DIR)await page.screenshot({animations:'disabled',fullPage:true,path:process.env.BILLING_TAX_RECEIPT_DIR+'/number-'+locale+'-'+theme+'-'+width+'.png'});
+  await number.fill('B12345674');
   const savePath=fixture.origin+'/api/account/billing/tax/save';
   await page.route(savePath,route=>route.continue({postData:'{"venueId":'}),{times:1});
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
