@@ -43,7 +43,7 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  const {venueId,installationId}=paired;
  const expiry='2027-02-28T12:00:00.000Z';
  await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=$3,
-  display_name='Synthetic café',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId,expiry]);
+  display_name='Synthetic café',setup_address='["Synthetic address"]',invoice_letters='B2',invoice_letters_tax_number='12345678Z' WHERE id=$1`,[venueId,accountId,expiry]);
  await seedDemoMenu(venueId,installationId);
  const menuName=`v-${venueId}.menus.example.test`;
  await pool.query(`INSERT INTO remote_probe_observations(installation_id,venue_id,service,configuration_revision,hostname,status,checked_at,elapsed_ms)
@@ -99,8 +99,9 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
   ['remote_hostnames','venue_id',venueId],['remote_placements','venue_id',venueId],['staff_certificate_exchange','installation_id',installationId],
   ['remote_probe_observations','installation_id',installationId],['remote_hostname_changes','installation_id',installationId],['guest_menus','venue_id',venueId],['menu_blocks','venue_id',venueId],
  ]) assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE ${column}=$1`,[id])).rowCount,0,table);
- assert.deepEqual((await pool.query('SELECT display_name,setup_address,venue_kind,demo_account_id FROM venues WHERE id=$1',[venueId])).rows,
-  [{display_name:null,setup_address:null,venue_kind:'demo',demo_account_id:accountId}]);
+ assert.deepEqual((await pool.query(`SELECT display_name,setup_address,invoice_letters,invoice_letters_tax_number,venue_kind,demo_account_id
+  FROM venues WHERE id=$1`,[venueId])).rows,
+  [{display_name:null,setup_address:null,invoice_letters:null,invoice_letters_tax_number:null,venue_kind:'demo',demo_account_id:accountId}]);
  assert.deepEqual((await pool.query('SELECT name,country_code FROM legal_businesses WHERE id=$1',[legalBusinessId])).rows,
   [{name:null,country_code:null}]);
  assert.deepEqual((await pool.query('SELECT name FROM organisations WHERE id=$1',[organisationId])).rows,[{name:null}]);

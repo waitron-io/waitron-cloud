@@ -176,9 +176,10 @@ test('machine configuration exposes translation only through the exact signed ve
  const renewed=await request('/api/installations/renew',proof('renew'));assert.equal(renewed.status,200);
  const initial=await renewed.json() as {lease:SignedEnvelope;services:{service:string}[]};assert.equal(initial.services.length,3);
  const read=async(body:string)=>request('/api/installations/configuration',proof('configuration',initial.lease,body));
- const legacy=await read('{}');assert.equal(legacy.status,200);assert.equal((await legacy.json() as {services:unknown[]}).services.length,3);
+ const legacy=await read('{}');assert.equal(legacy.status,200);
+ const old=await legacy.json() as {services:unknown[]};assert.equal(old.services.length,3);assert.ok(!('sameTaxId' in old));
  const current=await read('{"servicesVersion":2}');assert.equal(current.status,200);
- const result=await current.json() as {services:{service:string}[];emailRelay:unknown};assert.equal(result.services.length,4);
+ const result=await current.json() as {services:{service:string}[];emailRelay:unknown};assert.equal(result.services.length,4);assert.ok(!('sameTaxId' in result));
  assert.deepEqual(result.emailRelay,{version:1,grant:null});
  assert.deepEqual(result.services.find(s=>s.service==='content_translation'),{service:'content_translation',state:'ready',configuration:{},health:'unknown',failure:null,observedAt:null});
  for(const body of ['{"servicesVersion":1}','{"servicesVersion": 2}','{"servicesVersion":2,"extra":true}']){
@@ -186,6 +187,15 @@ test('machine configuration exposes translation only through the exact signed ve
  }
  assert.equal((await request('/api/installations/configuration',proof('configuration',undefined,'{"servicesVersion":2}'))).status,401);
  assert.equal((await request('/api/installations/configuration',proof('configuration',initial.lease,'{"servicesVersion":2}'),{origin})).status,403);
+});
+test('a connected box is told which venues share its tax ID and keeps its connection when refused',async()=>{
+ const {lease}=await(await request('/api/installations/renew',proof('renew'))).json() as {lease:SignedEnvelope};
+ const read=(body:string)=>request('/api/installations/configuration',proof('configuration',lease,body));
+ const answer=await read('{"servicesVersion":2,"sameTaxId":{"taxId":"B12345674","letters":"B2"}}');
+ assert.equal(answer.status,200);assert.deepEqual((await answer.json() as {sameTaxId:unknown}).sameTaxId,[]);
+ const refused=await read('{"servicesVersion":2,"sameTaxId":{"taxId":"B12345674","letters":"b2"}}');
+ assert.equal(refused.status,401);assert.deepEqual(await refused.json(),{error:'invalid_proof'});
+ assert.equal((await read('{"servicesVersion":2}')).status,200);
 });
 test('machine authority, browser sessions and configured issuer remain separate',async()=>{
  assert.equal((await request('/api/installations/renew',proof('renew'),{origin})).status,403);

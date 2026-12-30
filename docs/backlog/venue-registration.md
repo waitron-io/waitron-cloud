@@ -25,6 +25,9 @@ attempt limits and binding.
   next asks. Other people's attempts cannot create that note, and an owner's earlier note stays.
 - When a test box, or a second go-live request, asks for a venue that is already live, Cloud tells only an
   owner who chose the business that holds it, at approval. The box is not told, and everybody else gets the general refusal.
+- A connected box can [ask which venues share its tax ID](../waitron-integration-contract.md#ask-which-venues-share-a-tax-id)
+  and tell Cloud the letters its invoice numbers start with (owner, 2026-12-30). Cloud never warns about a venue in
+  another account, because that would reveal who uses Waitron.
 - Local business confirmation stays required.
 - Keep pairing, machine-proof and access-lease formats in Waitron's published
   `@waitron-io/contract`; Cloud keeps its configured trust and fixed wire vectors.

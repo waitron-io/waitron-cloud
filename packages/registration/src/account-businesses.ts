@@ -5,12 +5,12 @@ import {RegistrationError} from './index.ts';
 import {requireSignupCountry} from './signup.ts';
 import {transaction} from './transaction.ts';
 
-const normaliseTaxNumber = (value: string) => value.toUpperCase().replace(/[\s-]/g, '');
+export const normaliseTaxNumber = (value: string) => value.toUpperCase().replace(/[\s-]/g, '');
 export function ordinaryOrganisationSql(organisationId: string) {
   // Cleanup retains the labelled venue row so the demo organisation stays reserved.
   return `NOT EXISTS (SELECT 1 FROM venues demo WHERE demo.organisation_id=${organisationId} AND demo.venue_kind='demo')`;
 }
-const ownedScope = `m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id', 'o.id')}
+export const ownedScope = `m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id', 'o.id')}
   AND ${ordinaryOrganisationSql('o.id')}`;
 
 export async function lockOwnedOrganisations(client: PoolClient, accountId: string) {

@@ -2227,7 +2227,8 @@ of `{}` keeps receiving exactly three. A box may state its address with the cano
 `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
 on that same signed exchange. The relay contract specifies it and the bodies for
 [failed](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud) and
-[paused](transactional-email-relay-contract.md#handle-a-paid-venue-pause) email. Every other
+[paused](transactional-email-relay-contract.md#handle-a-paid-venue-pause) email. A box may also
+[ask which venues share its tax ID](#ask-which-venues-share-a-tax-id). Every other
 `configuration` body is an invalid proof (401).
 `renew` and `report` replies are unchanged and always carry three, so the box keeps the
 `content_translation` entry from its last version-2 `configuration` reply.
@@ -2237,6 +2238,47 @@ not. Every connected installation has it `ready` until the allowance replaces fr
 `content_translation` never makes a venue monitored, alerted or shown with services: every Cloud
 reader that asks whether an installation has a service switched on, or lists its services to the
 portal, counts only the three original services.
+
+### Ask which venues share a tax ID
+
+Two venues with one tax ID must start their invoice numbers with different letters. A connected box
+asks Cloud about the other venues, on the same signed `configuration` exchange, with the canonical body
+
+```json
+{"servicesVersion":2,"sameTaxId":{"taxId":"B12345674","letters":"B2"}}
+```
+
+`letters` is what this venue's invoice numbers start with: up to 6 characters from A–Z and 0–9, and
+`""` for none. Leave it out to ask without telling. `taxId` follows the same rules as the tax number
+in a Go live request: at most 32 characters, no control characters, line separators or malformed
+Unicode, and at least one character that is not a space or a hyphen. Cloud adds one part to the usual
+version-2 reply:
+
+```json
+"sameTaxId":[{"name":"Bar A","letters":""},{"name":"Bar C","letters":"C3"}]
+```
+
+- The list holds the other venues of the same Cloud account with this tax ID in the same country,
+  ignoring spaces, hyphens and capitals. `[]` means there is none. A tax ID that only another account
+  uses gets that same `[]`. So does every question while the asking venue's owner is disabled or in
+  recovery for another organisation, and Cloud then keeps nothing. While the owner is in recovery for
+  the asking venue's own organisation, only that organisation's venues are listed and compared.
+- A live venue is listed even when its box is no longer connected. It counts for the tax ID of its
+  business in Cloud, and for the one Cloud keeps with its letters.
+- A practice venue is listed only while it is connected and Cloud has its letters, `""` included. It
+  counts for the tax ID it sent with them, even when its business in Cloud still has another one.
+- A demo is never listed.
+- `"letters":null` means Cloud does not know them. `"name":null` means the venue has no name in Cloud.
+- Cloud keeps the letters a live venue sends, because it already uses them. It keeps a practice venue's
+  too, also when that venue goes live, unless a listed venue already has the same ones. Then it keeps
+  what it had before. Two venues with none count as the same.
+- Cloud takes one such question at a time per account, so of two boxes sending the same tax ID and
+  letters together, the second sees the first one's. Repeating a request reads the list again and
+  keeps nothing.
+- Cloud never refuses because of the list. The box decides what to do with it.
+
+A Cloud from before this question answers it with an invalid proof (401), and the connection keeps
+working. A box that does not ask gets the reply it always got.
 
 ### Submit: a signed fingerprint of a larger body
 

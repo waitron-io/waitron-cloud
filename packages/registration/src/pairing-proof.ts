@@ -3,6 +3,9 @@ import {PairingError,type PairingClaims} from '@waitron-io/contract';
 export {PairingError,pairingPayload,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,type PairingDemoClaims,type PairingAction,type PairingClaims,type PairingV4Claims} from '@waitron-io/contract';
 export const isPairingUuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
+const unsafeText=/[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u;
+export const isTaxNumber=(value:unknown):value is string=>typeof value==='string'&&!!value.replace(/[\s-]/g,'')&&[...value].length<=32&&!unsafeText.test(value);
+
 export type LiveBusiness = {organisationId:string;legalBusinessId:string;country:string;taxNumber:string;name:string};
 export type GoLiveBinding = {business?:LiveBusiness; sourceInstallationId: string; nodeId: string; tunnelPublicKey: string};
 export type PairingAttempt = PairingClaims & {goLive?: GoLiveBinding};
@@ -28,9 +31,8 @@ export function readGoLivePairing(payload: string, signature: string, origin: st
     const [, , organisationId, legalBusinessId, country, taxNumber, name] = args;
     if (!isPairingUuid(organisationId) || !isPairingUuid(legalBusinessId)
       || typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)
-      || typeof taxNumber !== 'string' || !taxNumber.replace(/[\s-]/g,'') || [...taxNumber].length > 32
-      || typeof name !== 'string' || !name.trim() || [...name].length > 200
-      || [taxNumber,name].some(value=>/[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u.test(value))) return invalid();
+      || !isTaxNumber(taxNumber)
+      || typeof name !== 'string' || !name.trim() || [...name].length > 200 || unsafeText.test(name)) return invalid();
     business = {organisationId,legalBusinessId,country,taxNumber,name};
   }
   if (action === 'start' && (args.length === 2 || business) && typeof args[0] === 'string' && /^\d{8}$/.test(args[0])
