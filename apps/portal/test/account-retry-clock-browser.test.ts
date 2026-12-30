@@ -125,7 +125,10 @@ for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280])
       // Controllers and their rendered buttons must agree on the exact expiry boundary.
       if (scenario === 'login') await page.locator('input[name=password]').fill('current password');
       if (scenario === 'factor') await page.locator('wt-input[name=factorProof] input').fill('123456');
-      await retry.click(); await page.waitForFunction(() => !(window as any).app.pending);
+      const sessionReply = scenario === 'session' ? page.waitForResponse('**/api/account/session') : undefined;
+      await retry.click();
+      await sessionReply;
+      await page.waitForFunction(() => !(window as any).app.pending);
       await page.waitForFunction(expected => {
         const a = (window as any).app;
         return !a.passkeys.pending && !a.authenticator.pending && !a.security.pending && a.waiting === expected;
