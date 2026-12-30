@@ -274,3 +274,52 @@ test('discard an overlong provider value instead of returning it as the last fou
  assert.deepEqual(await f.make().verify({...stripe,customerId:'cus_synthetic',providerReference:'cs_test_synthetic'}),
   {state:'verified',methodId:'pm_synthetic',mandateId:'mandate_synthetic'});
 });
+
+const debit={attemptId:intent.id,grossCents:1210,currency:'EUR' as const,method:{
+ kind:'direct_debit' as const,provider:'stripe' as const,providerAccountId:stripe.providerAccountId,
+ customerId:'cus_synthetic',methodId:'pm_synthetic',mandateId:'mandate_synthetic'}};
+const processing={id:'pi_synthetic',livemode:false,customer:'cus_synthetic',payment_method:'pm_synthetic',
+ amount:1210,currency:'eur',metadata:{attempt:intent.id},status:'processing'};
+
+test('a lost debit reply is recovered by reading the same attempt, without another collection',async t=>{
+ const f=await fixture(t,(path,value)=>{
+  if(path==='/v1/payment_intents')return undefined;
+  if(path.startsWith('/v1/payment_intents?customer=cus_synthetic'))return {data:[
+   {...processing,id:'pi_other',metadata:{attempt:'other'}},processing]};
+  if(path==='/v1/payment_intents/pi_synthetic')return {...processing,status:'succeeded',amount_received:1210};
+  return value;
+ });
+ const client=f.make();
+ assert.equal(typeof client.debit,'function');
+ await assert.rejects(client.debit(debit,'collect'),/provider_unavailable/);
+ assert.deepEqual(await client.debit(debit,'find'),{id:'pi_synthetic',state:'pending'});
+ assert.deepEqual(await client.debit(debit,'read','pi_synthetic'),{id:'pi_synthetic',state:'succeeded'});
+ const writes=f.requests.filter(r=>r.method==='POST');
+ assert.equal(writes.length,1);
+ assert.equal(writes[0]!.path,'/v1/payment_intents');
+ assert.deepEqual(writes[0]!.body,{amount:'1210',currency:'eur',customer:'cus_synthetic',payment_method:'pm_synthetic',
+  mandate:'mandate_synthetic',confirm:'true',off_session:'true','payment_method_types[]':'sepa_debit','metadata[attempt]':intent.id});
+});
+
+test('a refused debit may have released its payment method',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v1/payment_intents/pi_synthetic'?
+  {...processing,status:'requires_payment_method',payment_method:null,last_payment_error:{payment_method:{id:'pm_synthetic'}}}:value);
+ assert.deepEqual(await f.make().debit(debit,'read','pi_synthetic'),{id:'pi_synthetic',state:'failed'});
+});
+
+test('a different account cannot collect and a mismatched reply cannot confirm a debit',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v1/account'?{id:'acct_other'}:value);
+ await assert.rejects(f.make().debit(debit,'collect'),/provider_mismatch/);
+ assert.equal(f.requests.some(r=>r.method==='POST'),false);
+ let patch:object={};
+ const reader=(await fixture(t,(path,value)=>path==='/v1/payment_intents/pi_synthetic'?
+  {...processing,status:'succeeded',amount_received:1210,...patch}:value)).make();
+ for(patch of [{livemode:true},{amount:1000},{amount_received:1000},{currency:'usd'},{metadata:{attempt:'other'}},
+  {id:'pi_other'},{customer:'cus_other'},{payment_method:'pm_other'}])
+  await assert.rejects(reader.debit(debit,'read','pi_synthetic'),/provider_mismatch/);
+});
+
+test('a debit needing payer action is not evidence that the bank is processing it',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v1/payment_intents'?{...processing,status:'requires_action'}:value);
+ assert.equal(await f.make().debit(debit,'collect'),null);
+});

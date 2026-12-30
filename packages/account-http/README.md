@@ -1135,8 +1135,17 @@ Enable test methods, publish a price, verify a method and save tax details first
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
 During the trial, Start saves only that venue’s choice. It creates no bill or payment
-schedule. After the trial, Start can reserve a first test payment for that venue.
+schedule. After the trial, Start can collect a first test debit for that venue.
 While the payment is pending, pressing Start again keeps the same attempt.
+Use `billing/read` to check the debit. If the first reply went missing, Cloud
+looks up the attempt among the customer's latest 100 payments. If it finds no
+match, the attempt stays pending. Read the amount in cents from
+`firstPayment.grossCents` and the result from `firstPayment.state`.
+A pending attempt can still be waiting for the provider's first reply.
+Once the bank is processing the first debit, service starts. A refusal ends
+service. If you retry after a refusal, service resumes on confirmed payment.
+`lastPaidDay` gives the last included day of the latest recorded Connected
+payment period.
 If another venue of the business has a pending or successful Connected payment,
 Start saves the second venue’s choice without taking another payment.
 When you hand the business over, acceptance clears its selected method, pending

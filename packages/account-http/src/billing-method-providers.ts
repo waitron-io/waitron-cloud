@@ -107,7 +107,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
  const fetcher=options.fetcher??fetch;
  const request=(provider:'stripe'|'sumup',path:string,body?:Record<string,unknown>,authorize?:()=>Promise<void>)=>
   providerRequest(fetcher,provider,provider==='stripe'?options.stripeKey:options.sumupKey,path,body,authorize);
- async function preflight(setup:MethodSetup,authorize?:()=>Promise<void>){
+ async function preflight(setup:Pick<MethodSetup,'kind'|'providerAccountId'>,authorize?:()=>Promise<void>){
   const expected=parseTestBillingProviderAccount(setup.providerAccountId);
   check(setup.kind===(expected.provider==='stripe'?'direct_debit':'card'));
   if(expected.provider==='stripe'){
@@ -123,6 +123,38 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   return value;
  }
  return {
+  async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
+   action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
+   check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
+   const customer=reference(method.customerId),token=reference(method.methodId),mandate=reference(method.mandateId);
+   reference(attemptId);
+   await preflight(method);
+   const path='/payment_intents';
+   let value:unknown;
+   if(action==='collect'){
+    value=await request('stripe',path,{amount:String(grossCents),currency:'eur',customer,payment_method:token,mandate,
+     confirm:'true',off_session:'true','payment_method_types[]':'sepa_debit','metadata[attempt]':attemptId});
+   }else if(action==='find'){
+    const {data}=object(await request('stripe',path+'?customer='+encodeURIComponent(customer)+'&limit=100'));
+    check(Array.isArray(data));
+    const matches=data.filter(item=>item?.metadata?.attempt===attemptId);
+    if(!matches.length)return null;
+    check(matches.length===1);
+    value=matches[0];
+   }else{
+    check(id&&/^pi_[a-zA-Z0-9_]+$/.test(id));
+    value=await request('stripe',path+'/'+id);
+   }
+   const payment=object(value),paymentId=reference(payment.id);
+   check(/^pi_[a-zA-Z0-9_]+$/.test(paymentId)&&(!id||paymentId===id)&&payment.livemode===false&&payment.customer===customer
+    &&payment.amount===grossCents&&payment.currency==='eur'&&object(payment.metadata).attempt===attemptId);
+   const failed=payment.status==='requires_payment_method'||payment.status==='canceled';
+   check(payment.payment_method===token||failed&&payment.payment_method===null
+    &&object(object(payment.last_payment_error).payment_method).id===token);
+   if(!failed&&payment.status!=='processing'&&payment.status!=='succeeded')return null;
+   if(payment.status==='succeeded')check(payment.amount_received===grossCents);
+   return {id:paymentId,state:failed?'failed':payment.status==='succeeded'?'succeeded':'pending'};
+  },
   async start(setup:MethodSetup,authorize?:()=>Promise<void>):Promise<StartedMethod>{
    check(setup.customerId===null&&setup.providerReference===null);
    check(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(setup.id));

@@ -151,7 +151,7 @@ for(const reason of ['ended trial','already paid','leaving','removed','invalid S
   assert.deepEqual((await db.pool.query('SELECT plan_chosen FROM billing_venues WHERE venue_id=$1',[venueId])).rows,[{plan_chosen:false}]);
  });
 
-test('after trial two simultaneous Starts and a replay reserve one payment for the selected venue',async()=>{
+async function expiredTrial(){
  await publish();
  const f=await setup();
  const {venueId,organisationId,legalBusinessId}=f;
@@ -162,6 +162,44 @@ test('after trial two simultaneous Starts and a replay reserve one payment for t
  await store.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on});
  await f.saveTax();
  await f.saveMethod();
+ return f;
+}
+
+for(const state of ['succeeded','failed'] as const)
+test('Refresh resolves a missing debit reply once - '+state,async()=>{
+ const f=await expiredTrial();
+ const first=(await (await f.post(choose)).json()).venues[0];
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.deepEqual(first.firstPayment,{grossCents:1210,state:'pending'});
+ f.p.setDebit('pending');
+ const sent=(await f.read())[0];
+ assert.equal(sent.level,'connected');
+ assert.equal(sent.planChosen,true);
+ assert.equal(sent.lastPaidDay,undefined);
+ assert.equal((await f.post(choose)).status,200);
+ const off=app(f,f.p,false);
+ assert.equal((await request(off,f.session,'/api/account/billing/read',{})).status,200);
+ assert.equal((await request(off,f.session,choose,{venueId:f.venueId})).status,503);
+ assert.deepEqual(f.p.debits,['collect','find']);
+ f.p.setDebit(state);
+ const final=(await f.read())[0];
+ assert.deepEqual(final.firstPayment,{grossCents:1210,state});
+ assert.equal(final.level,state==='failed'?'registered':'connected');
+ const periods=await db.pool.query('SELECT (until_date-1)::text AS last FROM billing_paid_periods WHERE venue_id=$1',[f.venueId]);
+ assert.equal(periods.rowCount,state==='failed'?0:1);
+ assert.equal(final.lastPaidDay,periods.rows[0]?.last);
+ assert.deepEqual((await f.read())[0],final);
+ assert.deepEqual(f.p.debits,['collect','find','read']);
+ if(state==='failed'){
+  assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+  f.p.setDebit('succeeded');
+  assert.equal((await (await f.post(choose)).json()).venues[0].level,'connected');
+  assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'active');
+ }
+});
+
+test('after trial two simultaneous Starts and a replay reserve one payment for the selected venue',async()=>{
+ const f=await expiredTrial(),{venueId,organisationId}=f;
  const off=app(f,f.p,false);
  for(let i=0;i<2;i++)assert.equal((await request(off,f.session,choose,{venueId})).status,503);
  assert.equal((await db.pool.query('SELECT 1 FROM billing_charges WHERE organisation_id=$1',[organisationId])).rowCount,0);
@@ -171,6 +209,7 @@ test('after trial two simultaneous Starts and a replay reserve one payment for t
  const bills=await db.pool.query(`SELECT l.venue_id,c.gross_cents,a.request_key FROM billing_charges c
   JOIN billing_charge_lines l ON l.charge_id=c.id JOIN billing_payment_attempts a ON a.charge_id=c.id
   WHERE c.organisation_id=$1`,[organisationId]);
+ assert.deepEqual(f.p.debits,['collect']);
  assert.equal(bills.rowCount,1);
  assert.equal(bills.rows[0].venue_id,venueId);
  assert.equal(Number(bills.rows[0].gross_cents),1210);

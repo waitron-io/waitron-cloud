@@ -29,8 +29,15 @@ async function owner(){
 }
 function provider(){
  const calls:MethodSetup[]=[];
+ const debits:string[]=[];
+ let reply:'lost'|'pending'|'failed'|'succeeded'='lost';
  let pause:undefined|(()=>Promise<void>),result:MethodVerification|undefined;
- return {calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+ return {debits,setDebit:(state:typeof reply)=>{reply=state;},calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+  async debit(input:{attemptId:string},action:string,id?:string){
+   debits.push(action);
+   if(reply==='lost')throw new Error('billing_methods.provider_unavailable');
+   return {id:id??'pi_'+input.attemptId,state:reply};
+  },
   async start(setup:MethodSetup,authorize?:()=>Promise<void>):Promise<StartedMethod>{
    await authorize?.();calls.push(setup);await pause?.();
    return {customerId:'customer_'+setup.id,providerReference:'checkout_'+setup.id,presentation:setup.kind==='card'?{checkoutId:'checkout_'+setup.id}:{url:'https://checkout.stripe.com/c/pay/test'}};
