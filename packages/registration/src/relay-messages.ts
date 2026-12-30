@@ -17,7 +17,7 @@ export type RelayAction='email-submit'|'email-status'|'email-cancel';
 export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
 interface MessageRow extends RelayPayloadBinding {binding:string;replay_key_id:string;payload:Buffer|null;state:string;status_revision:number;reason:string|null;expires_at:Date}
 function view(row:MessageRow){return {version:1,messageId:row.message_id,state:row.state,statusRevision:row.status_revision,expiresAt:row.expires_at.toISOString(),reason:row.reason};}
-export async function checkBookingLinks(client:PoolClient,venueId:string,body:RelayBody,stage:'submit'|'handoff'){
+export async function checkBookingLinks(client:PoolClient,venueId:string,body:RelayBody){
  if(!isBooking(body)||(!body.facts.bookingUrl&&!body.facts.bookAgainUrl))return;
  const names=(await client.query<{names:string[]}>(`SELECT ${publicNamesSql('h')} AS names
   FROM remote_hostnames h WHERE venue_id=$1 AND kind='public'`,[venueId])).rows[0]?.names;
@@ -26,7 +26,6 @@ export async function checkBookingLinks(client:PoolClient,venueId:string,body:Re
   if(!link)continue;
   const host=bookingHost(field,link);
   if(host&&names?.includes(host))continue;
-  if(stage==='submit')messageError('invalid_message');
   delete body.facts[field];
  }
 }
@@ -131,7 +130,7 @@ export class RelayMessages {
      messageError('invalid_message');
     if(submitted.class==='invoice'&&!(await client.query(`SELECT 1 FROM remote_hostnames h WHERE venue_id=$1 AND kind='public' AND $2 = ANY(${publicNamesSql('h')})`,
      [installation.venue_id,relayOrderHost(submitted.facts.orderUrl)])).rowCount)delete submitted.facts.orderUrl;
-    await checkBookingLinks(client,installation.venue_id,submitted,'submit');
+    await checkBookingLinks(client,installation.venue_id,submitted);
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin,...(remote&&{linkOrigin}),
      ...(detached&&{detached})});

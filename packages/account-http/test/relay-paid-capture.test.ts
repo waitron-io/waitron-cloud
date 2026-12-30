@@ -785,7 +785,15 @@ test('a queued email keeps the link it was accepted with', async t => {
  for (const {kind, message} of sent) assert.ok(opens((await mail(message)).text, kind, remoteAddress), kind);
 });
 
+function checkGuestLogs(t: test.TestContext) {
+ const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method => t.mock.method(console, method, () => {}));
+ t.after(() => {
+  assert.doesNotMatch(JSON.stringify(logs.flatMap(log => log.mock.calls.map(call => call.arguments))), /Alex/);
+ });
+}
+
 test('Booking sends the seven notices once in the signed language and drops the guest details', async t => {
+ checkGuestLogs(t);
  const c = await collection(t);
  await c.place(c.venue, publicName, '10.77.7.2');
  const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
@@ -820,20 +828,26 @@ test('Booking sends the seven notices once in the signed language and drops the 
 });
 
 test('Booking checks each link on submission and removes a disabled address before delivery', async t => {
+ checkGuestLogs(t);
  const c = await collection(t);
  await c.place(c.venue, 'printed.example.test', '10.77.7.2');
  await c.f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)', [c.venue.venueId, publicName]);
  const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
  const bookAgainUrl = 'https://printed.example.test/_book/cafe';
- for (const links of [{bookingUrl: bookingUrl.replace(publicName, 'other.example.test'), bookAgainUrl},
-  {bookingUrl, bookAgainUrl: 'https://staff-printed.example.test/_book/cafe'}]) {
-  assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', links)), [400, 'invalid_message']);
- }
+ const foreign = c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl.replace(publicName, 'other.example.test')});
+ const staff = c.booking('booking_declined', 'en', {bookAgainUrl: 'https://staff-printed.example.test/_book/cafe'});
+ for (const message of [foreign, staff]) assert.equal(await c.submit(message), 202);
+ assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?extra'})), [400, 'invalid_message']);
  const privateMail = c.booking('booking_requested', 'en', {bookingUrl, bookAgainUrl});
  const publicMail = c.booking('booking_cancelled', 'en', {bookingUrl, bookAgainUrl});
  for (const message of [privateMail, publicMail]) assert.equal(await c.submit(message), 202);
  await c.f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1", [c.venue.venueId]);
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname='other.example.test' WHERE venue_id=$1 AND kind='public'", [c.venue.venueId]);
  const delivered = await c.deliver();
+ for (const message of [foreign, staff]) {
+  const {html, text} = await delivered(message);
+  assert.doesNotMatch(html + text, /other\.example|staff-printed/);
+ }
  const {html, text} = await delivered(privateMail);
  assert.ok(!html.includes(orderKey) && !text.includes(orderKey));
  assert.ok((await delivered(publicMail)).text.includes(bookAgainUrl));
@@ -874,12 +888,11 @@ test('Booking refuses a blocked recipient without logging or retaining the guest
   mode: 'local-proof', payloadKeys: c.f.relay.payloadKeys, smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
  }, paidPlan.planMode, paidPlan.allowances);
+ checkGuestLogs(t);
  await worker.suppress(c.venue.body.recipient);
- const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method => t.mock.method(console, method, () => {}));
  const message = c.booking();
  assert.equal(await c.submit(message), 202);
  assert.equal(await worker.runOnce(), true);
  const {rows} = await c.f.db.pool.query('SELECT state,reason,payload,attempts FROM relay_messages WHERE message_id=$1', [message.messageId]);
  assert.deepEqual(rows, [{state: 'failed', reason: 'refused', payload: null, attempts: 0}]);
- assert.doesNotMatch(JSON.stringify(logs.flatMap(log => log.mock.calls.map(call => call.arguments))), /Alex/);
 });

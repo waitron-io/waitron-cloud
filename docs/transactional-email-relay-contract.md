@@ -626,7 +626,7 @@ queue’s size limit and the paid-mail pause, so
 Upgrade the worker and account service with migration 148 before a box uses
 `emailRelay.grant.bookingMail`. When the flag is true, use signed version 2 and
 the same languages as `collection_ready`. Choose the venue language if the guest
-language is unavailable. Send one of `booking_confirmed`, `booking_changed`,
+language is unavailable, or English if neither language is available. Send one of `booking_confirmed`, `booking_changed`,
 `booking_requested`, `booking_declined`, `booking_missed`, `booking_cancelled` or
 `booking_reminder`. Both cancellation sources use the same message.
 
@@ -635,14 +635,17 @@ whole number), `holdMinutes` (zero or more whole minutes), `guestName`,
 `venueAddress` and `venuePhone`. Include `until` only for a later end time,
 `changeUntil` for the deadline (both UTC), and `area` when known. Only a decline
 accepts `message`, up to 200 Unicode characters of plain text. Keep the guest’s
-phone, email and allergies out of the facts. The encrypted message holds the name
+phone, email and allergies out of the facts. Cloud removes control and direction characters, `://`, `/` and `www.` from the guest
+name, spaces dots between letters and shows at most 100 characters to discourage
+automatic links in mail readers. The encrypted message holds the name
 and recipient together. The worker clears the payload on a terminal result.
 
 You can supply `bookingUrl` for the private page (`/_book/b/<key>`) and
 `bookAgainUrl` for the public page (`/_book/<address>`). Each needs HTTPS on a
-current public host of this venue. Cloud refuses a bad link on submission. If
-a host is no longer available to the venue when the worker checks again, it drops
-that link and sends the email. A reminder expires by arrival, even if its signed
+current public host of this venue. Cloud refuses malformed links. At submission and
+again before delivery, it drops links to other hosts and keeps the email. Cancellations
+and declines use the public link. A missed request has no link. Other messages
+use the private link. A reminder expires by arrival, even if its signed
 expiry is later. The usual 24-hour limit applies.
 
 Local check in `packages/account-http/test/relay-paid-capture.test.ts`

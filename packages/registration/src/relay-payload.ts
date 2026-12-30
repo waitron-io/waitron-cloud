@@ -287,7 +287,7 @@ function validBooking(kind: unknown, facts: unknown): boolean {
     if (Object.hasOwn(facts, field)) fields.push(field);
   return exact(facts, fields) && calendarDate(facts.businessDay) && paidTimestamp(facts.arrival)
     && whole(facts.party, 1) && whole(facts.holdMinutes, 0)
-    && typeof facts.guestName === 'string' && !!facts.guestName.trim()
+    && typeof facts.guestName === 'string'
     && typeof facts.venueAddress === 'string' && typeof facts.venuePhone === 'string'
     && (!('area' in facts) || typeof facts.area === 'string')
     && (!('until' in facts) || (paidTimestamp(facts.until) && Date.parse(String(facts.until)) > Date.parse(String(facts.arrival))))

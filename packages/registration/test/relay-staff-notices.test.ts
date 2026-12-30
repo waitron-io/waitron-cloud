@@ -1200,7 +1200,7 @@ test('Booking accepts only signed guest facts, including an optional plain decli
   const parse = (extra: object, kind = 'booking_declined', locale = 'ca') =>
     relayBody(JSON.stringify({...common, locale, class: kind, facts: {...facts, ...extra}}), true);
   assert.ok(paidRelayMessage(parse({message: 'x'.repeat(200)})));
-  for (const extra of [{guestName: ''}, {phone: '123'}, {email: common.recipient}, {allergies: 'nuts'},
+  for (const extra of [{guestName: 1}, {phone: '123'}, {email: common.recipient}, {allergies: 'nuts'},
     {party: 0}, {party: 1.5}, {holdMinutes: -1}, {businessDay: '2026-02-29'}, {arrival: 'today'},
     {until: at}, {changeUntil: 'today'}, {area: 1}, {message: 'x'.repeat(201)}, {message: 42},
     {bookingUrl: 'https://a.test/_book/cafe'}, {bookAgainUrl: 'https://a.test/_book/b/1234567890123456'},
@@ -1211,4 +1211,23 @@ test('Booking accepts only signed guest facts, including an optional plain decli
   assert.throws(() => parse({message: 'no'}, 'booking_changed'), RelayMessageError);
   assert.throws(() => parse({}, 'booking_other'), RelayMessageError);
   assert.throws(() => parse({}, 'booking_requested', 'eu'), RelayMessageError);
+});
+
+test('Booking cleans the name for both copies without refusing the email', () => {
+  for (const [guestName, shown] of [
+    ['J.Smith\u202e\n www.Example.org/a', 'J. Smith Example. orga'],
+    ['https://café.test', 'httpscafé. test'],
+    ['😀'.repeat(101), '😀'.repeat(100)],
+    ['\u202e/', ''],
+  ] as const) {
+    const facts = {guestName, businessDay: '2026-01-01', arrival: at, party: 1, holdMinutes: 0,
+      venueAddress: '', venuePhone: ''};
+    const body = relayBody(JSON.stringify({...common, locale: 'en', class: 'booking_confirmed', facts}), true);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    for (const copy of [mail.html!, mail.text]) {
+      assert.ok(copy.includes(shown), shown);
+      assert.ok(!copy.includes(guestName));
+      assert.doesNotMatch(copy, /\u202e/);
+    }
+  }
 });
