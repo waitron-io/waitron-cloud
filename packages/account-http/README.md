@@ -7,7 +7,7 @@ awaits ingress, service-adapter and deployment checks. The real Waitron administ
 adapter is included in the local integration proof.
 
 Set `CLOUD_COUNTRY_CODE=ES` for Spain's account service. It defaults to `ES` and
-requires two uppercase letters. A `POST /businesses` for a different country returns
+requires two uppercase letters. A `POST /api/account/businesses` for a different country returns
 HTTP 400 `{"error":"country_unavailable"}`. The form on **Account** always sends the
 country this Cloud serves. Only `ES` is configured end to end.
 
