@@ -587,6 +587,7 @@ export class PortalApp {
         this.#remoteStopped = !!target.revokedAt;
         void this.remote.open(target.installationId, target.overview?.venueName);
       }
+      if (this.place?.section === 'reports' && this.sentReports.venueId !== target.venueId) void this.sentReports.open(target.venueId);
       this.#openRestaurantBackups(target);
       return;
     }
@@ -1001,7 +1002,7 @@ export class PortalApp {
     }
     let path: string; let body: Record<string, string>;
     if (this.path === '/signup' && this.link.token) {
-      path = '/signup/complete'; body = {token: this.link.token, password: f.password};
+      path = '/signup/complete'; body = {token: this.link.token, password: f.password, locale: this.locale};
     } else if (this.path === '/reset-password') { path = '/password-reset/complete'; body = {token: this.link.token!, password: f.password, locale: this.locale}; }
     else {
       path = this.path === '/signup' ? '/signup/request' : '/password-reset/request';

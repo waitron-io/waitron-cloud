@@ -227,6 +227,7 @@ test('a retained file stays visible without age warnings until scheduled backups
   const banners = await page.locator('.venue-step').getByText(c.oldBackup,{exact:true}).count();
   await openVenueSection(page, 'details');
   await page.locator('.venue-details').waitFor();
+  assert.ok(!(await page.locator(".venue-details").innerText()).includes(venue));
   assert.deepEqual([banners, await page.getByText(c.snapshotOld, {exact: true}).count()], [0, 0]);
   await page.close();
 });

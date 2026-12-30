@@ -477,7 +477,8 @@ tied to one box request: it also works with a newer one.
 #### The password after the emailed code
 
 The page then sends `POST /api/account/email-code/password` with `token`, `password` and
-`setupPairing`. What comes back depends on the account:
+`setupPairing`. The optional `locale` (`en` or `es`, default `en`) sets the initial service alert language
+for a new account. What comes back depends on the account:
 
 | Account | Reply |
 | --- | --- |

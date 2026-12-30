@@ -8,8 +8,8 @@ local behaviour below remain the implemented baseline; publication does not enab
 production monitoring.
 
 Use the account portal to see contact and snapshot problems without opening the venue's
-server. **Service alerts** start on in Spanish. You can switch them off or choose English
-in your account. Your choice covers every venue you own.
+server. **Service alerts** start on in the language you use when you set your password at sign-up.
+You can switch them off or change the language in your account. Your choice covers every venue you own.
 If you saved the form with alerts off, they stay off, even if you only changed the language.
 Turning alerts on does not resend older alerts.
 

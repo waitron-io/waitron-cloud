@@ -266,7 +266,7 @@ export function installationScreen(app:PortalApp){
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>${app.remote.view?.revoked||app.remote.error==='remoteRevoked'?nothing:html`<p>${c.remoteRevoked}</p>`}`:nothing}${remoteScreen(app,i)}`;
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
-    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
+    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
       ${i.services.map(s=>{
         if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){
           const warning=serviceProblems(i).remote;

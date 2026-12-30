@@ -136,7 +136,11 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
-**Account portal (D813, D820).** The local [wording check](../apps/portal/test/locale.test.ts)
+**Account portal (D813, D820, D834).** The [sign-up](../apps/portal/test/journey.test.ts) and
+[box connection](../apps/portal/test/connect-password-browser.test.ts) checks cover the initial
+service alert language. [Sent reports](../apps/portal/test/sent-reports-browser.test.ts) opens
+from More in one press. [Venue details](../apps/portal/test/backup-list-browser.test.ts) hides the internal venue ID.
+The local [wording check](../apps/portal/test/locale.test.ts)
 checks English and Spanish portal text for the retired terms “organisation” and “restaurant”.
 The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
 checks that you can rename the group separately from each legal business.

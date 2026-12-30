@@ -60,9 +60,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await page.emulateMedia({colorScheme});
    await page.goto(f.origin + '/account');
    await page.goto(f.origin + '/account/venues#lang=' + locale);await openVenueSection(page,'reports');
-   const open = page.getByRole('button', {name: label, exact: true});
-   await open.focus();
-   await page.keyboard.press('Enter');
+   assert.equal(await page.getByRole("button",{name:label,exact:true}).count(),0);
    const region = page.getByRole('region', {name: label, exact: true});
    const heading = page.getByRole('heading', {name: label, exact: true});
    assert.equal(await heading.count(), 1);
@@ -105,9 +103,10 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/automatic-${locale}-${colorScheme}-${width}.png`});
    await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
-   await page.waitForFunction(name => document.activeElement?.tagName === 'WT-BUTTON' && document.activeElement.textContent?.trim() === name, label);
+   await page.waitForURL(f.origin + '/account/venues/' + box.venueId);
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H1');
    if (!compared) {
-    await page.goBack();await openVenueSection(page,'requests');
+    await openVenueSection(page,'requests');
     await page.getByRole('button', {name: 'Feature requests', exact: true}).press('Enter');
     const country = page.locator('.country-feature-requests');
     const item = country.getByRole('listitem');

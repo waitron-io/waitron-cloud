@@ -34,6 +34,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await page.locator('input[name=password]').press('Enter');await completeBrowserEmail(f,page,email,locale);
     // The click counts as activity, which has to be recorded before the reload below is judged.
     await Promise.all([page.waitForResponse('**/session/activity'),openAccountSettings(page, c)]);
+    assert.deepEqual(await (await context.request.get(f.origin+"/api/account/alerts")).json(),{enabled:true,locale});
     const session=(await context.cookies()).find(cookie=>cookie.name==='cloud_session');assert.ok(session?.httpOnly);
     assert.equal((await context.cookies()).find(cookie=>cookie.name==='cloud_csrf')?.httpOnly,false);
     const before=(await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString();

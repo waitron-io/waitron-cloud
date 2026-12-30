@@ -117,7 +117,7 @@ per-address email cooldown do not change this result. Delivery happens in the wo
 
 All paths below have the `/api/account` prefix. Examples use placeholders for emailed
 tokens and generated IDs. Each body requires the listed string fields; activity
-and logout take `{}`. Signup request, reset request and reset completion also accept
+and logout take `{}`. Signup request and completion, the password after an emailed code, reset request and reset completion also accept
 an optional `"locale":"en"` or `"locale":"es"`. Omission means English. Request
 locale selects the link email; reset-completion locale selects the password-change
 notification. Other fields and unsupported languages are rejected. API query
@@ -840,7 +840,8 @@ require the remaining Waitron contract.
 ## Service alert preferences
 
 `GET /api/account/alerts` returns your current `{enabled, locale}` preference (enabled
-and Spanish by default). `POST` accepts exactly `{enabled: "on" | "off", locale: "en" |
+by default). New accounts start with the language the portal sends when you set your password.
+Accounts without a saved preference use Spanish. `POST` accepts exactly `{enabled: "on" | "off", locale: "en" |
 "es"}` with the current session, exact Origin and CSRF proof. Both share a 30-request
 per-account, per-minute allowance and do not renew passive sessions. Venue overview
 responses include bounded monitoring evidence for your current organisation memberships.

@@ -1,4 +1,4 @@
-import {html, nothing, type LitElement} from 'lit';
+import {html, nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
 import {sentReportStatus} from './locale.ts';
@@ -7,14 +7,11 @@ import {sentFeatureText} from './sent-reports-types.ts';
 
 export function sentReportsScreen(app: PortalApp, venueId: string) {
  const c = app.copy, reports = app.sentReports;
- const titleId = `sent-reports-${venueId}`, triggerId = `open-${titleId}`, detailId = `report-${venueId}`;
+ const detailId = `report-${venueId}`;
  const busy = reports.pending || !!reports.waiting || app.installations.pending;
  const focus = (id: string) => app.root.querySelector<HTMLElement>('#' + id)?.focus();
 
- if (reports.venueId !== venueId) return html`<wt-button id=${triggerId} .disabled=${busy} @click=${() => {
-  void reports.open(venueId);
-  app.focusHeading();
- }}>${c.sentReports}</wt-button>`;
+ if (reports.venueId !== venueId) return nothing;
 
  const detail = reports.detail;
  return html`<section class="sent-reports" aria-label=${c.sentReports}>
@@ -37,13 +34,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
     await reports.load(true);
     if (!reports.page?.nextCursor) app.focusHeading();
    }}>${c.olderSentReports}</wt-button>` : nothing}
-   <wt-button @click=${async () => {
-    reports.close();
-    app.draw();
-    const trigger = app.root.querySelector<LitElement>('#' + triggerId);
-    await trigger?.updateComplete;
-    trigger?.shadowRoot?.querySelector('button')?.focus();
-   }}>${c.close}</wt-button>
+   <wt-button @click=${() => app.navigate('/account/venues/' + venueId)}>${c.close}</wt-button>
   </div>
   ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
    detail ? html`<h3 id=${detailId} tabindex="-1">${c.sentReportBody}</h3><pre>${detail.reportBody}</pre>
