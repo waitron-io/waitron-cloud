@@ -17,7 +17,8 @@ const monthCopiedSql = (reserved: string) => `EXISTS(SELECT 1 FROM backup_points
 /** A checked weekly file p, uploaded as c, whose month has no copy in the second place that counts. */
 export const monthNotCopiedSql = `${checkedWeekSql}
           AND NOT ${monthCopiedSql('c.created_at')}`;
-/** An unchecked weekly file p that must stay at the time now, although a newer file passed or its usual date is over. */
+/** An unchecked weekly file p that must stay at the time now, although a newer file passed or its usual date is over.
+ * Callers leave out practice files, which go on their own date. */
 export const keptUncheckedSql = (weeklyService: string, now: string) => `(p.weekly AND p.verification='pending' AND ${weeklyService}
           AND NOT ${monthCopiedSql(reservedSql)} AND ${expirySql(year)}>${now})`;
 /** The copy to keep comes first. The clean-up and the owner's page must use the same order. */

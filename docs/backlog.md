@@ -556,7 +556,7 @@ implementation or production evidence.
   The [portal checks](../apps/portal/test/backup-list-browser.test.ts) cover a retained file without an age warning while scheduled backups are unconfigured.
   They also check that you see a warning before downloading a backup that failed its check (D812).
   Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
-  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies, a month missing from Paris, and a final look seven days after deletion. A later arrival can escape that check.
+  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies, a month missing from Paris, a weekly file kept because it has no check result, and a final look seven days after deletion. A later arrival can escape that check.
   Open: if clean-up empties Spain but loses the record, and the restaurant goes live before the next pass, Cloud looks in Spain for a practice month that is only in Paris. This affects practice data only.
   The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.
 

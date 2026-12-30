@@ -140,6 +140,8 @@ export async function backupWorkerStatus(pool:Pool){
 }
 
 export async function retryFailedBackupJobs(pool:Pool){
- const result=await pool.query(`WITH selected AS(SELECT id FROM backup_jobs WHERE status='failed' AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.paris_only) ORDER BY available_at,id LIMIT 100 FOR UPDATE SKIP LOCKED)
+ const result=await pool.query(`WITH selected AS(SELECT id FROM backup_jobs WHERE status='failed' AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.paris_only)
+  -- Checks of files that are gone come last: a restart only closes them.
+  ORDER BY kind='verify' AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=target_id AND p.deleted_at IS NULL),available_at,id LIMIT 100 FOR UPDATE SKIP LOCKED)
   UPDATE backup_jobs SET status='pending',attempts=0,last_error=NULL,available_at=clock_timestamp() WHERE id IN(SELECT id FROM selected)`);return result.rowCount??0;
 }

@@ -128,8 +128,8 @@ Before you switch a restaurant to weekly:
 - The backup worker needs `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`. Without them no monthly copy
   reaches Paris and nothing is deleted. **With them the worker can delete expired copies of every restaurant for good**, so
   follow [Switch deletion on](#switch-deletion-on-in-a-running-cloud) to set them.
-- The running backup worker must be one that looks in Paris just before it deletes a month's file in Spain. An older worker
-  can delete the last file of a month.
+- The running backup worker must be one that looks in Paris just before it deletes a month's file in Spain, and that keeps a
+  weekly file with no check result while its month is not in Paris. An older worker can delete the last file of a month.
 - Finish the [deployment order](waitron-integration-contract.md#weekly-backups-a2330-local-only), the move to the
   [daily filter](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable) in Amazon's copy
   rule and the [listing check](aws-infrastructure.md#what-the-account-server-may-do-in-storage).
@@ -149,7 +149,9 @@ schedule when it starts to save the file, so a backup that the box is still send
 
 Switching deletes nothing by itself. Daily copies keep their 30 days. On weekly, the oldest month in Paris can go once three
 newer months have passed their check. Back on daily, a month in Paris stays for its 12 months, and a weekly file left in Spain
-until its usual date. Going Live puts a restaurant back on daily.
+until its usual date. A weekly file with no check result that Cloud kept past that date can go at the next clean-up, so get it
+checked before you switch back. If the files of more than ten days are then due at once, clean-up waits, and
+[the daily email](#get-told-about-backup-problems) gives the command that allows it. Going Live puts a restaurant back on daily.
 
 After a switch back to daily, the portal can warn at once if the last copy that passed its check is over 48 hours old, until a
 newer one passes. The operator can get one email if the last copy is over three days old, and another when the next one arrives.
@@ -183,11 +185,11 @@ In the weekly rehearsal, Cloud keeps a file in Spain until a later weekly upload
 same box passes. Cloud orders these uploads by when it reserved them. Files from a
 previous box, or left after a return to daily, use the usual expiry dates.
 
-A weekly file that no check has judged stays longer while weekly service is on, also one from a previous box. It
-stays until its month (UTC, by when Cloud reserved it) has a copy in Paris that counts, or for 12 months after the
-later of the box's date and the day Cloud reserved it. Then the rules above apply. Once it passes, Cloud copies it to
-Paris like any other month. Once it fails its check, the rules above apply at once. A month's copy in Paris still
-counts after its owner deleted it, and while a new check of it has no result.
+A weekly file with no check result stays longer while weekly service is on, also one from a previous box. This includes a
+file that passed before, when a new check of it had no result. It stays until its month (UTC, by when Cloud reserved it)
+has a copy in Paris that counts, or for 12 months after the later of the box's date and the day Cloud reserved it. Then the
+rules above apply. Once it passes, Cloud copies it to Paris like any other month. Once it fails its check, the rules above
+apply at once. A month's copy in Paris still counts after its owner deleted it, and while a new check of it has no result.
 
 A check stops after eight tries. While such a file stays, [the daily email](#get-told-about-backup-problems) then names the restaurant.
 Find out why the checker failed, then start the stopped checks again:
@@ -217,7 +219,8 @@ passed its check, the worker tries to copy it to Paris again in the same pass, a
 only on a later pass. A wrong file already in Paris blocks that copy until someone removes it by hand. If Paris
 does not answer, the file in Spain stays too, and the owner may not see that month until a later pass gets an
 answer. If Spain has no usable file and Paris holds only a deletion mark or a wrong file, the month stays hidden
-and no email says so. This second copy was tried only on local storage.
+and no email says so. The same happens to a weekly file with no
+check result that was marked for deletion before it had to stay. This second copy was tried only on local storage.
 After three newer
 months pass, the oldest can go. An explicit deletion order covers both places.
 A deleted month keeps its reservation for that month. Returning to daily gives
@@ -393,7 +396,7 @@ has a backup location, a box that has not been removed and any of these problems
   also named for a venue whose box was removed. It does not cover a month that reached Paris and has since
   gone from there;
 - the check of a weekly backup [gave up after eight tries](#delete-expired-copies-for-good), and Cloud keeps the file
-  because its month has no other copy. This one is also named for a venue whose box was removed, and after a newer
+  because its month has no copy in Paris that counts. This one is also named for a venue whose box was removed, and after a newer
   copy has passed.
 
 If the month's file is gone from Spain, the warning about a monthly backup can stop after the next weekly backup passes its check. If that

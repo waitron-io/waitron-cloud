@@ -1038,7 +1038,7 @@ export class BackupCatalogue {
                AND NOT m.practice AND NOT m.deleting AND m.ordered_at IS NULL AND m.verification='verified' AND m.paris_month>p.paris_month)>=3 AS rotate) policy
           WHERE p.venue_id=$1 AND p.deleted_at IS NULL AND p.ordered_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
-          AND (p.deleting OR NOT ${keptUncheckedSql(weeklyServiceSql('$3'),'$2')})
+          AND (p.keep_until IS NOT NULL OR NOT ${keptUncheckedSql(weeklyServiceSql('$3'),'$2')})
           AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
             WHEN p.paris_only AND ${weeklyServiceSql('$3')} THEN policy.rotate
             WHEN policy.weekly THEN p.deleting OR EXISTS(SELECT 1 FROM backup_points q WHERE q.venue_id=p.venue_id AND ${newerWeekly}
@@ -1048,7 +1048,7 @@ export class BackupCatalogue {
               AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) END
           -- A daily fallback can itself be due. Skipping it must never select a weekly file under the daily rule.
           ORDER BY p.keep_until IS NULL,policy.weekly DESC,p.deleting DESC,p.captured_at,p.id`, [venueId, now, l.installation_id]);
-      // A schedule or box change can cancel an interrupted weekly removal before ordinary expiry.
+      // An interrupted weekly removal is cancelled when the file is no longer due: after a schedule or box change, or because it must stay unchecked.
       const cancelled = await client.query<{id: string}>(`SELECT id FROM backup_points WHERE venue_id=$1 AND weekly AND deleting
         AND deleted_at IS NULL AND ordered_at IS NULL AND keep_until IS NULL AND id<>ALL($2::uuid[])`, [venueId, [...skip,...due.map(p => p.id)]]);
       if (cancelled.rows.length) await this.#unmark(client, venueId, this.#objects(location(l)), cancelled.rows.map(p => p.id), due.filter(p => !p.practice));
@@ -1130,7 +1130,8 @@ export class BackupCatalogue {
       // After a switch of schedule, the next pass must choose again.
       if (!l || (await client.query(`SELECT ${weeklyServiceSql('$1')} AS weekly`, [l.installation_id])).rows[0].weekly !== selected.weeklyService) return 'stopped';
       if (!(await client.query(`SELECT 1 FROM backup_points p WHERE p.id=$1 AND p.deleting AND p.deleted_at IS NULL AND p.ordered_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')`, [selected.id])).rowCount) return 'stopped';
+        AND (p.keep_until IS NOT NULL OR NOT ${keptUncheckedSql(weeklyServiceSql('$2'),'$3')})
+        AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')`, [selected.id, l.installation_id, now])).rowCount) return 'stopped';
       if (selected.kept && !await this.#keptCopy(client, venueId, objects, selected.kept)) {
         await this.#unmark(client, venueId, objects, [selected.id], selected.due);
         return 'no_checked_copy';

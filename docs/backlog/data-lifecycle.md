@@ -11,7 +11,7 @@ and history cleanup are implemented ([proof](../local-backups.md),
 [recovery code keys](../recovery-code-keys.md)).
 
 **Decisions and limits.** The [weekly rehearsal](../waitron-integration-contract.md#weekly-backups-a2330-local-only)
-keeps the previous file until a newer weekly file from the same box passes, and an unchecked one until its month has a copy in Paris, for 12 months at most. Keep weekly service off until
+keeps the previous file until a newer weekly file from the same box passes, and, while weekly service is on, an unchecked one at least until its month has a copy in Paris that counts or 12 months pass. Keep weekly service off until
 the box uses the new schedule and three monthly files survive weekly cleanup. The portal and operations count use eight days in local checks. Outside that rehearsal,
 daily retention is 30 days and monthly 12 months, with daily timing at
 the venue's business-day cutover. The last verified snapshot is protected from automatic expiry

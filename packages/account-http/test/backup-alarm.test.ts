@@ -343,7 +343,7 @@ async function gaveUp(venue: Venue) {
     WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
   const id = await copy(venue, {hours: 35 * 24, result: 'unavailable'}), next = await copy(venue, {result: 'verified'});
   await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[id, next]]);
-  // The newer file's admission starts stopped checks again.
+  // One try without a result leaves the check waiting; the eighth stops it.
   await db.pool.query("UPDATE backup_jobs SET status='failed' WHERE target_id=$1", [id]);
   return {id, next};
 }

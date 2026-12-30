@@ -10,7 +10,7 @@ import {database} from '../../account-http/test/fixtures.ts';
 import {BackupCatalogue,venuePoints} from '../src/catalogue.ts';
 import {BackupKeyVault} from '../src/keys.ts';
 import {receipt} from '../src/storage.ts';
-import {BackupWorker} from '../src/worker.ts';
+import {BackupWorker,retryFailedBackupJobs} from '../src/worker.ts';
 import {bufferObject} from '../src/object-transfer.ts';
 import {configureRecoveryVerification,configureVerification,verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
 let db:Awaited<ReturnType<typeof database>>,catalogue:BackupCatalogue,worker:BackupWorker;
@@ -483,12 +483,12 @@ test('a later failed check lets the next good file replace the month in Paris',a
 });
 /** A weekly file from an earlier month that no check has judged. */
 async function uncheckedWeek(){
- const {paris,checked,weeklyStorage}=await weeklyStore(),old=await snapshot(35),service=new BackupCatalogue(db.pool,vault,weeklyStorage);
+ const {paris,checked,weeklyStorage,look}=await weeklyStore(),old=await snapshot(35),service=new BackupCatalogue(db.pool,vault,weeklyStorage);
  const check=async()=>{
   await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+CASE WHEN target_id=$1 THEN interval '0' ELSE interval '1 day' END",[old.id]);
   assert.equal(await worker.runOnce(),true);
  };
- return {paris,checked,old,check,
+ return {paris,checked,old,check,weeklyStorage,look,
   clean:async(now?:Date)=>{while(await service.cleanupOne(venue.venueId,now));},
   async giveUp(){
    await worker.schedule();
@@ -563,6 +563,91 @@ test('an unchecked weekly practice file goes on its own date',async()=>{
  await checked();
  await clean();
  assert(!objects.has(old.objectKey));
+});
+test('an unchecked weekly file stays when its month fails a new check in Paris between the mark and the removal',async()=>{
+ const {paris,weeklyStorage,look}=await weeklyStore(),old=await snapshot(36),month=await snapshot(35),next=await snapshot();
+ await db.pool.query(`UPDATE backup_captures SET created_at=(date_trunc('month',now() AT TIME ZONE 'UTC')-interval '2 months'
+  +CASE WHEN id=$1 THEN interval '1 day' ELSE interval '2 days' END) AT TIME ZONE 'UTC' WHERE id IN ($1,$2)`,[old.id,month.id]);
+ for(const file of [month,next]){
+  await verifyPointFixture(db.pool,catalogue,file.id);
+  await weeklyStorage().copyMonthly(file.objectKey);
+  await db.pool.query("UPDATE backup_points SET paris_month=(SELECT date_trunc('month',created_at AT TIME ZONE 'UTC')::date FROM backup_captures WHERE id=$1) WHERE id=$1",[file.id]);
+ }
+ const mark=async()=>(await db.secondPool.query('SELECT deleting,deleted_at FROM backup_points WHERE id=$1',[old.id])).rows[0];
+ let transactions=0;
+ const pool={async connect(){
+  // The first transaction marks the file; the second removes it.
+  if(++transactions===2){
+   assert.deepEqual(await mark(),{deleting:true,deleted_at:null});
+   assert(objects.has(old.objectKey)&&paris.has(month.objectKey));
+   await configureVerification(db.secondPool,'local.waitron-verifier@sha256:'+'5'.repeat(64));
+   await verifyPointFixture(db.secondPool,catalogue,next.id);
+   assert.equal(await verifyPointFixture(db.secondPool,catalogue,month.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid')),'failed');
+  }
+  return db.pool.connect();
+ }} as typeof db.pool;
+ const service=new BackupCatalogue(pool,vault,()=>({...weeklyStorage(),look:look(old.size)}));
+ const removed=await service.cleanupOne(venue.venueId);
+ assert(transactions>=2);
+ assert(objects.has(old.objectKey),'the unchecked file must stay');
+ assert.equal(removed,null);
+ assert.deepEqual(await mark(),{deleting:true,deleted_at:null});
+ await service.cleanupOne(venue.venueId);
+ assert(objects.has(old.objectKey));
+ assert.deepEqual(await mark(),{deleting:false,deleted_at:null});
+});
+for(const removed of [false,true])test(`an unchecked weekly file marked on daily service ${removed?'is recorded as deleted when its file has already gone':'stays'} after a switch to weekly`,async()=>{
+ const {old,checked,weeklyStorage,look}=await uncheckedWeek();
+ let interrupted=true;
+ const service=new BackupCatalogue(db.pool,vault,()=>({...weeklyStorage(),look:look(old.size),async remove(key:string){
+  if(removed||!interrupted)objects.delete(key);
+  if(interrupted)throw Error('interrupted');
+ }}));
+ const mark=async()=>{
+  const {deleting,deleted_at}=(await db.pool.query('SELECT deleting,deleted_at FROM backup_points WHERE id=$1',[old.id])).rows[0];
+  return {deleting,deleted:deleted_at!==null};
+ };
+ await checked();
+ await db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1 AND service='retained_snapshots'",[venue.installationId]);
+ await assert.rejects(service.cleanupOne(venue.venueId),/interrupted/);
+ assert.deepEqual(await mark(),{deleting:true,deleted:false});
+ assert.equal(objects.has(old.objectKey),!removed);
+ interrupted=false;
+ await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}' WHERE installation_id=$1 AND service='retained_snapshots'`,[venue.installationId]);
+ while(await service.cleanupOne(venue.venueId));
+ assert.equal(objects.has(old.objectKey),!removed);
+ assert.deepEqual(await mark(),{deleting:removed,deleted:removed});
+});
+test('a retry reaches a stopped check behind a hundred whose files are deleted or missing',async()=>{
+ const {old,giveUp}=await uncheckedWeek();
+ await giveUp();
+ const gone=await snapshot(1);
+ await catalogue.order(venue.venueId,[gone.id],async()=>{},async()=>{});
+ assert.equal(await catalogue.destroyOrdered(venue.venueId),gone.id);
+ await db.pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id,status,available_at,attempts,last_error)
+  SELECT 'verify',$1,CASE WHEN n=1 THEN $2::uuid ELSE gen_random_uuid() END,'failed',clock_timestamp()-interval '10 days',8,'attempts_exhausted'
+  FROM generate_series(1,100) n`,[venue.venueId,gone.id]);
+ const failed=async()=>(await db.pool.query("SELECT kind FROM backup_jobs WHERE status='failed' AND target_id=ANY($1::uuid[]) ORDER BY kind",[[old.id,venue.venueId]])).rows.map(row=>row.kind);
+ assert.deepEqual(await failed(),['verify']);
+ assert.equal(await retryFailedBackupJobs(db.pool),100);
+ assert.deepEqual(await failed(),[]);
+ // The last of the hundred, clean-up and the check of a file marked for removal restart next.
+ await db.pool.query("UPDATE backup_jobs SET status='failed' WHERE kind='retention' OR target_id=$1",[old.id]);
+ await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1',[old.id]);
+ assert.deepEqual(await failed(),['retention','verify']);
+ assert.equal(await retryFailedBackupJobs(db.pool),3);
+ assert.deepEqual(await failed(),[]);
+});
+test('a retry closes the stopped check of a file that has been deleted',async()=>{
+ const {old,giveUp,check}=await uncheckedWeek();
+ await giveUp();
+ await catalogue.order(venue.venueId,[old.id],async()=>{},async()=>{});
+ assert.equal(await catalogue.destroyOrdered(venue.venueId),old.id);
+ const status=async()=>(await db.pool.query("SELECT status FROM backup_jobs WHERE kind='verify' AND target_id=$1",[old.id])).rows[0].status;
+ assert.equal(await status(),'failed');
+ assert.equal(await retryFailedBackupJobs(db.pool),1);
+ await check();
+ assert.equal(await status(),'completed');
 });
 test('a month ordered for deletion cannot displace the oldest good month',async()=>{
  const refused=new Set<string>();

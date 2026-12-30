@@ -215,8 +215,8 @@ test('the backup email gives each reason the clean-up waits, with the command an
  }
  for (const [reason, en, es] of [
   ['month_not_copied', 'A monthly backup has not reached the second storage place.', 'Una copia mensual no ha llegado al segundo almacenamiento.'],
-  ['check_gave_up', 'Cloud stopped checking a weekly backup after several tries. It is kept until its month has another backup, for 12 months at most.\n  To try again: pnpm backup:worker --retry-failed',
-   'Cloud dejó de comprobar una copia semanal tras varios intentos. Se conserva hasta que su mes tenga otra copia, 12 meses como máximo.\n  Para reintentarlo: pnpm backup:worker --retry-failed'],
+  ['check_gave_up', 'Cloud stopped checking a weekly backup after several tries. It is being kept because its month has no usable backup in the second storage place.\n  To try again: pnpm backup:worker --retry-failed',
+   'Cloud dejó de comprobar una copia semanal tras varios intentos. Se conserva porque su mes no tiene ninguna copia válida en el segundo almacenamiento.\n  Para reintentarlo: pnpm backup:worker --retry-failed'],
   ['copy_on_its_way', 'Cloud is waiting for confirmation of a second copy. This can delay backups due for deletion.', 'Cloud espera la confirmación de una segunda copia. Esto puede retrasar la eliminación de las copias pendientes de borrar.'],
   ['storage_refused', 'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.', 'No se están borrando las copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.'],
   ['copy_still_stored', 'Cloud tried to delete a backup due for deletion, but it is still stored.', 'Cloud ha intentado borrar una copia pendiente de borrar, pero sigue almacenada.'],

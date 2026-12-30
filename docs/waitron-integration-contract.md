@@ -150,8 +150,8 @@ Replacement and reclamation carry the schedule to the new box. Going Live
 starts daily backups even if practice used weekly backups. A practice file
 awaiting automatic removal stays separate for 30 days from the switch.
 On the same box, a weekly file in Spain can go as soon as a later weekly upload passes the
-[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good). One that no check has judged
-stays until its month has a copy in Paris, for 12 months at most.
+[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good). While weekly service is on, one with no
+check result stays at least until its month has a copy in Paris that counts or 12 months pass.
 The owner list's `expiresAt` uses the monthly period for confirmed Paris months and otherwise follows the daily or monthly mark. It does not predict weekly replacement or the longer stay of an unchecked weekly file.
 If its download was still running, you may need to start again with another file.
 
