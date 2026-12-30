@@ -127,3 +127,55 @@ test('the keyboard follows a person into a page, back, out of a window and past 
   await at(page, 'h1:focus', 'Café Sol');
   await page.close();
 });
+
+for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and reach account actions', async () => {
+  const {page, c} = await openScene(browser, 'account', {locale, width: 1280});
+  const address = page.url();
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', {name: locale === 'en' ? 'Skip to content' : 'Saltar al contenido'});
+  assert.equal(await skip.count(), 1);
+  assert.ok(await skip.evaluate(link => link.matches(':focus') && getComputedStyle(link).opacity === '1'));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('main h1:focus').count(), 1);
+  assert.equal(page.url(), address);
+  assert.ok((await page.locator('main a[href="/forgot-password"]').boundingBox())!.height >= 44);
+  const intro = page.getByText(c.transferIntro, {exact: true});
+  assert.ok(await intro.evaluate(p => p.clientWidth < p.parentElement!.clientWidth && p.clientWidth <= 720));
+  await page.close();
+});
+
+test('remote addresses have room to tap', async () => {
+  const {page} = await openScene(browser, 'remote');
+  const addresses = page.locator('dd a[href^="https://"]');
+  assert.ok(await addresses.count());
+  for (const link of await addresses.all()) assert.ok((await link.boundingBox())!.height >= 44);
+  await page.close();
+});
+
+test('Enter saves only the group being edited and registration needs a group', async () => {
+  const {page, c} = await openScene(browser, 'account');
+  const organisations = ['First', 'Second'].map((name, index) => ({
+    name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
+  }));
+  const data = {organisations, countryCode: 'ES', businesses: [], canStartOrganisation: false};
+  await page.route('**/api/account/businesses', route => route.fulfill({json: data}));
+  const writes: unknown[] = [];
+  await page.route('**/api/account/organisations/rename', route => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({status: 400, json: {error: 'invalid'}});
+  });
+  await page.reload();
+  const second = page.getByRole('form', {name: c.orgName + ' · Second'});
+  const name = second.getByRole('textbox');
+  await name.fill('Changed');
+  await name.press('Enter');
+  await second.getByRole('alert').waitFor();
+  assert.deepEqual(writes, [{organisationId: organisations[1]!.id, name: 'Changed'}]);
+  assert.equal(await name.inputValue(), 'Changed');
+  const add = page.getByRole('form', {name: c.businessRegister});
+  await add.getByRole('textbox', {name: c.legalName}).fill('New SL');
+  await add.getByRole('textbox', {name: c.businessTaxNumber}).fill('ES-9999');
+  await add.getByRole('button', {name: c.businessRegister}).click();
+  assert.equal(await add.locator('select:invalid:focus').count(), 1);
+  await page.close();
+});

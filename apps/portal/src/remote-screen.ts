@@ -114,7 +114,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const v=opened?r.view:undefined;
  const canStart=!revokedAt&&!v?.revoked&&app.billing.venues.some(venue=>
    venue.venueId===venueId&&venue.level==='registered'&&venue.canStartTrial);
- const trial=canStart?html`<p><a href="/account/billing" @click=${(event:MouseEvent)=>openTrial(app,event,venueId)}>${c.billingStart}</a></p>`:nothing;
+ const trial=canStart?html`<p><a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>openTrial(app,event,venueId)}>${c.billingStart}</a></p>`:nothing;
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
  const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const openAgain=()=>{
@@ -125,7 +125,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const menuPlanRequired=!!menu&&v?.connectedRequired===true;
  const session=app.session.state;
  const billingLink=session.kind==='authenticated'&&session.billingTrialAvailable
-  ?html`<p><a href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a></p>`:nothing;
+  ?html`<p><a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a></p>`:nothing;
  // Staff cannot use their address at a real venue from outside yet. An own staff domain shows until it is given up.
  const real=realVenue(installation);
  const shown:readonly RemoteKind[]=real&&!(v&&r.ownDomain('staff'))?['public']:['staff','public'];
@@ -148,7 +148,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
  const publicList=()=>html`<dl class="public-addresses">${addresses.map((address,i)=>html`
   ${i===0?html`<dt>${c.addressPrimary}</dt>`:i===1?html`<dt>${addresses.length===2?c.addressAlso:c.addressOthers}</dt>`:nothing}
-  <dd>${v?.openedAddresses?.includes(address)?html`<a href=${'https://'+address} target="_blank" rel="noopener noreferrer">${address}</a>`:address}</dd>`)}
+  <dd>${v?.openedAddresses?.includes(address)?html`<a class="tap-link" href=${'https://'+address} target="_blank" rel="noopener noreferrer">${address}</a>`:address}</dd>`)}
  </dl>`;
  const focusStop=()=>app.root.querySelector<HTMLElement>('#stop-domain')?.focus();
  const review=async(event:Event)=>{
@@ -211,7 +211,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h2 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h2>
-     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd>${name.current===name.assigned?nothing:html`<dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd>`}</dl>`}
+     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a class="tap-link" href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd>${name.current===name.assigned?nothing:html`<dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd>`}</dl>`}
      ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>

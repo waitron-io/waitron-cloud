@@ -75,7 +75,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({path:`${process.env.REMOTE_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-connected.png`});
    }
-   await page.locator('.installation').getByRole('link',{name:c.billingStart,exact:true}).click();
+   const trial=page.locator('.installation').getByRole('link',{name:c.billingStart,exact:true});
+   assert.ok((await trial.boundingBox())!.height>=44);
+   await trial.click();
    const start=page.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true});
    await start.waitFor();
    assert.equal(await page.getByLabel(c.billingVenue,{exact:true}).inputValue(),id);

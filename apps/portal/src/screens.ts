@@ -11,7 +11,7 @@ import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {connectEmailScreen} from './connect-email-screen.ts';
-import {boxPasswordScreen, codeFirstScreen, connectScreen} from './connect-screen.ts';
+import {boxPasswordScreen, codeFirstScreen, connectScreen, forgotLink} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
 import {alertScreen} from './alert-screen.ts';
 import {accountSecurityScreen} from './account-security-screen.ts';
@@ -108,7 +108,7 @@ export function screen(app: PortalApp) {
   else if (accountPage) {
     const accountContent = () => {
       switch (accountPage) {
-        case 'account': return html`${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
+        case 'account': return html`<div class="account-settings">${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}${forgotLink(app)}</div>`;
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return billingScreen(app);
@@ -152,7 +152,7 @@ export function screen(app: PortalApp) {
         ${cooldown(c, Math.max(app.waiting, app.tieWaiting), app.waitingForSignupEmail)}
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
-    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
+    ${accountNav}<main id="content">${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
       ${restaurant ? html`${offers}${form}` : signedIn && (accountPage === 'billing' || accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'billing' ? billingRefresh(app) : accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${offers}${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account/settings', c.accountLink)}</nav>`

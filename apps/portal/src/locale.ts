@@ -522,7 +522,7 @@ const enBase = {
   pairNoBusinesses:'This account has no businesses that you can connect venues to.', pairLoading:'Loading your businesses…',
 
   language:'Language', login:'Sign in', signup:'Create an account', completeSignup:'Complete your account',
-  forgot:'Forgot your password?', reset:'Choose a new password', account:'Your account',
+  skipContent:'Skip to content', forgot:'Forgot your password?', reset:'Choose a new password', account:'Your account',
   menu:'Menu', accountMenu:'Account menu', accountNav:'Cloud account', accountLink:'Account', accountSettings:'Account settings', venues:'Venues', billing:'Billing',
   email:'Email', password:'Password', newPassword:'New password', legalName:'Legal business name',
   receiveBusinessTitle: 'Receive a business',
@@ -1116,7 +1116,7 @@ const esBase: typeof enBase = {
   pairNoBusinesses:'Esta cuenta no tiene negocios para los que puedas conectar locales.', pairLoading:'Cargando tus negocios…',
 
   language:'Idioma', login:'Inicia sesión', signup:'Crea una cuenta', completeSignup:'Completa tu cuenta',
-  forgot:'¿Has olvidado tu contraseña?', reset:'Elige una nueva contraseña', account:'Tu cuenta',
+  skipContent:'Saltar al contenido', forgot:'¿Has olvidado tu contraseña?', reset:'Elige una nueva contraseña', account:'Tu cuenta',
   menu:'Menú', accountMenu:'Menú de cuenta', accountNav:'Cuenta de Cloud', accountLink:'Cuenta', accountSettings:'Configuración de la cuenta', venues:'Locales', billing:'Facturación',
   email:'Correo electrónico', password:'Contraseña', newPassword:'Nueva contraseña', legalName:'Nombre legal del negocio',
   receiveBusinessTitle: 'Recibir un negocio',

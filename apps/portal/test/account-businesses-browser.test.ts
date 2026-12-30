@@ -30,7 +30,7 @@ test('Account owners can register a business and rename the group', async t => {
       await f.db.pool.query("UPDATE account_rate_limits SET expires_at=clock_timestamp()-interval '1 second' WHERE key=$1", [allIpKey]);
       await t.test(`${locale} ${colorScheme} ${width}`, async () => {
         const c = copy[locale];
-        const context = await f.browser.newContext({locale, colorScheme, viewport: {width, height: 900}});
+        const context = await f.browser.newContext({locale, colorScheme, viewport: {width, height: 844}});
         try {
           const signedIn = await contextSignIn(f, context, email, password, locale);
           assert.equal(signedIn.status(), 200);
@@ -43,17 +43,30 @@ test('Account owners can register a business and rename the group', async t => {
           await panel.getByText('First SL', {exact: true}).waitFor();
           await panel.getByText('Second SL', {exact: true}).waitFor();
           await panel.getByText('ES-0123', {exact: true}).waitFor();
+          assert.equal(await panel.getByRole('heading', {name: c.register, exact: true}).count(), 1);
+          assert.deepEqual(await panel.locator('dl.details').first().locator('dt').allTextContents(), [c.tax, c.country]);
+          const registration = panel.getByRole('form', {name: c.register});
+          const add = registration.getByRole('button', {name: c.register, exact: true});
+          assert.equal(await registration.locator('wt-button[variant=primary]').count(), 1);
+          let writes = 0;
+          page.on('request', request => {
+            if (request.method() === 'POST' && /\/(businesses|organisations\/rename)$/.test(request.url())) writes++;
+          });
+          await add.click();
+          assert.equal(await registration.locator('#business-name input:focus[aria-invalid=true]').count(), 1);
           const rename = panel.getByRole('form', {name: new RegExp(c.rename)});
-          await rename.getByLabel(c.rename, {exact: true}).fill('   ');
+          await rename.getByLabel(c.rename + '*', {exact: true}).fill('   ');
           await rename.getByRole('button', {name: c.save}).click();
           const nameError = rename.getByRole('alert');
           await panel.getByRole('alert').waitFor();
           assert.equal(await nameError.count(), 1);
           assert.ok(await nameError.evaluate(line => line.matches(':focus')));
           await rename.screenshot({path: new URL(`../dist/rename-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
-          await panel.getByLabel(c.name, {exact: true}).fill('Third SL');
-          await panel.getByLabel(c.tax, {exact: true}).fill('ES-0456');
-          const registration = panel.getByRole('form', {name: c.register});
+          await panel.getByLabel(c.name + '*', {exact: true}).fill('Third SL');
+          await panel.getByLabel(c.name + '*', {exact: true}).press('Enter');
+          assert.equal(await registration.locator('#business-tax-number input:focus[aria-invalid=true]').count(), 1);
+          assert.equal(writes, 1);
+          await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0456');
           assert.deepEqual(await registration.locator('dt, dd').allTextContents(), [c.country, c.spain]);
           assert.equal(await registration.locator('select').count(), 0);
           await page.route('**/api/account/businesses', route => route.fulfill({status: 400, json: {error: 'country_unavailable'}}), {times: 1});
@@ -62,6 +75,9 @@ test('Account owners can register a business and rename the group', async t => {
           assert.equal((await sent).postDataJSON().countryCode, 'ES');
           const countryError = registration.getByRole('alert');
           await countryError.waitFor();
+          assert.equal(writes, 2);
+          assert.equal(await panel.getByLabel(c.name + '*', {exact: true}).inputValue(), 'Third SL');
+          assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), 'ES-0456');
           assert.equal(await nameError.count(), 0);
           assert.equal((await countryError.textContent())?.trim(), c.refused);
           assert.equal(await countryError.count(), 1);
@@ -72,20 +88,23 @@ test('Account owners can register a business and rename the group', async t => {
           await registration.screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           if (locale === 'en' && colorScheme === 'light' && width === 390) {
             await registration.getByText('Café Group', {exact: true}).waitFor();
-            await panel.getByLabel(c.tax, {exact: true}).fill('ES-0123');
+            await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0123');
             await panel.getByRole('button', {name: c.register, exact: true}).click();
             await panel.getByText('These details conflict with an existing registration.', {exact: true}).waitFor();
             assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
-            await panel.getByLabel(c.tax, {exact: true}).fill('ES-0456');
+            await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0456');
             await panel.getByRole('button', {name: c.register, exact: true}).click();
             await panel.getByText('Third SL', {exact: true}).waitFor();
             await registration.getByRole('status').getByText(c.added, {exact: true}).waitFor();
+            assert.equal(await panel.getByLabel(c.name + '*', {exact: true}).inputValue(), '');
+            assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
             await registration.screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
-            await panel.getByLabel(c.rename, {exact: true}).fill('Renamed Group');
-            await panel.getByRole('button', {name: c.save, exact: true}).click();
+            await panel.getByLabel(c.rename + '*', {exact: true}).fill('Renamed Group');
+            await panel.getByLabel(c.rename + '*', {exact: true}).press('Enter');
             await panel.getByRole('heading', {name: 'Renamed Group', exact: true}).waitFor();
             assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
             await page.locator('#owner-transfer-section').locator('option').filter({hasText: /^Renamed Group$/}).waitFor({state: 'attached'});
+            assert.equal(writes, 5);
             await f.db.pool.query('UPDATE organisations SET name=NULL WHERE id=$1', [owner.organisationId]);
             await page.reload();
             await panel.getByRole('heading', {name: 'Unnamed', exact: true}).waitFor();

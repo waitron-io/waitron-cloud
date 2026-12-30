@@ -108,7 +108,7 @@ button:disabled { cursor: default; opacity: .6; }
 }
 #business-error { color: var(--wt-color-danger); font-size: var(--wt-font-size-sm); margin-block: var(--wt-space-1) 0; }
 #account-businesses .business-choice { margin-block: 1rem; }
-#account-businesses .business-choice input:not([type="hidden"]), #release-sha {
+#release-sha {
   font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg);
   border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem;
   min-width: 0; min-height: 2.75rem; box-sizing: border-box;
@@ -122,8 +122,24 @@ button:disabled { cursor: default; opacity: .6; }
 .operator-section p { margin-block: .5rem; }
 .operator-section ul { padding-inline-start: 1.25rem; margin-block-end: 0; }
 .operator-section li + li { margin-block-start: .75rem; }
-#account-businesses .business-choice .text-button, #operator-venue-search wt-button { justify-self: start; }
-#account-businesses .business-choice :is(dl,dd) { margin: 0; }
+#operator-venue-search wt-button { justify-self: start; }
+#account-businesses .business-choice :is(wt-input, dl) { margin: 0; }
+#account-businesses .installation { border: 0; padding: 0; }
+.account-settings > section + section {
+  border-block-start: 1px solid var(--wt-color-border);
+  margin-block-start: var(--wt-space-6);
+  padding-block-start: var(--wt-space-6);
+}
+.account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
+.account-settings h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
+.account-settings .help { font-size: var(--wt-font-size-md); }
+#owner-transfer-section p { max-inline-size: 70ch; }
+.skip-link {
+  position: absolute; inset: .5rem auto auto .5rem; z-index: 1;
+  background: var(--wt-color-surface); padding-inline: var(--wt-space-4);
+  opacity: 0; pointer-events: none;
+}
+.skip-link:focus { opacity: 1; pointer-events: auto; }
 #account-businesses :is(h3,strong,dd) { overflow-wrap: anywhere; }
 
 .installation { border-block-start: 1px solid var(--wt-color-border); margin-block: 1rem; padding-block: .75rem; }

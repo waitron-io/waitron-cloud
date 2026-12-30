@@ -11,7 +11,10 @@ export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: 
   const c = page.copy;
   const language = html`<label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
       @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`;
-  return html`<header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
+  return html`<a class="skip-link tap-link" href="#content" @click=${(event: MouseEvent) => {
+    event.preventDefault();
+    document.querySelector<HTMLElement>('main h1')?.focus();
+  }}>${c.skipContent}</a><header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
     ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav" aria-label=${c.menu}><wt-icon name="hamburger"></wt-icon></button>
       <span class="business">${account.business}</span>` : nothing}
     ${account?.checking ? nothing : !account?.signedIn ? language : html`
