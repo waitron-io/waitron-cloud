@@ -27,7 +27,7 @@ export class BillingController{
   this.#stage='quiet';
  }
  #error:keyof Copy|undefined;
- errorAction:'trial'|'tax'|'start'|'verify'|undefined;
+ errorAction:'plan'|'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
@@ -61,8 +61,18 @@ export class BillingController{
  }
  async start(){
   if(!this.#account||!this.venue?.canStartTrial||this.pending||this.waiting)return;
-  const generation=this.#generation,venueId=this.venue.venueId;this.pending=true;this.error=undefined;this.#changed();
-  const result=await this.#request<BillingView>('/billing/start-trial',{venueId});
+  await this.#start(this.venue.venueId,'trial');
+ }
+ async startPlan(){
+  const venue=this.venue,generation=this.#generation;
+  if(!this.#account||!venue?.connectedPrice||!venue.paymentMethods?.selected||this.pending||this.waiting||this.readFailure)return;
+  await this.saveTax();
+  if(generation!==this.#generation||!this.taxSaved||this.selected!==venue.venueId)return;
+  await this.#start(venue.venueId,'plan');
+ }
+ async #start(venueId:string,action:'trial'|'plan'){
+  const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
+  const result=await this.#request<BillingView>(action==='trial'?'/billing/start-trial':'/billing/start',{venueId});
   if(generation!==this.#generation)return;
   this.pending=false;
   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
@@ -77,9 +87,10 @@ export class BillingController{
    }
    await this.load();
    if(generation!==this.#generation)return;
-   if(!this.readFailure&&!this.error&&this.selected===venueId&&this.venue?.canStartTrial)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
+   const unchanged=action==='trial'?this.venue?.canStartTrial:!this.venue?.planChosen;
+   if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
-  if(this.error&&this.selected===venueId)this.errorAction='trial';
+  if(this.error&&this.selected===venueId)this.errorAction=action;
   this.#changed();
  }
  get taxDraft():TaxDraft|undefined{
