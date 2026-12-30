@@ -81,7 +81,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   await region.getByRole('button',{name:c.guestMenuBlock,exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await region.screenshot({path:new URL(`../dist/guest-${locale}-${colorScheme}-${width}-trial.png`,import.meta.url).pathname});
-  await region.getByRole('link',{name:c.billingStart,exact:true}).click();
+  await region.getByRole('button',{name:c.billingStart,exact:true}).click();
   await page.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).waitFor();
   assert.equal(await page.getByLabel(c.billingVenue,{exact:true}).inputValue(),venueId);
  }finally{await portal.close();}

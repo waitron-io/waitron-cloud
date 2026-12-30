@@ -61,6 +61,6 @@ export function ownerTransferScreen(app:PortalApp){
    <wt-input name="ownerTransferEmail" .label=${c.transferEmail} .type=${'email'} .autocomplete=${'email'} .error=${t.emailError?c[t.emailError]:''} .value=${t.email} .disabled=${busy}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{t.emailError=undefined;t.email=e.detail.value;app.draw();}}
     @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#owner-transfer-create'))}></wt-input>
-   <wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>app.askTransfer(event.currentTarget as HTMLElement)}>${c.transferSend}</wt-button>`:nothing}
+   <wt-form-actions class="in-place"><wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>app.askTransfer(event.currentTarget as HTMLElement)}>${c.transferSend}</wt-button></wt-form-actions>`:nothing}
   ${transferList(app,false)}</section>`;
 }

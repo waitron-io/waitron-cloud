@@ -44,6 +44,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if (cause === 'remote_test_only') assert.equal((await section.getByRole('alert').innerText()).trim(),
       locale === 'en' ? 'This local remote-access trial supports test venues only.' : 'Esta prueba local de acceso remoto solo admite locales de prueba.');
      const back=section.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true});await back.waitFor();
+     assert.ok((await back.boundingBox())!.height>=44);
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
      if(process.env.REMOTE_REFUSAL_RECEIPT_DIR&&action==='dns'){
       await mkdir(process.env.REMOTE_REFUSAL_RECEIPT_DIR,{recursive:true});await section.scrollIntoViewIfNeeded();
@@ -75,8 +76,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({path:`${process.env.REMOTE_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-connected.png`});
    }
-   const trial=page.locator('.installation').getByRole('link',{name:c.billingStart,exact:true});
+   const trial=page.locator('.installation').getByRole('button',{name:c.billingStart,exact:true});
    assert.ok((await trial.boundingBox())!.height>=44);
+   assert.ok((await trial.boundingBox())!.y > (await panel.getByRole('status').filter({hasText:c.remoteConnectedRequired}).boundingBox())!.y);
    await trial.click();
    const start=page.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true});
    await start.waitFor();

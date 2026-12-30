@@ -114,7 +114,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const v=opened?r.view:undefined;
  const canStart=!revokedAt&&!v?.revoked&&app.billing.venues.some(venue=>
    venue.venueId===venueId&&venue.level==='registered'&&venue.canStartTrial);
- const trial=canStart?html`<p><a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>openTrial(app,event,venueId)}>${c.billingStart}</a></p>`:nothing;
+ const trial=canStart?html`<div class="snapshot-actions"><wt-button variant="primary" @click=${(event:MouseEvent)=>openTrial(app,event,venueId)}>${c.billingStart}</wt-button></div>`:nothing;
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
  const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const openAgain=()=>{
@@ -182,14 +182,17 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      </wt-form-actions>
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
- return html`${menuPlanRequired?nothing:trial}<div class="remote-setup">
+ return html`<div class="remote-setup">
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
-  ${r.error==='pairEnrollment'?html`<a href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
-  ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
+  ${!opened||r.error||(!v&&!r.pending)?html`<div class="snapshot-actions">
+  ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
+  ${r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error)?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'&&!revokedAt?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{app.focusHeading();void app.installations.load();}}>${c.refreshStatus}</wt-button>`:nothing}
-  ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${opened&&!v&&!r.pending?openAgain():nothing}
+  </div>`:nothing}
+  ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${state?html`<div role="status"><p>${state}</p>${reason?html`<p>${c[reason]}</p>`:nothing}</div>`:nothing}
+  ${menuPlanRequired?nothing:trial}
   ${menu?html`<section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}

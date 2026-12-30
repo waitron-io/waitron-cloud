@@ -11,7 +11,7 @@ import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {connectEmailScreen} from './connect-email-screen.ts';
-import {boxPasswordScreen, codeFirstScreen, connectScreen, forgotLink} from './connect-screen.ts';
+import {boxPasswordScreen, codeFirstScreen, connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
 import {alertScreen} from './alert-screen.ts';
 import {accountSecurityScreen} from './account-security-screen.ts';
@@ -108,7 +108,7 @@ export function screen(app: PortalApp) {
   else if (accountPage) {
     const accountContent = () => {
       switch (accountPage) {
-        case 'account': return html`<div class="account-settings">${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}${forgotLink(app)}</div>`;
+        case 'account': return html`<div class="account-settings">${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}</div>`;
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return billingScreen(app);

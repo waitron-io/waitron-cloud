@@ -54,8 +54,10 @@ test('Account owners can register a business and rename the group', async t => {
           });
           await add.click();
           assert.equal(await registration.locator('#business-name input:focus[aria-invalid=true]').count(), 1);
+          assert.equal(await registration.locator('input[aria-invalid=true]').count(), 2);
+          assert.ok(await add.isDisabled());
           const rename = panel.getByRole('form', {name: new RegExp(c.rename)});
-          await rename.getByLabel(c.rename + '*', {exact: true}).fill('   ');
+          await rename.getByLabel(c.rename + '*', {exact: true}).fill('New\tGroup');
           await rename.getByRole('button', {name: c.save}).click();
           const nameError = rename.getByRole('alert');
           await panel.getByRole('alert').waitFor();

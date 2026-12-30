@@ -1,3 +1,4 @@
+import {forgotLink} from './connect-screen.ts';
 import {focusRedLine} from './page-parts.ts';
 import {authenticatorAccountScreen} from './authenticator-screen.ts';
 import {html, nothing} from 'lit';
@@ -69,6 +70,7 @@ export function accountSecurityScreen(app: PortalApp) {
       ${credentialFeedback==='email'&&!app.security.error?feedback:nothing}
       <wt-form-actions class="in-place" .error=${refusal('email')}><wt-button id="change-email" .loading=${saving==='change-email'} .disabled=${busy||!app.security.newEmail}
         @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
+      ${forgotLink(app)}
     </details>
     ${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}
   </section>`;

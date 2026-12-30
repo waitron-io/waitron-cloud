@@ -609,6 +609,7 @@ for (const action of ['rename', 'retry']) test('business refusal focuses the sur
   });
   try {
     const panel = page.locator('#account-businesses');
+    if (action === 'rename') await panel.locator('wt-input[name=name] input').fill('Changed');
     await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Save name'}).click();
     await panel.locator('[data-error]:focus').waitFor();
     assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
