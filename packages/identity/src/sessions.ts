@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { hashSecret, isSecretHash, verifySecret } from './secret-hash.ts';
 
 export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const TOKEN_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 const DUMMY_PASSWORD_HASH = await hashSecret('cloud-login-timing-dummy');
 const passiveRead = new AsyncLocalStorage<boolean>();
+const signInDevice = new AsyncLocalStorage<string | undefined>();
 const enrollmentPolicy = new AsyncLocalStorage<{required: boolean; allowEnrollment: boolean}>();
 export interface SessionCredentials { token: string; csrfToken: string; accountId: string; }
 export interface Session { accountId: string; expiresAt: string; enrollmentRequired?: true; }
@@ -16,6 +17,7 @@ export interface AccountSessionSummary {
   lastUsedAt: string;
   expiresAt: string;
   current: boolean;
+  device?: string;
 }
 export interface AccountSessionRevocation { revoked: boolean; current: boolean; }
 export class IdentityError extends Error {
@@ -74,12 +76,28 @@ export async function createSession(client: PoolClient, accountId: string): Prom
   if (!account.rowCount) throw new IdentityError('credentials_invalid');
   const token = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
-  await client.query('INSERT INTO cloud_sessions (token_hash, csrf_hash, account_id) VALUES ($1, $2, $3)',
-    [digest(token), digest(csrfToken), accountId]);
+  const row = [digest(token), digest(csrfToken), accountId], device = signInDevice.getStore();
+  // The worldwide console's database has no device column.
+  if (device) await client.query('INSERT INTO cloud_sessions (token_hash, csrf_hash, account_id, signed_in_on) VALUES ($1, $2, $3, $4)', [...row, device]);
+  else await client.query('INSERT INTO cloud_sessions (token_hash, csrf_hash, account_id) VALUES ($1, $2, $3)', row);
   return { token, csrfToken, accountId };
 }
 
 export function withPassiveRead<T>(read: () => T): T { return passiveRead.run(true, read); }
+
+/** Every session created inside `run` is stored with this short device name, for display only. */
+export function withSignInDevice<T>(device: string | undefined, run: () => T): T { return signInDevice.run(device, run); }
+
+/** Empties the device name of up to 1,000 sessions that ended or ran out. */
+export async function clearEndedSignInDevices(pool: Pool): Promise<number> {
+  const {rowCount} = await pool.query(`WITH selected AS MATERIALIZED (
+      SELECT id FROM cloud_sessions WHERE signed_in_on IS NOT NULL
+        AND (ended_at IS NOT NULL OR absolute_expires_at <= clock_timestamp()
+          OR last_seen_at + ($1::double precision * interval '1 millisecond') <= clock_timestamp())
+      LIMIT 1000 FOR UPDATE SKIP LOCKED)
+    UPDATE cloud_sessions s SET signed_in_on = NULL FROM selected WHERE s.id = selected.id`, [IDLE_TIMEOUT_MS]);
+  return rowCount ?? 0;
+}
 
 // Country policy follows nested store checks; enrollment routes retain all ordinary session and CSRF checks.
 export function withEnrollmentPolicy<T>(policy: {required: boolean; allowEnrollment: boolean}, run: () => T): T {
@@ -135,7 +153,7 @@ export async function listAccountSessions(client: PoolClient, token: string): Pr
   const session = await resolveSession(client, token, {touch: false});
   const tokenHash = digest(token);
   const {rows} = await client.query(`WITH moment AS (SELECT clock_timestamp() AS now)
-    SELECT id, created_at, last_seen_at,
+    SELECT id, created_at, last_seen_at, signed_in_on,
       LEAST(last_seen_at + ($3::double precision * interval '1 millisecond'), absolute_expires_at) AS expires_at,
       token_hash = $2 AS current
     FROM cloud_sessions CROSS JOIN moment
@@ -144,7 +162,8 @@ export async function listAccountSessions(client: PoolClient, token: string): Pr
       AND absolute_expires_at > moment.now
     ORDER BY (token_hash = $2) DESC, last_seen_at DESC, id`, [session.accountId, tokenHash, IDLE_TIMEOUT_MS]);
   return rows.map(row => ({id: row.id, createdAt: row.created_at.toISOString(),
-    lastUsedAt: row.last_seen_at.toISOString(), expiresAt: row.expires_at.toISOString(), current: row.current}));
+    lastUsedAt: row.last_seen_at.toISOString(), expiresAt: row.expires_at.toISOString(), current: row.current,
+    ...(row.signed_in_on === null ? {} : {device: row.signed_in_on})}));
 }
 
 export async function revokeAccountSession(client: PoolClient, token: string, csrfToken: string,

@@ -1,4 +1,5 @@
 -- Session columns must match identity createSession/resolveSession/endSession; rate limits share AccountRateLimiter.
+-- Except cloud_sessions.signed_in_on: createSession writes it only for a named device, and the console names none.
 CREATE TABLE IF NOT EXISTS cloud_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL UNIQUE,

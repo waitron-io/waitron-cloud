@@ -3,6 +3,7 @@ import {billingMethodsOptionsFromEnv} from './billing-methods.ts';
 import {sweepTranslationJobs} from '@waitron-cloud/translation';
 import {captureRuntime} from '@waitron-cloud/backups/capture-config';
 import { Pool } from 'pg';
+import {clearEndedSignInDevices} from '@waitron-cloud/identity';
 import { EmailOutbox, LifecycleStore, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '@waitron-cloud/registration';
 import { billingAccountOptionsFromEnv, accountHttpConfig, companySettingNames, passwordScreeningFromEnv, factorConfigFromEnv } from './config.ts';
 import {warnAboutBackups, warnAboutStoppedBackups} from './backup-alarm.ts';
@@ -114,6 +115,7 @@ try {
       try {
         await Promise.all([
           limiter.prune().catch(()=>console.error('Account server rate cleanup failed')),
+          clearEndedSignInDevices(pool!).catch(()=>console.error('Sign-in device cleanup failed')),
           warnAboutBackups(pool!,limiter,outbox,process.env.CLOUD_OPERATOR_ACCOUNT_ID).catch(()=>console.error('Backup warning failed')),
           warnAboutStoppedBackups(pool!,limiter,outbox,process.env.CLOUD_OPERATOR_ACCOUNT_ID).catch(()=>console.error('Stopped backup warning failed')),
           pruneAddressLookupCalls(pool!).catch(()=>console.error('Address lookup cleanup failed')),
