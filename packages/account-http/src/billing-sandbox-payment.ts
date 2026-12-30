@@ -162,10 +162,12 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
    }
    if(state==='succeeded'){
     const waiting=await client.query(`SELECT b.venue_id,(clock_timestamp() AT TIME ZONE 'UTC')::date::text AS today
-     FROM billing_venues b JOIN billing_trials t USING(organisation_id,legal_business_id,venue_id)
+     FROM billing_venues b
      WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND b.venue_id<>$3 AND b.plan_chosen
-      AND b.level='registered' AND t.level='connected' AND t.state<>'converted'
-      AND t.ends_on<=(clock_timestamp() AT TIME ZONE 'UTC')::date`,[scope.organisationId,scope.legalBusinessId,venueId]);
+      AND b.level='registered' AND (b.lapsed_on IS NOT NULL OR EXISTS(
+       SELECT 1 FROM billing_trials t WHERE t.venue_id=b.venue_id AND t.level='connected' AND t.state<>'converted'
+        AND t.ends_on<=(clock_timestamp() AT TIME ZONE 'UTC')::date)
+       OR EXISTS(SELECT 1 FROM billing_paid_periods p WHERE p.venue_id=b.venue_id AND p.level='connected'))`,[scope.organisationId,scope.legalBusinessId,venueId]);
     for(const row of waiting.rows)if(await otherPayment(client,scope,row.venue_id,row.today)==='succeeded')
      await store.checkFirstRefusalOn(client,scope,row.venue_id,row.today,'sibling');
    }

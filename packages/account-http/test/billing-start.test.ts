@@ -121,7 +121,7 @@ test('ownership transfer clears the choice and method for both owners but preser
  assert.deepEqual(await history(),methods);
 });
 
-for(const reason of ['ended trial','already paid','leaving','removed','invalid Spanish tax number','changed provider account'])
+for(const reason of ['already paid','leaving','removed','invalid Spanish tax number','changed provider account'])
  test('Start refuses the request for this reason - '+reason,async()=>{
   await publish();
   const f=await setup(),venueId=f.venueId;
@@ -130,9 +130,6 @@ for(const reason of ['ended trial','already paid','leaving','removed','invalid S
   assert.equal((await f.post(trial)).status,200);
   let choosePlan=()=>f.post(choose);
   switch(reason){
-   case 'ended trial':
-    await db.pool.query("UPDATE billing_trials SET started_on='2020-01-01',ends_on='2020-01-31' WHERE venue_id=$1",[venueId]);
-    break;
    case 'already paid':
     await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
     break;
@@ -153,12 +150,12 @@ for(const reason of ['ended trial','already paid','leaving','removed','invalid S
   assert.deepEqual((await db.pool.query('SELECT plan_chosen FROM billing_venues WHERE venue_id=$1',[venueId])).rows,[{plan_chosen:false}]);
  });
 
-async function expiredTrial(){
+async function expiredTrial(days=31){
  await publish();
  const f=await setup();
  const {venueId,organisationId,legalBusinessId}=f;
  const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
- const on=addDays(new Date().toISOString().slice(0,10),-31);
+ const on=addDays(new Date().toISOString().slice(0,10),-days);
  const event=()=>({key:randomUUID(),occurredAt:on+'T00:00:00.000Z',source:{kind:'internal' as const}});
  await store.execute(scope,event(),{type:'ensure_business'});
  await store.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on});
@@ -545,4 +542,86 @@ test('Start at a second venue with the other venue '+state,async()=>{
   await clock?.end();
   if(clock)await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
  }
+});
+
+for(const days of [120,160])test('winter return waits for confirmation and keeps the original download cutoff, trial started '+days+' days ago',async()=>{
+ const f=await expiredTrial(days),life=new LifecycleStore(db.pool);
+ const end=addDays(new Date().toISOString().slice(0,10),30-days);
+ f.p.setDebit('pending');
+ const start=await f.post(choose);
+ assert.equal(start.status,200);
+ assert.equal((await start.json()).venues[0].level,'registered');
+ const stopped=await life.read(f.venueId);
+ assert.equal(stopped.effectiveEndAt,end+'T00:00:00.000Z');
+ assert.equal(stopped.deadlineAt,addDays(end,90)+'T00:00:00.000Z');
+ f.p.setDebit('failed');
+ assert.equal((await f.read())[0].level,'registered');
+ assert.deepEqual(await life.read(f.venueId),stopped);
+ f.p.setDebit('succeeded');
+ assert.equal((await f.post(choose)).status,200);
+ assert.equal((await f.read())[0].level,'connected');
+ assert.equal((await life.read(f.venueId)).state,'active');
+ assert.equal((await f.post(choose)).status,200);
+ assert.deepEqual(f.p.debits,['collect','read','collect']);
+});
+
+for(const again of [true,false])test('a winter cancellation needs a fresh Start, repeated before confirmation '+again,async()=>{
+ const f=await expiredTrial(),life=new LifecycleStore(db.pool),venueId=f.venueId;
+ const cancel=(expectedRevision:number)=>life.request({venueId,operationId:randomUUID(),expectedRevision,
+  kind:'cancel',fingerprint:'c'.repeat(64),effectiveEndAt:'2020-01-31T00:00:00.000Z'});
+ await cancel(0);
+ f.p.setDebit('pending');
+ assert.equal((await f.post(choose)).status,200);
+ await cancel(1);
+ if(again)assert.equal((await f.post(choose)).status,200);
+ f.p.setDebit('succeeded');
+ const [row]=await f.read();
+ assert.equal(row.planChosen,again);
+ assert.equal(row.level,again?'connected':'registered');
+ assert.equal((await life.read(venueId)).state,again?'active':'exit preparing');
+ assert.equal((await f.post(choose)).status,200);
+ assert.equal((await f.read())[0].level,'connected');
+ assert.equal((await life.read(venueId)).state,'active');
+ assert.deepEqual(f.p.debits,['collect','read']);
+});
+
+for(const reason of ['delete','remove'])test('winter return preserves '+reason,async()=>{
+ const f=await expiredTrial(160),venueId=f.venueId;
+ if(reason==='delete')await new LifecycleStore(db.pool).request({venueId,operationId:randomUUID(),expectedRevision:0,kind:'delete',fingerprint:'b'.repeat(64)});
+ else await db.pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',[randomUUID(),venueId,randomUUID()]);
+ assert.equal((await f.post(choose)).status,409);
+ assert.deepEqual(f.p.debits,[]);
+});
+
+for(const share of [false,true])test('winter return after a paid month without a trial, sharing a pending bill '+share,async()=>{
+ await publish();
+ const f=await setup(),{venueId,organisationId,legalBusinessId}=f,scope={organisationId,legalBusinessId};
+ const store=new BillingStore(db.pool),life=new LifecycleStore(db.pool);
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+ await f.saveTax();
+ await f.saveMethod();
+ const on='2020-01-01',chargeId=randomUUID(),attemptId=randomUUID();
+ await store.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:0,
+  value:{level:'connected',connectedFrom:on,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+ await store.execute(scope,event(),{type:'freeze_charge',kind:'renewal',chargeId,firstVenueId:venueId,
+  renewalDate:on,connectedUntil:'2020-02-01',window:{from:on,through:on},priceRevision:1});
+ await store.execute(scope,event(),{type:'begin_attempt',chargeId,attemptId,methodId:(await store.business(scope)).paymentMethod!.id,requestKey:randomUUID()});
+ await store.execute(scope,event(),{type:'observe_payment',attemptId,providerPaymentId:randomUUID(),state:'succeeded',expectedRevision:0});
+ await store.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:1,
+  value:{level:'registered',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+ await life.request({venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'c'.repeat(64),effectiveEndAt:'2020-02-01T00:00:00.000Z'});
+ f.p.setDebit('pending');
+ if(share){
+  const second=randomUUID();
+  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+  await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(new Date().toISOString().slice(0,10),-31)});
+  assert.equal((await f.post(choose,{venueId:second})).status,200);
+ }
+ assert.equal((await f.post(choose)).status,200);
+ assert.equal((await store.venue(scope,venueId)).level,'registered');
+ f.p.setDebit('succeeded');
+ await f.read();
+ assert.deepEqual(f.p.debits,['collect','read']);
+ assert.equal((await store.venue(scope,venueId)).level,'connected');
+ assert.equal((await life.read(venueId)).state,'active');
 });

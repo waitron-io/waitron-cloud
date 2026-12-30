@@ -1158,9 +1158,13 @@ service. If you retry after a refusal, service resumes on confirmed payment.
 payment period.
 If another venue is still on the plan and has paid for today, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
-is pending, Start saves your choice. Confirmation connects your venue. If a
-refused first payment stopped your venue, choosing again also clears that refusal
-on confirmation within the download window. Your own cancellation stays in place.
+is pending, Start saves your choice. Confirmation connects your venue.
+
+You can also press Start after the 90-day download window closes. Your venue
+stays stopped until payment is confirmed. If you cancel while payment is pending,
+you need to press Start again. If your venue has already paid for today, Start
+uses that payment. See the winter cases in [the Start tests](test/billing-start.test.ts).
+
 Automatic renewal is still [open](../../docs/backlog/billing.md).
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
