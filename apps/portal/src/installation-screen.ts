@@ -15,7 +15,7 @@ import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
 import {html,nothing,type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
-import {venueSections,type AccountInstallation} from './installation-types.ts';
+import {realVenue,venueSections,type AccountInstallation} from './installation-types.ts';
 import type {BillingVenue} from './billing-types.ts';
 import type {PortalApp} from './app.ts';
 const dot=html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`;
@@ -150,9 +150,10 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
   if(service.health!=='healthy')return 'remoteUnknown';
  }
  if(i.environment==='production')return 'healthHealthy';
- if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return i.canRevoke?'remoteUnknown':'healthDegraded';
+ const ignored=['snapshot_stale','verification_failed',...(realVenue(i)?['staff_route_failed','staff_probe_stale']:[])];
+ if(m?.incidents.some(({kind})=>!ignored.includes(kind)))return i.canRevoke?'remoteUnknown':'healthDegraded';
  if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return 'remoteUnknown';
- const checks=Object.values(m.remoteChecks).map(check=>recentCheck(check,cutoff));
+ const checks=(realVenue(i)?[m.remoteChecks.public]:Object.values(m.remoteChecks)).map(check=>recentCheck(check,cutoff));
  if(checks.includes('failed'))return 'healthFailed';
  return checks.every(result=>result==='healthy')?'healthHealthy':'remoteUnknown';
 }

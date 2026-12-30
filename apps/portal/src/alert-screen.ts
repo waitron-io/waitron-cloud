@@ -2,7 +2,7 @@ import {focusRedLine} from './page-parts.ts';
 import {formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
-import type {AccountInstallation,RemoteCheck} from './installation-types.ts';
+import {realVenue,type AccountInstallation,type RemoteCheck} from './installation-types.ts';
 export function alertScreen(app:PortalApp){
  const a=app.alerts,c=app.copy,disabled=a.pending||!!a.waiting;
  const submit=async(event:Event)=>{
@@ -28,6 +28,7 @@ export function backupOverdue(i:AccountInstallation,date:string|null|undefined){
  if(!i.services.some(s=>s.service==='retained_snapshots'&&s.state!=='unconfigured'))return false;
  return !!date&&Date.parse(date)<Date.now()-(i.overview?.weekly?8:2)*86400000;
 }
+/** The staff address of a real venue cannot be used from outside, so a failed check of it is no fault. */
 export function remoteFaults(i:AccountInstallation){
  const m=i.monitoring,cutoff=Date.now()-300000;
  const faults=new Map<'public'|'staff','moved'|'failed'>();
@@ -35,7 +36,7 @@ export function remoteFaults(i:AccountInstallation){
  const current=new Set(m.incidents.map(x=>x.kind));
  for(const route of ['public','staff'] as const){
   if(current.has(`${route}_record_moved`))faults.set(route,'moved');
-  else if(m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff&&!current.has(`${route}_probe_stale`)
+  else if(!(route==='staff'&&realVenue(i))&&m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff&&!current.has(`${route}_probe_stale`)
    &&recentCheck(m.remoteChecks?.[route]??null,cutoff)==='failed')faults.set(route,'failed');
  }
  return faults;

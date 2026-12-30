@@ -26,7 +26,8 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
  const now=new Date().toISOString();
  const dns:unknown[]=[],applies:unknown[]=[];
- const list:{reads:number;fails:boolean;held?:Promise<void>;refused?:boolean}={reads:0,fails:false};
+ const settings:{fails?:boolean;claimLost?:boolean;taken?:boolean}={};
+ const list:{reads:number;fails:boolean;limited?:boolean;held?:Promise<void>;refused?:boolean}={reads:0,fails:false};
  const installation:Record<string,any>={installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'production',revision:1,
   revokedAt:null,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',canRevoke:true,
   overview:{venueName:'Alba',organisationName:'Alba',businessName:'Alba SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
@@ -42,21 +43,23 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
   if(endpoint==='/session'||endpoint==='/session/activity')return route.fulfill({json:{accountId:'owner',expiresAt:'2099-01-01T00:00:00Z'}});
   if(endpoint==='/installations'){
    list.reads++;await list.held;
+   if(list.limited)return route.fulfill({status:429,headers:{'retry-after':'1'},json:{error:'rate_limited'}});
    return list.fails?route.fulfill({status:503,json:{error:'unavailable'}}):route.fulfill({json:{installations:[installation]}});
   }
   if(endpoint==='/action-proof')return route.fulfill({json:{methods:['app','recovery'],freshUntil:'2099-01-01T00:00:00Z'}});
   if(endpoint==='/remote-access/claim-name'){
+   if(settings.claimLost)return route.abort();
    view.venueName={eligible:true,hostname:route.request().postDataJSON().label+'.example',state:'setting-up'};
    return route.fulfill({json:view});
   }
-  if(endpoint==='/remote-access/check-name')return route.fulfill({json:{hostname:route.request().postDataJSON().label+'.example',available:true}});
+  if(endpoint==='/remote-access/check-name')return route.fulfill({json:{hostname:route.request().postDataJSON().label+'.example',available:!settings.taken}});
   if(endpoint==='/remote-access/apply'){
    const body=route.request().postDataJSON();applies.push(body);view.revision++;
    if(list.refused)return route.fulfill({status:409,json:{error:'revision_conflict'}});
    view.names[body.kind]={...view.names[body.kind],current:body.hostname,recordMoved:false};
    return route.fulfill({json:view});
   }
-  if(endpoint==='/remote-access/status')return route.fulfill({json:view});
+  if(endpoint==='/remote-access/status')return settings.fails?route.fulfill({status:503,json:{error:'unavailable'}}):route.fulfill({json:view});
   if(endpoint==='/remote-access/dns'){
    const body=route.request().postDataJSON();dns.push(body);
    return route.fulfill({json:{...body,records:[{type:'CNAME',name:body.hostname,value:view.names[body.kind].assigned}]}});
@@ -79,7 +82,7 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
  const words=()=>page.locator('.remote-setup > [role=status] > p').allInnerTexts();
  const panel=page.locator('.remote-setup');
  const button=(name:string)=>panel.getByRole('button',{name,exact:true});
- return {browser,page,installation,view,dns,applies,list,load,says,words,panel,button,field:panel.locator('wt-input[name=remoteHostname] input'),remote:installation.services[1]};
+ return {browser,page,installation,view,dns,applies,list,settings,load,says,words,panel,button,field:panel.locator('wt-input[name=remoteHostname] input'),remote:installation.services[1]};
 }
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
@@ -309,13 +312,13 @@ for(const locale of ['en','es'] as const)for(const kind of ['preparation','produ
   const c=translations[locale],now=new Date().toISOString(),failed={status:'failed',checkedAt:now,certificateNotAfter:null};
   if(kind==='preparation'){installation.environment='test';installation.overview.preparation=true;}
   delete view.changeable;
-  installation.monitoring={enabled:true,fresh:true,checkedAt:now,incidents:[],remoteChecks:{public:null,staff:failed}};
+  installation.monitoring={enabled:true,fresh:true,checkedAt:now,incidents:[],remoteChecks:{public:{...failed,status:'healthy'},staff:failed}};
   const headings=()=>panel.locator('h2[id^=remote-name-]').allInnerTexts();
   await load('/remote-access');
   assert.deepEqual(await headings(),[c.remotePublic]);
   assert.equal(await panel.locator('#remote-kind').count(),0);
   assert.equal(await page.evaluate(()=>(window as any).app.remote.kind),'public');
-  assert.deepEqual(await words(),[c.healthFailed],'an address that is not shown is not named as the reason');
+  assert.deepEqual(await words(),[c.healthHealthy],'the check of an address that is not shown does not count');
   view.names.staff={assigned:'staff.venue.example',current:'staff.cafe.example',recordMoved:true};
   await load('/remote-access');
   assert.deepEqual(await headings(),[c.remoteStaff,c.remotePublic]);
@@ -349,5 +352,31 @@ for(const locale of ['en','es'] as const)test(`${locale}: Continue stays on one 
   assert.equal(await panel.locator('#remote-review').evaluate(el=>{
    const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
   }),1);
+ }finally{await browser.close();}
+});
+
+for(const locale of ['en','es'] as const)test(`${locale}: in Preparation only the guest check counts, and a moved staff record`,async()=>{
+ const {browser,page,installation,view,load,says}=await portal(locale);
+ try{
+  const c=translations[locale],now=new Date().toISOString(),old=new Date(Date.now()-3600000).toISOString(),language=locale==='en'?0:1;
+  const check=(status:string,checkedAt=now)=>({status,checkedAt,certificateNotAfter:null}),incident=(kind:string)=>({kind,openedAt:now,changedAt:now});
+  const set=(guests:object|null,staff:object|null,...kinds:string[])=>{installation.monitoring={enabled:true,fresh:true,checkedAt:now,incidents:kinds.map(incident),remoteChecks:{public:guests,staff}};};
+  installation.environment='test';installation.overview.preparation=true;delete view.changeable;
+  const warned=async()=>{await load('');await page.locator('main a.venue-fact[href$="/remote-access"]').waitFor();return page.locator('main').getByText(c.remoteTrouble,{exact:true}).count();};
+  for(const [name,staff,...kinds] of [['failed',check('failed'),'staff_route_failed'],['failed without an incident',check('failed')],['missing',null,'staff_probe_stale'],['missing without an incident',null],['old',check('failed',old),'staff_probe_stale']] as const){
+   set(check('healthy'),staff,...kinds);
+   assert.deepEqual(await says(),[c.healthHealthy],'staff check: '+name);
+   assert.equal(await warned(),0,'no warning on the card: '+name);
+  }
+  set(check('healthy'),check('failed'),'staff_route_failed');
+  await load('');await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),id);
+  await page.getByRole('group',{name:c.monitorStaff,exact:true}).getByText(c.healthFailed,{exact:true}).waitFor();
+  set(check('failed'),check('failed'),'public_route_failed','staff_route_failed');
+  assert.deepEqual(await says(),[c.healthFailed,reasons.guests[language]]);assert.equal(await warned(),1);
+  set(null,check('healthy'),'public_probe_stale');
+  assert.deepEqual(await says(),[c.remoteUnknown]);
+  view.names.staff={assigned:'staff.venue.example',current:'staff.cafe.example',recordMoved:true};
+  set(check('healthy'),check('failed'),'staff_record_moved');
+  assert.deepEqual(await says(),[c.healthFailed]);assert.equal(await warned(),1);
  }finally{await browser.close();}
 });
