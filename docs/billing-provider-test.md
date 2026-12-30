@@ -1,5 +1,13 @@
 # Billing provider sandbox test
 
+**30 December 2026.** The [local client tests](../packages/account-http/test/billing-method-client.test.ts)
+check a zero-value setup request and refusal of a checkout for a different amount.
+The €1 runs below do not verify zero-value setup in the sandbox.
+
+| Source | Provider wording | Use in the local test |
+| --- | --- | --- |
+| [SumUp, 8 December 2026](https://developer.sumup.com/changelog/zero-amount-card-tokenization/) | “set the checkout amount to `0` when saving a card” | Request €0 for setup. |
+
 These runs exercise billing plan [slice A](superpowers/plans/2026-10-29-cloud-billing.md#the-slices-in-order).
 Use them as sandbox evidence, not approval to take live money. All names, card details,
 addresses and bank details were synthetic. No account settings were changed.

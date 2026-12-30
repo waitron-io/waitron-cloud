@@ -3,7 +3,7 @@ import {parseTestBillingProviderAccount} from './config.ts';
 import type {MethodSetup} from './billing-method-binding.ts';
 
 type Binding=Pick<MethodSetup,'providerAccountId'|'customerId'|'providerReference'>;
-export type MethodVerification={state:'pending'|'failed'}|{state:'verified';methodId:string;mandateId:string|null};
+export type MethodVerification={state:'pending'|'failed'}|{state:'verified';methodId:string;mandateId:string|null;lastFour?:string};
 function check(value:unknown):asserts value{
  if(!value)throw new Error('billing_methods.provider_mismatch');
 }
@@ -12,6 +12,11 @@ function object(value:unknown):Record<string,unknown>{
 }
 function reference(value:unknown):string{
  check(typeof value==='string'&&value.length>0&&value.length<=256&&!/[^\x20-\x7e]/.test(value));return value;
+}
+
+function digits(details:unknown,key:string){
+ const value=details&&typeof details==='object'?(details as Record<string,unknown>)[key]:undefined;
+ return typeof value==='string'&&/^[0-9]{4}$/.test(value)?{lastFour:value}:{};
 }
 
 export function qualifyStripeMethod(binding:Binding,value:unknown):MethodVerification{
@@ -36,7 +41,7 @@ export function qualifyStripeMethod(binding:Binding,value:unknown):MethodVerific
  if(mandate.status==='inactive')return {state:'failed'};
  if(mandate.status==='pending')return {state:'pending'};
  check(mandate.status==='active');
- return {state:'verified',methodId:reference(method.id),mandateId:reference(mandate.id)};
+ return {state:'verified',methodId:reference(method.id),mandateId:reference(mandate.id),...digits(method.sepa_debit,'last4')};
 }
 
 export function qualifySumupMethod(binding:Binding,value:unknown):MethodVerification{
@@ -54,7 +59,7 @@ export function qualifySumupMethod(binding:Binding,value:unknown):MethodVerifica
  check(matching.length===1&&matching[0]!.type==='card');
  if(matching[0]!.active===false)return {state:'failed'};
  check(matching[0]!.active===true);
- return {state:'verified',methodId:token,mandateId:null};
+ return {state:'verified',methodId:token,mandateId:null,...digits(matching[0]!.card,'last_4_digits')};
 }
 
 async function providerRequest(fetcher:typeof fetch,provider:'stripe'|'sumup',key:string,path:string,
@@ -134,10 +139,10 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
    const customer=object(await request('sumup','/customers',{customer_id:customerId,
     personal_details:{first_name:'Synthetic',last_name:'Cloud billing',email:'billing-test@example.invalid'}},authorize));
    check(customer.customer_id===customerId);
-   const checkout=object(await request('sumup','/checkouts',{checkout_reference:setup.id,amount:1,currency:'EUR',
+   const checkout=object(await request('sumup','/checkouts',{checkout_reference:setup.id,amount:0,currency:'EUR',
     merchant_code:object(account.merchant_profile).merchant_code,description:'Synthetic Cloud card setup',customer_id:customerId,purpose:'SETUP_RECURRING_PAYMENT'},authorize));
    check(checkout.merchant_code===object(account.merchant_profile).merchant_code&&checkout.customer_id===customerId
-    &&checkout.purpose==='SETUP_RECURRING_PAYMENT'&&checkout.status==='PENDING');
+    &&checkout.amount===0&&checkout.currency==='EUR'&&checkout.purpose==='SETUP_RECURRING_PAYMENT'&&checkout.status==='PENDING');
    const providerReference=reference(checkout.id);
    return {customerId,providerReference,presentation:{checkoutId:providerReference}};
   },

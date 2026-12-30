@@ -7,20 +7,22 @@ import {trialReminderDates,addDays,BillingStore,BillingError,LifecycleStore,Life
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
+import type {BillingMethodsOptions} from './billing-methods.ts';
 import type {BillingAccountOptions} from './config.ts';
 import type {RateRule} from './rate-limit.ts';
 
 const backupEndPath='/api/account/billing/schedule-test-backup-end';
 const backupEndOperation='894e1a8b-639f-40a3-808a-8f9a4f6e70d7';
-export const billingAccountPaths=['/api/account/billing/read','/api/account/billing/start-trial','/api/account/billing/tax/save',backupEndPath];
+const choosePath='/api/account/billing/start';
+export const billingAccountPaths=[choosePath,'/api/account/billing/read','/api/account/billing/start-trial','/api/account/billing/tax/save',backupEndPath];
 type VenueRow={id:string;organisation_id:string;legal_business_id:string;environment:string};
-type ListedVenueRow=VenueRow&{display_name:string|null};
+type ListedVenueRow=VenueRow&{plan_chosen:boolean|null;display_name:string|null};
 type TaxProfile={legalName:string|null;address:string|null;taxNumber:string|null};
 type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
-type MethodPanel={selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
+type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -82,7 +84,8 @@ async function readConnectedPrice(client:PoolClient,venueId:string,on:string):Pr
 }
 async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false):Promise<BillingAccountView>{
  await verified(client,accountId);
- const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name FROM venues v
+ const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name,b.plan_chosen FROM venues v
+  LEFT JOIN billing_venues b ON b.venue_id=v.id AND b.organisation_id=v.organisation_id AND b.legal_business_id=v.legal_business_id
   JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id','m.organisation_id')}
   LEFT JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL
   WHERE i.portal_removed_at IS NULL ORDER BY v.id`,[accountId])).rows;
@@ -107,7 +110,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   }
   let paymentMethods:MethodPanel|undefined;
   if(methodsEnabled&&row.environment==='test'){
-   const method=(await client.query(`SELECT selected.kind AS selected,setup.kind AS setup_kind,
+   const method=(await client.query(`SELECT selected.kind AS selected,selected.last_four,setup.kind AS setup_kind,
     completed.id AS completed
     FROM legal_businesses business
     LEFT JOIN billing_businesses billing ON billing.organisation_id=business.organisation_id AND billing.legal_business_id=business.id
@@ -116,14 +119,14 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
     LEFT JOIN billing_payment_methods completed ON completed.organisation_id=business.organisation_id AND completed.legal_business_id=business.id AND completed.id=setup.method_id
     WHERE business.organisation_id=$1 AND business.id=$2`,[scope.organisationId,scope.legalBusinessId,accountId])).rows[0];
    // A saved intent does not say whether the provider is still working or has refused it.
-   paymentMethods={selected:method?.selected??null,setup:method?.setup_kind?{kind:method.setup_kind,
+   paymentMethods={...(method?.last_four?{lastFour:method.last_four}:{}),selected:method?.selected??null,setup:method?.setup_kind?{kind:method.setup_kind,
     state:method.completed?'verified':'pending'}:null};
   }
   const taxProfile=row.environment==='test'?(await client.query<TaxProfile>(`SELECT name AS "legalName",billing_address AS address,tax_number AS "taxNumber"
    FROM legal_businesses b WHERE b.id=$1 AND b.organisation_id=$2 AND NOT EXISTS(
     SELECT 1 FROM venues v WHERE v.legal_business_id=b.id AND v.organisation_id=b.organisation_id AND v.environment<>'test')`,[row.legal_business_id,row.organisation_id])).rows[0]:undefined;
   result.venues.push({...(row.environment==='test'&&connectedPrice?{connectedPrice}:{}),
-   ...(paymentMethods?{paymentMethods}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
+   ...(paymentMethods?{paymentMethods,planChosen:row.plan_chosen??false}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
    ...(backupEnd?{backupEnd}:{}),trial,
    ...(trial&&today>=trialReminderDates(trial.endsOn)[0]?{lastTrialWeek:true as const}:{}),
    ...(ended?{endedTrialLastDay:addDays(ended.endsOn,-1)}:{}),
@@ -131,7 +134,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
  }
  return result;
 }
-export async function billingAccountResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;billing?:Readonly<BillingAccountOptions>;methodsEnabled?:boolean;backupEndEnabled?:boolean}):Promise<Response>{
+export async function billingAccountResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;billing?:Readonly<BillingAccountOptions>;methods?:Readonly<BillingMethodsOptions>;backupEndEnabled?:boolean}):Promise<Response>{
  const {pool,origin,consume,billing}=options;
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
@@ -140,10 +143,12 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
  const initial=await transaction(pool,client=>resolveSession(client,token,proof));
  if(!billing.accountIds.includes(initial.accountId))denied();
  await consume([{scope:'billing-account',subject:initial.accountId,limit:30,windowSeconds:60}]);
+ const choose=c.req.path===choosePath;
+ if(choose&&!options.methods)throw new AccountHttpError(503,'temporarily_unavailable');
  const start=c.req.path==='/api/account/billing/start-trial',saveTax=c.req.path==='/api/account/billing/tax/save',schedule=c.req.path===backupEndPath;
  if(schedule&&!options.backupEndEnabled)throw new AccountHttpError(503,'temporarily_unavailable');
- const body=await readAccountBody(c.req.raw,saveTax?['venueId','legalName','address','taxNumber']:schedule?['venueId','trialEndsOn']:start?['venueId']:[]);
- if((start||saveTax||schedule)&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.venueId!))throw new AccountHttpError(400,'invalid_input');
+ const body=await readAccountBody(c.req.raw,saveTax?['venueId','legalName','address','taxNumber']:schedule?['venueId','trialEndsOn']:start||choose?['venueId']:[]);
+ if((start||saveTax||schedule||choose)&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.venueId!))throw new AccountHttpError(400,'invalid_input');
  if(schedule&&(!/^\d{4}-\d{2}-\d{2}$/.test(body.trialEndsOn!)||!Number.isFinite(Date.parse(body.trialEndsOn!))||new Date(body.trialEndsOn!).toISOString().slice(0,10)!==body.trialEndsOn))throw new AccountHttpError(400,'invalid_input');
  if(saveTax)for(const [field,limit] of Object.entries({legalName:200,address:600,taxNumber:32})){
   const value=body[field]!;if(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value)||!value.trim()||value.trim().length>limit)throw new AccountHttpError(400,'invalid_input');
@@ -151,27 +156,49 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
  }
  const read=()=>transaction(pool,async client=>{
   const session=await resolveSession(client,token,proof);if(session.accountId!==initial.accountId)denied();
-  const view=await readView(client,session.accountId,options.methodsEnabled,options.backupEndEnabled);await resolveSession(client,token,proof);return view;
+  const view=await readView(client,session.accountId,!!options.methods,options.backupEndEnabled);await resolveSession(client,token,proof);return view;
  });
  try{
   if(schedule)return c.json(await transaction(pool,client=>scheduleBackupEnd(client,new LifecycleStore(pool),initial.accountId,token,proof.csrfToken,body.venueId!,body.trialEndsOn!)));
-  if(saveTax)return c.json(await transaction(pool,async client=>{
+  if(saveTax||choose)return c.json(await transaction(pool,async client=>{
    const session=await resolveSession(client,token,proof);if(session.accountId!==initial.accountId)denied();
    await verified(client,session.accountId);
    const venue=(await client.query<VenueRow>('SELECT id,organisation_id,legal_business_id,environment FROM venues WHERE id=$1',[body.venueId])).rows[0];
    if(!venue||venue.environment!=='test')denied();
    await membership(client,session.accountId,venue.organisation_id);
    await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[venue.organisation_id]);
-   const business=(await client.query<{country_code:string|null}>('SELECT country_code FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR UPDATE',[venue.legal_business_id,venue.organisation_id])).rows[0];
+   const business=(await client.query<{country_code:string|null;name:string|null;billing_address:string|null;tax_number:string|null}>('SELECT country_code,name,billing_address,tax_number FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR UPDATE',[venue.legal_business_id,venue.organisation_id])).rows[0];
    if(!business)denied();
    // The business lock prevents a new venue's foreign-key check from passing during the save.
    const current=await client.query(`SELECT id FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3 AND environment='test'
-    AND NOT EXISTS(SELECT 1 FROM venues WHERE organisation_id=$2 AND legal_business_id=$3 AND environment<>'test')`,[venue.id,venue.organisation_id,venue.legal_business_id]);
+    AND NOT EXISTS(SELECT 1 FROM venues WHERE organisation_id=$2 AND legal_business_id=$3 AND environment<>'test') FOR UPDATE`,[venue.id,venue.organisation_id,venue.legal_business_id]);
    if(!current.rowCount)denied();
-   if(business.country_code==='ES'&&!validateSpanishNif(body.taxNumber!).valid)throw new AccountHttpError(400,'invalid_input');
-   await client.query('UPDATE legal_businesses SET name=$1,billing_address=$2,tax_number=$3 WHERE id=$4 AND organisation_id=$5',
-    [body.legalName,body.address,body.taxNumber,venue.legal_business_id,venue.organisation_id]);
-   const view=await readView(client,session.accountId,options.methodsEnabled,options.backupEndEnabled);
+   if(choose){
+    if(!business.name?.trim()||!business.billing_address?.trim()||!business.tax_number?.trim()
+     ||business.country_code==='ES'&&!validateSpanishNif(business.tax_number).valid)conflict();
+    const scope=[venue.organisation_id,venue.legal_business_id];
+    const method=await client.query(`SELECT 1 FROM billing_businesses b JOIN billing_payment_methods m
+     ON m.organisation_id=b.organisation_id AND m.legal_business_id=b.legal_business_id AND m.id=b.current_method_id
+     WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND
+      ((m.kind='card' AND m.provider='sumup' AND m.provider_account_id=$3)
+       OR (m.kind='direct_debit' AND m.provider='stripe' AND m.provider_account_id=$4)) FOR SHARE OF b`,
+     [...scope,options.methods!.sumupAccount,options.methods!.stripeAccount]);
+    if(!method.rowCount||(await exitState(client,venue.id,true))?.blocked)conflict();
+    const today=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
+    if(!await readConnectedPrice(client,venue.id,today))conflict();
+    const chosen=await client.query(`UPDATE billing_venues b SET plan_chosen=true
+     WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND b.venue_id=$3 AND b.level='registered'
+      AND EXISTS(SELECT 1 FROM billing_trials t WHERE t.organisation_id=$1 AND t.legal_business_id=$2
+       AND t.venue_id=$3 AND t.level='connected' AND t.state='active' AND t.started_on<=$4 AND t.ends_on>$4)
+      AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,
+     [...scope,venue.id,today]);
+    if(!chosen.rowCount)conflict();
+   }else{
+    if(business.country_code==='ES'&&!validateSpanishNif(body.taxNumber!).valid)throw new AccountHttpError(400,'invalid_input');
+    await client.query('UPDATE legal_businesses SET name=$1,billing_address=$2,tax_number=$3 WHERE id=$4 AND organisation_id=$5',
+     [body.legalName,body.address,body.taxNumber,venue.legal_business_id,venue.organisation_id]);
+   }
+   const view=await readView(client,session.accountId,!!options.methods,options.backupEndEnabled);
    await resolveSession(client,token,proof);return view;
   }));
   if(!start)return c.json(await read());
@@ -190,7 +217,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    // The transition holds the same venue lock as removal, so a conflict rolls back the trial.
    if((await client.query(`SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL
     AND portal_removed_at IS NOT NULL`,[venue.id])).rowCount)conflict();
-   const view=await readView(client,session.accountId,options.methodsEnabled,options.backupEndEnabled);
+   const view=await readView(client,session.accountId,!!options.methods,options.backupEndEnabled);
    await resolveSession(client,token,proof);
    const finalDay=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
    if(finalDay!==on)throw new AccountHttpError(409,'conflict');
