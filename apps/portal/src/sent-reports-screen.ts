@@ -20,15 +20,22 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
  const read = async (report: Parameters<typeof reports.read>[0]) => {
   await reports.read(report);
   if (reports.detail?.reportId === report.reportId && reports.detail.installationId === report.installationId) focus(detailId);
+  else if (reports.target === report && reports.error === 'unavailable')
+   app.root.querySelector<HTMLElement>('.sent-reports [data-first-read-retry]')?.focus();
  };
  const older = async () => {
   await reports.load(true);
   if (!reports.page?.nextCursor) app.focusHeading();
  };
- const retry = () => typeof target !== 'string' ? read(target) : target === 'older' ? older() : reports.load();
+ const retry = () => {
+  if (app.installations.error === 'unavailable') void app.installations.load();
+  return typeof target !== 'string' ? read(target) : target === 'older' ? older() : reports.load();
+ };
  const failed = reports.error === 'unavailable';
+ const olderFailed = failed && target === 'older';
+ const message = olderFailed ? c.olderSentReportsFailed : typeof target === 'string' ? c.sentReportsFailed : c.sentReportFailed;
  const panel = failed ? firstReadNotice(reports.unreachable ? 'unreachable' :
-  {failed: typeof target === 'string' ? c.sentReportsFailed : c.sentReportFailed}, copy, busy ? undefined : retry, !reports.page) : nothing;
+  {failed: message}, copy, busy ? undefined : retry, olderFailed || !reports.page) : nothing;
  const card = html`<wt-card>
   ${reports.error && !failed ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p class="history-empty">${c.noSentReports}</p>` : nothing}
@@ -39,7 +46,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
    return html`<li>
    <wt-button .disabled=${busy} .loading=${reports.pending && report === target} @click=${() => read(report)}><span><time datetime=${report.reportedAt}>${formatDateTime(report.reportedAt, app.locale)}</time> · ${label}${status ? html` · ${status}` : nothing}</span></wt-button>
   </li>`; })}</ul>` : nothing}
-  ${reports.page?.nextCursor ? html`<div class="sent-reports-actions"><wt-button .disabled=${busy}
+  ${olderFailed ? panel : reports.page?.nextCursor ? html`<div class="sent-reports-actions"><wt-button .disabled=${busy}
     .loading=${reports.pending && target === 'older'} @click=${older}>${c.olderSentReports}</wt-button></div>` : nothing}
   ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
    detail ? html`<h3 id=${detailId} tabindex="-1">${c.sentReportBody}</h3><pre>${detail.reportBody}</pre>
@@ -47,7 +54,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
      ? html`<h3>${c.sentReportDescription}</h3><pre>${detail.descriptionBody}</pre>` : nothing}` : nothing}
  </wt-card>`;
  return html`<section class="sent-reports" aria-label=${c.sentReports}>
-  ${reports.page ? keptRead(panel, card) : failed ? panel : reports.error ? card :
+  ${reports.page ? keptRead(olderFailed ? nothing : panel, card) : failed ? panel : reports.error ? card :
    reports.stage === 'quiet' ? nothing : html`<div class="first-content-read">${listReadShapes()}
     ${reports.stage === 'waiting' ? firstReadNotice(reports.stage, copy) : nothing}</div>`}
  </section>`;

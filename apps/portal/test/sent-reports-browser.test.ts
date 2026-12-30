@@ -53,11 +53,13 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    : [{locale: 'en', colorScheme: 'light', width: 390} as const];
   const sentReportsRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
    .update(JSON.stringify(['sent-reports-account', box.accountId])).digest('hex');
+  const installationRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
+   .update(JSON.stringify(['installation-account', box.accountId])).digest('hex');
   const allIpKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
    .update(JSON.stringify(['all-ip', '127.0.0.1'])).digest('hex');
   for (const {locale, colorScheme, width} of layouts) {
    // Each screenshot layout gets its own request budget.
-   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key IN ($1,$2)', [sentReportsRateKey, allIpKey]);
+   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key IN ($1,$2,$3)', [sentReportsRateKey, allIpKey, installationRateKey]);
    const label = locale === 'en' ? 'Sent reports' : 'Informes enviados';
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
@@ -95,9 +97,11 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await region.getByText(c.noSentReports).waitFor();
    assert.equal(await region.getByRole('button').count(), 0);
    await picture('empty');
-   const newest = () => page.route(list, async route => {
+   const newest = (long = false) => page.route(list, async route => {
     const response = await route.fetch();
-    await route.fulfill({response, json: {...await response.json(), nextCursor: 'older'}});
+    const data = await response.json();
+    if (long) data.reports = Array.from({length: 50}, (_, i) => ({...data.reports[i % 3], reportId: randomUUID()}));
+    await route.fulfill({response, json: {...data, nextCursor: 'older'}});
    }, {times: 1});
    await newest();
    await refresh.click();
@@ -111,11 +115,20 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await page.route(list, route => route.abort(), {times: 1});
    await older.click();
    await region.getByText(c.historyOffline).waitFor();
+   assert.equal(await region.locator('wt-card .first-read-notice.inline').getByRole('button', {name: c.historyRetry}).count(), 1);
    await olderPage();
    const retried = page.waitForRequest(list);
    await retry.click();
    assert.equal((await retried).postDataJSON().cursor, 'older');
    await region.getByText(c.noSentReports).waitFor();
+   await newest(true);
+   await refresh.click();
+   await older.waitFor();
+   await page.route(list, route => route.fulfill({status: 503}), {times: 1});
+   await older.click();
+   await retry.waitFor();
+   assert.equal(await region.getByText(locale === 'en' ? 'Older reports could not be loaded.' : 'No se pudieron cargar los informes anteriores.').count(), 1);
+   await picture('older-failed');
    await newest();
    await refresh.click();
    await older.waitFor();
@@ -126,6 +139,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await refresh.click();
    await older.waitFor();
    await page.route(list, route => route.fulfill({status: 503}), {times: 1});
+   await page.route('**/api/account/installations', route => route.fulfill({status: 503}), {times: 1});
    await refresh.click();
    await region.getByText(c.sentReportsFailed).waitFor();
    await retry.waitFor();
@@ -134,6 +148,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await retry.click();
    await retry.waitFor({state: 'hidden'});
    await region.getByRole('button', {name: /1\.2\.3/, disabled: false}).waitFor();
+   assert.equal(await page.getByText(c.unavailable, {exact: true}).count(), 0);
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
@@ -157,6 +172,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await item.focus();
    await page.keyboard.press('Enter');
    await region.getByText(locale === 'en' ? 'The report could not be loaded.' : 'No se pudo cargar el informe.').waitFor();
+   assert.equal(await retry.evaluate(el => el.matches(':focus-within')), true);
    await retry.click();
    await region.locator('pre').nth(1).waitFor();
    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
