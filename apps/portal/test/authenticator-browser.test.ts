@@ -72,7 +72,13 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     // A consumed recovery proof cannot complete a fresh password challenge.
     await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();
     await login();await recovery(codes[0]!);await page.getByText(c.credentials,{exact:true}).first().waitFor();await login();await recovery(codes[1]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
+    // Expire only the fixture’s minute windows to continue the long journey under unchanged budgets.
+    const expireRateWindows=async()=>{
+      const expiredRateKeys=['all-ip','login-ip'].map(scope=>createHmac('sha256',Buffer.from(f.db.rateKey,'hex')).update(JSON.stringify([scope,'127.0.0.1'])).digest('hex'));
+      await f.db.pool.query("UPDATE account_rate_limits SET expires_at=clock_timestamp()-interval '1 second' WHERE key=ANY($1::text[])",[expiredRateKeys]);
+    };
     stage('request password reset');
+    await expireRateWindows();
     const newPassword='A changed authenticator account password';
     await page.getByRole('link',{name:c.forgot,exact:true}).click();await page.locator('input[name=email]').fill(owner.email);await page.getByRole('button',{name:c.sendReset,exact:true}).click();await page.getByText(c.emailSent,{exact:true}).waitFor();await f.drainMail();
     const resetText=await mailFor(owner.email,locale==='en'?'Reset your Waitron Cloud password':'Restablece tu contraseña de Waitron Cloud',f.mailEvidence);
@@ -81,9 +87,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await page.goto(resetUrl);await page.locator('input[name=password]').fill(newPassword);await page.getByRole('button',{name:c.savePassword,exact:true}).click();await page.getByText(c.resetReady,{exact:true}).waitFor();await page.getByRole('link',{name:c.login,exact:true}).click();
     await login(newPassword);await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();await recovery(codes[2]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('passkey sign-in');
-    // Expire only the fixture’s minute windows to continue the long journey under unchanged budgets.
-    const expiredRateKeys=['all-ip','login-ip'].map(scope=>createHmac('sha256',Buffer.from(f.db.rateKey,'hex')).update(JSON.stringify([scope,'127.0.0.1'])).digest('hex'));
-    await f.db.pool.query("UPDATE account_rate_limits SET expires_at=clock_timestamp()-interval '1 second' WHERE key=ANY($1::text[])",[expiredRateKeys]);
+    await expireRateWindows();
     await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('lose regeneration reply');
     // Losing the committed reply never fetches old raw codes; fresh authority can regenerate them.

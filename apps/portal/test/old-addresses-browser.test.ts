@@ -133,7 +133,7 @@ test('the email change link still finishes at the Account address', async t => {
   await at('/account/settings');
   await tab.getByText(c.emailChangeConfirm, {exact: true}).waitFor();
   assert.ok(!(await tab.evaluate(() => JSON.stringify([history.state, {...sessionStorage}, {...localStorage}, location.href]))).includes(token));
-  await tab.getByText(c.emailChangeConfirm, {exact: true}).locator('xpath=following-sibling::wt-button').first().click();
+  await tab.getByRole('button', {name: c.emailChangeVerify, exact: true}).click();
   await tab.waitForTimeout(100);
   assert.ok(JSON.stringify(bodies).includes(token));
 });

@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.goto(`https://portal.test/login#lang=${locale}`);
         await page.addStyleTag({content: styles});
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-        await (expectAuthentication ? page.getByRole('heading', {level: 1, name: translations[locale].venues, exact: true})
+        await (expectAuthentication ? page.getByRole('heading', {level: 1, name: translations[locale].connect, exact: true})
           : page.getByRole('button', {name: translations[locale].passkeySignIn, exact: true})).waitFor();
       };
       const c = translations[locale];
