@@ -1,10 +1,10 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {accountEmail,certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
+import {bookingEmail,accountEmail,certificateReminderEmail,mailLanguage,renderNotice} from '@waitron-io/ui-core/email';
 import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDayTime} from './mail-dates.ts';
-import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
+import {isBooking,relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
 import {relayCollectionReady,relayDailyReport,relayHours,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
@@ -34,6 +34,13 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
   const attachments=parts.logo?[parts.attachment,parts.logo.inline]:[parts.attachment];
   return {...relayInvoice(body,language,orderUrl,parts.logo?.size),attachments};
+ }
+ if(isBooking(body)){
+  // Mail readers can turn plain guest text into a link even after HTML escaping.
+  const name=body.facts.guestName.replace(/[\p{Cc}\p{Cf}]/gu,'').replaceAll('://','').replaceAll('/',' ')
+   .replace(/www\./gi,'').replace(/([\p{L}\p{M}\p{N}])\.(?![ªº](?![\p{L}\p{N}]))(?=[\p{L}\p{N}])/gu,'$1. ');
+  body.facts.guestName=[...name].slice(0,100).join('');
+  return bookingEmail(WAITRON_DEFAULTS,body);
  }
  if(body.class==='collection_ready')return relayCollectionReady(body,language);
  if(body.class==='daily_report'){

@@ -34,7 +34,7 @@ test('SES upgrade appends empty feedback records and preserves every old row and
   const f=await fixture();try {
     await Promise.all([migrate(f.pool),migrate(f.pool)]);await migrate(f.pool);
     const ledger=(await f.pool.query('SELECT to_jsonb(t) AS row FROM schema_migrations t ORDER BY name')).rows;
-    assert.equal(ledger.length,144,'SES persistence and handoff mapping append their own migrations');
+    assert.equal(ledger.length,145,'SES persistence and handoff mapping append their own migrations');
     assert.equal(ledger[48].row.name,'049_ses_feedback.sql');
     assert.deepEqual(ledger.slice(0,48),f.before.schema_migrations);
     // Migration 135 drops these; every other old table stays.
@@ -69,7 +69,7 @@ test('interrupted SES ledger insert rolls back every new relation before a repea
     for(const name of tables)assert.equal((await f.pool.query('SELECT to_regclass($1) AS relation',[name])).rows[0].relation,null);
     assert.deepEqual((await f.pool.query('SELECT to_jsonb(t) AS row FROM schema_migrations t ORDER BY name')).rows,f.before.schema_migrations);
     await Promise.all([migrate(f.pool),migrate(f.pool)]);
-    assert.equal((await f.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'144');
+    assert.equal((await f.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'145');
   }finally{await held.query('ROLLBACK');held.release();await pending;await f.close();}
 });
 

@@ -1,3 +1,4 @@
+import type {BookingEmail} from '@waitron-io/ui-core/email';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
@@ -90,14 +91,20 @@ export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report'
   facts: {businessDay: string; salesUrl: string; totals: ReportTotals; stuckOrders?: {numbers: number[]; more: number}};
 };
 export type RelayCollectionReady = RelayRequest & {version: 2; class: 'collection_ready'; facts: {orderNumber: number}};
+type RelayBooking = RelayRequest & {version: 2} & Pick<BookingEmail, 'class' | 'facts'>;
+const bookingClasses = new Set<unknown>(['booking_confirmed', 'booking_changed', 'booking_requested',
+  'booking_declined', 'booking_missed', 'booking_cancelled', 'booking_reminder']);
+export function isBooking(body: RelayBody): body is RelayBooking {
+  return bookingClasses.has(body.class);
+}
 export type RelayDetached = {attachment: string; logo?: string};
-export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport | RelayCollectionReady) & {typedRetry?:true};
+export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport | RelayCollectionReady | RelayBooking) & {typedRetry?:true};
 export type RelayContent = RelayBody & {managementOrigin: string; linkOrigin?: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
   return body.version === 2 && (body.class === 'invoice' || body.class === 'daily_report'
-    || body.class === 'collection_ready' || body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
+    || isBooking(body) || body.class === 'collection_ready' || body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
     || body.class === 'box_alert' && [
       'start.unplanned_stop', 'start.shutdown_paused', 'start.shutdown_upload_stalled', 'start.selling_unconfirmed', 'venue.bank_account_changed',
     ].includes(body.facts.code));
@@ -266,7 +273,32 @@ function validBoxAlert(facts: unknown): boolean {
       return false;
   }
 }
+export function bookingHost(field: 'bookingUrl' | 'bookAgainUrl', value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  const pattern = field === 'bookingUrl' ? /^https:\/\/([a-z0-9.-]+)\/_book\/b\/[A-Za-z0-9._-]{16,512}$/
+    : /^https:\/\/([a-z0-9.-]+)\/_book\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  return pattern.exec(value)?.[1];
+}
+
+function validBooking(kind: unknown, facts: unknown): boolean {
+  if (!object(facts)) return false;
+  const fields = ['businessDay', 'arrival', 'party', 'holdMinutes', 'guestName', 'venueAddress', 'venuePhone'];
+  for (const field of ['until', 'area', 'changeUntil', 'bookingUrl', 'bookAgainUrl', 'message'])
+    if (Object.hasOwn(facts, field)) fields.push(field);
+  return exact(facts, fields) && calendarDate(facts.businessDay) && paidTimestamp(facts.arrival)
+    && whole(facts.party, 1) && whole(facts.holdMinutes, 0)
+    && typeof facts.guestName === 'string'
+    && typeof facts.venueAddress === 'string' && typeof facts.venuePhone === 'string'
+    && (!('area' in facts) || typeof facts.area === 'string')
+    && (!('until' in facts) || (paidTimestamp(facts.until) && Date.parse(String(facts.until)) > Date.parse(String(facts.arrival))))
+    && (!('changeUntil' in facts) || paidTimestamp(facts.changeUntil))
+    && (!('bookingUrl' in facts) || !!bookingHost('bookingUrl', facts.bookingUrl))
+    && (!('bookAgainUrl' in facts) || !!bookingHost('bookAgainUrl', facts.bookAgainUrl))
+    && (!('message' in facts) || (kind === 'booking_declined' && typeof facts.message === 'string' && [...facts.message].length <= 200));
+}
+
 function validNotice(kind: unknown, facts: unknown): boolean {
+  if (bookingClasses.has(kind)) return validBooking(kind, facts);
   switch (kind) {
     case 'collection_ready':
       return exact(facts, ['orderNumber']) && whole(facts.orderNumber, 1);
@@ -443,7 +475,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || !Number.isSafeInteger(value.grantRevision) || Number(value.grantRevision) < 1
     || typeof value.recipient !== 'string' || normaliseEmail(value.recipient) !== value.recipient
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
-    || typeof value.locale !== 'string' || !(value.class === 'collection_ready'
+    || typeof value.locale !== 'string' || !(bookingClasses.has(value.class) || value.class === 'collection_ready'
       ? ['en', 'es', 'ca', 'gl', 'en-GB', 'es-ES', 'ca-ES', 'ca-ES-valencia', 'gl-ES']
       : value.class !== 'password_reset' || Object.hasOwn(value, 'token')
         || value.purpose === 'pin_recovery' || Object.hasOwn(value, 'dashboardOrigin')
