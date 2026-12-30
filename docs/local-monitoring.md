@@ -279,7 +279,7 @@ time is rejected so a bad clock cannot leave a stopped worker looking fresh.
 
 The monitor marks remote access **Ready** for a current test installation when both
 routes have fresh, successful checks and valid certificates. After a configuration
-change, the portal can show remote access as pending while Cloud waits for new checks.
+change, the portal can show remote access as **Setting up** while Cloud waits for new checks.
 Missing, stale or failed checks, an invalid certificate or a moved custom DNS record
 also return the service to pending. Refresh the paired box to see the latest state.
 Both routes share it, so a staff TLS failure can hide **Copy link** and the QR code.

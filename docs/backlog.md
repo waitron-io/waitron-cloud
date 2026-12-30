@@ -164,6 +164,8 @@ A venue shows its connection, remote access, live backup and backups in one card
 Remote access have their own addresses. Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
+- In the list of places where your account is signed in, every other one still reads **Another session**.
+  Naming them by browser and device comes next (D815).
 - Remote access still has its old look. Its new layout, with windows to choose the name and use your
   own domain, and a page for Venue email come next.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.

@@ -8,15 +8,15 @@ or authenticator app in your Cloud account before connecting a box.
 1. In Waitron, choose **Connect to Cloud**, then **Open Cloud**.
 2. Sign in to Cloud. It checks the code from the link and shows the venue. If
    Cloud asks for a code, enter the eight-digit code shown in Waitron.
-   Check **Venue name** when the box sends one. Check **Venue identifier** to see
-   **New venue** or the existing Cloud identifier. Choose the business that owns
+   Check **Venue name** when the box sends one. Check **Venue ID** to see
+   **New venue** or the venue's ID in Cloud. Choose the business that owns
    the venue and choose **Approve this venue**. If you’re replacing a box,
    check which box will lose its connection and choose **Replace the box**.
    If Cloud asks you to verify your identity, approval continues as soon as
    you finish the check. Closing the window cancels that attempt.
    One verification covers sensitive actions in that session for ten minutes.
-   The approved page repeats the venue, installation type, shared name and legal
-   business and links back to your Cloud account.
+   The approved page repeats the venue and the business, and links back to your Cloud
+   account. A test venue is marked **Preparation** or **Test venue** on both pages.
 3. Return to Waitron and choose **Check connection**. Check the organisation and
    legal business, then choose **Connect this venue**. If you leave the Cloud page
    open, it checks for confirmation and shows when the venue connects.
@@ -181,7 +181,8 @@ If Cloud cannot take the menu down, you can retry removal from the same page.
 Local trading continues and Cloud keeps your saved backups. You can still
 select a removed venue in Recovery. The venue disappears from **Billing**
 when you remove it. Any charges continue and a Connected trial keeps its
-original end date. If you lose the removal reply, the window checks the venue list
+original end date. The window mentions charges only for a venue that is paid for, or will
+be when its trial ends. If you lose the removal reply, the window checks the venue list
 once. If the venue is still there, you can retry. Replacement recovery issues a
 fresh installation identity.
 

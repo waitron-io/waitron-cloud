@@ -304,7 +304,7 @@ in the host's private `deploy/test-cloud/test.env`. Use a comma-separated list.
 An allowed Registered owner can choose **Start free trial** in the account
 portal. When a Connected test box submits its signed tunnel key, Cloud assigns
 its addresses in the configured cell. After pairing, check **Remote access**
-for the assigned Staff address. Use the switch on the box to stop access.
+for the address under **Staff**. Use the switch on the box to stop access.
 If the cell is still starting, the box can retry with the same key. If all 64 addresses
 are in use, a new request returns HTTP 503 and the portal shows no assigned
 address. To check capacity, count non-null addresses in the cell’s `remote_placements` rows
@@ -875,7 +875,7 @@ private database. Join `backup_points.last_attempt_id` to
 byte count with the box's report. Require `admitted_at`, `status='passed'`,
 `cleanup_confirmed=true`, the current policy revision and image, and each
 required module's passing checks. Confirm the verifier child ID is absent from
-Docker. Show the owner this result and confirm Staff access still works. The
+Docker. Show the owner this result and confirm the staff address still works. The
 switch saves the checker as release ready, so the portal shows a copy that
 passes as verified and Cloud offers it for recovery.
 

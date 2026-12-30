@@ -716,7 +716,7 @@ setup metadata. A paid organisation needs a test venue and explicit remote
 provisioning; the plan alone supplies neither a tunnel nor a certificate.
 
 Remote access explains these limits in English and Spanish. You can return to
-**Account** or refresh installations after a stopped-access refusal. Refresh reads
+**Account** or choose **Refresh** after a stopped-access refusal. Refresh reads
 current status; it does not restore access. Plan changes and gateway provisioning
 still use the operator commands below. Account has no customer control for those
 changes or for restoring stopped access.
