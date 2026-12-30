@@ -5,7 +5,7 @@ import '@waitron-io/ui-core/components/wt-button';
 import {passkeyAccountScreen} from './passkey-screen.ts';
 import type {PortalApp} from './app.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
-import {formatDateTime} from './dates.ts';
+import {formatRecentMinute} from '@waitron-io/ui-core';
 import {signInDeviceName} from './sign-in-device.ts';
 
 export function accountSecurityScreen(app: PortalApp) {
@@ -23,6 +23,7 @@ export function accountSecurityScreen(app: PortalApp) {
   };
   const refusal=(kind:typeof credentialFeedback)=>credentialFeedback===kind&&app.security.error?c[app.security.error]:'';
   const feedback=message?html`<p tabindex="-1" role=${app.security.error?'alert':'status'}>${c[message]}</p>`:nothing;
+  const spokenNames = app.security.sessions.map(session => session.current ? c.currentSession : signInDeviceName(c, session.device));
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
     <section class="sessions" aria-labelledby="sessions-heading">
@@ -31,15 +32,18 @@ export function accountSecurityScreen(app: PortalApp) {
         <wt-button .disabled=${app.security.pending || !!app.security.waiting}
         @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
       <details><summary id="sessions-heading">${c.activeSessions}</summary>
-      <ul class="session-list">${app.security.sessions.map(session => { const name = signInDeviceName(c, session.device); return html`<li>
+      <ul class="session-list">${app.security.sessions.map((session, index) => {
+        const name = signInDeviceName(c, session.device), spokenName = spokenNames[index]!, signedIn = formatRecentMinute(session.createdAt, app.locale);
+        const spoken = spokenNames.indexOf(spokenName) === spokenNames.lastIndexOf(spokenName) ? spokenName : `${spokenName} · ${c.sessionSignedIn} ${signedIn}`;
+        return html`<li>
         <div class="security-details">
           ${session.current ? html`<strong>${c.currentSession}</strong><div>${name}</div>` : html`<strong>${name}</strong>`}
-          <span><span class="security-label">${c.sessionSignedIn}</span> ${formatDateTime(session.createdAt, app.locale)}</span>
-          <span><span class="security-label">${c.sessionLastUsed}</span> ${formatDateTime(session.lastUsedAt, app.locale)}</span>
-          <span><span class="security-label">${c.sessionExpires}</span> ${formatDateTime(session.expiresAt, app.locale)}</span>
+          <span><span class="security-label">${c.sessionSignedIn}</span> ${signedIn}</span>
+          <span><span class="security-label">${c.sessionLastUsed}</span> ${formatRecentMinute(session.lastUsedAt, app.locale)}</span>
+          <span><span class="security-label">${c.sessionExpires}</span> ${formatRecentMinute(session.expiresAt, app.locale)}</span>
         </div>
         <wt-form-actions class="in-place" .error=${app.security.sessionErrorId === session.id ? sessionError : ''}>
-          <wt-button aria-label=${`${c.signout} · ${session.current ? c.currentSession : name}`} .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
+          <wt-button aria-label=${`${c.signout} · ${spoken}`} .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
             @click=${(event: Event) => sessionAction(event, session.id)}>${c.signout}</wt-button>
         </wt-form-actions>
       </li>`; })}</ul></details>
