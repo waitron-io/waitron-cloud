@@ -811,6 +811,16 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal((await box.call('complete')).status, 400);
 });
 
+test('a Go live request never carries the Preparation mark', async () => {
+  const box = goLive(await preparationInstallation());
+  assert.equal((await box.call('start')).status, 200);
+  for (const action of ['inspect', 'approve', 'inspect'] as const) {
+    const reply = await box.account(action);
+    assert.equal(reply.status, 200);
+    assert.equal(Object.hasOwn(await reply.json(), 'preparation'), false);
+  }
+});
+
 test('browser-approved import replaces the practice key on the same route and refuses another venue’s key', async () => {
   const source = await preparationInstallation(), other = await preparationInstallation();
   const remote = new RemoteAccessStore(db.pool), cells = {cellId: randomUUID()};

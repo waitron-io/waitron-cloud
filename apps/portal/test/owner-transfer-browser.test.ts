@@ -246,9 +246,9 @@ test('a new account without a handover can register its first business on Accoun
    const panel=page.getByRole('region',{name:c.businessesTitle});
    await panel.getByLabel(c.legalName,{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber,{exact:true}).fill('ES-0123');
-   await panel.getByLabel(c.businessCountry,{exact:true}).selectOption('ES');
    await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
    await panel.getByRole('heading',{name:'New Café',exact:true}).waitFor();
+   await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
   }finally{await context.close();}
  }}finally{await f.close();}

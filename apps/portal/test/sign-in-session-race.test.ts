@@ -274,7 +274,7 @@ test('two presses at once on new recovery codes send one request, and its codes 
   assert.deepEqual([await page.locator(codeList).count(), requests.length], [10, 1]);
 });
 test('a session that ended before the app was switched on leaves the sign-in page and nothing of the account', async t => {
-  const {f, page, c, sent, answered, press} = await factorChange(t, 'activate'), account = page.getByText(c.accountIntro, {exact: true});
+  const {f, page, c, sent, answered, press} = await factorChange(t, 'activate'), account = page.getByRole('heading', {name: c.accountSecurity, exact: true});
   assert.equal(await account.isVisible(), true);
   await press();
   await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
@@ -312,7 +312,7 @@ for (const later of ['fails', 'finds the account again'] as const)
     assert.equal(new URL(page.url()).pathname, later === 'fails' ? '/login' : '/account/settings');
   });
 test('an end of the session heard before the person left the page does not undo the page they went to, when the change is then refused', async t => {
-  const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate', account = page.getByText(c.accountIntro, {exact: true});
+  const {page, c, sent, press} = await factorChange(t, 'activate'), activate = '**/api/account/authenticator/activate', account = page.getByRole('heading', {name: c.accountSecurity, exact: true});
   await page.route(activate, async route => { await sent.promise; await route.fulfill(refuse); });
   await press();
   await hearAnswer(page, 401);

@@ -547,7 +547,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
     subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
   };
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   let firstReads = 0, olderReads = 0;
   let release!: () => void;
@@ -614,7 +614,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
 test('staff history makes no audit request without an owned organisation', async t => {
   const {page, calls} = await account(t);
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [], businesses: [], canStartOrganisation: true,
+    organisations: [], businesses: [], canStartOrganisation: true, countryCode: 'ES',
   }}));
   await page.goto(origin + '/account/settings');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
@@ -626,7 +626,7 @@ async function singleHistory(t: TestContext) {
   const {page} = await account(t);
   const organisationId = '12345678-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null, events: [{
@@ -717,7 +717,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   const first = '12345678-0000-4000-8000-000000000001', second = '12345678-0000-4000-8000-000000000002';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: first, name: 'Group A', canRegister: false}, {id: second, name: 'Group B', canRegister: false}],
-    businesses: [], canStartOrganisation: false,
+    businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   const reads: string[] = [];
   await page.route('**/api/account/security-audit/read', route => {
@@ -753,7 +753,7 @@ test('activity history names the venue and actor without depending on billing or
   const installationId = '98765432-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: organisationId, name: 'Café Group', canRegister: false}],
-    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false,
+    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false, countryCode: 'ES',
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
@@ -1137,6 +1137,21 @@ test('retry a venue link after the first read fails',async t=>{
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 
+test('Venue details marks a test or preparation venue once, and says nothing about an ordinary one',async t=>{
+  for(const [environment,preparation,mark] of [['test',true,'Preparation'],['test',false,'Test venue'],['production',false,'']] as const){
+    const venue=installation('2','Alba');
+    Object.assign(venue,{environment});
+    Object.assign(venue.overview!,{countryCode:'ES',...(preparation&&{preparation:true})});
+    const {page}=await account(t,true,false,[venue]);
+    await page.goto(origin+'/account/venues/'+venue.venueId+'/details');
+    const details=page.locator('.venue-details');
+    await details.waitFor();
+    assert.equal((await details.locator('dl').first().evaluate(list=>[...list.parentElement!.children].slice(0,[...list.parentElement!.children].indexOf(list)).map(part=>part.textContent!.trim()).join('|'))),mark);
+    assert.equal(await details.getByText('ES',{exact:true}).count(),0);
+    assert.equal(await page.locator('main wt-lozenge').count(),mark?1:0);
+  }
+});
+
 test('the sole venue takes focus from the loading heading',async t=>{
   const {page}=await account(t,true,false,[installation('2','Alba')]);
   await page.route('**/api/account/installations',async route=>{
@@ -1350,7 +1365,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations, offers:[]}}));
   await page.route('**/api/account/businesses', route => route.fulfill({json:{
-    organisations, canStartOrganisation:false,
+    organisations, canStartOrganisation:false, countryCode:'ES',
     businesses,
   }}));
   await page.goto(origin + '/account/settings');
@@ -1462,7 +1477,7 @@ async function transferQuestion(t:TestContext,venues:unknown[]=[]){
   const organisations=[{id:first,name:'Market',canRegister:true}];
   await page.route('**/api/account/action-proof',route=>mockActionProof(route));
   await page.route('**/api/account/owner-transfers',route=>route.fulfill({json:{organisations,offers:[]}}));
-  await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false,
+  await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false, countryCode:'ES',
     businesses:[{id:first,organisationId:first,legalName:'Market SL',countryCode:'ES',taxNumber:null}]}}));
   await page.goto(origin+'/account/settings');
   await page.getByLabel('Recipient email',{exact:true}).fill('new@example.test');

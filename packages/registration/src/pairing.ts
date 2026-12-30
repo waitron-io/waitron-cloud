@@ -33,6 +33,8 @@ export interface PairingView {
   replacing?:{installationId:string;address:string|null;lastContactAt:string|null;recentContact:boolean};
   /** The printed host name an ended box left behind, which the asking box takes over. */
   keptAddress?:string;
+  /** Only for a member of the organisation that holds the venue, and never on a Go live request. */
+  preparation?:true;
   /** Only in the asking box's status reply. */
   refusal?:'venue_in_other_business';
 }
@@ -119,6 +121,13 @@ async function priorBox(client:PoolClient,row:Row,account:string){
     ${installationContactSql}
     WHERE v.id=$1 AND v.environment=$2 AND ${organisationScopeSql('m.account_id','m.organisation_id')}
       AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.requested_venue_id,row.environment,row.public_key,account])).rows[0];
+}
+/** Its own read, because `priorBox` skips the asking box and so finds nothing once that box has connected. */
+async function inPreparation(client:PoolClient,row:Row,account:string){
+  if(!row.requested_venue_id||row.go_live)return false;
+  return !!(await client.query(`SELECT 1 FROM venues v JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$3
+    WHERE v.id=$1 AND v.environment=$2 AND v.venue_kind='preparation' AND ${organisationScopeSql('m.account_id','m.organisation_id')}
+      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.requested_venue_id,row.environment,account])).rowCount;
 }
 async function pendingAuthority(client:PoolClient,row:Row){
   try{await requirePendingConnectionProof(client,row.cloud_account_id!,row.cloud_session_id!,row.cloud_security_revision!);}
@@ -379,9 +388,11 @@ export class PairingStore {
         row.cloud_account_id=session.accountId;row.organisation_id=choice.org;row.legal_business_id=choice.business;
         await recordSecurityAuditEvent(client,{organisationId:choice.org,venueId:null,type:'pairing.cloud_approved',actorKind:'account',actorId:session.accountId,subjectKind:'pairing_request',subjectId:row.id,sourceId:row.id});
       }
+      const practising=await inPreparation(client,row,session.accountId);
       if(choice)await requireConnectionProof(client,token,csrf);
       await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const reply=await view(client,row);
+      if(practising)reply.preparation=true;
       if(prior?.is_owner){
         if(!prior.ended)reply.replacing={installationId:prior.id,address:prior.address,lastContactAt:prior.contact_at?.toISOString()??null,recentContact:prior.recent??false};
         else if(prior.address)reply.keptAddress=prior.address;

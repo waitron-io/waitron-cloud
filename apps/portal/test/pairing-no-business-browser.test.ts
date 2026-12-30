@@ -36,7 +36,7 @@ async function start(page: Page, eligible = false, registration: 'fresh' | 'staf
       : route.fulfill({status: 401, json: {error: 'unauthenticated'}});
     if (path === '/businesses') return route.fulfill({json: {
       organisations: registration === 'owner' ? [{id: business.organisationId, name: null, canRegister: true}] : [],
-      businesses: [], canStartOrganisation: registration === 'fresh',
+      businesses: [], canStartOrganisation: registration === 'fresh', countryCode: 'ES',
     }});
     if (path === '/pairing/businesses') return route.fulfill({json: {businesses: account === 'business-owner' ? [business] : []}});
     if (request.method() === 'POST') writes.push({path, body: request.postDataJSON()});

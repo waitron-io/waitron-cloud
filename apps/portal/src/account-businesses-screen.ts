@@ -2,14 +2,12 @@ import {html, nothing} from 'lit';
 import {focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 
-export function accountBusinessesScreen(app: PortalApp, countries: {code: string; name: string}[], countryNames: Intl.DisplayNames) {
+export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.DisplayNames) {
   const c = app.copy, controller = app.businesses;
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
-  const error = controller.error === 'countryUnavailable' && controller.refusedCountry
-    ? c.countryUnavailable.replace('{country}', countryNames.of(controller.refusedCountry)!)
-    : controller.error ? c[controller.error] : '';
+  const error = controller.error ? c[controller.error] : '';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
     if (section && controller.error) focusRedLine(section);
@@ -60,11 +58,9 @@ export function accountBusinessesScreen(app: PortalApp, countries: {code: string
       <input type="text" id="business-name" name="legalName" maxlength="200" autocomplete="organization" required ?disabled=${busy}>
       <label for="business-tax-number">${c.businessTaxNumber}</label>
       <input type="text" id="business-tax-number" name="taxNumber" maxlength="32" required ?disabled=${busy}>
-      <label for="business-country">${c.businessCountry}</label>
-      <select id="business-country" name="countryCode" autocomplete="country" required ?disabled=${busy}>
-        <option value="">${c.chooseBusinessCountry}</option>
-        ${countries.map(country => html`<option value=${country.code}>${country.name}</option>`)}
-      </select>
+      <dl><dt>${c.businessCountry}</dt><dd>${countryNames.of(data!.countryCode)}</dd></dl>
+      <input type="hidden" name="countryCode" value=${data!.countryCode}>
+      ${controller.added ? html`<p role="status">${c.businessAdded}</p>` : nothing}
       <wt-form-actions class="in-place" .error=${controller.refusedRename ? '' : error}>
         <button class="text-button" type="submit" ?disabled=${busy}>${c.businessRegister}</button>
       </wt-form-actions>

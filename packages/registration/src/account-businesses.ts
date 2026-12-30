@@ -103,7 +103,7 @@ export class AccountBusinessStore {
       const session = await resolveSession(client, token, {touch: false});
       const data = await readBusinesses(client, session.accountId);
       await resolveSession(client, token, {touch: false});
-      return data;
+      return {...data, countryCode: this.#countryCode};
     });
   }
 
@@ -153,7 +153,7 @@ export class AccountBusinessStore {
       await change(client, session.accountId);
       const data = await readBusinesses(client, session.accountId);
       await resolveSession(client, token, proof);
-      return data;
+      return {...data, countryCode: this.#countryCode};
     });
   }
 }

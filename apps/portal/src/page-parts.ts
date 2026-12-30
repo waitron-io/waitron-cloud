@@ -2,6 +2,7 @@ import {html, nothing, type LitElement} from 'lit';
 import {keyed} from 'lit/directives/keyed.js';
 import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-icon';
+import '@waitron-io/ui-core/components/wt-lozenge';
 import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
 import type {Copy, Locale} from './locale.ts';
@@ -78,6 +79,11 @@ export function focusRedLine(root: HTMLElement, showButtons = false) {
     line?.focus();
     if (line && showButtons) row?.scrollIntoView({block: 'nearest'});
   });
+}
+
+/** For a test or preparation venue only. An ordinary venue has no mark. */
+export function venueMark(c: Copy, preparation: boolean | undefined) {
+  return html`<wt-lozenge tone="neutral">${preparation ? c.snapshotPractice : c.pairTest}</wt-lozenge>`;
 }
 
 export function enrollmentError(app:import('./app.ts').PortalApp) {

@@ -1,4 +1,4 @@
-import {focusControl,focusRedLine} from './page-parts.ts';
+import {focusControl,focusRedLine,venueMark} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -274,7 +274,7 @@ export function installationScreen(app:PortalApp){
    case 'backups':return backupScreen(app);
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>`:nothing}${remoteScreen(app,i,remoteState(i).status)}`;
    case 'details':return html`<div class="venue-details">
-    <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
+    ${i.environment==='test'?html`<p>${venueMark(c,i.overview?.preparation)}</p>`:nothing}
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
       ${i.services.map(s=>{
         if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){

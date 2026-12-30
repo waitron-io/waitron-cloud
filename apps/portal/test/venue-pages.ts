@@ -110,7 +110,7 @@ export async function openScene(browser: Browser, name: SceneName, {locale = 'en
       '/action-proof': {methods: ['app', 'recovery'], freshUntil: late}, '/translation-consent': {consents: []},
       '/sessions': {sessions: [{id: id('7'), createdAt: file, lastUsedAt: now, expiresAt: late, current: true}]}, '/passkeys': {passkeys: [{id: id('8'), providerName: 'Office', createdAt: file, lastUsedAt: null}]},
       '/alerts': {enabled: true, locale}, '/authenticator': {active: true, version: 1, recoveryCodesRemaining: 8, available: true}, '/billing/read': {venues: scene.trial ? [{venueId: cafe, level: 'registered', trial: null, canStartTrial: true, connectedPrice: {currency: 'EUR', netCents: 1000, grossCents: 1210}}] : []},
-      '/businesses': {organisations: [{id: sol, name: 'Sol Hostelería', canRegister: true}], canStartOrganisation: false, businesses: [{id: sol, organisationId: sol, legalName: 'Sol Hostelería SL', taxNumber: null, countryCode: 'ES'}]},
+      '/businesses': {organisations: [{id: sol, name: 'Sol Hostelería', canRegister: true}], canStartOrganisation: false, countryCode: 'ES', businesses: [{id: sol, organisationId: sol, legalName: 'Sol Hostelería SL', taxNumber: null, countryCode: 'ES'}]},
       '/sent-reports/list': {venueId: cafe, nextCursor: null, reports: [
         {installationId: cafe, reportId: id('a'), reportedAt: file, version: '1.2.3', bugStatus: 'fixed', fixedVersion: '1.2.4'}]},
       '/security-audit/read': {version: 1, nextCursor: null, events: [event('b', 'backup.downloaded', 35), event('c', 'installation.revoked', 1500), event('d', 'recovery.approved', 9000)]},

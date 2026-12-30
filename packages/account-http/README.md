@@ -149,8 +149,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 Account business management uses the current session. Both writes require the
 portal Origin and CSRF header. The three successful responses return
 `organisations` (`id`, `name`, `canRegister`), `businesses` (`id`,
-`organisationId`, `legalName`, `countryCode`, `taxNumber`), and
-`canStartOrganisation`. Older records can have null names, country or tax details.
+`organisationId`, `legalName`, `countryCode`, `taxNumber`),
+`canStartOrganisation` and `countryCode`, the country this Cloud serves. Older records can have null names, country or tax details.
 
 | Request | JSON body | Result |
 | --- | --- | --- |
@@ -632,6 +632,8 @@ and approval must send back its `installationId` as `replacingInstallationId`. A
 the same ID, even if that box has ended since and the reply no longer has `replacing`.
 When the old box has ended but the venue still has its printed address, an owner gets Cloud's saved name
 and that address as `keptAddress`.
+A member of the organisation that holds the requested venue gets `preparation: true` when that venue is in
+preparation, also after the box has connected. A Go live request never carries it.
 They do not renew the session. Start and approval do not create an
 installation. Waitron polls signed status, shows the selected names locally and requires
 local administrator confirmation before signing complete with the selected IDs.

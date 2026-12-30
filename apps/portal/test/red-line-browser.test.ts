@@ -604,7 +604,7 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
 
 for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
   const page = await open('/account/settings', 'en', {...signedIn(),
-    '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false}),
+    '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false, countryCode: 'ES'}),
     '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
   });
   try {

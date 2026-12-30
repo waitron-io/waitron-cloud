@@ -79,16 +79,32 @@ test('the plain wording the owner approved for D815', () => {
     monitorDisconnected: ['Not connected for at least 15 minutes.', 'Sin conexión desde hace al menos 15 minutos.'],
     monitorSnapshotStale: ['There is no checked backup from the last 48 hours.', 'No hay ninguna copia comprobada de las últimas 48 horas.'],
     remoteStaffUnreachable: ['Waitron Cloud could not open the staff address.', 'Waitron Cloud no ha podido abrir la dirección del personal.'],
+    countryUnavailable: ['This country is not available.', 'Este país no está disponible.'],
+    businessTaxNumber: ['Tax ID', 'NIF'],
+    billingTaxNumber: ['Tax ID', 'NIF'],
+    businessAdded: ['Business added.', 'Negocio añadido.'],
+    pairTest: ['Test venue', 'Local de pruebas'],
+    snapshotPractice: ['Preparation', 'Preparación'],
+    pairVenue: ['Venue ID', 'ID del local'],
+    recoveryRestaurantId: ['Venue ID', 'ID del local'],
+    recoveryOldInstallation: ['Box being replaced', 'Servidor que se sustituye'],
+    recoveryNewInstallation: ['New box', 'Servidor nuevo'],
+    recoveryReplacementReady: ['The restored box has asked to reconnect.', 'El servidor restaurado ha pedido volver a conectarse.'],
+    recoveryReplacementComplete: ['The new box is registered with Waitron Cloud.', 'El servidor nuevo está registrado en Waitron Cloud.'],
+    recoveryReplacementCheck: ['Check the new box’s connection, remote access and backups. Being registered does not allow it to sell.', 'Comprueba la conexión, el acceso remoto y las copias de seguridad del servidor nuevo. Estar registrado no le permite vender.'],
+    pairBusiness: ['Business', 'Negocio'],
+    recoveryBusiness: ['Business', 'Negocio'],
+    alertsHelp: ['Choose email alerts for venues you own.', 'Elige las alertas por correo de los locales de los que eres titular.'],
   } as const;
   const keys = Object.keys(words) as (keyof typeof words)[];
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, [translations.en[key], translations.es[key]]])), words);
 });
 
-test('the portal says venue, never restaurant, and the recovery page names the way to Remove', () => {
+test('the portal says venue, never restaurant, and the recovery page says what stops Cloud access', () => {
   for (const locale of ['en', 'es'] as const)
     assert.deepEqual(Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text)).filter(text => /restaurant/i.test(text)), []);
-  assert.equal(translations.en.recoveryReplacementStopAccess, 'Closing recovery access only stops new recovery requests. To stop this installation’s Cloud access, open the venue’s page, then More, and choose Remove.');
-  assert.equal(translations.es.recoveryReplacementStopAccess, 'Cerrar el acceso de recuperación solo impide nuevas solicitudes. Para detener el acceso Cloud de esta instalación, abre la página del local, luego Más, y elige Quitar.');
+  assert.equal(translations.en.recoveryReplacementStopAccess, 'Closing recovery access only stops new recovery requests. Removing the venue stops the box’s Cloud access.');
+  assert.equal(translations.es.recoveryReplacementStopAccess, 'Cerrar el acceso de recuperación solo impide nuevas solicitudes. Al quitar el local, el servidor pierde el acceso a Cloud.');
 });
 
 test('Spanish calls the menu a carta, because a menú is a set meal', () => {

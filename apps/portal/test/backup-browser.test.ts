@@ -369,7 +369,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await (await listed).finished();
   await page.locator('main a.tap-link').click();
   await openVenueSection(page,'details');
-  await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
+  // An ordinary venue has no mark: the "Test venue" one goes when the new list arrives.
+  await page.locator('.venue-details:not(:has(wt-lozenge))').waitFor();
   await page.goBack();await page.goBack();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();

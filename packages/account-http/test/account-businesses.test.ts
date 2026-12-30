@@ -25,9 +25,9 @@ async function account() {
   return {...owner, ...session, email};
 }
 
-function requests(who: Awaited<ReturnType<typeof account>>) {
+function requests(who: Awaited<ReturnType<typeof account>>, countryCode = 'ES') {
   const app = createAccountApp({pool: db.pool, outbox: db.outbox, config: {
-    portalOrigin: origin, production: true, rateKey: db.rateKey, trustedProxyIps: [], countryCode: 'ES',
+    portalOrigin: origin, production: true, rateKey: db.rateKey, trustedProxyIps: [], countryCode,
   }});
   return (path = '/businesses', body?: object, headers: Record<string, string> = {}) =>
     app.request(origin + '/api/account' + path, {
@@ -58,6 +58,16 @@ test('Account lists venue-free businesses and uses one record for matching tax n
   assert.equal(rename.status, 200);
   const list = await (await request()).json() as {organisations: {id: string; name: string}[]};
   assert.equal(list.organisations.find(o => o.id === owner.organisationId)?.name, 'New Group');
+});
+
+test('Every business reply names the country this Cloud serves, on reads and writes alike', async () => {
+  const owner = await account(), request = requests(owner, 'PT');
+  const replies = [await request(), await request('/organisations/rename', {organisationId: owner.organisationId, name: 'Group'}),
+    await request('/businesses', {...details, countryCode: 'PT'})];
+  for (const reply of replies) {
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).countryCode, 'PT');
+  }
 });
 
 test('An owner cannot register the same tax number under a different group or business name', async () => {
@@ -122,6 +132,6 @@ test('Business reads and writes respect ownership and recovery scope', async () 
   await prepareConnectionProof(db.pool, owner.accountId, owner.token);
   await setRecoveryScope(db.pool, owner.accountId, other.organisationId);
   const scoped = await (await request()).json() as {organisations: unknown[]; businesses: unknown[]};
-  assert.deepEqual(scoped, {organisations: [], businesses: [], canStartOrganisation: false});
+  assert.deepEqual(scoped, {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'});
   assert.equal((await request('/businesses', details)).status, 403);
 });

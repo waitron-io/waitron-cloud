@@ -11,7 +11,7 @@ export async function openNavigation(page: Page, c: Copy) {
 export async function openAccountSettings(page: Page, c: Copy) {
   await openNavigation(page, c);
   await page.getByRole('navigation', {name: c.accountNav, exact: true}).getByRole('link', {name: c.accountLink, exact: true}).click();
-  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
 }
 
 export async function openAccountMenu(page: Page) {

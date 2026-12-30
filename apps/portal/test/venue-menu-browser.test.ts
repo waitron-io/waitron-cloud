@@ -54,7 +54,7 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
       '/session': {accountId: 'owner', email, expiresAt: '2099-01-01T00:00:00Z', ...(billing && {billingTrialAvailable: true}), ...(enrol && {enrollmentRequired: true})},
       '/sessions': {sessions: []}, '/passkeys': {passkeys: []}, '/alerts': {enabled: false, locale}, '/translation-consent': {consents: []},
       '/authenticator': {active: false, version: 0, recoveryCodesRemaining: 0, available: true}, '/billing/read': {venues: []},
-      '/businesses': {organisations: [{id: sol, name: 'Stored group', canRegister: false}], canStartOrganisation: false,
+      '/businesses': {organisations: [{id: sol, name: 'Stored group', canRegister: false}], canStartOrganisation: false, countryCode: 'ES',
         businesses: state.businesses.map(([legalName, businessId]) => ({id: businessId, organisationId: sol, legalName, taxNumber: null, countryCode: 'ES'}))},
       '/security-audit/read': {version: 1, nextCursor: null, events: []},
       '/backups/list': {venueId: request.method() === 'POST' ? request.postDataJSON().venueId : '', points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null},

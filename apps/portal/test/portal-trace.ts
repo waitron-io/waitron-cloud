@@ -22,7 +22,7 @@ export async function waitForInitialSession(page:Page,origin:string,report:(deta
  try {
   trace.stage(stage);await page.goto(`${origin}/account/settings`);
   stage='initial signed-in screen';trace.stage(stage);
-  await page.getByText('You are signed in to Waitron Cloud.').waitFor();
+  await page.getByRole('heading', {name: 'Account security', exact: true}).waitFor();
  } catch(error) {
   // A broken page must not make failure reporting wait indefinitely or expose its content.
   let timer:ReturnType<typeof setTimeout>|undefined;

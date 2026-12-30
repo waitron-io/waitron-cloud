@@ -39,7 +39,7 @@ test('initial session miss reports request stages, safe heading and fake-clock t
 test('initial session success emits no failure report and keeps the page timeout',async()=>{
  assert.equal(typeof startup.waitForInitialSession,'function');
  await fixture(async page=>{
-  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<h1>Your account</h1><p>You are signed in to Waitron Cloud.</p>'}));
+  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<h1>Your account</h1><h2>Account security</h2>'}));
   const reports:string[]=[];
   await startup.waitForInitialSession(page,'https://portal.test',details=>reports.push(details));
   assert.deepEqual(reports,[]);
