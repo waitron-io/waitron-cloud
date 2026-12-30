@@ -1,6 +1,7 @@
 import type {Pool} from 'pg';
 import {transaction, type BackupProblemVenue, type EmailOutbox} from '@waitron-cloud/registration';
-import {monthNotCopiedSql, passedCheckSql} from '@waitron-cloud/backups/retention';
+import {weeklyServiceSql} from '@waitron-cloud/backups/catalogue';
+import {keptUncheckedSql, monthNotCopiedSql, passedCheckSql} from '@waitron-cloud/backups/retention';
 import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
@@ -37,6 +38,8 @@ const problems = `SELECT * FROM (
     || CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE p.venue_id=l.venue_id AND ${monthNotCopiedSql}
       AND EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=p.id AND v.outcome='verified'
         AND v.checked_at<clock_timestamp()-interval '23 hours')) THEN 'month_not_copied' END
+    || CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_jobs j ON j.kind='verify' AND j.target_id=p.id AND j.status='failed'
+      WHERE ${kept('p')} AND ${keptUncheckedSql(weeklyServiceSql('l.installation_id'), 'clock_timestamp()')}) THEN 'check_gave_up' END
     || CASE WHEN l.cleanup_due IS NOT NULL THEN 'too_many_due' END
     || ARRAY(SELECT DISTINCT CASE COALESCE(j.last_error,'') WHEN '' THEN 'cleanup_not_run' WHEN 'attempts_exhausted' THEN 'operation_failed' ELSE j.last_error END
       -- A job counts, even a missing one, only while it has something to look after.

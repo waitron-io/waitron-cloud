@@ -481,6 +481,89 @@ test('a later failed check lets the next good file replace the month in Paris',a
  await run();
  assert.deepEqual([...paris],[good.objectKey]);
 });
+/** A weekly file from an earlier month that no check has judged. */
+async function uncheckedWeek(){
+ const {paris,checked,weeklyStorage}=await weeklyStore(),old=await snapshot(35),service=new BackupCatalogue(db.pool,vault,weeklyStorage);
+ const check=async()=>{
+  await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+CASE WHEN target_id=$1 THEN interval '0' ELSE interval '1 day' END",[old.id]);
+  assert.equal(await worker.runOnce(),true);
+ };
+ return {paris,checked,old,check,
+  clean:async(now?:Date)=>{while(await service.cleanupOne(venue.venueId,now));},
+  async giveUp(){
+   await worker.schedule();
+   restore=async()=>{throw Error('checker unavailable');};
+   for(let attempt=0;attempt<8;attempt++)await check();
+   restore=async()=>{};
+   assert.deepEqual((await db.pool.query('SELECT j.status,p.verification FROM backup_jobs j JOIN backup_points p ON p.id=j.target_id WHERE p.id=$1',[old.id])).rows,[{status:'failed',verification:'pending'}]);
+  }};
+}
+test('a weekly file whose check was interrupted stays when a newer one passes, and both months reach Paris',async()=>{
+ const {paris,checked,old,check,clean}=await uncheckedWeek();
+ assert.equal(await verifyPointFixture(db.pool,catalogue,old.id,async(_s,_k,r)=>{
+  await db.pool.query('UPDATE backup_jobs SET lease_until=clock_timestamp() WHERE target_id=$1',[old.id]);
+  return verificationOutput(r);
+ }),'stale');
+ const next=await checked();
+ await clean();
+ assert(objects.has(old.objectKey),'the unchecked file must stay');
+ await check();
+ await clean();
+ assert.deepEqual([...paris].sort(),[old.objectKey,next.objectKey].sort());
+ assert.deepEqual([...objects.keys()],[next.objectKey]);
+});
+test('a weekly file whose check gave up stays when a newer one passes, and a retry sends its month to Paris',async()=>{
+ const {paris,checked,old,check,clean,giveUp}=await uncheckedWeek();
+ await giveUp();
+ await checked();
+ await clean();
+ assert(objects.has(old.objectKey),'the unchecked file must stay');
+ assert.equal(await worker.retryFailed(),1);
+ await check();
+ await clean();
+ assert(paris.has(old.objectKey));
+ assert(!objects.has(old.objectKey));
+});
+test('an unchecked weekly file from the previous box stays past the usual 30 days',async()=>{
+ const {checked,old,clean}=await uncheckedWeek(),previous=randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key,revoked_at,superseded_by) VALUES($1,$2,$3,clock_timestamp(),$4)',[previous,venue.venueId,randomUUID(),venue.installationId]);
+ await db.pool.query('UPDATE backup_points SET installation_id=$2 WHERE id=$1',[old.id,previous]);
+ await checked();
+ await clean();
+ assert(objects.has(old.objectKey));
+});
+for(const later of ['the box’s date','the day Cloud received it'])test(`an unchecked weekly file goes twelve months after ${later}`,async()=>{
+ const {checked,old,clean}=await uncheckedWeek(),day=86400000,end=new Date(old.capturedAt);
+ await db.pool.query(later==='the box’s date'?"UPDATE backup_captures SET created_at=created_at-interval '20 days' WHERE id=$1"
+  :"UPDATE backup_points SET captured_at=captured_at-interval '20 days' WHERE id=$1",[old.id]);
+ end.setUTCFullYear(end.getUTCFullYear()+1);
+ await checked();
+ await clean(new Date(end.getTime()-2*day));
+ assert(objects.has(old.objectKey),'the file must stay until its twelve months end');
+ await clean(new Date(end.getTime()+2*day));
+ assert(!objects.has(old.objectKey));
+});
+test('an unchecked weekly file goes once another file of its month is in Paris',async()=>{
+ const {paris,checked,old,clean}=await uncheckedWeek(),next=await checked();
+ await db.pool.query(`UPDATE backup_captures SET created_at=date_trunc('month',clock_timestamp()-interval '40 days')+CASE WHEN id=$1 THEN interval '2 days' ELSE interval '3 days' END`,[old.id]);
+ await clean();
+ assert.deepEqual([...paris],[next.objectKey]);
+ assert(!objects.has(old.objectKey));
+});
+test('a weekly file that failed its check goes when a newer one passes',async()=>{
+ const {checked,old,clean}=await uncheckedWeek();
+ await verifyPointFixture(db.pool,catalogue,old.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
+ await checked();
+ await clean();
+ assert(!objects.has(old.objectKey));
+});
+test('an unchecked weekly practice file goes on its own date',async()=>{
+ const {checked,old,clean}=await uncheckedWeek();
+ await db.pool.query("UPDATE backup_points SET practice=true,deleting=true,keep_until=clock_timestamp()-interval '1 minute' WHERE id=$1",[old.id]);
+ await checked();
+ await clean();
+ assert(!objects.has(old.objectKey));
+});
 test('a month ordered for deletion cannot displace the oldest good month',async()=>{
  const refused=new Set<string>();
  const {paris,run}=await weeklyStore(refused);

@@ -182,6 +182,23 @@ everything in the bucket. Then start the worker.
 In the weekly rehearsal, Cloud keeps a file in Spain until a later weekly upload from the
 same box passes. Cloud orders these uploads by when it reserved them. Files from a
 previous box, or left after a return to daily, use the usual expiry dates.
+
+A weekly file that no check has judged stays longer while weekly service is on, also one from a previous box. It
+stays until its month (UTC, by when Cloud reserved it) has a copy in Paris that counts, or for 12 months after the
+later of the box's date and the day Cloud reserved it. Then the rules above apply. Once it passes, Cloud copies it to
+Paris like any other month. Once it fails its check, the rules above apply at once. A month's copy in Paris still
+counts after its owner deleted it, and while a new check of it has no result.
+
+A check stops after eight tries. While such a file stays, [the daily email](#get-told-about-backup-problems) then names the restaurant.
+Find out why the checker failed, then start the stopped checks again:
+
+```sh
+pnpm backup:worker --retry-failed
+```
+
+It restarts at most 100 stopped checks at a time, of all restaurants. A change of checker also restarts them.
+The email repeats each day until you restart the check, the owner deletes the file, or the file no longer needs to stay.
+
 An unfinished upload, a failed check or an open restore leaves the previous file in place.
 The monthly mark on a weekly file does not extend its stay in Spain.
 Keep weekly and monthly copying off. In the [local rehearsal](../packages/backups/test/worker.test.ts)
@@ -374,9 +391,12 @@ has a backup location, a box that has not been removed and any of these problems
   256 MB too;
 - a monthly backup has not reached the second storage place 23 hours after it passed its check. This one is
   also named for a venue whose box was removed. It does not cover a month that reached Paris and has since
-  gone from there.
+  gone from there;
+- the check of a weekly backup [gave up after eight tries](#delete-expired-copies-for-good), and Cloud keeps the file
+  because its month has no other copy. This one is also named for a venue whose box was removed, and after a newer
+  copy has passed.
 
-If the month's file is gone from Spain, that last warning can stop after the next weekly backup passes its check. If that
+If the month's file is gone from Spain, the warning about a monthly backup can stop after the next weekly backup passes its check. If that
 backup belongs to a later month, the missing month is still not in the second place.
 
 The same email says when copies due for deletion are not being deleted, also for a venue whose box was removed:

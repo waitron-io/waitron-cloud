@@ -150,8 +150,9 @@ Replacement and reclamation carry the schedule to the new box. Going Live
 starts daily backups even if practice used weekly backups. A practice file
 awaiting automatic removal stays separate for 30 days from the switch.
 On the same box, a weekly file in Spain can go as soon as a later weekly upload passes the
-[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good).
-The owner list's `expiresAt` uses the monthly period for confirmed Paris months and otherwise follows the daily or monthly mark. It does not predict weekly replacement.
+[cleanup checks](authenticated-captures.md#delete-expired-copies-for-good). One that no check has judged
+stays until its month has a copy in Paris, for 12 months at most.
+The owner list's `expiresAt` uses the monthly period for confirmed Paris months and otherwise follows the daily or monthly mark. It does not predict weekly replacement or the longer stay of an unchecked weekly file.
 If its download was still running, you may need to start again with another file.
 
 In the [worker rehearsal](../packages/backups/test/worker.test.ts), Cloud groups weekly
@@ -187,7 +188,7 @@ month stays unavailable under the same checker. See the [request checks](../pack
 and the recovery test above. These checks use synthetic files and verifier results.
 
 Spanish files from a previous box and weekly files after a return to daily follow ordinary
-expiry dates. Returning to daily can trigger the three-day operator warning at
+expiry dates, except an unchecked weekly file from a previous box while weekly service is on. Returning to daily can trigger the three-day operator warning at
 once if the most recent upload was already over three days ago. See the
 [replacement checks](../packages/backups/test/replacement.test.ts) and
 [operator timing](../packages/account-http/src/backup-alarm.ts).

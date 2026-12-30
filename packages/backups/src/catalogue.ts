@@ -1,4 +1,4 @@
-import {checkedWeekSql,keepOrderSql,maxDueDays,monthNotCopiedSql,passedCheckSql,retentionExpirySql} from './retention.ts';
+import {checkedWeekSql,keepOrderSql,keptUncheckedSql,maxDueDays,monthNotCopiedSql,passedCheckSql,retentionExpirySql} from './retention.ts';
 import type {RemovalOptions,StoredCopy,StoredVersion} from './destroy.ts';
 import {randomUUID} from 'node:crypto';
 import {exportBackup} from './backup-export.ts';
@@ -1038,6 +1038,7 @@ export class BackupCatalogue {
                AND NOT m.practice AND NOT m.deleting AND m.ordered_at IS NULL AND m.verification='verified' AND m.paris_month>p.paris_month)>=3 AS rotate) policy
           WHERE p.venue_id=$1 AND p.deleted_at IS NULL AND p.ordered_at IS NULL
           AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
+          AND (p.deleting OR NOT ${keptUncheckedSql(weeklyServiceSql('$3'),'$2')})
           AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
             WHEN p.paris_only AND ${weeklyServiceSql('$3')} THEN policy.rotate
             WHEN policy.weekly THEN p.deleting OR EXISTS(SELECT 1 FROM backup_points q WHERE q.venue_id=p.venue_id AND ${newerWeekly}
