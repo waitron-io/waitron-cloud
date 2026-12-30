@@ -140,7 +140,7 @@ const installation=(digit:string,venueName?:string)=>{
     }))};
 };
 
-test('restaurant and remote links open only the requested venue in the second business', async t => {
+test('venue and remote links open only the requested venue in the second business', async t => {
   const target = installation('3', 'Zest Café');
   target.organisationId = target.venueId;
   target.overview.organisationName = 'Zest Group';
@@ -195,7 +195,7 @@ test('the Spanish block label agrees with Remote access on the venue card',async
   assert.match(await page.locator('.venue-fact').nth(1).innerText(),/Bloqueado por Waitron/);
 });
 
-test('a live restaurant uses the box report until it expires without a refresh', async t => {
+test('a live venue uses the box report until it expires without a refresh', async t => {
   const venue = installation('2', 'Alba');
   venue.environment = 'production';
   Object.assign(venue,{lastContactAt:'2026-12-24T11:59:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z'});
@@ -212,7 +212,7 @@ test('a live restaurant uses the box report until it expires without a refresh',
   assert.equal(await row.getByText('Not known',{exact:true}).count(), 1);
 });
 
-test('a preparation restaurant links back to all businesses even when alone in its business', async t => {
+test('a preparation venue links back to all businesses even when alone in its business', async t => {
   const prep = installation('3', 'Zest Café');
   prep.organisationId = prep.legalBusinessId = prep.venueId;
   prep.overview.businessName = 'Zest SL';
@@ -238,7 +238,7 @@ test('a preparation restaurant links back to all businesses even when alone in i
   assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
 });
 
-test('a removed restaurant link returns to the list without opening a different restaurant', async t => {
+test('a removed venue link returns to the list without opening a different venue', async t => {
   const stamp = '2026-12-01T10:00:00Z';
   const removed = {...installation('3', 'Gone'), revokedAt: stamp, portalRemovedAt: stamp};
   const {page} = await account(t, true, false, [installation('2', 'Alba'), removed]);
@@ -262,7 +262,7 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.waitForURL(origin + '/account/settings');
 });
 
-test('connected restaurants rank service faults before backup trouble even without monitoring',async t=>{
+test('connected venues rank service faults before backup trouble even without monitoring',async t=>{
   const now='2026-12-29T10:00:00Z',old='2026-12-26T10:00:00Z';
   const live=(id:string,name:string)=>{
     const base=installation(id,name);
@@ -990,7 +990,7 @@ test('pressing the dimmed page dismisses the drawer without pressing Add a passk
   assert.equal(await add.getAttribute('data-pressed'), null);
 });
 
-test('More opens one restaurant section at a time without starting an action', async t => {
+test('More opens one venue section at a time without starting an action', async t => {
   const venue = {...installation('3','Zest'), countryFeatureRequestsAvailable:true};
   const {page,calls} = await account(t,true,false,[venue]);
   const base = '/account/venues/'+venue.venueId;
@@ -1026,7 +1026,7 @@ test('direct links obey the same permissions as More', async t => {
   assert.equal(calls.includes('/backups/list'),false);
 });
 
-test('the sole restaurant loads its backups once on entry and again on Refresh',async t=>{
+test('the sole venue loads its backups once on entry and again on Refresh',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue]);
   const requests:unknown[]=[];
@@ -1046,7 +1046,7 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
   assert.deepEqual(requests,[{venueId:venue.venueId},{venueId:venue.venueId}]);
 });
 
-test('the restaurant keeps backup alerts by backups and quiet services compact',async t=>{
+test('the venue page keeps the backup warning on the Backups row and its rows compact',async t=>{
   const now=new Date().toISOString();
   const check={status:'healthy',checkedAt:now,certificateNotAfter:null};
   const venue={...installation('6','Olive'),lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',monitoring:{enabled:true,fresh:true,checkedAt:now,
@@ -1071,7 +1071,7 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   assert.equal(await page.locator('main wt-banner').count(),0);
 });
 
-test('retry a restaurant link after the first read fails',async t=>{
+test('retry a venue link after the first read fails',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   const url=origin+'/account/venues/'+venue.venueId+'/details';
@@ -1088,7 +1088,7 @@ test('retry a restaurant link after the first read fails',async t=>{
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 
-test('the sole restaurant takes focus from the loading heading',async t=>{
+test('the sole venue takes focus from the loading heading',async t=>{
   const {page}=await account(t,true,false,[installation('2','Alba')]);
   await page.route('**/api/account/installations',async route=>{
     await new Promise(resolve=>setTimeout(resolve,500));
@@ -1102,7 +1102,7 @@ test('the sole restaurant takes focus from the loading heading',async t=>{
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
 });
 
-test('a removal warning and confirmation stay off other restaurants',async t=>{
+test('a removal warning and confirmation stay off other venues',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.route('**/api/account/installations/remove',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
@@ -1189,7 +1189,7 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });
 
-test('trading restaurants show overdue backups without monitoring and hide healthy reports while offline',async t=>{
+test('trading venues show overdue backups without monitoring and hide healthy reports while offline',async t=>{
   const now=new Date().toISOString(),old=new Date(Date.now()-49*3600000).toISOString();
   const base=installation('2','Olive');
   const venue={...base,environment:'production',lastContactAt:'2020-12-21T12:00:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z',

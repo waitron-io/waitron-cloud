@@ -107,7 +107,7 @@ test('the Backups card stays where it is while the page reads the list again', a
   await page.close();
 });
 
-test('a failed read keeps the continuous copy, and Try again does not move the Backups card', async () => {
+test('a failed read keeps the live backup, and Try again does not move the Backups card', async () => {
   for (const stream of [true, false]) {
     const {page, c, go, live: copy} = await open(list(1), {stream});
     const top = async () => (await page.locator('main wt-card').boundingBox())!.y, before = await top();
@@ -129,7 +129,7 @@ test('a failed read keeps the continuous copy, and Try again does not move the B
   }
 });
 
-test('a venue opened again during a wait shows what is known of the continuous copy', async () => {
+test('a venue opened again during a wait shows what is known of the live backup', async () => {
   const {page, c, live} = await open(list(1), {stream: false});
   await page.route('**/api/account/backups/list', route => route.fulfill({status: 429, headers: {'Retry-After': '60'}, json: {error: 'rate_limited'}}), {times: 1});
   await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
@@ -231,7 +231,7 @@ test('a retained file stays visible without age warnings until scheduled backups
   await page.close();
 });
 
-test('weekly backup warnings agree on Backups and Venue details', async () => {
+test('weekly backup warnings agree on the venue page and Venue details', async () => {
   for (const hours of [144, 191, 193]) {
     const capturedAt = new Date(Date.parse(now) - hours * 3600000).toISOString();
     const {page, c, go, dots} = await open([point(0, {capturedAt})], {overview: {weekly: true}, incident: hours === 193});

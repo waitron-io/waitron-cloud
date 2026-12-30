@@ -125,7 +125,7 @@ on a weekly schedule. The venue's page uses the verified file in the list when a
 If no backup has passed verification, it warns once the newest file passes
 that age or while the monitoring alert is open. Venue details shows only that
 alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
-[Backups checks](../apps/portal/test/account-pages-browser.test.ts) and
+[venue page checks](../apps/portal/test/account-pages-browser.test.ts) and
 [Venue details display](../apps/portal/src/installation-screen.ts).
 When the box is offline, remote access reads **Unknown**.
 The portal summary never exposes hostnames, certificate fingerprints,
@@ -509,7 +509,7 @@ separate explanations. Check the venue application and its connection.
 A non-200 application response
 alone does not establish a Cloud routing fault.
 
-Use **Refresh status / Actualizar estado** to read the stored observation again.
+Use the round refresh button beside the title to read the stored observation again.
 This neither probes nor repairs the route. A successful recorded attempt says
 nothing about later visitors; no current result means unknown. For example, after
 a recorded timeout, a newer successful attempt replaces that failure. If no newer

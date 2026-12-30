@@ -40,7 +40,7 @@ In the Connected and Hosted test setup, open your venue and choose **Remote acce
 Set `CLOUD_VENUE_MAIL_DNS_SUFFIX` to a test DNS suffix in the account server to
 enable **Your domain**. You can save your sending address and copy each DNS
 value or download the same email and remote-access records as a PDF to forward.
-**Refresh status** checks whether the aliases point to the requested names.
+The round refresh button checks whether the aliases point to the requested names.
 Replies go to your sending address unless you save a separate reply address.
 Save an empty reply address to go back to
 your sending address and keep your DNS setup. Choose **Use standard sender**
@@ -100,7 +100,7 @@ to exit before running the command in the same scope.
 [Operator steps](../test-cloud-service-controls.md#investigate-held-venue-email-signing-cleanup)
 
 In **Remote access**, the signing status and the usual From explain what new
-email will use in the test inbox. **Refresh status** checks the DNS alias
+email will use in the test inbox. The round refresh button checks the DNS alias
 and reads the signing worker's latest result. **Signing not started** means the
 saved address has no matching signing record. If it persists after the alias
 is verified, ask the test Cloud operator to check whether the domain is
