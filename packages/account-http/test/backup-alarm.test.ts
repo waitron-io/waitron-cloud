@@ -336,6 +336,44 @@ for (const [name, settle] of settledMonths) test(`no late month is reported for 
   assert.deepEqual(await emails(), []);
 });
 
+/** A weekly file from an earlier month whose check gave up, and a newer one that passed. */
+async function gaveUp(venue: Venue) {
+  await configureBackups(venue.installationId);
+  await db.pool.query(`UPDATE installation_services SET configuration=configuration||'{"schedule":"weekly"}'
+    WHERE installation_id=$1 AND service='retained_snapshots'`, [venue.installationId]);
+  const id = await copy(venue, {hours: 35 * 24, result: 'unavailable'}), next = await copy(venue, {result: 'verified'});
+  await db.pool.query('UPDATE backup_points SET weekly=true WHERE id=ANY($1)', [[id, next]]);
+  // One try without a result leaves the check waiting; the eighth stops it.
+  await db.pool.query("UPDATE backup_jobs SET status='failed' WHERE target_id=$1", [id]);
+  return {id, next};
+}
+
+test('a kept weekly file whose check gave up is named after a newer one passed, also after the box was removed', async () => {
+  const venue = await venueWithPlace(), removed = await venueWithPlace();
+  for (const each of [venue, removed]) await gaveUp(each);
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [removed.installationId]);
+  await pass();
+  assert.deepEqual(new Map((await emails())[0]?.map(({venueId, reasons}) => [venueId, reasons])),
+    new Map([venue, removed].map(({venueId}) => [venueId, ['check_gave_up']])));
+});
+
+const settledChecks: [string, (files: {id: string; next: string}, venue: Venue) => Promise<unknown>][] = [
+  ['it passes', ({id}) => admitPointFixture(db.pool, id)],
+  ['it fails', ({id}) => admitPointFixture(db.pool, id, 'invalid', 'archive_invalid')],
+  ['its check starts again', ({id}) => db.pool.query("UPDATE backup_jobs SET status='pending' WHERE target_id=$1", [id])],
+  ['its month is safe', ({id, next}) => monthCopied(next, id)],
+  ['its twelve months end', ({id}) => db.pool.query("WITH p AS(UPDATE backup_points SET captured_at=captured_at-interval '12 months' WHERE id=$1) UPDATE backup_captures SET created_at=created_at-interval '12 months' WHERE id=$1", [id])],
+  ['the restaurant is back on daily', (_files, venue) => db.pool.query("UPDATE installation_services SET configuration=configuration-'schedule' WHERE installation_id=$1", [venue.installationId])],
+  ['it is being deleted', ({id}) => db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1', [id])],
+  ['it is deleted', ({id}) => ordered(id, true)],
+];
+for (const [name, settle] of settledChecks) test(`a check that gave up is no longer named once ${name}`, async () => {
+  const venue = await venueWithPlace();
+  await settle(await gaveUp(venue), venue);
+  await pass();
+  assert.deepEqual(await emails(), []);
+});
+
 test('a late month is judged by its own restaurant\'s copies and its own check', async () => {
   const copied = await venueWithPlace(), late = await venueWithPlace(), recent = await venueWithPlace();
   const copiedId = await weeklyPassed(copied, 30);

@@ -11,7 +11,7 @@ and history cleanup are implemented ([proof](../local-backups.md),
 [recovery code keys](../recovery-code-keys.md)).
 
 **Decisions and limits.** The [weekly rehearsal](../waitron-integration-contract.md#weekly-backups-a2330-local-only)
-keeps the previous file until a newer weekly file from the same box passes. Keep weekly service off until
+keeps the previous file until a newer weekly file from the same box passes, and, while weekly service is on, an unchecked one at least until its month has a copy in Paris that counts or 12 months pass. Keep weekly service off until
 the box uses the new schedule and three monthly files survive weekly cleanup. The portal and operations count use eight days in local checks. Outside that rehearsal,
 daily retention is 30 days and monthly 12 months, with daily timing at
 the venue's business-day cutover. The last verified snapshot is protected from automatic expiry
@@ -63,7 +63,7 @@ activation.
 - **Backup problems emails (D760, D767).** Built and tested locally: the account server
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
   unchecked and large copies, about a monthly backup that has not reached the second place
-  23 hours after its check, and once when a connected box with scheduled backups configured
+  23 hours after its check, about a kept weekly backup whose check gave up, and once when a connected box with scheduled backups configured
   stops sending copies or never sends one.
   Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
   email service, the backup settings in the one-host Compose file, which today passes only the folder, the checker's private disk space and a

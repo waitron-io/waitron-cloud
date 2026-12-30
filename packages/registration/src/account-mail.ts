@@ -17,6 +17,7 @@ const backupProblems={
     weekly_stopped:'No weekly backup has arrived for over nine days. The box is still connected.',
     arrived:'A new backup has arrived.',
     month_not_copied:'A monthly backup has not reached the second storage place.',
+    check_gave_up:'Cloud stopped checking a weekly backup after several tries. It is being kept because its month has no usable backup in the second storage place.',
     no_checked_copy:'Expired backups are being kept: no other backup has passed its latest check and reached both storage places.',
     too_many_due:'Expired backups are being kept: too many days’ backups are due at once.',
     clock_wrong:'Backups due for deletion are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.',
@@ -35,6 +36,7 @@ const backupProblems={
     weekly_stopped:'No llega ninguna copia semanal desde hace más de nueve días. El servidor sigue conectado.',
     arrived:'Ha llegado una copia nueva.',
     month_not_copied:'Una copia mensual no ha llegado al segundo almacenamiento.',
+    check_gave_up:'Cloud dejó de comprobar una copia semanal tras varios intentos. Se conserva porque su mes no tiene ninguna copia válida en el segundo almacenamiento.',
     no_checked_copy:'Se conservan copias caducadas: ninguna otra ha superado su última comprobación y llegado a los dos almacenamientos.',
     too_many_due:'Se conservan copias caducadas: caducan a la vez las de demasiados días.',
     clock_wrong:'Se conservan copias pendientes de borrar: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.',
@@ -263,6 +265,7 @@ ${link.href}`};
       text:message.venues.map(({venueId,reasons,dueDays,files})=>[`${locale==='es'?'ID del local':'Venue ID'}: ${venueId}`,
         ...reasons.map(reason=>[`- ${backupProblems[locale][reason]}`,
           ...reason==='too_many_due'?[`  ${locale==='es'?'Días':'Days'}: ${dueDays}`,`  ${locale==='es'?'Para permitirlo una vez':'To allow it once'}: pnpm backup:worker --allow-cleanup ${venueId} ${dueDays}`]
+            :reason==='check_gave_up'?[`  ${locale==='es'?'Para reintentarlo':'To try again'}: pnpm backup:worker --retry-failed`]
             :reason==='unrecorded'?files!.map(id=>`  snapshots/${id}`):[]].join('\n'))].join('\n')).join('\n\n'),
     };
     if(validBackupTransferNotice(message))return locale==='es'
