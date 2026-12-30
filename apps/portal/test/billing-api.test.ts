@@ -95,7 +95,7 @@ test('one Start saves the tax details first and reads back a lost plan reply wit
  Object.defineProperty(globalThis,'document',{configurable:true,value:{cookie:'__Host-cloud_csrf=proof'}});
  t.after(()=>{for(const [key,value] of prior){if(value)Object.defineProperty(globalThis,key,value);else Reflect.deleteProperty(globalThis,key);}});
  const taxProfile={legalName:'Cafe',address:'Main Street',taxNumber:'12345678Z'};
- const venue:BillingVenue={venueId,level:'registered',trial:null,canStartTrial:false,taxProfile,
+ const venue:BillingVenue={venueId,level:'registered',trial:null,canStartTrial:false,taxProfile,dueNowCents:1210,
   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null},planChosen:false};
  const calls:unknown[]=[];
  let reply='saved';
@@ -124,7 +124,7 @@ test('one Start saves the tax details first and reads back a lost plan reply wit
    assert.equal(controller.venue?.planChosen,false);
    continue;
   }
-  assert.deepEqual(calls.splice(0),[['/billing/tax/save',{venueId,...taxProfile}],['/billing/start',{venueId}],...(reply==='saved'?[]:[['/billing/read',{}]])]);
+  assert.deepEqual(calls.splice(0),[['/billing/tax/save',{venueId,...taxProfile}],['/billing/start',{venueId,dueNowCents:'1210'}],...(reply==='saved'?[]:[['/billing/read',{}]])]);
   assert.equal(controller.venue?.planChosen,true);
   assert.equal(controller.error,undefined);
  }

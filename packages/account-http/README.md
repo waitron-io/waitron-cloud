@@ -1173,7 +1173,10 @@ succeeds. Starting again replaces the pending setup; a late response cannot sele
 the replaced method. An uncertain provider write is never automatically repeated.
 
 To save a plan choice during a Connected trial, POST `/api/account/billing/start`
-with just `venueId` and the same session and CSRF header. You must own the venue.
+with `venueId` and `dueNowCents` and the same session and CSRF header. You must own the venue.
+Show the amount from `billing/read` and send that number of cents as a decimal string,
+including `"0"` when nothing is due. If the amount changes before reservation, Start
+returns 409. Show the updated amount and wait for another press.
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.

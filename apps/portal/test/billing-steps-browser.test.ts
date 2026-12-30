@@ -31,7 +31,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
     if(path.endsWith('/save'))profile={legalName:body.legalName,address:body.address,taxNumber:body.taxNumber};
     else {chosen=!decline;if(lostReply)return route.abort();}
    }
-   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,
+   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,dueNowCents:offer==='trial'?0:1210,
     ...offer==='trial'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
      :{level:chosen?'connected':'registered',trial:null,endedTrialLastDay:'2026-12-01',...chosen||decline&&charges?{firstPayment:{grossCents:1210,state:chosen?'succeeded':'failed'}}:{}},
     taxProfile:profile,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,...selected?{lastFour:selected==='card'?'7316':'6094'}:{}}}]}});
@@ -388,11 +388,13 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await button(offer==='trial'?'Start paid plan':'Pay €12.10 and start').click();
  await page.waitForURL('**/account/billing');
  await page.getByRole('status').filter({hasText:offer==='trial'?'Your choice has been saved.':'We have taken €12.10.'}).waitFor();
- assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first}]);
+ assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first,dueNowCents:offer==='trial'?'0':'1210'}]);
  assert.equal(server.charges,1);
  assert.equal(await move.count(),0);
  await page.reload();await page.locator('#billing-venue').selectOption(first);await button('Change card').waitFor();
- assert.equal(await page.getByText(/Your choice has been saved|You are on the paid plan/).count(),0);
+ assert.equal(await page.getByText('Your choice has been saved.',{exact:true}).count(),offer==='trial'?1:0);
+ assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
+ await page.locator('#connected-trial').getByText('Price',{exact:true}).waitFor();
 });
 
 for(const lost of [false,true])test('Paid plan from Stripe keeps the address on refusal, lost reply '+lost,async t=>{
@@ -443,7 +445,7 @@ test('A saved paid-plan link cannot switch owners or fall back to a different ve
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
  await fixture(page);
  const venue={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
-  planChosen:false,paymentMethods:{selected:null,setup:null},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
+  planChosen:false,dueNowCents:1210,paymentMethods:{selected:null,setup:null},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
  const price={currency:'EUR',netCents:1000,grossCents:1210};
  let priced=true,enabled=true,multiple=false;
  await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[...multiple?[{...venue,venueId:second,connectedPrice:price}]:[],{...venue,...enabled?{}:{paymentMethods:undefined},...priced?{connectedPrice:price}:{}}]}}));
@@ -476,17 +478,19 @@ for(const sibling of [false,true])test('A pending card is not a paid plan until 
  let state:string|undefined;
  await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
   if(route.request().url().endsWith('/start'))state='pending';
-  return route.fulfill({json:{venues:[{...row,planChosen:state==='pending',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
+  return route.fulfill({json:{venues:[{...row,dueNowCents:sibling&&state!=='failed'?0:1210,planChosen:state==='pending'||sibling&&state==='failed',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
  });
  await page.goto('https://portal.test/account/billing');
  const move=page.getByRole('button',{name:'Move to the paid plan'});
- await move.click();await page.getByRole('button',{name:'Pay €12.10 and start'}).click();
+ await move.click();await page.getByRole('button',{name:sibling?'Start paid plan':'Pay €12.10 and start'}).click();
  await page.locator('#connected-trial').waitFor();
  assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
  assert.equal(await move.count(),0);
  if(sibling){
-  const saved=page.getByText('Your choice has been saved.',{exact:true});
+  const saved=page.getByText('Payment pending.',{exact:true});
   await saved.waitFor();await page.reload();await saved.waitFor();
+  state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await move.click();await page.getByRole('button',{name:'Pay €12.10 and start'}).waitFor();
   return;
  }
  await page.getByText('Payment pending.',{exact:true}).waitFor();
@@ -507,4 +511,33 @@ test('Back from payment methods leaves one Billing entry in browser history',asy
  await page.waitForURL(billing);
  await page.goBack();
  assert.equal(new URL(page.url()).pathname,'/account/venues');
+});
+
+test('Start keeps the amount pressed across tax save and asks again after a price change',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ const starts:string[]=[];
+ let due=1210;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  const request=route.request();
+  if(request.url().endsWith('/save'))due=2420;
+  if(request.url().endsWith('/start')){
+   starts.push(request.postDataJSON().dueNowCents);
+   if(starts.length===1)return route.fulfill({status:409,json:{error:'conflict'}});
+  }
+  return route.fulfill({json:{venues:[{venueId:first,level:starts.length===2?'connected':'registered',planChosen:true,
+   trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:due,
+   connectedPrice:{currency:'EUR',netCents:due===1210?1000:2000,grossCents:due},paymentMethods:{selected:'card',setup:null},
+   taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}}]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await button('Move to the paid plan').click();
+ await button('Pay €12.10 and start').click();
+ await page.getByText('The amount due has changed.',{exact:true}).waitFor();
+ assert.deepEqual(starts,['1210']);
+ await button('Pay €24.20 and start').click();
+ await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
+ assert.deepEqual(starts,['1210','2420']);
 });

@@ -225,7 +225,7 @@ for(const outcome of ['verified','already verified','pending','different owner',
    verified=outcome==='verified';
    return {ok:true,value:{state:outcome} as T};
   }
-  const venues=taxView.venues.map(v=>({...v,canStartTrial:false,endedTrialLastDay:'2026-12-01',planChosen:false,
+  const venues=taxView.venues.map(v=>({...v,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:1210,planChosen:false,
    connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:verified?'direct_debit':'card',
     setup:away&&v.venueId===second?{kind:'direct_debit',state:verified?'verified':'pending'}:null}}));
   return {ok:true,value:{venues} as T};

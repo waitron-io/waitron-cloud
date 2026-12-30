@@ -36,8 +36,9 @@ export class BillingController{
  planSaved=false;
  get offersPlan(){
   const v=this.venue;
-  return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.planChosen===false&&
-   (v.lastTrialWeek||v.level==='registered'&&v.endedTrialLastDay));
+  return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.dueNowCents!==undefined&&
+   (v.lastTrialWeek&&!v.planChosen||v.level==='registered'&&v.endedTrialLastDay&&
+    v.firstPayment?.state!=='pending'&&(!v.planChosen||v.dueNowCents>0)));
  }
  planStep:'method'|'tax'|undefined;
  cardReady=false;checkedCard=false;
@@ -68,7 +69,7 @@ export class BillingController{
     this.selected=note.venue;
     const venue=this.venue;
     if(venue?.paymentMethods?.setup?.kind!=='direct_debit')return false;
-    if(note.step==='method'&&venue.connectedPrice&&!venue.planChosen&&venue.taxProfile){
+    if(note.step==='method'&&this.offersPlan){
      this.planStep=venue.paymentMethods.setup.state==='verified'&&venue.paymentMethods.selected==='direct_debit'?'tax':'method';
      const draft=note.draft;
      if(typeof draft?.legalName==='string'&&typeof draft.address==='string'&&typeof draft.taxNumber==='string'){
@@ -106,14 +107,15 @@ export class BillingController{
  }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
-  if(!this.#account||!venue?.connectedPrice||!venue.paymentMethods?.selected||this.busy||this.waiting||this.readFailure)return;
+  if(!this.#account||!venue?.connectedPrice||venue.dueNowCents===undefined||!venue.paymentMethods?.selected||this.busy||this.waiting||this.readFailure)return;
   await this.saveTax();
   if(generation!==this.#generation||!this.taxSaved||this.selected!==venue.venueId)return;
-  await this.#start(venue.venueId,'plan');
+  await this.#start(venue.venueId,'plan',venue.dueNowCents);
  }
- async #start(venueId:string,action:'trial'|'plan'){
+ async #start(venueId:string,action:'trial'|'plan',dueNowCents?:number){
   const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
-  const result=await this.#request<BillingView>(action==='trial'?'/billing/start-trial':'/billing/start',{venueId});
+  const result=await this.#request<BillingView>(action==='trial'?'/billing/start-trial':'/billing/start',
+   action==='trial'?{venueId}:{venueId,dueNowCents:String(dueNowCents)});
   if(generation!==this.#generation)return;
   this.pending=false;
   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
@@ -128,14 +130,16 @@ export class BillingController{
    }
    await this.load();
    if(generation!==this.#generation)return;
-   const unchanged=action==='trial'?this.venue?.canStartTrial:!this.venue?.planChosen;
+   const unchanged=action==='trial'?this.venue?.canStartTrial:this.offersPlan||!this.venue?.planChosen;
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
-  if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.readFailure){
+  if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){
    this.planSaved=true;this.taxSaved=false;this.planStep=undefined;
   }
   if(action==='plan'&&(result.ok||this.error==='billingUncertain')&&this.selected===venueId&&!this.planSaved)
    this.error=this.venue?.firstPayment?.state==='failed'?'billingNotPaid':'requestFailed';
+  if(action==='plan'&&!result.ok&&result.code==='conflict'&&this.selected===venueId&&!this.readFailure&&
+   this.offersPlan&&this.venue?.dueNowCents!==dueNowCents)this.error='billingAmountChanged';
   if(this.error&&this.selected===venueId)this.errorAction=action;
   this.#changed();
  }

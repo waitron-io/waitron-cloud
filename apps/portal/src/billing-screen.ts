@@ -72,7 +72,7 @@ export function billingScreen(app:PortalApp){
  const trial=venue.level==='connected'?venue.trial:null;
  const end=trial?new Date(trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
- const price=!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
+ const price=controller.offersPlan||venue.planChosen||!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
  const error=['tax','start','verify'].includes(controller.errorAction??'')?undefined:controller.error;
  const message=error==='billingChanged'||error==='billingUncertain'?c.requestFailed:error?c[error]:'';
@@ -89,21 +89,22 @@ export function billingScreen(app:PortalApp){
    :venue?.venueName?html`<strong>${venue.venueName}</strong>`:nothing}
   </div>`;
  const paid=venue.firstPayment;
- const content=html`${paid?.state==='pending'?html`<p role="status">${c.billingPaymentPending}</p>`
+ const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.dueNowCents===0;
+ const content=html`${pending?html`<p role="status">${c.billingPaymentPending}</p>`
   :paid?.state==='failed'&&controller.offersPlan?html`<p role="alert">${c.billingNotPaid}</p>`
-  :(controller.planSaved&&trial||venue.planChosen&&venue.level==='registered')?html`<p role="status">${c.billingChoiceSaved}</p>`
-  :controller.planSaved?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
+  :(venue.planChosen&&trial)?html`<p role="status">${c.billingChoiceSaved}</p>`
+  :controller.planSaved&&venue.level==='connected'?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
   <div class=${venue.canStartTrial?'billing-offer':''}>
    ${venue.canStartTrial?html`<p><strong>${c.billingIntro}</strong></p>`:nothing}
-   ${venue.canStartTrial||venue.level==='connected'?html`<p>${c.billingIncludes}</p>`:nothing}
+   ${venue.canStartTrial||venue.level==='connected'||controller.offersPlan?html`<p>${c.billingIncludes}</p>`:nothing}
    ${end||monthlyPrice?html`<dl class="details">
     ${end?detailRow(c.billingLastDay,html`<time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time>`):nothing}
-    ${monthlyPrice?detailRow(c.billingAfter,monthlyPrice):nothing}
+    ${monthlyPrice?detailRow(venue.planChosen||!trial&&controller.offersPlan?c.billingPrice:c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
-    :venue.planChosen?nothing:end&&venue.lastTrialWeek?html`<p>${c.billingLastWeek.replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
+    :venue.planChosen&&!controller.offersPlan?nothing:end&&venue.lastTrialWeek?html`<p>${(controller.offersPlan?c.billingWithoutPlan:c.billingLastWeek).replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :venue.level==='registered'?html`<p>${c.billingIneligible}</p>`:nothing}</div>
@@ -127,7 +128,7 @@ function taxCard(app:PortalApp,disabled:boolean){
  const changed=(Object.keys(draft) as (keyof typeof draft)[]).some(key=>draft[key]!== (profile[key]??''));
  const wrongNumber=b.taxInvalid==='taxNumber'&&b.error==='billingTaxInvalid';
  const step=b.planStep==='tax';
- const error=b.errorAction==='plan'?b.error==='billingNotPaid'?c.billingNotPaid:c.requestFailed:b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
+ const error=b.errorAction==='plan'?b.error==='billingNotPaid'||b.error==='billingAmountChanged'?c[b.error]:c.requestFailed:b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
  const save=async(form:HTMLFormElement)=>{
   if(step)await b.startPlan();else await b.saveTax();
   if(b.planSaved){app.focusHeading();return;}
@@ -155,7 +156,7 @@ function taxCard(app:PortalApp,disabled:boolean){
    <wt-form-actions class="in-place" .error=${error}>
     ${step?html`<wt-button slot="start" .disabled=${disabled} @click=${()=>{b.planStep='method';b.error=undefined;app.draw();app.focusHeading();}}>${c.connectAppBack}</wt-button>`:nothing}
     <wt-button id="billing-tax-save" variant=${step||changed?'primary':'secondary'} .disabled=${disabled||(!step&&!changed)||missing} .loading=${b.pending}
-     @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${step?b.venue?.trial?c.billingChoose:c.billingPay.replace('{total}',amount(app,b.venue!.connectedPrice!.grossCents)):c.billingTaxSave}</wt-button>
+     @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${step?b.venue?.dueNowCents?c.billingPay.replace('{total}',amount(app,b.venue.dueNowCents)):c.billingChoose:c.billingTaxSave}</wt-button>
    </wt-form-actions>
   </form>`;
  if(step)return html`<wt-card class="billing-tax">${form}</wt-card>`;
