@@ -101,7 +101,7 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:Ve
   WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3
    AND l.kind='connected_month' AND a.state IN ('pending','succeeded')`,args);
  if(sibling.rowCount){
-  await store.checkFirstRefusalOn(client,scope,venue.id,sibling.rows.some(row=>row.state==='succeeded')?today:null,true);
+  await store.checkFirstRefusalOn(client,scope,venue.id,sibling.rows.some(row=>row.state==='succeeded')?today:null,'start');
   const saved=await client.query(`UPDATE billing_venues SET plan_chosen=true
    WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3
     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,args);

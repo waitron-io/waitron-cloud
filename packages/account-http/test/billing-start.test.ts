@@ -421,18 +421,25 @@ test('a refused venue chooses again while another venue has '+outcome,async()=>{
  else assert.equal((await lifecycle.read(venueId)).state,'active');
 });
 
-for(const kind of ['card','debit'])test(kind+' creation refused before a payment exists can retry',async()=>{
+for(const kind of ['card','debit','existing debit'])test(kind+' creation refused or uncertain',async()=>{
  const f=kind==='card'?await expiredCard():await expiredTrial();
  const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
   fetcher:async(input,init)=>{
    const url=new URL(String(input));
-   if(init?.method==='POST')return Response.json({error:'invalid_request'},{status:400});
+   if(init?.method==='POST')return Response.json(kind==='card'?{message:'Validation error',error_code:'MISSING',param:'merchant_code'}:
+    {error:{type:'invalid_request_error',...(kind==='existing debit'?{payment_intent:{id:'pi_existing'}}:{})}},{status:400});
    if(url.pathname==='/v0.1/checkouts')return Response.json([]);
    if(url.pathname==='/v1/account')return Response.json({id:'acct_synthetic'});
    if(url.pathname==='/v1/balance')return Response.json({livemode:false});
    return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
   }});
  const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,choose,{venueId:f.venueId});
+ if(kind==='existing debit'){
+  assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
+  assert.equal((await f.post(choose)).status,200);
+  assert.deepEqual(f.p.debits,[]);
+  return;
+ }
  assert.equal((await response.json()).venues[0].firstPayment.state,'failed');
  assert.deepEqual((await db.pool.query('SELECT provider_payment_id FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId])).rows,[{provider_payment_id:null}]);
  f.p.setDebit('succeeded');
@@ -455,4 +462,40 @@ test('Refresh shares one deadline across provider reads and returns the pending 
  const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,'/api/account/billing/read',{});
  assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
  assert.ok(Date.now()-before<15000);
+});
+
+test('Start finishes a debit after Refresh has already seen it pending',async()=>{
+ const f=await expiredTrial();
+ f.p.setPause(async()=>{
+  f.p.setPause(async()=>{});
+  f.p.setDebit('pending');
+  assert.equal((await f.read())[0].firstPayment.state,'pending');
+  f.p.setDebit('succeeded');
+ });
+ const started=await f.post(choose);
+ assert.equal(started.status,200);
+ assert.equal((await started.json()).venues[0].firstPayment.state,'succeeded');
+ assert.deepEqual(f.p.debits,['collect','find']);
+});
+
+for(const replace of [true,false])test('parallel Starts recheck the selected method, replaced '+replace,async()=>{
+ const f=await expiredTrial(),store=new BillingStore(db.pool),scope={organisationId:f.organisationId,legalBusinessId:f.legalBusinessId};
+ const method=(await store.business(scope)).paymentMethod!;
+ let release!:()=>void,checks=0,writes=0;
+ const ready=new Promise<void>(resolve=>{release=resolve;});
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   if(init?.method==='POST'){writes++;return new Response(null,{status:503});}
+   if(String(input).endsWith('/account'))return Response.json({id:'acct_synthetic'});
+   if(++checks===2){
+    if(replace)await store.execute(scope,{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+     {type:'set_method',method:{...method,id:randomUUID(),methodId:randomUUID()}});
+    release();
+   }
+   await ready;return Response.json({livemode:false});
+  }});
+ const target=app(f,f.p,true,db.pool,undefined,client);
+ const replies=await Promise.all([1,2].map(()=>request(target,f.session,choose,{venueId:f.venueId})));
+ assert.deepEqual(replies.map(r=>r.status),replace?[409,409]:[200,200]);
+ assert.equal(writes,replace?0:1);
 });

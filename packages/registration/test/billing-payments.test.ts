@@ -544,7 +544,7 @@ test('same-day first bills cover only their venue and leave hosted days for the 
  }finally{await f.close();}
 });
 
-for(const scenario of ['same day','later','cancel','delete','earlier deletion','removed','expired'])
+for(const scenario of ['same day','later','late confirmation','cancel','delete','earlier deletion','removed','expired'])
 test('retry a refused first payment - '+scenario,async()=>{
  const f=await fixture();try{
   const [venueId,sibling]=f.venues;
@@ -567,7 +567,7 @@ test('retry a refused first payment - '+scenario,async()=>{
    kind:scenario,expectedRevision:1,fingerprint:'a'.repeat(64)});
   if(scenario==='expired')await clock(f,'2027-05-30T10:00:00');
   if(scenario==='removed')await f.pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',[randomUUID(),venueId,randomUUID()]);
-  if(scenario!=='same day'&&scenario!=='later'){
+  if(scenario!=='same day'&&scenario!=='later'&&scenario!=='late confirmation'){
    const before=await read();
    await noEffect(f,()=>f.store.execute(f.scope,event(),{...retry,requestKey:randomUUID()}),'billing_state_conflict');
    assert.deepEqual(await read(),before);
@@ -587,6 +587,7 @@ test('retry a refused first payment - '+scenario,async()=>{
   await observe(f,retry.attemptId,'pending',null,'accepted');
   assert.equal((await read()).state,'exit preparing');
   assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
+  if(scenario==='late confirmation')await clock(f,'2027-05-30T10:00:01');
   await observe(f,retry.attemptId,'succeeded',0,'accepted',event(randomUUID(),on+'T10:00:00.000Z'));
   const restored=await read();
   assert.equal(restored.state,'active');

@@ -134,3 +134,13 @@ test('changing the card during preflight refuses a reservation for the newer car
  assert.deepEqual(await f.attempts(),[]);
  assert.deepEqual(p.writes,[]);
 });
+
+test('standalone checkout keeps a rejected creation pending for reconciliation',async()=>{
+ const f=await fixture();
+ const client=createSumupSandboxPaymentClient({sumupKey:'sandbox',fetcher:async(input,init)=>{
+  if(init?.method==='POST')return Response.json({error_code:'INVALID_REQUEST'},{status:400});
+  return Response.json(String(input).endsWith('/me')?{merchant_profile:{merchant_code:merchant,extdev:true}}:[]);
+ }});
+ assert.equal((await charge(f,client)).state,'pending');
+ assert.deepEqual(await f.paid(),[]);
+});

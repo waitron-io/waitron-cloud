@@ -78,7 +78,7 @@ body?:Record<string,unknown>,authorize?:()=>Promise<void>,method=body?'POST':'GE
     'Content-Type':provider==='stripe'?'application/x-www-form-urlencoded':'application/json'},
    body:body?(provider==='stripe'?new URLSearchParams(body as Record<string,string>).toString():JSON.stringify(body)):undefined,
   });
-  const rejected=response.status===400&&method==='POST'&&
+  const rejected=(response.status===400||provider==='sumup'&&response.status===422)&&method==='POST'&&
    (path==='/payment_intents'&&body?.['metadata[attempt]']!==undefined||path==='/checkouts'&&Number(body?.amount)>0);
   if(!response.ok&&!rejected){void response.body?.cancel().catch(()=>{});throw new Error();}
   reader=response.body?.getReader();if(!reader)throw new Error();
@@ -86,7 +86,9 @@ body?:Record<string,unknown>,authorize?:()=>Promise<void>,method=body?'POST':'GE
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)throw new Error();chunks.push(value);}
   const result=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   if(rejected){
-   if(!result?.id&&!result?.error?.payment_intent&&(result?.error==='invalid_request'||result?.error?.type==='invalid_request_error'||result?.error_code==='INVALID_REQUEST'))throw new CreationRefused();
+   const invalid=provider==='stripe'?result?.error?.type==='invalid_request_error'&&!result.error.payment_intent&&!result.error.charge:
+    ['MISSING','INVALID','INVALID_REQUEST'].includes(result?.error_code);
+   if(invalid&&!result?.id)throw new CreationRefused();
    throw new Error();
   }
   return result;

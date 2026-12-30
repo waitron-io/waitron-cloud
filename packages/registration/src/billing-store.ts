@@ -297,14 +297,14 @@ export class BillingStore{
     AND (a.state='pending' OR a.succeeded_at IS NOT NULL AND c.id=$5)`,
    [scope.organisationId,scope.legalBusinessId,venueId,payment.attemptId,payment.chargeId])).rowCount)
    throw new BillingError('billing_state_conflict');
-  await this.checkFirstRefusalOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving);
+  await this.checkFirstRefusalOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
   if(!reserving){
    const waiting=await client.query(`SELECT venue_id FROM billing_venues WHERE organisation_id=$1 AND legal_business_id=$2
     AND venue_id<>$3 AND plan_chosen AND lapsed_on IS NOT NULL`,[...args.slice(0,2),venueId]);
-   for(const row of waiting.rows)await this.checkFirstRefusalOn(client,scope,row.venue_id,bill.renewal_date,false);
+   for(const row of waiting.rows)await this.checkFirstRefusalOn(client,scope,row.venue_id,bill.renewal_date,'sibling');
   }
  }
- async checkFirstRefusalOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,starting:boolean){
+ async checkFirstRefusalOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
   await assertBillingTransaction(client);
   const args=[scope.organisationId,scope.legalBusinessId];
   if(!(await client.query('SELECT id FROM venues WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 FOR UPDATE',[...args,venueId])).rowCount)
@@ -319,9 +319,9 @@ export class BillingStore{
      AND NOT EXISTS(SELECT 1 FROM data_lifecycle_operations d WHERE d.venue_id=l.venue_id AND d.kind='delete')) AS refusal
    FROM data_lifecycles l WHERE l.venue_id=$1 FOR UPDATE`,[venueId,...args.slice(0,2)])).rows[0];
   const restoring=exit?.refusal&&['exit preparing','read-only until deadline'].includes(exit.state);
-  if(removed.rowCount||exit&&exit.state!=='active'&&!restoring||restoring&&!exit.open){
+  if(removed.rowCount||exit&&exit.state!=='active'&&!restoring||mode!=='own'&&restoring&&!exit.open){
    // A later customer decision must survive even when a bank confirms money already sent.
-   if(starting)throw new BillingError('billing_state_conflict');
+   if(mode==='start')throw new BillingError('billing_state_conflict');
    return;
   }
   if(!paidOn||!restoring)return;

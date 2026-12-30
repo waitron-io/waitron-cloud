@@ -60,7 +60,7 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
  return runCheckout(store,scope,attempt,checkout,!!reserved,existing,async(payment,id,state)=>{
   const receipt=await store.execute(scope,event(),{type:'observe_payment',attemptId:payment.attemptId,providerPaymentId:id,state,expectedRevision:payment.revision});
   return receipt.value as PaymentView;
- });
+ }).catch(error=>{if(error instanceof CreationRefused)return attempt;throw error;});
 }
 
 type Checkout=Awaited<ReturnType<ReturnType<typeof createSumupSandboxPaymentClient>['open']>>;
