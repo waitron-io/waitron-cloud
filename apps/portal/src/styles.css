@@ -249,6 +249,8 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 .billing-offer { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: .25rem; }
 #connected-trial .billing-offer p + p { margin-block-start: .25rem; }
 .billing-offer strong { font-weight: 600; }
+.billing-ways { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; }
+.billing-pending { display: flex; align-items: baseline; }
 .billing-methods { margin-block-start: 1rem; }
 billing-card { display: block; margin-block: 1rem; }
 billing-card iframe { max-width: 100%; }

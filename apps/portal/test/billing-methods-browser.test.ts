@@ -24,6 +24,7 @@ for(const ordinary of [true,false])test((ordinary?'ordinary billing discovery':'
  const page=await browser.newPage();page.setDefaultTimeout(5000);
  await fixture(page,ordinary);
  const requests:string[]=[];
+ page.on('request',request=>{if(request.url().endsWith('/billing/method/verify'))requests.push(request.url());});
  for(const host of ['gateway.sumup.com','checkout.stripe.com']){
   await page.route('https://'+host+'/**',route=>{requests.push(route.request().url());return route.abort();});
  }
@@ -35,6 +36,7 @@ for(const ordinary of [true,false])test((ordinary?'ordinary billing discovery':'
  assert.equal(await page.locator('billing-card').count(),0);
  assert.equal(await page.getByRole('button',{name:'Add or switch test card',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:translations.en.billingAddDebit,exact:true}).count(),0);
+ await page.waitForLoadState('networkidle');
  assert.deepEqual(requests,[]);
 });
 

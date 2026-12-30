@@ -205,6 +205,7 @@ export class PortalApp {
     this.alerts = new AlertController(() => this.draw());
     this.translationConsent = new TranslationConsentController(() => this.draw());
     this.billing = new BillingController(() => this.draw());
+    this.billing.onBilling=()=>this.accountPage==='billing';
     this.diagnostics = new DiagnosticController(() => this.draw());
     this.cloudActions=new CloudActionsController(()=>this.draw());
     this.operatorVenues=new OperatorVenuesController(()=>this.draw());

@@ -34,12 +34,12 @@ function focusBillingError(app:PortalApp){
 export function billingRefresh(app:PortalApp){
  const controller=app.billing;
  return controller.loaded?html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
-  .loading=${controller.pending} .disabled=${!!controller.waiting||app.pending}
+  .loading=${controller.pending} .disabled=${controller.checkingMethod||!!controller.waiting||app.pending}
   @click=${async()=>{await controller.load();focusBillingError(app);}}></wt-button>`:nothing;
 }
 
 export function billingScreen(app:PortalApp){
- const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
+ const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.busy||!!controller.waiting;
  if(controller.readFailure==='denied')return html`<wt-card>
   <p role="alert" class="history-denied">${c.billingDenied}</p>${permissionActions(app,'permissionBusiness')}</wt-card>`;
  const failed=!!controller.readFailure||!controller.loaded&&!controller.pending&&(controller.loadAttempted||!app.routeEntrySessionPending);
@@ -148,9 +148,11 @@ function methodCard(app:PortalApp,disabled:boolean){
  const card=methods.selected==='card';
  const label=(card?c.billingMethodCard:c.billingMethodDebit)+(methods.lastFour?' ··'+methods.lastFour:'');
  const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
-  :b.methodState==='failed'?card?c.billingFailedNewCard:c.billingFailedCard:'';
+  :b.methodState==='failed'?!b.checkedCard&&methods.setup?.kind==='direct_debit'?c.billingFailedDebit:card?c.billingFailedNewCard:c.billingFailedCard:'';
  return html`<wt-card class="billing-methods"><section aria-label=${c.billingMethodsTitle}>
   <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${label}</b></div>
+  ${b.pendingDebit?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
+   <span>${c.billingPendingDebit} ${card?c.billingKeepsCard:c.billingKeepsDebit}</span></p>`:nothing}
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
    <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
     @widget-ready=${()=>{b.cardReady=true;app.draw();}}
@@ -162,8 +164,10 @@ function methodCard(app:PortalApp,disabled:boolean){
      @click=${()=>b.checkedCard?b.verifyMethod():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
      ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
    </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
-    <wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>
+    <div class="billing-ways"><wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>
      ${card?c.billingChangeCard:c.billingAddCard}</wt-button>
+    <wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('direct_debit',event.currentTarget as HTMLElement)}>
+     ${card?c.billingAddDebit:c.billingChangeDebit}</wt-button></div>
    </wt-form-actions>`}
  </section></wt-card>`;
 }

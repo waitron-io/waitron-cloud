@@ -30,13 +30,17 @@ export class BillingController{
  errorAction:'plan'|'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
+ checkingMethod=false;
+ get busy(){return this.pending||this.checkingMethod;}
+ get pendingDebit(){return this.methodState==='pending'&&!this.methodCheckout&&this.venue?.paymentMethods?.setup?.kind==='direct_debit';}
  cardReady=false;checkedCard=false;
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
+ onBilling=()=>false;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
  account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
@@ -44,14 +48,32 @@ export class BillingController{
  }
  fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
- async load(){
-  if(!this.#account||this.pending||this.waiting)return;
+ async #checkPending(watched:boolean){
+  if(this.onBilling()&&this.venue?.connectedPrice&&this.venue.paymentMethods?.setup?.state==='pending')await this.verifyMethod(true,watched);
+ }
+ #returned(){
+  try{
+   const note=JSON.parse(sessionStorage.getItem('billing-debit')??'null');
+   sessionStorage.removeItem('billing-debit');
+   if(note?.account===this.#account&&note.kind==='direct_debit'&&this.venues.some(v=>v.venueId===note.venue)){
+    this.selected=note.venue;
+    return this.venue?.paymentMethods?.setup?.kind==='direct_debit';
+   }
+  }catch{ /* Storage is optional. */ }
+  return false;
+ }
+ async load(check=true){
+  const watched=this.pendingDebit||!!this.methodCheckout;
+  if(!this.#account||this.busy||this.waiting)return;
   const generation=this.#generation;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
   const result=await this.#request<BillingView>('/billing/read',{});
   if(generation!==this.#generation)return;
   this.#endRead();
   this.pending=false;
-  if(result.ok)this.#apply(result.value);
+  if(result.ok){
+   this.#apply(result.value);
+   if(check&&this.onBilling())await this.#checkPending(this.#returned()||watched);
+  }
   else{
    this.#failure(result,!this.loaded);
    if(result.status===0)this.readFailure='offline';
@@ -61,12 +83,12 @@ export class BillingController{
   this.#changed();
  }
  async start(){
-  if(!this.#account||!this.venue?.canStartTrial||this.pending||this.waiting)return;
+  if(!this.#account||!this.venue?.canStartTrial||this.busy||this.waiting)return;
   await this.#start(this.venue.venueId,'trial');
  }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
-  if(!this.#account||!venue?.connectedPrice||!venue.paymentMethods?.selected||this.pending||this.waiting||this.readFailure)return;
+  if(!this.#account||!venue?.connectedPrice||!venue.paymentMethods?.selected||this.busy||this.waiting||this.readFailure)return;
   await this.saveTax();
   if(generation!==this.#generation||!this.taxSaved||this.selected!==venue.venueId)return;
   await this.#start(venue.venueId,'plan');
@@ -107,7 +129,7 @@ export class BillingController{
  }
  async saveTax(){
   const draft=this.taxDraft,venueId=this.venue?.venueId;
-  if(!this.#account||!draft||!venueId||this.pending||this.waiting)return;
+  if(!this.#account||!draft||!venueId||this.busy||this.waiting)return;
   this.taxSaved=false;this.taxInvalid=undefined;this.error=undefined;
   for(const [field,limit] of Object.entries({legalName:200,address:600,taxNumber:32}) as [keyof TaxDraft,number][]){
    if(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(draft[field])||!draft[field].trim()||draft[field].trim().length>limit){this.taxInvalid=field;this.#changed();return;}
@@ -131,7 +153,7 @@ export class BillingController{
   this.#changed();
  }
  async startMethod(kind:'card'|'direct_debit'){
-  if(!this.#account||!this.venue?.paymentMethods||this.pending||this.waiting)return;
+  if(!this.#account||!this.venue?.paymentMethods||this.busy||this.waiting)return;
   const generation=this.#generation,venueId=this.venue.venueId;
   this.#clearMethod();this.pending=true;this.error=undefined;this.#changed();
   const result=await this.#request<MethodPresentation>('/billing/method/start',{venueId,kind});
@@ -140,24 +162,27 @@ export class BillingController{
   if(result.ok&&validMethodPresentation(result.value)&&(kind==='card'?'checkoutId' in result.value:'url' in result.value)){
    this.methodState='pending';
    if('checkoutId' in result.value)this.methodCheckout=result.value.checkoutId;
-   else this.#redirect(result.value.url);
+   else{
+    try{sessionStorage.setItem('billing-debit',JSON.stringify({account:this.#account,venue:venueId,kind}));}catch{ /* Storage is optional. */ }
+    this.#redirect(result.value.url);
+   }
   }else if(!result.ok)this.#methodFailure(result,true);
   else this.error='billingMethodUncertain';
   if(this.error&&this.venue?.paymentMethods)this.errorAction='start';
   this.#changed();
  }
- async verifyMethod(){
-  if(!this.#account||!this.venue?.paymentMethods||this.pending||this.waiting)return;
+ async verifyMethod(automatic=false,watched=true){
+  if(!this.#account||!this.venue?.paymentMethods||this.busy||this.waiting)return;
   const generation=this.#generation,venueId=this.venue.venueId;
-  this.pending=true;this.error=undefined;this.#changed();
+  this.checkingMethod=automatic;this.pending=!automatic;this.error=undefined;this.#changed();
   const result=await this.#request<{state:MethodState}>('/billing/method/verify',{venueId});
   if(generation!==this.#generation)return;
   this.pending=false;
-  this.checkedCard=!!this.methodCheckout;
+  this.checkingMethod=false;this.checkedCard=!!this.methodCheckout;
   if(result.ok&&validMethodResult(result.value)){
-   this.methodState=result.value.state;
+   this.methodState=!watched&&result.value.state==='failed'?undefined:result.value.state;
    if(result.value.state!=='pending')this.methodCheckout=undefined;
-   if(result.value.state==='verified')await this.load();
+   if(result.value.state==='verified')await this.load(false);
   }else if(!result.ok)this.#methodFailure(result);
   else this.error='billingMethodUncertain';
   if(generation!==this.#generation)return;
@@ -165,7 +190,7 @@ export class BillingController{
   this.#changed();
  }
  closeMethod(){this.#clearMethod();this.error=undefined;this.#changed();}
- #clearMethod(){this.cardReady=false;this.checkedCard=false;this.methodCheckout=undefined;this.methodState=undefined;}
+ #clearMethod(){this.checkingMethod=false;this.cardReady=false;this.checkedCard=false;this.methodCheckout=undefined;this.methodState=undefined;}
  #methodFailure(result:Extract<ApiResult<unknown>,{ok:false}>,starting=false){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(result.status===403&&(result.code==='enrollment_required'||result.code==='proof_required')){
