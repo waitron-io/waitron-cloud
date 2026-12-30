@@ -1200,6 +1200,7 @@ test('Booking accepts only signed guest facts, including an optional plain decli
   const parse = (extra: object, kind = 'booking_declined', locale = 'ca') =>
     relayBody(JSON.stringify({...common, locale, class: kind, facts: {...facts, ...extra}}), true);
   assert.ok(paidRelayMessage(parse({message: 'x'.repeat(200)})));
+  assert.ok(paidRelayMessage(parse({guestName: ''}, 'booking_confirmed')));
   for (const extra of [{guestName: 1}, {phone: '123'}, {email: common.recipient}, {allergies: 'nuts'},
     {party: 0}, {party: 1.5}, {holdMinutes: -1}, {businessDay: '2026-02-29'}, {arrival: 'today'},
     {until: at}, {changeUntil: 'today'}, {area: 1}, {message: 'x'.repeat(201)}, {message: 42},
@@ -1216,6 +1217,9 @@ test('Booking accepts only signed guest facts, including an optional plain decli
 test('Booking cleans the name for both copies without refusing the email', () => {
   for (const [guestName, shown] of [
     ['J.Smith\u202e\n www.Example.org/a', 'J. Smith Example. orga'],
+    ['casino365.com ana@mail2.com', 'casino365. com ana@mail2. com'],
+    ['wwwwww..365.com', 'www. 365. com'],
+    ['cafe\u0301.test', 'cafe\u0301. test'],
     ['https://café.test', 'httpscafé. test'],
     ['😀'.repeat(101), '😀'.repeat(100)],
     ['\u202e/', ''],

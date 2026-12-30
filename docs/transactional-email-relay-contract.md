@@ -635,8 +635,9 @@ whole number), `holdMinutes` (zero or more whole minutes), `guestName`,
 `venueAddress` and `venuePhone`. Include `until` only for a later end time,
 `changeUntil` for the deadline (both UTC), and `area` when known. Only a decline
 accepts `message`, up to 200 Unicode characters of plain text. Keep the guest’s
-phone, email and allergies out of the facts. Cloud removes control and direction characters, `://`, `/` and `www.` from the guest
-name, spaces dots between letters and shows at most 100 characters to discourage
+phone, email and allergies out of the facts. Limit the name to 100 characters on the
+booking form. Cloud removes control and direction characters, `://`, `/` and `www.` from the guest
+name, adds a space after dots between letters or digits and shows at most 100 characters to discourage
 automatic links in mail readers. The encrypted message holds the name
 and recipient together. The worker clears the payload on a terminal result.
 

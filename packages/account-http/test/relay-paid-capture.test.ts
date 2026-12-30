@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
+import {inspect} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
@@ -788,13 +789,14 @@ test('a queued email keeps the link it was accepted with', async t => {
 function checkGuestLogs(t: test.TestContext) {
  const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method => t.mock.method(console, method, () => {}));
  t.after(() => {
-  assert.doesNotMatch(JSON.stringify(logs.flatMap(log => log.mock.calls.map(call => call.arguments))), /Alex/);
+  const entries = logs.flatMap(log => log.mock.calls.map(call => call.arguments));
+  assert.doesNotMatch(inspect(entries, {depth: null, maxArrayLength: null, maxStringLength: null}), /Alex/);
  });
 }
 
 test('Booking sends the seven notices once in the signed language and drops the guest details', async t => {
- checkGuestLogs(t);
  const c = await collection(t);
+ checkGuestLogs(t);
  await c.place(c.venue, publicName, '10.77.7.2');
  const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
  const bookAgainUrl = 'https://' + publicName + '/_book/cafe';
@@ -828,8 +830,8 @@ test('Booking sends the seven notices once in the signed language and drops the 
 });
 
 test('Booking checks each link on submission and removes a disabled address before delivery', async t => {
- checkGuestLogs(t);
  const c = await collection(t);
+ checkGuestLogs(t);
  await c.place(c.venue, 'printed.example.test', '10.77.7.2');
  await c.f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)', [c.venue.venueId, publicName]);
  const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
