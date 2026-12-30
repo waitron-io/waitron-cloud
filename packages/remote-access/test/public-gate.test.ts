@@ -2758,7 +2758,7 @@ test('printed and custom addresses share menu permission and order capacity but 
  assert.equal(f.headers().origin,printed.origin);
 });
 
-test('the busy listener recognises a printed name and reports the same venue',async t=>{
+for(const path of ['/_order/api/orders','/_book/api/bookings'])test(path+' the busy listener recognises a printed name and reports the same venue',async t=>{
  const {busyServer}=await import('../src/public-unavailable.ts');
  const printedHostname='v-'+venueId+'.example.test';
  const route={venueId,installationId:'first-box',publicHostnames:[host,printedHostname],
@@ -2769,7 +2769,7 @@ test('the busy listener recognises a printed name and reports the same venue',as
  t.after(()=>{listener.close();});
  await once(listener,'listening');
  const address=listener.address();assert.ok(address&&typeof address!=='string');
- const req=request({host:'127.0.0.1',port:address.port,path:'/_order/api/orders',
+ const req=request({host:'127.0.0.1',port:address.port,path,
   headers:{host:printedHostname,'x-waitron-sni':printedHostname}});
  req.end();
  const [reply]=await once(req,'response');
@@ -2828,7 +2828,7 @@ test('booking reads and readable links reach the box each time, with a key only 
   seen.push([req.url,req.headers.authorization,req.headers.cookie]);
   res.writeHead(200,{'cache-control':'public, max-age=60'}).end('fresh');
  }});
- for(const path of [bookingPage,privatePage,'/book/sol','/es/reservar/sol',placePath,daysPath,timesPath,bookingPath]){
+ for(const path of [bookingPage,'/book','/reservar','/ca-valencia/reservar/sol',privatePage,'/book/sol','/es/reservar/sol',placePath,daysPath,timesPath,bookingPath]){
   for(let i=0;i<2;i++){
    const response=await f.send(path,{authorization:'Bearer secret',cookie:'staff=session'});
    assert.equal(response.status,200,path);
@@ -2860,7 +2860,7 @@ test('booking writes preserve the submission, creation and refusal, with a key o
 
 test('booking only admits the listed paths, methods, queries and same-origin JSON',async t=>{
  const {f}=await venueBox(t);
- for(const path of [placePath+'?key=x',daysPath+'&party=3',timesPath+'&extra=x',daysPath.split('?')[0]!,
+ for(const path of ['/book/sol?key=x','/es/reservar/bad-',placePath+'?key=x',daysPath+'&party=3',timesPath+'&extra=x',daysPath.split('?')[0]!,
   '/_book/api/booking/other','/_book/api/place/a/b','/_book/b/x',privatePage+'?other',bookingPath+'/cancel/']){
   assert.equal((await f.send(path)).status,404,path);
  }
@@ -2952,4 +2952,25 @@ test('booking gives the box two places for reads and two more for sends',async t
  await until(()=>held.length===5);
  answer(held[4]!);
  for(const response of await Promise.all([...first,third[1]!]))assert.equal(response.status,200);
+});
+
+test('booking keeps a paused page, respects a closed page and gives the offline page its own words',async t=>{
+ let state=200;
+ const {f}=await venueBox(t,{respond:(_,res)=>{
+  if(state===503){res.destroy();return;}
+  res.writeHead(state).end('paused');
+ }});
+ assert.equal(await (await f.send('/book')).text(),'paused');
+ state=404;
+ assert.equal((await f.send('/book')).status,404);
+ state=503;
+ const page=await f.send('/book');
+ assert.equal(page.status,503);
+ assert.match(await page.text(),/Book a table.*No online bookings right now\./);
+});
+
+test('a table field cannot exempt a booking submission from its allowance',async t=>{
+ const {f}=await venueBox(t);
+ for(let i=0;i<60;i++)assert.equal((await post(f,{},'{"table":1}',bookingPath+'s')).status,200);
+ await assertOrderRefusal(await post(f,{},bookBody,bookingPath+'s'),429,'limit.reached');
 });

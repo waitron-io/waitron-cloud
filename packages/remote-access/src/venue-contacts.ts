@@ -1,6 +1,6 @@
 import {isUuid} from './manifest.ts';
 /** An absent collectionPhone means the box still uses redirects. Null means no number to call. */
-export interface VenueContact {name:string|null;phone:string|null;takesCollection:boolean|null;fromCollection:boolean;collectionPhone?:string|null;collectionName?:string|null}
+export interface VenueContact {name:string|null;phone:string|null;takesCollection:boolean|null;fromCollection:boolean;collectionPhone?:string|null;collectionName?:string|null;bookingName?:string|null;bookingPhone?:string|null}
 function nameFrom(value:unknown):string|null{
  const name=typeof value==='string'?value.trim():'';
  return name&&name.length<=200?name:null;
@@ -15,12 +15,16 @@ export class VenueContacts {
  #venues=new Map<string,VenueContact>();
  get(venueId:string):Readonly<VenueContact>|undefined{return this.#venues.get(venueId);}
  drop(venueId:string){this.#venues.delete(venueId);}
- /** Learn from a good `live` reply, whatever it holds. */
- learn(venueId:string,collection:boolean,body:Buffer){
+ learn(venueId:string,collection:boolean|'booking',body:Buffer){
   let venue:{name?:unknown;phone?:unknown}|undefined;
   try{venue=JSON.parse(body.toString())?.venue;}catch{return;}
   if(typeof venue?.name!=='string')return;
   const known=this.#venues.get(venueId),takesCollection=known?.takesCollection??null;
+  if(collection==='booking'){
+   this.#venues.set(venueId,{name:null,phone:null,fromCollection:false,takesCollection,...known,
+    bookingName:nameFrom(venue.name),bookingPhone:phoneFrom(venue.phone)});
+   return;
+  }
   if(known?.collectionPhone!==undefined){
    if(collection&&known.collectionPhone&&known.collectionPhone===phoneFrom(venue.phone))
     this.#venues.set(venueId,{...known,collectionName:nameFrom(venue.name)});
@@ -28,7 +32,7 @@ export class VenueContacts {
    return;
   }
   if(!collection&&known?.fromCollection&&takesCollection!==false)return;
-  this.#venues.set(venueId,{name:nameFrom(venue.name),phone:phoneFrom(venue.phone),takesCollection,fromCollection:collection});
+  this.#venues.set(venueId,{...known,name:nameFrom(venue.name),phone:phoneFrom(venue.phone),takesCollection,fromCollection:collection});
  }
  setTakesCollection(venueId:string,takesCollection:boolean,...signal:[]|[phone:unknown]){
   const known=this.#venues.get(venueId);
@@ -58,6 +62,7 @@ export class VenueContacts {
    const name=nameFrom(saved?.name),phone=phoneFrom(saved?.phone),takesCollection=saved?.takesCollection,fromCollection=saved?.fromCollection;
    if(isUuid(venueId)&&name===saved?.name&&phone===saved?.phone&&(takesCollection===null||typeof takesCollection==='boolean')&&typeof fromCollection==='boolean')
     this.#venues.set(venueId,{name,phone,takesCollection,fromCollection,
+     ...saved.bookingName!==undefined&&{bookingName:nameFrom(saved.bookingName),bookingPhone:phoneFrom(saved.bookingPhone)},
      ...saved.collectionPhone!==undefined&&{collectionPhone:takesCollection?phoneFrom(saved.collectionPhone):null,
       ...saved.collectionName!==undefined&&{collectionName:nameFrom(saved.collectionName)}}});
   }

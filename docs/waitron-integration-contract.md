@@ -1049,8 +1049,8 @@ wildcard, whole static tree or fallback proxy is permitted.
 | Functional surface | Proposed method family | Waitron business check |
 | --- | --- | --- |
 | Published customer menu, venue information and required assets | GET; HEAD only for explicitly listed resources | Only content published for this venue; no internal catalogue, staff data or private media. |
-| Booking/order availability and customer session bootstrap | GET for availability; POST for a specifically listed session/token exchange | Bind the session/token to this public host and venue; availability is advisory until a mutation commits. |
-| Customer booking creation and own booking view/change/cancellation | POST create; GET own view; PATCH/DELETE only for listed change/cancel operations | Check customer session or scoped booking capability, ownership, capacity and permitted state transitions. No booking enumeration. |
+| Order availability and customer session bootstrap | GET for availability; POST for a specifically listed session/token exchange | Bind the session/token to this public host and venue; availability is advisory until a mutation commits. |
+| [Online booking, version 1](#online-booking-version-1) | GET pages and reads, POST create, change and cancel | The box checks the key, capacity and state. |
 | Customer basket, online order, table order and checkout submission/status | GET own state; POST submit; PATCH/DELETE only for listed editable basket/order operations | Check venue, session, object ownership, current prices/availability, permitted transition and any table scope. Customer input cannot choose fiscal authority or mark payment settled. |
 
 Gateway and application both enforce method, identically normalized path, host,
@@ -5077,7 +5077,7 @@ page that finds no free place gets the 503 instead of the 429, until that box an
 
 ### When the guest gateway is full
 
-At the one-host proxy's 400-connection limit, up to 16 more connections (four per address) can receive a busy reply for an active guest name. Further connections can close before the browser gets an answer. These replies never reach the box. A menu readiness check (`HEAD`) gets 429 without triggering a guest alert. On the guest-only gateway, pages including ordering pages get a 503 with a **Try again** button. Requests under `/_order/api/` get `429 limit.reached` with `Retry-After: 10`. The usual retry rules above apply. **Try again** reloads the same page, including its language and payment fragment, when scripts are enabled.
+At the one-host proxy's 400-connection limit, up to 16 more connections (four per address) can receive a busy reply for an active guest name. Further connections can close before the browser gets an answer. These replies never reach the box. A menu readiness check (`HEAD`) gets 429 without triggering a guest alert. On the guest-only gateway, pages including ordering pages get a 503 with a **Try again** button. Requests under `/_order/api/` or `/_book/api/` get `429 limit.reached` with `Retry-After: 10`. The usual retry rules above apply. **Try again** reloads the same page, including its language and payment fragment, when scripts are enabled.
 
 ### When the box cannot be reached
 
@@ -5274,3 +5274,36 @@ A confirmed Live restore can also return `replacementChart` as described there.
 This emergency move remains limited to Test Cloud. A real venue's replacement box
 connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
 and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
+
+## Online booking, version 1
+
+With guest menus enabled, Cloud forwards these requests to the venue's box.
+The box decides whether the venue takes bookings. A box without guestBooking
+or a venue taking no bookings returns 404 for the page. A paused venue still
+serves it. These are the addresses agreed for Waitron 7a and Cloud D826.
+
+| Method | Address | What reaches the box |
+| --- | --- | --- |
+| GET | `/_book/<address>`, `/_book/b/<key>` | Public page, same page for every key |
+| GET | `/book`, `/reservar` | Optional menu language prefix and address suffix, as in `/es/reservar/sol` |
+| GET | `/_book/api/place/<address>` | Public venue information |
+| GET | `/_book/api/days/<address>?party=2&from=2027-01-01&to=2027-01-31` | Days, optionally with `zone` |
+| GET | `/_book/api/times/<address>?party=2&day=2027-01-05` | Times, optionally with `zone` |
+| GET | `/_book/api/booking` | Bearer key for the booking |
+| POST | `/_book/api/bookings` | Create with submissionId. Cloud passes back 201 or the box's JSON refusal |
+| POST | `/_book/api/booking/change`, `/_book/api/booking/cancel` | Bearer key and change or cancellation |
+
+Only days and times take a query. Send each field once in any order. The box
+checks the values. Address names use 1–63 lowercase ASCII letters, digits or
+internal hyphens. Page keys use 16–512 ASCII letters, digits, dots, underscores
+or hyphens. Use existing menu assets. There is no session exchange or HEAD.
+Cloud strips cookies and passes bearer credentials only on the three keyed
+operations. Sends require same-origin JSON with a stated size up to 65,536
+bytes. Replies have a 2 MiB limit and use `no-store`.
+
+Booking has separate limits per source of 1,200 reads and 240 sends per minute,
+two concurrent requests of each kind per host and 60 new submissions in ten
+minutes. A repeat with the same venue and submission UUID uses no new submission.
+Cloud keeps only the validated public name and phone from the place reply for
+the offline page. It returns 503 when the box cannot answer. It does not queue
+a booking. See the booking cases in `packages/remote-access/test/public-gate.test.ts`.

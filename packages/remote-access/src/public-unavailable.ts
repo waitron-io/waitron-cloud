@@ -24,11 +24,13 @@ function card(locale:string,title:string,content:string){
 const escaped=(text:string)=>text.replace(/[&<>"']/g,character=>`&#${character.charCodeAt(0)};`);
 
 /** For a guest whose order cannot reach the venue's box. */
-export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined){
+export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined,booking=false){
  const locale=chosenLocale(language),{name=null,phone=null}=contact??{};
- const text=locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
+ const heading=locale==='es'?'Reservar una mesa':'Book a table';
+ const text=booking?(locale==='es'?{message:'Ahora mismo no hay reservas en línea.',call:'Llamar al'}:
+  {message:'No online bookings right now.',call:'Call'}):locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
  const button=phone?`<a href="tel:${phone.replace(/[^+\d]/g,'')}">${text.call} ${escaped(phone)}</a>`:'';
- return {body:card(locale,name?escaped(name):text.message,(name?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
+ return {body:card(locale,name?escaped(name):booking?heading:text.message,(booking&&name?`<p>${heading}</p>`:'')+(name||booking?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 
@@ -65,7 +67,7 @@ export function busyServer(routes:()=>readonly GatewayRoute[],report:(route:Gate
   // The menu readiness probe treats 429 as inconclusive. It is not a guest.
   if(req.method==='HEAD'){res.writeHead(429,headers).end();return;}
   report(route);
-  if(req.url?.startsWith('/_order/api/')){
+  if(req.url?.startsWith('/_order/api/')||req.url?.startsWith('/_book/api/')){
    res.writeHead(429,{...headers,'Content-Type':'application/json'}).end('{"error":{"code":"limit.reached","params":{}}}');
   }else{
    const page=menuUnreachable(req.headers['accept-language'],true);
