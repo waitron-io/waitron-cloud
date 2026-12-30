@@ -520,6 +520,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const booking=menu&&isBookingPath(path);
    const order=menu&&(booking?matchBookingPath(path):matchOrderPath(path));
+   const bookingCard=booking&&(path.startsWith('/_book/b/')?'private':'new');
    if(!route){
     counters.rejected++;
     if(options.production&&menu&&options.retryName?.(host)){
@@ -527,7 +528,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      if(order?.api||path.startsWith('/_book/api/')){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
      if((req.method==='GET'||req.method==='HEAD')&&(order||booking||menuPagePath(path))){
       const language=req.headers['accept-language'];
-      const page=order||booking?venueUnreachable(undefined,language,booking):menuUnreachable(language);
+      const page=order||booking?venueUnreachable(undefined,language,bookingCard):menuUnreachable(language);
       reply(503,page.body,page.type,{...page.headers,...headers});return;
      }
     }
@@ -556,7 +557,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
        const collection=signalled?(order?!order.path.startsWith('/_order/t/'):collectionPage(path)):path.split('?',1)[0]==='/';
        const details=signalled&&collection?{name:contact.collectionName??null,phone:contact.collectionPhone}:contact;
        const showCall=signalled?contact.collectionPhone:contact?.takesCollection;
-       const page=booking?venueUnreachable({name:contact?.bookingName??null,phone:contact?.bookingPhone??null},language,true):
+       const page=booking?venueUnreachable({name:contact?.bookingName??null,phone:contact?.bookingPhone??null},language,bookingCard):
         order||collection&&showCall?venueUnreachable(details,language):menuUnreachable(language);
        reply(503,page.body,page.type,{...page.headers,...headers});
       }else reply(status,undefined,undefined,headers,true);

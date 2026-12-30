@@ -5279,8 +5279,9 @@ and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685
 
 With guest menus enabled, Cloud forwards these requests to the venue's box.
 The box decides whether the venue takes bookings. A box without guestBooking
-or a venue taking no bookings returns 404 for the page. A paused venue still
-serves it. These are the addresses agreed for Waitron 7a and Cloud D826.
+returns 404, as does a venue that never set up online booking or an unknown
+address. When a venue pauses or switches off new bookings, the page still
+answers and existing private links keep working. These are the addresses agreed for Waitron 7a and Cloud D826.
 
 | Method | Address | What reaches the box |
 | --- | --- | --- |

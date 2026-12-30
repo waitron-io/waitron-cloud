@@ -23,14 +23,15 @@ function card(locale:string,title:string,content:string){
 }
 const escaped=(text:string)=>text.replace(/[&<>"']/g,character=>`&#${character.charCodeAt(0)};`);
 
-const bookingUnavailable={en:'No online bookings right now.',es:'Ahora no se aceptan reservas en línea.'};
-export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined,booking=false){
+export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined,booking:'new'|'private'|false=false){
  const locale=chosenLocale(language),{name=null,phone=null}=contact??{};
- const heading=locale==='es'?'Reservar mesa':'Book a table';
- const text=booking?(locale==='es'?{message:bookingUnavailable.es,call:'Llamar al'}:
-  {message:bookingUnavailable.en,call:'Call'}):locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
- const button=phone?`<a href="tel:${phone.replace(/[^+\d]/g,'')}">${text.call} ${escaped(phone)}</a>`:'';
- return {body:card(locale,name?escaped(name):booking?heading:text.message,(booking&&name?`<h2>${heading}</h2>`:'')+(name||booking?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
+ const es=locale==='es';
+ const heading=booking==='private'?(es?'Tu reserva':'Your booking'):(es?'Reservar mesa':'Book a table');
+ const message=booking==='private'?(es?'Ahora mismo no podemos abrir tu reserva.':"We can't open your booking right now."):
+  booking?(es?'Ahora no se aceptan reservas en línea.':'No online bookings right now.'):
+  es?'Ahora mismo no podemos aceptar pedidos en línea.':'We can’t take online orders right now.';
+ const button=phone?`<a href="tel:${phone.replace(/[^+\d]/g,'')}">${es?'Llamar al':'Call'} ${escaped(phone)}</a>`:'';
+ return {body:card(locale,name?escaped(name):booking?heading:message,(booking&&name?`<h2>${heading}</h2>`:'')+(name||booking?`<p>${message}</p>`:'')+button),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 

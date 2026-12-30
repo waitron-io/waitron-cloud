@@ -2579,6 +2579,9 @@ test('a withdrawn menu gives a localised retry and orders get JSON until the box
   assert.equal(lostBooking.status,503);
   assert.match(await lostBooking.text(),/No online bookings right now/);
  }
+ const existing=await f.send(privatePage+'?tracking=1',menuAccept);
+ assert.equal(existing.status,503);
+ assert.ok((await existing.text()).includes("<h1>Your booking</h1><p>We can't open your booking right now.</p>"));
  await assertOrderRefusal(await f.send('/_book/api/days/sol'),503,'venue.unavailable');
  const order=await f.send(orderLive);
  assert.equal(order.status,503);
@@ -2919,7 +2922,8 @@ test('booking outages show only the booking contact and refuse API requests as J
   assert.equal(response.status,503);
   const html=await response.text();
   assert.match(html,/Book &#38; Eat/);
-  assert.ok(html.includes('<h2>Reservar mesa</h2><p>Ahora no se aceptan reservas en línea.</p>'));
+  if(path===privatePage)assert.ok(html.includes('<h2>Tu reserva</h2><p>Ahora mismo no podemos abrir tu reserva.</p>'));
+  else assert.ok(html.includes('<h2>Reservar mesa</h2><p>Ahora no se aceptan reservas en línea.</p>'));
   assert.match(html,/tel:922000111/);
   assert.doesNotMatch(html,/922123456/);
  }
