@@ -22,7 +22,7 @@ test('the pinned registry package renders and responds in a real browser', { tim
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(manifest.name, '@waitron-io/ui-core');
   assert.equal(manifest.version, version);
-  assert.equal(manifest.waitronSource.commit, '2df144c6923bdd9c0c399cb4872e493b97e9c777');
+  assert.equal(manifest.waitronSource.commit, '3fffc97b2f2890c35a1a7c56aa377742cf3f0c94');
   assert((await realpath(manifestPath)).includes('/node_modules/.pnpm/'), 'must use an installed package');
   const output = await build({ absWorkingDir: root, entryPoints: ['src/fixture.ts'], bundle: true, format: 'esm', platform: 'browser', write: false, metafile: true });
   assert(Object.keys(output.metafile.inputs).some(path => path.includes('@waitron-io/ui-core/dist/')));
