@@ -106,7 +106,8 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
   if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
   const form = forms?.get(url.pathname);
-  const document=documents.has(url.pathname)||venueDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues';
+  const document=documents.has(url.pathname)||venueDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues'
+    || testBillingMethods && url.pathname === '/account/billing/paid-plan';
   const worker = url.pathname === '/backup-download-worker.js';
   const key = document ? '/index.html' : worker || ['/app.js', '/app.css', '/venue-dns-pdf.js'].includes(url.pathname) ? url.pathname : '';
   const showTurnstile = !!turnstile && (!!form || ['/forgot-password', '/connect-box'].includes(url.pathname) ||

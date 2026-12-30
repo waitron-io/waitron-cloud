@@ -75,6 +75,7 @@ const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-
 export function accountPlace(path: string, hash = ''): AccountPlace | undefined {
   if (path === '/account' && new URLSearchParams(hash.slice(1)).has('change')) return {path: '/account/settings', page: 'account', returns: true};
   if (['/', '/account', '/account/remote-access'].includes(path)) return {path: '/account', page: 'venues'};
+  if (path === '/account/billing/paid-plan') return {path, page: 'billing', returns: true};
   if (Object.hasOwn(accountPages, path)) return {path, page: accountPages[path as keyof typeof accountPages], returns: true};
   const [, area, venueId, opened] = venueAddress.exec(path) ?? [];
   if (!venueId || area === 'remote-access' && opened) return;

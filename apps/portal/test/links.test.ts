@@ -91,6 +91,7 @@ const places: [string, AccountPlace | undefined][] = [
   ['/account/settings', {path: '/account/settings', page: 'account', returns: true}],
   ['/account/venues', {path: '/account/venues', page: 'venues', returns: true}],
   ['/account/billing', {path: '/account/billing', page: 'billing', returns: true}],
+  ['/account/billing/paid-plan', {path: '/account/billing/paid-plan', page: 'billing', returns: true}],
   ['/account/staff-history', {path: '/account/staff-history', page: 'staffHistory', returns: true}],
   [venue, onVenue()],
   [venue + '#public-address', onVenue()],
