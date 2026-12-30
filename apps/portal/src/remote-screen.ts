@@ -124,7 +124,8 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const menu=v?.guestMenu,waitronBlock=menu?.waitronBlock,menuStatusId='guest-menu-status-'+id;
  const menuPlanRequired=!!menu&&v?.connectedRequired===true;
  const session=app.session.state;
- const billingLink=session.kind==='authenticated'&&session.billingTrialAvailable
+ const canOpenBilling=session.kind==='authenticated'&&session.billingTrialAvailable;
+ const billingLink=canOpenBilling
   ?html`<p><a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a></p>`:nothing;
  // Staff cannot use their address at a real venue from outside yet. An own staff domain shows until it is given up.
  const real=realVenue(installation);
@@ -182,13 +183,14 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      </wt-form-actions>
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
- const backToAccount=r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error);
+ const refusalNavigation=r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error);
  const retry=opened&&!v&&!r.pending;
  return html`<div class="remote-setup">
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
-  ${r.error==='pairEnrollment'||backToAccount||retry?html`<div class="snapshot-actions">
+  ${r.error==='pairEnrollment'||refusalNavigation||retry?html`<div class="snapshot-actions">
   ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
-  ${backToAccount?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
+  ${r.error==='remotePlanRequired'&&canOpenBilling?html`<wt-button @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</wt-button>`
+   :refusalNavigation?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'&&!revokedAt?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{app.focusHeading();void app.installations.load();}}>${c.refreshStatus}</wt-button>`:nothing}
   ${retry?openAgain():nothing}
   </div>`:nothing}

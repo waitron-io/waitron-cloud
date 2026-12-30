@@ -17,13 +17,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const browser=await chromium.launch({headless:true});
   try{
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
-   const c=translations[locale];let denied='',code='',revoked=false,statusRevoked=false,connectedRequired=false,installationReads=0;const writes:string[]=[];
+   const c=translations[locale];let denied='',code='',revoked=false,statusRevoked=false,billing=false,connectedRequired=false,installationReads=0;const writes:string[]=[];
    await page.route('https://portal.test/**',async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
     if(!path.startsWith('/api/account/'))return route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}</style><div id="portal" class="portal"></div><script>${bundle.outputFiles[0]!.text}</script>`});
     const endpoint=path.slice('/api/account/'.length);
     if(endpoint==='action-proof')return route.fulfill({json:{methods:['passkey','recovery'],freshUntil:'2099-01-01T00:00:00Z'}});
-    if(endpoint==='session'||endpoint==='session/activity')return route.fulfill({json:{accountId:id,expiresAt:'2099-01-01T00:00:00Z',...(connectedRequired?{billingTrialAvailable:true}:{})}});
+    if(endpoint==='session'||endpoint==='session/activity')return route.fulfill({json:{accountId:id,expiresAt:'2099-01-01T00:00:00Z',...(billing||connectedRequired?{billingTrialAvailable:true}:{})}});
+    if(endpoint==='billing/read'&&billing)return route.fulfill({json:{venues:[{venueId:id,level:'registered',canStartTrial:false,trial:null}]}});
     if(endpoint==='billing/read'&&connectedRequired)return route.fulfill({json:{venues:[otherVenue,id].map(venueId=>({venueId,level:'registered',canStartTrial:true,trial:null}))}});
     if(endpoint==='installations'){installationReads++;return route.fulfill({json:{installations:[{...installation,revokedAt:revoked?'2026-01-01T00:00:00Z':null}]}});}
     if(endpoint===denied){writes.push(endpoint);return route.fulfill({status:403,json:{error:code}});}
@@ -34,6 +35,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    for(const [cause,key] of [['remote_plan_required','remotePlanRequired'],['remote_setup_required','remoteSetupRequired'],['remote_test_only','remoteTestOnly'],['revoked','remoteRevoked']] as const){
     for(const action of ['dns','apply']){
+     billing=cause==='remote_plan_required'&&action==='dns';
      denied='';revoked=false;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
      const section=page.locator('.remote-setup');await section.locator('input').fill('staff.cafe.example');
      code=cause;denied='remote-access/'+action;
@@ -41,9 +43,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(action==='apply')await section.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
      await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
      assert.equal(await section.locator('input').count(),0);assert.equal(await section.getByRole('group').count(),0);
-     if (cause === 'remote_test_only') assert.equal((await section.getByRole('alert').innerText()).trim(),
-      locale === 'en' ? 'This local remote-access trial supports test venues only.' : 'Esta prueba local de acceso remoto solo admite locales de prueba.');
-     const back=section.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true});await back.waitFor();
+     const expected={
+      remote_plan_required:locale==='en'?'Remote access needs a paid plan.':'El acceso remoto requiere un plan de pago.',
+      remote_setup_required:locale==='en'?'Remote access is not configured.':'El acceso remoto no está configurado.',
+      remote_test_only:locale==='en'?'Remote access is only available for test venues.':'El acceso remoto solo está disponible para locales de prueba.',
+      revoked:c.remoteRevoked,
+     };
+     assert.equal((await section.getByRole('alert').innerText()).trim(),expected[cause]);
+     assert.equal(await section.locator('a[href="/account/settings"]').count(),billing?0:1);
+     assert.equal(await section.getByRole('button',{name:c.billing,exact:true}).count(),billing?1:0);
+     const back=billing?section.getByRole('button',{name:c.billing,exact:true}):section.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true});await back.waitFor();
      assert.ok((await back.boundingBox())!.height>=44);
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
      if(process.env.REMOTE_REFUSAL_RECEIPT_DIR&&action==='dns'){
@@ -58,7 +67,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       assert.equal(await page.getByRole('heading',{level:1}).evaluate(title=>title===document.activeElement),true,'the keyboard moves to the title when the pressed Refresh goes');
       assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'the revoked card guidance names the existing installation refresh');
       assert.equal(await page.locator('.installation').getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
-     }else{await back.click();await page.getByRole('heading',{name:c.account,exact:true}).waitFor();}
+     }else{
+      await back.click();await page.getByRole('heading',{name:billing?c.billing:c.account,exact:true}).waitFor();
+      if(billing)await page.locator('#connected-trial').getByText(c.billingRegistered,{exact:true}).waitFor();
+     }
     }
    }
    denied='';revoked=false;statusRevoked=true;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');

@@ -5,7 +5,17 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .brand svg { display: block; width: 100%; height: auto; }
 .brand .ink { fill: var(--wt-color-text); }
 .language { font-size: .8rem; display: grid; gap: .25rem; }
-select { font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem; }
+select {
+  font: inherit;
+  color: var(--wt-color-text);
+  background-color: var(--wt-color-field-fill);
+  border: 0;
+  border-radius: var(--wt-radius-md) var(--wt-radius-md) 0 0;
+  box-shadow: inset 0 calc(-1 * var(--wt-field-line-width)) 0 var(--wt-color-field-underline);
+  padding: var(--wt-space-2) var(--wt-space-3);
+}
+select:focus { box-shadow: inset 0 calc(-1 * var(--wt-field-line-width-active)) 0 var(--wt-color-primary); }
+select:focus-visible { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
 h1:focus { outline: none; }
 wt-card > h1:last-child { margin-block-end: 0; }
@@ -101,10 +111,9 @@ button:disabled { cursor: default; opacity: .6; }
 .pairing-details dt { font-weight: 600; }
 .pairing-details dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 .business-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wt-space-2); }
-.business-choice select { max-width: 100%; min-height: 2.75rem; }
+.business-choice select { max-width: 100%; min-height: var(--wt-field-height); }
 .business-choice select[aria-invalid="true"] {
-  border-block-end: var(--wt-field-line-width-active) solid var(--wt-color-danger);
-  padding-block-end: calc(.35rem + var(--wt-field-line-width) - var(--wt-field-line-width-active));
+  box-shadow: inset 0 calc(-1 * var(--wt-field-line-width-active)) 0 var(--wt-color-danger);
 }
 #business-error { color: var(--wt-color-danger); font-size: var(--wt-font-size-sm); margin-block: var(--wt-space-1) 0; }
 #account-businesses .business-choice { margin-block: 1rem; }

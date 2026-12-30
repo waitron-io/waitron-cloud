@@ -143,6 +143,13 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   const intro = page.getByText(c.transferIntro, {exact: true});
   assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
   const transfers = page.locator('#owner-transfer-section');
+  const finish = (element: Element) => {
+    const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
+    return {backgroundColor, borderRadius, boxShadow};
+  };
+  const field = await transfers.locator('wt-input .field').first().evaluate(finish);
+  for (const select of ['#alert-language', 'select[name=ownerTransferOrganisation]'])
+    assert.deepEqual(await page.locator(select).evaluate(finish), field, select);
   const refresh = transfers.getByRole('button', {name: c.transferRefresh});
   const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
   assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));
