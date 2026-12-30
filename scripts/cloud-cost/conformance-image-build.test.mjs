@@ -18,13 +18,15 @@ async function prepare(t,scenario={}) {
   const root=await mkdtemp(join(tmpdir(),'cost-image-build-')),bin=join(root,'bin'),state=join(root,'state.json');
   await mkdir(bin);await writeFile(state,JSON.stringify({calls:[],failures:[],...scenario}));
   await writeFile(join(bin,'docker'),`#!${process.execPath}
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,renameSync,writeFileSync} from 'node:fs';
 const path=${JSON.stringify(state)},data=JSON.parse(readFileSync(path)),args=process.argv.slice(2);
-data.calls.push(args);writeFileSync(path,JSON.stringify(data));
+// The driver reads this file while the fake runs, and a kill can land mid-save, so each save replaces it whole.
+const save=()=>{const temporary=path+'.'+process.pid;writeFileSync(temporary,JSON.stringify(data));renameSync(temporary,path);};
+data.calls.push(args);save();
 if(args[0]==='info')console.log('x86_64');
 else if(args[0]==='build') {
-  if(data.hang){data.pid=process.pid;writeFileSync(path,JSON.stringify(data));setInterval(()=>{},1000);}
-  else if(data.failures.length){const refusal=data.failures.shift();writeFileSync(path,JSON.stringify(data));console.error(refusal);process.exit(1);}
+  if(data.hang){data.pid=process.pid;save();setInterval(()=>{},1000);}
+  else if(data.failures.length){const refusal=data.failures.shift();save();console.error(refusal);process.exit(1);}
 } else if(args[0]==='image'&&args[1]==='inspect')console.log('sha256:'+'a'.repeat(64));
 else if(args[0]==='image'&&args[1]==='ls')console.log('owned-image');
 else if(args[0]!=='image'||args[1]!=='rm')process.exit(91);
@@ -33,6 +35,7 @@ else if(args[0]!=='image'||args[1]!=='rm')process.exit(91);
 import {writeFileSync} from 'node:fs';import {join} from 'node:path';
 const args=process.argv.slice(2);for(const name of ['litestream','weed'])writeFileSync(join(args[args.indexOf('-C')+1],name),'generated');
 `,{mode:0o700});
+  // The shortened deadline waits for the recorded pid so a slow start cannot trigger it early, and is capped so a stall before that still ends.
   const program=`
 import fs from 'node:fs';import {registerHooks,syncBuiltinESMExports} from 'node:module';
 registerHooks({load(url,context,next){
@@ -43,7 +46,7 @@ registerHooks({load(url,context,next){
 const now=performance.now.bind(performance);let firstBuild;
 ${scenario.expiredBudget||scenario.expireDuringBackoff?`Object.defineProperty(performance,'now',{value:()=>{const elapsed=now();if(JSON.parse(fs.readFileSync(${JSON.stringify(state)})).calls.some(args=>args[0]==='build'))firstBuild??=elapsed;return elapsed+(firstBuild!==undefined&&${scenario.expiredBudget?'true':'elapsed-firstBuild>500'}?301000:0);}});`:''}
 ${scenario.interruptFailure?`const write=process.stderr.write.bind(process.stderr);let interrupted=false;process.stderr.write=(chunk,...args)=>{const result=write(chunk,...args);if(!interrupted&&String(chunk).startsWith('conformance_setup=')&&String(chunk).includes('"event":"failure","phase":"fixture-image-build"')){interrupted=true;process.emit(${JSON.stringify(scenario.interruptFailure)});}return result;};`:''}
-${scenario.shortTimeout?"const timer=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...args)=>timer(fn,ms>290000?1000:ms,...args);":''}
+${scenario.shortTimeout?`const timer=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...args)=>{if(ms<=290000)return timer(fn,ms,...args);const cap=performance.now()+5000,poll=setInterval(()=>{if(performance.now()<cap&&!JSON.parse(fs.readFileSync(${JSON.stringify(state)})).pid)return;clearInterval(poll);fn(...args);},20);return poll;};`:''}
 ${scenario.interrupt?"const timers=await import('node:timers/promises');const timer=timers.default.setTimeout;timers.default.setTimeout=(ms,...args)=>timer(ms===1000?30000:ms,...args);syncBuiltinESMExports();":''}
 const {prepareConformance}=await import(${JSON.stringify(new URL('./conformance-prepare.mjs',import.meta.url).href)});
 const fixture=await prepareConformance(['worker-storage-conformance.test.mjs']);
@@ -52,11 +55,13 @@ try {console.log('PREPARED='+JSON.stringify(JSON.parse(fs.readFileSync(fixture.e
   const child=spawn(process.execPath,['--input-type=module','-e',program],{env:{...process.env,PATH:bin+':'+process.env.PATH,TMPDIR:root},stdio:['ignore','pipe','pipe']});
   const closed=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>resolve({code,signal}));});
   t.after(async context=>{
-    if(child.exitCode===null&&child.signalCode===null){child.kill('SIGKILL');await closed;}
+    if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
     let data;
     try{data=JSON.parse(await readFile(state,'utf8'));}
     finally{if(!context.passed||data===undefined)t.diagnostic(JSON.stringify({elapsedMs:Math.round(performance.now()-started),scenario,output,arrivals,state:data??null}));}
+    // A surviving fake holds the driver's pipes open, so it must be killed before waiting for them to close.
     if(data.pid)try{process.kill(data.pid,'SIGKILL');}catch(error){if(error.code!=='ESRCH')throw error;}
+    await closed;
     await rm(root,{recursive:true,force:true});
   });
   let output='',interrupted=false;
