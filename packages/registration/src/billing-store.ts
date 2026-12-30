@@ -90,11 +90,13 @@ function commandInput(input:unknown):BusinessCommand|VenueCommand|PaymentCommand
   billingRecord(c,['type','venueId','on','coveredByChargeId']);
   return {type:'hosted_day',venueId:uuid(c.venueId),on:billingDate(c.on),coveredByChargeId:c.coveredByChargeId===null?null:uuid(c.coveredByChargeId)};
  case 'freeze_charge':{
-  billingRecord(c,['type','chargeId','kind','renewalDate','connectedUntil','window','priceRevision']);
+  const first='firstVenueId' in c;
+  billingRecord(c,['type','chargeId','kind','renewalDate','connectedUntil','window','priceRevision',...(first?['firstVenueId']:[])]);
+  if(first&&c.kind!=='renewal')invalid();
   if(c.kind!=='renewal'&&c.kind!=='hosted_comeback')invalid();
   const renewalDate=billingDate(c.renewalDate),connectedUntil=c.connectedUntil===null?null:billingDate(c.connectedUntil);
   if(c.kind==='renewal'?(connectedUntil===null||connectedUntil<=renewalDate):connectedUntil!==null)invalid();
-  return {type:'freeze_charge',chargeId:uuid(c.chargeId),kind:c.kind,renewalDate,connectedUntil,window:hostedWindow(c.window),priceRevision:billingWhole(c.priceRevision,1)};
+  return {type:'freeze_charge',...(first?{firstVenueId:uuid(c.firstVenueId)}:{}),chargeId:uuid(c.chargeId),kind:c.kind,renewalDate,connectedUntil,window:hostedWindow(c.window),priceRevision:billingWhole(c.priceRevision,1)};
  }
  case 'begin_attempt':
   billingRecord(c,['type','chargeId','attemptId','methodId','requestKey']);

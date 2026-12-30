@@ -521,3 +521,22 @@ for(const paid of [true,false])test('a Connected bill with Hosted days after upg
   assert.equal((await f.store.venue(f.scope,venueId)).level,'hosted');
  }finally{await f.close();}
 });
+
+test('same-day first bills cover only their venue and leave hosted days for the business renewal',async()=>{
+ const f=await fixture();try{
+  await day(f,'2026-10-12');
+  for(const venueId of f.venues){
+   const first=await charge(f,{...freeze(),firstVenueId:venueId});
+   assert.deepEqual(first.lines,[{venueId,kind:'connected_month',quantity:1,cents:1000}]);
+   assert.equal(first.totals.grossCents,1210);
+   await noEffect(f,()=>charge(f,{...freeze(),firstVenueId:venueId}),'billing_charge_conflict');
+   const paid=await attempt(f,first.id);
+   await observe(f,paid.command.attemptId,'succeeded',0,randomUUID());
+  }
+  assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,null);
+  const next=await charge(f,{...freeze(),renewalDate:'2026-12-01',connectedUntil:'2027-01-01'});
+  assert.deepEqual(next.lines.filter((line:{kind:string})=>line.kind==='connected_month'),
+   f.venues.map(venueId=>({venueId,kind:'connected_month',quantity:1,cents:1000})));
+  assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,next.id);
+ }finally{await f.close();}
+});

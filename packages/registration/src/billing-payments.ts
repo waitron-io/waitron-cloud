@@ -42,11 +42,11 @@ export async function readChargePayments(context:ReadContext,chargeId:string):Pr
 }
 async function freeze(context:BillingContext,command:Extract<PaymentCommand,{type:'freeze_charge'}>):Promise<FrozenCharge>{
  const {client}=context,scope=args(context);
- const duplicate=await client.query("SELECT id FROM billing_charges WHERE organisation_id=$1 AND legal_business_id=$2 AND (id=$3 OR (kind='renewal' AND $4='renewal' AND renewal_date=$5::date))",[...scope,command.chargeId,command.kind,command.renewalDate]);
- if(duplicate.rowCount)throw new BillingError('billing_charge_conflict');
  const price=await readBillingPrice(client,{on:command.renewalDate});
  if(price.revision!==command.priceRevision)throw new BillingError('billing_price_conflict');
- const views=await readRenewalViews(context,command.window,command.renewalDate);
+ const all=await readRenewalViews(context,command.window,command.renewalDate);
+ const views=command.firstVenueId?all.filter(v=>v.venueId===command.firstVenueId)
+  .map(v=>({...v,hostedDays:0,hostedDaysCoveredByConnected:0})):all;
  // B uses Number arithmetic; refuse before any intermediate loses whole-cent precision.
  for(const view of views){
   const hosted=billingWhole(view.hostedDays*price.prices.hostedMonthlyCents);
@@ -58,10 +58,10 @@ async function freeze(context:BillingContext,command:Extract<PaymentCommand,{typ
  billingWhole(net*price.vatRateBasisPoints+5000);
  const totals=chargeTotals(lines,price.vatRateBasisPoints);billingWhole(totals.grossCents);
  if(totals.grossCents===0)throw new BillingError('billing_charge_conflict');
- await client.query(`INSERT INTO billing_charges(organisation_id,legal_business_id,id,kind,renewal_date,connected_until,hosted_from,hosted_through,price_revision,price_effective_from,currency,connected_monthly_cents,hosted_monthly_cents,vat_rate_basis_points,net_cents,vat_cents,gross_cents,event_id)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,[...scope,command.chargeId,command.kind,command.renewalDate,command.connectedUntil,command.window.from,command.window.through,price.revision,price.effectiveFrom,price.currency,price.prices.connectedMonthlyCents,price.prices.hostedMonthlyCents,price.vatRateBasisPoints,totals.netCents,totals.vatCents,totals.grossCents,context.eventId]);
+ await client.query(`INSERT INTO billing_charges(organisation_id,legal_business_id,id,kind,renewal_date,connected_until,hosted_from,hosted_through,price_revision,price_effective_from,currency,connected_monthly_cents,hosted_monthly_cents,vat_rate_basis_points,net_cents,vat_cents,gross_cents,event_id,first_venue_id)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,[...scope,command.chargeId,command.kind,command.renewalDate,command.connectedUntil,command.window.from,command.window.through,price.revision,price.effectiveFrom,price.currency,price.prices.connectedMonthlyCents,price.prices.hostedMonthlyCents,price.vatRateBasisPoints,totals.netCents,totals.vatCents,totals.grossCents,context.eventId,command.firstVenueId??null]);
  // Even days whose rounded line is omitted are allocated once to this frozen bill.
- await client.query('UPDATE billing_hosted_days SET consumed_by_charge_id=$5 WHERE organisation_id=$1 AND legal_business_id=$2 AND on_date>=$3::date AND on_date<=$4::date AND consumed_by_charge_id IS NULL',[...scope,command.window.from,command.window.through,command.chargeId]);
+ if(!command.firstVenueId)await client.query('UPDATE billing_hosted_days SET consumed_by_charge_id=$5 WHERE organisation_id=$1 AND legal_business_id=$2 AND on_date>=$3::date AND on_date<=$4::date AND consumed_by_charge_id IS NULL',[...scope,command.window.from,command.window.through,command.chargeId]);
  for(const line of lines)await client.query('INSERT INTO billing_charge_lines(organisation_id,legal_business_id,charge_id,venue_id,kind,quantity,cents) VALUES($1,$2,$3,$4,$5,$6,$7)',[...scope,command.chargeId,line.venueId,line.kind,line.quantity,line.cents]);
  return readFrozenCharge(context,command.chargeId);
 }
