@@ -168,13 +168,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 async function removal(charges?:'now'|'after_trial'){
  const browser=await chromium.launch({headless:true}),page=await browser.newPage({locale:'en',viewport:{width:390,height:900}});page.setDefaultTimeout(4000);
  const c=translations.en,row={...initial[0]!,portalRemovedAt:null as string|null,overview:{...initial[0]!.overview,charges}};
- const list:{reads:number;fails:boolean;held?:Promise<void>}={reads:0,fails:false},writes:unknown[]=[];
+ const list:{reads:number;fails:boolean;limited?:boolean;held?:Promise<void>}={reads:0,fails:false},writes:unknown[]=[];
  await page.route('https://portal.test/account/venues/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
  await page.route('**/api/account/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:'2099-01-01T00:00:00Z'}});
   if(path.endsWith('/installations')){
    list.reads++;await list.held;
+   if(list.limited)return route.fulfill({status:429,headers:{'retry-after':'2'},json:{error:'rate_limited'}});
    return list.fails?route.fulfill({status:503,json:{error:'unavailable'}}):route.fulfill({json:{installations:[row]}});
   }
   if(path.endsWith('/installations/remove')){
@@ -229,6 +230,25 @@ test('Remove sends nothing while the venue list cannot be read',async()=>{
   await prompt.getByRole('alert').getByText(c.unavailable,{exact:true}).waitFor();
   assert.deepEqual(writes,[]);
   list.fails=false;await confirm.click();await prompt.waitFor({state:'detached'});
+  assert.deepEqual(writes,[{installationId:first}]);
+ }finally{await browser.close();}
+});
+
+test('a read refused as one too many is said once in the window, when it opens and when Remove is pressed',async()=>{
+ const {browser,page,list,writes,opener,prompt,confirm,settled,c}=await removal('now');
+ try{
+  const said=page.getByText(c.limited,{exact:true}),line=prompt.getByRole('alert').getByText(c.limited,{exact:true});
+  list.limited=true;await opener.click();await line.waitFor();
+  assert.equal(await said.count(),1);assert.equal(await confirm.isDisabled(),true);
+  assert.ok(await prompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).evaluate(el=>el.matches(':focus')));
+  await page.waitForFunction(()=>!(window as any).app.installations.waiting);
+  await prompt.locator('[data-confirm]:not([disabled])').waitFor();
+  const reads=list.reads;await confirm.click();
+  await page.waitForFunction(()=>!!(window as any).app.installations.waiting);await settled();
+  await line.waitFor();assert.equal(await said.count(),1);
+  assert.equal(list.reads,reads+1);assert.deepEqual(writes,[]);
+  list.limited=false;await prompt.locator('[data-confirm]:not([disabled])').waitFor();
+  await confirm.click();await prompt.waitFor({state:'detached'});
   assert.deepEqual(writes,[{installationId:first}]);
  }finally{await browser.close();}
 });

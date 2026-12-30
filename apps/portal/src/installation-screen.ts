@@ -334,7 +334,10 @@ export function installationScreen(app:PortalApp){
       return {error:controller.error==='permissionBusiness'?'removeDenied':controller.error??'requestFailed'};
      },
     });
-    void controller.load();
+    const asked=app.action;
+    void controller.load().then(()=>{
+     if(controller.error==='limited'&&asked&&app.action===asked){asked.error='limited';app.draw();}
+    });
    }}>${sectionNames(app,i)[section]}</wt-button>`:nothing;
   }
  };
