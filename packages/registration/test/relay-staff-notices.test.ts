@@ -1219,7 +1219,7 @@ test('Booking cleans the name for both copies without refusing the email', () =>
     ['M.ª José', 'M.ª José'],
     ['D.º Luis', 'D.º Luis'],
     ['Ana/Luis', 'Ana Luis'],
-    ['J.Smith\u202e\n www.Example.org/a', 'J. Smith Example. org a'],
+    ['J.Smith' + '\u202e\n www.Example.org/a', 'J. Smith Example. org a'],
     ['casino365.com ana@mail2.com', 'casino365. com ana@mail2. com'],
     ['wwwwww..365.com', 'www. 365. com'],
     ['cafe\u0301.test', 'cafe\u0301. test'],
