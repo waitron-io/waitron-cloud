@@ -97,6 +97,16 @@ from the venue's page, whatever its check result, and restore that file. A
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
 
+Some copies can never pass the new checker. Until its first real venue, Waitron rewrites its starting
+database in place, so a copy made before the last such change is refused (`target_incompatible`) for as
+long as the new checker is in use. Reset the boxes onto the new release first (this erases their data; an
+update alone will not start), then switch the same day and take new copies. A weekly copy the earlier
+checker called invalid counts as failed, and the clean-up keeps only copies still waiting for their check: if
+the switch waits into the next month and a newer copy passes first, the older one can be deleted before it is
+checked again.
+A box set up with letters in its invoice codes on a Waitron from before #7932 filed its number without them:
+its copies fail (`module_integrity`) until it is reset.
+
 An open recovery pauses until the same copy passes again. If the box accepts the new
 checker’s result, it can then report the restore and finish replacing the old box while
 the recovery is still open. Cloud uses the box description saved at approval.
@@ -189,6 +199,23 @@ scratch, both checkers stopped at `resource_limit` on that second copy. These ru
 upload and no Amazon host. The service rehearsals that read these files, through `integration-verification-target.mjs` or the
 [release rehearsal's](local-deployment.md) `--streamed` build, were not run with them. A later Waitron can need another rebuild even
 without a database change: [when to switch](#switch-to-the-checker-from-another-waitron-release).
+
+On 30 December 2026 both files were rebuilt from Waitron `794cc3e172d3dd2542a75a4a69859a8b9f5da15c`
+(#7932), whose checker accepts a box number that starts with the venue's letters (`B2-0FY3V`). The
+`--amazon-test` and `--streamed` builds accepted them. No running Cloud has been switched to it yet.
+
+With `<checker image ID>` from the `--amazon-test` build, this checks that such a copy passes, and one
+without letters too. Ordinary CI skips it, because no workflow builds a checker image. Run it by hand each
+time these files are rebuilt:
+
+```sh
+TEST_CLOUD_WORKER_VERIFIER_IMAGE=<checker image ID> \
+  node --test deploy/test-cloud/verifier-box-number.test.mjs
+```
+
+It uses the worker's own container call with 1 GiB of scratch, but no Cloud database job, upload or
+Amazon host. While #7932 was still a pull request, a checker built from `2d591d0d5a`, a Waitron without it,
+refused a copy with letters (`module_integrity`) and passed one without.
 
 ## Prepare a customer worker
 

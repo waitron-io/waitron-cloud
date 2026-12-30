@@ -69,7 +69,7 @@ activation.
   email service, the backup settings in the one-host Compose file, which today passes only the folder, the checker's private disk space and a
   [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
   The Amazon and LAN checkers (`amazon-test-target.json` and `streamed-target.json`) are built from
-  Waitron `948e12ea6e`, which marks its backups, and
+  Waitron `794cc3e172`, which accepts a box number that starts with the venue's letters, and
   [passed copies made by it](../backup-verifier-containment.md#change-the-worker-with-the-checker)
   on a Mac. The Amazon test Cloud and the LAN worker still have to be switched to them, and
   the service rehearsals that read these files have not been run with them. A later Waitron can need another rebuild even
