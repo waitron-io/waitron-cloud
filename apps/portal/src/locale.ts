@@ -183,7 +183,7 @@ const enBase = {
 
   recoveryTitle:"Recover a Cloud backup",
   recoveryIntro:"Enter the matching code shown on your replacement box.",
-  recoveryTestOnly:"This trial can only restore test venues.",
+  recoveryTestOnly:"Only test venues can be restored.",
   recoveryMissing:"Open the recovery link from your replacement box’s setup screen.",
   recoveryExpires:"Authorisation deadline:",
   recoveryExpired:"This request has expired or is unavailable. Check the matching code or start a new request on the replacement box.",
@@ -776,7 +776,7 @@ const esBase: typeof enBase = {
 
   recoveryTitle:"Recuperar una copia de Cloud",
   recoveryIntro:"Introduce el código que aparece en el servidor de sustitución.",
-  recoveryTestOnly:"Esta prueba solo permite restaurar locales de prueba.",
+  recoveryTestOnly:"Solo se pueden restaurar locales de pruebas.",
   recoveryMissing:"Abre el enlace de recuperación desde la pantalla de configuración del servidor de sustitución.",
   recoveryExpires:"Fecha límite de autorización:",
   recoveryExpired:"Esta solicitud ha caducado o no está disponible. Comprueba el código o inicia otra solicitud en el servidor de sustitución.",
@@ -892,7 +892,7 @@ const esBase: typeof enBase = {
   remoteConnectedRequired:"El plan Connected incluye el acceso remoto.",
   remotePlanRequired:"El acceso remoto requiere un plan de pago.",
   remoteSetupRequired:"El acceso remoto no está configurado.",
-  remoteTestOnly:"El acceso remoto solo está disponible para locales de prueba.",
+  remoteTestOnly:"El acceso remoto solo está disponible para locales de pruebas.",
   remoteRevoked:"Acceso a Cloud detenido.",
   remotePrivacy:"Las conexiones del personal permanecen cifradas hasta tu local.",
   remoteStaff:"Personal",

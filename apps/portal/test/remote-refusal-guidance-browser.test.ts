@@ -46,7 +46,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      const expected={
       remote_plan_required:locale==='en'?'Remote access needs a paid plan.':'El acceso remoto requiere un plan de pago.',
       remote_setup_required:locale==='en'?'Remote access is not configured.':'El acceso remoto no está configurado.',
-      remote_test_only:locale==='en'?'Remote access is only available for test venues.':'El acceso remoto solo está disponible para locales de prueba.',
+      remote_test_only:locale==='en'?'Remote access is only available for test venues.':'El acceso remoto solo está disponible para locales de pruebas.',
       revoked:c.remoteRevoked,
      };
      assert.equal((await section.getByRole('alert').innerText()).trim(),expected[cause]);
