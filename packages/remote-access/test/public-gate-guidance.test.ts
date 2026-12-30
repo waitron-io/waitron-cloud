@@ -19,18 +19,27 @@ async function fixture(routeFailure=false){
 }
 
 const refusals:{status:number;path:string;headers?:Record<string,string>;method?:string;body?:string;en:RegExp;es:RegExp}[]=[
- {status:421,path:'/public/availability',headers:{'x-waitron-sni':'unknown.example.test'},en:/venue link/i,es:/enlace del local/i},
+ {status:421,path:'/public/availability',headers:{'x-waitron-sni':'unknown.example.test'},en:/<main><h1>This link is unavailable\.<\/h1><\/main>/,es:/<main><h1>Este enlace no está disponible\.<\/h1><\/main>/},
  {status:413,path:'/public/availability',headers:{upgrade:'websocket'},en:/request is too large/i,es:/solicitud es demasiado grande/i},
  {status:404,path:'/private',en:/page was not found/i,es:/página no existe/i},
  {status:405,path:'/public/availability',method:'POST',en:/open the venue/i,es:/abre la página/i},
  {status:400,path:'/_cloud/solve',method:'POST',body:'{',en:/request could not be completed/i,es:/solicitud no se pudo completar/i},
  {status:403,path:'/_cloud/solve',method:'POST',body:'{"challenge":"forged","nonce":0}',en:/browser check/i,es:/comprobación del navegador/i},
 ];
-for(const item of refusals)test(`direct navigation gives bilingual recovery guidance for ${item.status}`,async()=>{
+for(const item of refusals)test(`direct navigation gives English and Spanish guidance for ${item.status}`,async()=>{
  const f=await fixture();try{
   const reply=await f.send(item.path,{accept:'text/html','sec-fetch-mode':'navigate',...item.headers},item.method,item.body);
   assert.equal(reply.status,item.status);assert.match(String(reply.headers['content-type']),/^text\/html/);
-  assert.match(reply.body,item.en);assert.match(reply.body,item.es);assert.match(reply.body,/<span lang="es">/);
+  if(item.status===421){
+   const spanish=await f.send(item.path,{accept:'text/html','sec-fetch-mode':'navigate','accept-language':'es',...item.headers});
+   assert.equal(spanish.status,421);
+   for(const [page,language,shown,absent] of [[reply,'en',item.en,item.es],[spanish,'es',item.es,item.en]] as const){
+    assert.match(page.body,shown);assert.doesNotMatch(page.body,absent);assert.ok(page.body.includes(`<html lang="${language}">`));
+    assert.equal(page.headers['content-language'],language);assert.equal(page.headers.vary,'Accept-Language');
+    assert.match(String(page.headers['content-security-policy']),/style-src 'sha256-[^']+'; frame-ancestors 'none'/);
+    assert.doesNotMatch(page.body,/<a |unknown\.example/);
+   }
+  }else{assert.match(reply.body,item.en);assert.match(reply.body,item.es);assert.match(reply.body,/<span lang="es">/);}
   assert.equal(reply.headers['cache-control'],'no-store');assert.equal(reply.headers['x-content-type-options'],'nosniff');
   assert.doesNotMatch(reply.body,/unknown\.example|staff\.sol|192\.0\.2|forged/);
   assert.equal(reply.headers['set-cookie'],undefined);assert.equal(f.gate.stats().forwarded,0);
