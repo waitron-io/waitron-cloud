@@ -403,7 +403,7 @@ Use the version 2 signed submit with these exact facts.
 | Class or alert code | Facts |
 | --- | --- |
 | `attendance_question` | `businessDay` as YYYY-MM-DD and `missing` as `in`, `out` or `both`. Cloud uses the envelope’s `displayName` for the venue. |
-| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the box’s stated address or its remote Dashboard name, followed by exactly `/hours`. |
+| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the box’s stated address or its remote Dashboard name, followed by either `/hours` or `/hours/month/YYYY-MM`. The year and month must match `periodStart`. |
 | `box_alert` / `start.unplanned_stop` | `code`, `lastRunningAt` and `lastRunningOffsetMinutes`. |
 | `box_alert` / `start.shutdown_paused` | `code` and `errorCode`. |
 | `box_alert` / `start.shutdown_upload_stalled` or `start.selling_unconfirmed` | `code` alone. |
