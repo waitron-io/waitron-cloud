@@ -868,6 +868,16 @@ test('Booking shares the recipient limit even with a different message class', a
  assert.deepEqual(await c.submit(c.booking('booking_changed')), [429, 'rate_limited']);
 });
 
+test('Booking reminder uses the venue date at delivery after midnight', async t => {
+ const c = await collection(t);
+ const reminder = c.booking('booking_reminder');
+ assert.equal(await c.submit(reminder), 202);
+ t.mock.method(Date, 'now', () => Date.parse('2031-02-13T23:05:00Z'));
+ const {subject, html, text} = await (await c.deliver())(reminder);
+ assert.equal(subject, 'See you today');
+ for (const part of [html, text]) assert.ok(part.includes(subject));
+});
+
 test('Booking reminders expire at arrival and cannot extend the signed day', async t => {
  const c = await collection(t);
  const reminder = (minutes: number, lifetime: number) => c.booking('booking_reminder', 'en',
