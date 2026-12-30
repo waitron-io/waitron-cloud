@@ -107,7 +107,7 @@ for (const stopped of [false, true]) test(`a slow first reply for a ${stopped ? 
   assert.equal(lists(), before + 1);
   release();
   await settings(alba).waitFor();
-  assert.equal(await page.getByText(c.remoteRevoked, {exact: true}).count() > 0, stopped);
+  assert.equal(await page.getByText(c.accessStopped, {exact: true}).count(), stopped ? 1 : 0);
   assert.deepEqual(reads, [alba]);
 });
 

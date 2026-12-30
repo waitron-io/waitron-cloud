@@ -37,7 +37,9 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const refresh=page.getByRole('button',{name:c.refreshStatus,exact:true});
   await refresh.click();
   await page.getByText(c.accessStopped,{exact:true}).waitFor();
-  await page.locator('.remote-setup').getByText(c.remoteRevoked,{exact:true}).waitFor();
+  await page.locator('.remote-setup input').first().waitFor({state:'detached'});
+  assert.equal(await page.getByText(c.accessStopped,{exact:true}).count(),1);
+  assert.equal(await page.getByText(c.remoteRevoked,{exact:true}).count(),0,'the page says once that Cloud access stopped');
   assert.equal(await page.locator('.remote-setup input').count(),0);
   assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
   await page.locator('.installation').screenshot({path:new URL(`../dist/guest-${locale}-${colorScheme}-${width}-revoked-entry.png`,import.meta.url).pathname});

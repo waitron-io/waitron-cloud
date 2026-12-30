@@ -2047,8 +2047,8 @@ assigned name stays the same across cell moves; a custom name is returned once
 selected. With the ordinary customer menu settings, Cloud saves the assigned staff
 name instead. A custom name saved before those settings were on is still returned, and
 that venue's guest menu stays closed, until Cloud next saves that box's remote settings.
-The owner can do that by pressing **Use assigned name** beside the staff address in the
-portal and confirming; saving a public address does it too. Generate the
+At a test venue the owner can do that by pressing **Use the Waitron address** under **Staff** in
+the portal and confirming; at any venue, saving a guest address does it too. Generate the
 CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After

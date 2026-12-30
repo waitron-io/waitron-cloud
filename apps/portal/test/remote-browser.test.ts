@@ -26,8 +26,8 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await page.goto(f.origin+'/account/venues/'+v.venueId+'/remote-access');
   await prepareBrowserActionWindow(f,context,owner.accountId);
   const section=page.getByRole('region',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true});await section.waitFor();
-  const input=page.getByRole('textbox',{name:locale==='en'?'Hostname':'Nombre de dominio',exact:true});await input.fill('staff.cafe.example');
-  await page.getByRole('button',{name:locale==='en'?'Review DNS settings':'Revisar DNS',exact:true}).click();await section.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
+  const input=page.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});await input.fill('staff.cafe.example');
+  await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();await section.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
   assert.equal(await section.getByText('CNAME',{exact:true}).count(),1);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -56,9 +56,9 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    await question.waitFor();
    assert.equal((await page.requests()).filter(request=>request.url().endsWith('/remote-access/apply')).length,0);
   }
-  const confirm=page.getByRole('button',{name:locale==='en'?'Check DNS and use this name':'Comprobar DNS y usar este nombre',exact:true});await confirm.click();await section.getByText(locale==='en'?'Name saved. Access remains pending until the certificate and venue settings are ready.':'Nombre guardado. El acceso sigue pendiente hasta que el certificado y la configuración del local estén listos.',{exact:true}).waitFor();
+  const confirm=page.getByRole('button',{name:locale==='en'?'Use this address':'Usar esta dirección',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   assert.equal((await f.db.pool.query("SELECT hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='staff'",[v.venueId])).rows[0].hostname,'staff.cafe.example');
-  await input.fill(assigned);await page.getByRole('button',{name:locale==='en'?'Review DNS settings':'Revisar DNS',exact:true}).click();
+  await input.fill(assigned);await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();
   // The UI deadline starts after the fixture drops the committed reply, not while it is still forwarding it.
   let finishInjection!:(status:number)=>void;
   const injectedStatus=new Promise<number>(resolve=>{finishInjection=resolve;});
@@ -73,7 +73,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   const injectionTimeout=setTimeout(()=>{record('lost-reply injection timed out');finishInjection(0);},30_000);
   try{await confirm.click();assert.equal(await injectedStatus,200,'the lost reply must follow a successful committed apply');}
   finally{clearTimeout(injectionTimeout);}
-  await section.getByText(locale==='en'?'Name saved. Access remains pending until the certificate and venue settings are ready.':'Nombre guardado. El acceso sigue pendiente hasta que el certificado y la configuración del local estén listos.',{exact:true}).waitFor();
+  await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   await page.unroute('**/api/account/remote-access/apply');
   assert.equal((await f.db.pool.query('SELECT count(*) FROM remote_hostname_changes')).rows[0].count,'2');
   // Refresh reads the list as well. The list from before the change keeps the page open, so the refused settings show.
@@ -86,7 +86,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[v.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) SELECT id,'remote_access',configuration_revision,'healthy',clock_timestamp() FROM installations WHERE id=$1",[v.installationId]);
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('link',{name:assigned,exact:true}).waitFor();
-  await page.waitForFunction(()=>document.querySelectorAll('.remote-setup a').length===0);await section.getByText(c.remotePending,{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('.remote-setup a').length===0);await section.getByRole('status').getByText(c.remoteUnknown,{exact:true}).waitFor();
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.waitFor({state:'detached'});assert.equal(new URL(page.url()).pathname,'/account/venues/'+v.venueId);
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await page.locator('main a[href$="/remote-access"]').click();

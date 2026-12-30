@@ -323,14 +323,15 @@ test('connected venues rank service faults before backup trouble even without mo
   await page.goBack();
   await page.locator('.venue-step a').click();
   const panel=page.locator('.remote-setup');
-  await panel.getByText('Remote access not working',{exact:true}).waitFor();
+  await panel.getByText('Not working',{exact:true}).waitFor();
+  assert.equal(await panel.getByText('Waitron Cloud could not open the guest address.',{exact:true}).count(),1);
   await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
     installationId:domain.installationId,revision:1,revoked:false,names:null,
     service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
   }}));
   delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
+  await panel.getByText('Not working',{exact:true}).waitFor({state:'detached'});
   await page.goBack();
   await page.locator('.venue-step').waitFor({state:'detached'});
 });

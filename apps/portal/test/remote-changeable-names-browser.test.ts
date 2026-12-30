@@ -47,9 +47,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await input.waitFor();
    const shown=async(text:string)=>await section.getByText(text).count()>0;
    assert.equal(await chooser.count(),only?0:1);
-   assert.equal(await section.getByRole('textbox',{name:only?c.remotePublic:c.remoteHostname,exact:true}).inputValue(),only?assigned.public:assigned.staff);
-   assert.equal(await shown(c.remoteLan),!only);assert.equal(await shown(c.remotePending),!only);
-   assert.equal(await shown(c.remotePrivacy),!only);assert.equal(await shown(c.remotePrivacyPublic),true);
+   assert.equal(await section.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),only?assigned.public:assigned.staff);
+   assert.equal(await shown(c.remoteLan),!only);assert.equal(await section.getByRole('status').getByText(c.serviceUnconfigured,{exact:true}).count(),1);
+   assert.equal(await shown(c.remotePrivacy),!only);assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
    assert.equal(await useAssigned.count(),setup==='public with own staff name'?2:1);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(setup==='public with own staff name'){

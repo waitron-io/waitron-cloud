@@ -50,9 +50,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       await page.screenshot({path:`${process.env.REMOTE_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-${cause}.png`,fullPage:true});
      }
      if(cause==='revoked'){
-      revoked=true;const before=installationReads;await section.getByRole('button',{name:locale==='en'?'Refresh installations':'Actualizar instalaciones',exact:true}).click();
+      revoked=true;const before=installationReads;await section.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
       await page.waitForFunction(()=>!(window as any).app.installations.pending);
-      assert(installationReads>before);await page.locator('.installation').getByText(c.remoteRevoked,{exact:true}).waitFor();
+      assert(installationReads>before);await page.locator('.installation').getByText(c.accessStopped,{exact:true}).waitFor();
+      assert.equal(await page.locator('.installation').getByText(c.remoteRevoked,{exact:true}).count(),0,'the page says once that Cloud access stopped');
+      assert.equal(await page.getByRole('heading',{level:1}).evaluate(title=>title===document.activeElement),true,'the keyboard moves to the title when the pressed Refresh goes');
       assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'the revoked card guidance names the existing installation refresh');
       assert.equal(await page.locator('.installation').getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
      }else{await back.click();await page.getByRole('heading',{name:c.account,exact:true}).waitFor();}

@@ -585,7 +585,7 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
         this.#remoteStopped = !!target.revokedAt;
-        void this.remote.open(target.installationId, target.overview?.venueName);
+        void this.remote.open(target.installationId, target.overview?.venueName, target.environment);
       }
       if (this.place?.section === 'reports' && this.sentReports.venueId !== target.venueId) void this.sentReports.open(target.venueId);
       this.#openRestaurantBackups(target);

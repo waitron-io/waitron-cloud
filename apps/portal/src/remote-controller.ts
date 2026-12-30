@@ -150,11 +150,11 @@ export class RemoteController {
   this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=this.reading=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
- async open(id:string,venueName=''){
+ async open(id:string,venueName='',environment?:string){
   if(!this.#account)return;
   this.close();
   this.addressLabel=venueName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,63).replace(/-$/,'');
-  this.installationId=id;this.kind='staff';await this.load();this.#changed();
+  this.installationId=id;this.kind=environment==='production'?'public':'staff';await this.load();this.#changed();
  }
  choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.view?.names?.[kind].current??'');}
  edit(value:string){this.verificationError=undefined;this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}

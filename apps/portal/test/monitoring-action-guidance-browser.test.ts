@@ -107,7 +107,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await nav.getByRole('link', {name: c.venueTitle, exact: true}).click();
         await page.locator('main a[href$="/remote-access"]').click();
         const remote = venue.locator('.remote-setup');
-        await remote.getByText(c.remotePending, {exact: true}).waitFor();
+        await remote.getByRole('status').getByText(locale === 'en' ? 'Not known' : 'No se sabe', {exact: true}).waitFor();
         assert.equal(await remote.getByText('staff.cafe.example', {exact: true}).isVisible(), true);
         assert.equal(await remote.getByText('cafe.example', {exact: true}).isVisible(), true);
         assert.equal(await remote.getByText(c.remoteBoxSwitch, {exact: true}).isVisible(), true);
@@ -115,7 +115,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const response = page.waitForResponse('**/api/account/remote-access/status');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
         await response;
-        await remote.getByText(c.remotePending, {exact: true}).waitFor();
+        await remote.getByRole('status').getByText(locale === 'en' ? 'Not known' : 'No se sabe', {exact: true}).waitFor();
         assert.deepEqual(reads, [{installationId: id}, {installationId: id}]);
         assert.deepEqual(writes, []);
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) await remote.screenshot({path: `${process.env.MONITORING_ACTION_RECEIPT_DIR}/${locale}-${theme}-${width}-setup.png`});

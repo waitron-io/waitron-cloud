@@ -56,17 +56,18 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await page.getByRole('link',{name:c.remoteTrouble,exact:true}).click();
   const panel=page.getByRole('region',{name:c.remoteAccess,exact:true});
   const sentence=locale==='en'
-   ? 'Your DNS record for staff.cafe.example.test no longer points at Waitron Cloud. Point it back to staff.venue.example.test, or this address stops working when its certificate expires.'
-   : 'Tu registro DNS de staff.cafe.example.test ya no apunta a Waitron Cloud. Vuelve a dirigirlo a staff.venue.example.test; si no, esta dirección dejará de funcionar cuando caduque su certificado.';
+   ? 'staff.cafe.example.test no longer points to Waitron Cloud. Its record must point to staff.venue.example.test.'
+   : 'staff.cafe.example.test ya no apunta a Waitron Cloud. Su registro debe apuntar a staff.venue.example.test.';
   const notice=panel.getByText(sentence,{exact:true});
   await notice.waitFor();
+  assert.deepEqual(await panel.locator('.remote-setup > [role=status] > p').allInnerTexts(),[c.healthFailed],'the moved record is the only reason');
   const check=panel.getByRole('button',{name:locale==='en'?'Check again':'Comprobar de nuevo',exact:true});
   assert.equal(await check.count(),1);
   await check.click();
   await panel.getByRole('alert').getByText(c.remoteDnsWait,{exact:true}).waitFor();
   const explanation = locale === 'en'
-   ? 'The DNS record does not point to the target yet. Cloud may still have the earlier DNS answer.'
-   : 'El registro DNS todavía no apunta al destino. Cloud puede seguir usando la respuesta DNS anterior.';
+   ? 'The record does not point to the target yet. A change can take a while to show.'
+   : 'El registro todavía no apunta al destino. Un cambio puede tardar en verse.';
   await panel.getByRole('alert').getByText(explanation,{exact:true}).waitFor();
   const failure=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.remoteCheckAgain,exact:true})}).getByRole('alert');
   assert.equal(await failure.filter({hasText:c.remoteDnsWait}).count(),1);

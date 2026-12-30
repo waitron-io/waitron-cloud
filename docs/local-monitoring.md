@@ -495,17 +495,16 @@ in P1 deployments, qualify the gateway/collector mounts, primary-only reads and
 backup exclusion in that deployment. No deployment is enabled by this change;
 reporting remains disabled in deployments.
 
-### Inspect the last recorded attempt in Remote access
+### See why Remote access is not working
 
 If guests cannot open a venue's website, open that venue in Cloud and choose
-**Remote access**. **Last recorded forwarding attempt** shows the latest accepted gateway
-result, its observation time and its expiry. In Spanish these labels are
-**Acceso remoto** and **Último intento de conexión registrado**.
-Only the current owner can read it.
+**Remote access** (in Spanish, **Acceso remoto**). When it says **Not working**, the latest
+accepted gateway result gives the reason until it expires. Only the current owner can read it.
 
-An unsuccessful application response, a connection timeout, a response that exceeds
-the gateway limit, a lost connection and an internal forwarding failure have
-separate explanations. Check the venue application and its connection.
+A connection timeout or a lost connection reads **The box did not answer.** An unsuccessful
+application response or one that exceeds the gateway limit reads **The box answered with an
+error.** An internal forwarding failure gives no reason of its own. A moved record is
+explained beside its address instead.
 A non-200 application response
 alone does not establish a Cloud routing fault.
 

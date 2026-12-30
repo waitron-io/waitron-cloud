@@ -204,6 +204,13 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  </div>`;
 }
 
+/** How remote access is now: the same word on the venue's card and on its own page. */
+function remoteState(i:AccountInstallation){
+ const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
+ const warning=!!i.canRevoke&&!i.revokedAt&&serviceProblems(i).remote;
+ return {faults,warning,status:remoteStatus(i,faults,warning)} as const;
+}
+
 /** The newest checked backup, from the list or from the venue's summary, whichever knows a later one. */
 function verifiedBackup(app:PortalApp,i:AccountInstallation){
  const page=app.backups.page;
@@ -237,9 +244,9 @@ export function installationScreen(app:PortalApp){
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
  const section=app.place?.section;
- const remoteSummary=(i:AccountInstallation,warning:boolean)=>{
-  const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
-  return html`${factRow(app,i.canRevoke?'/account/venues/'+i.venueId+'/remote-access':undefined,c.remoteAccess,warning,c[remoteStatus(i,faults,warning)])}
+ const remoteSummary=(i:AccountInstallation)=>{
+  const {faults,warning,status}=remoteState(i);
+  return html`${factRow(app,i.canRevoke?'/account/venues/'+i.venueId+'/remote-access':undefined,c.remoteAccess,warning,c[status])}
     ${!i.canRevoke&&i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${!i.canRevoke&&faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
       const label=route==='public'?c.monitorPublic:c.monitorStaff;
@@ -253,7 +260,7 @@ export function installationScreen(app:PortalApp){
     <div class="restaurant-cards">
     <wt-card>
     ${connectionRow(app,i)}
-    ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&serviceProblems(i).remote)}
+    ${remoteSummary(i)}
     ${i.canRevoke?html`${liveBackupRow(app,i)}${backupsRow(app,i,verified)}`:nothing}
     </wt-card>
     <wt-card>
@@ -265,7 +272,7 @@ export function installationScreen(app:PortalApp){
  const content=(i:AccountInstallation)=>{
   switch(section){
    case 'backups':return backupScreen(app);
-   case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>${app.remote.view?.revoked||app.remote.error==='remoteRevoked'?nothing:html`<p>${c.remoteRevoked}</p>`}`:nothing}${remoteScreen(app,i)}`;
+   case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>`:nothing}${remoteScreen(app,i,remoteState(i).status)}`;
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
