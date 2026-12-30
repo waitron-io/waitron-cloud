@@ -24,7 +24,7 @@ async function openSessions(sessions: object[], {locale = 'en' as 'en' | 'es', t
   const account = {accountId: 'owner', email: 'ana@example.test', expiresAt};
   const replies: Record<string, object> = {'/session': account, '/session/activity': account, '/sessions': {sessions}, '/passkeys': {passkeys: []}, '/installations': {installations: []},
     '/authenticator': {active: false, version: 0, recoveryCodesRemaining: 0, available: true}, '/alerts': {enabled: false, locale}, '/owner-transfers': {organisations: [], offers: []},
-    '/businesses': {organisations: [], canStartOrganisation: true, businesses: []}};
+    '/businesses': {countryCode: 'ES', organisations: [], canStartOrganisation: true, businesses: []}};
   await page.route(origin + '/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (!path.startsWith('/api/account/')) {
@@ -54,6 +54,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const [thisDevice, heading, signOut, iphone, android, mac, unknown, signedIn, lastUsed, expires] = words[locale];
       assert.equal(await page.locator('.sessions summary').innerText(), heading);
       const rows = page.locator('.session-list li');
+      assert.equal(await page.getByText(translations[locale].unavailable, {exact: true}).count(), 0);
       const lines = (await rows.allInnerTexts()).map(row => row.split('\n').map(line => line.trim()).filter(Boolean));
       assert.deepEqual(lines[0]!.slice(0, 2), [thisDevice, mac]);
       assert.deepEqual(lines.slice(1).map(row => row[0]), [iphone, android, unknown]);
