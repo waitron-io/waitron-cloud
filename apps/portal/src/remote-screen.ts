@@ -88,15 +88,14 @@ function addressChoice(app:PortalApp,disabled:boolean){
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions>`;
 }
-export function trialLink(app:PortalApp,venueId:string){
- return html`<p><a href="/account/billing" @click=${async(event:MouseEvent)=>{
-   app.follow(event,'/account/billing');
-   if(!event.defaultPrevented)return;
-   app.billing.select(venueId);
-   const start=app.root.querySelector<LitElement>('#connected-trial-start');
-   await start?.updateComplete;
-   start?.shadowRoot?.querySelector('button')?.focus();
- }}>${app.copy.billingStart}</a></p>`;
+/** Opens Billing on this venue, with the keyboard on the button that starts its trial. */
+export async function openTrial(app:PortalApp,event:MouseEvent,venueId:string){
+ app.follow(event,'/account/billing');
+ if(!event.defaultPrevented)return;
+ app.billing.select(venueId);
+ const start=app.root.querySelector<LitElement>('#connected-trial-start');
+ await start?.updateComplete;
+ start?.shadowRoot?.querySelector('button')?.focus();
 }
 export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const {installationId:id,venueId,revokedAt}=installation;
@@ -104,7 +103,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation){
  const v=opened?r.view:undefined;
  const canStart=!revokedAt&&!v?.revoked&&app.billing.venues.some(venue=>
    venue.venueId===venueId&&venue.level==='registered'&&venue.canStartTrial);
- const trial=canStart?trialLink(app,venueId):nothing;
+ const trial=canStart?html`<p><a href="/account/billing" @click=${(event:MouseEvent)=>openTrial(app,event,venueId)}>${c.billingStart}</a></p>`:nothing;
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
  const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const openAgain=()=>{

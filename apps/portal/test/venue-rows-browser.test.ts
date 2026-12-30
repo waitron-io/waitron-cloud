@@ -12,8 +12,8 @@ let browser: Browser;
 before(async () => { browser = await chromium.launch({headless: true}); });
 after(async () => { await browser?.close(); });
 
-type Change = {venue?: object; overview?: object; states?: Record<string, object>; stream?: string | null; locale?: 'en' | 'es'; height?: number};
-async function open({venue = {}, overview = {}, states = {}, stream = live, locale = 'en', height = 900}: Change) {
+type Change = {venue?: object; overview?: object; states?: Record<string, object>; stream?: string | null; locale?: 'en' | 'es'; height?: number; price?: number};
+async function open({venue = {}, overview = {}, states = {}, stream = live, locale = 'en', height = 900, price}: Change) {
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height}});
   page.setDefaultTimeout(4000);
   await page.clock.install({time: new Date(now)});
@@ -32,6 +32,10 @@ async function open({venue = {}, overview = {}, states = {}, stream = live, loca
       installations: {installations: [installation]}, 'owner-transfers': {organisations: [], offers: []},
       list: {venueId: id, points: installation.overview.latestSnapshotAt ? [{id, capturedAt: file, verification: 'verified', retention: 'daily', expiresAt: late, protection: null}] : [],
         nextCursor: null, defaultPointId: null, exportAvailable: true, continuousRecovery: stream && {recoverableAt: stream, checkedAt: now, sourceNodeId: id}}};
+    if (price) {
+      data.session = data.activity = {accountId: 'owner', expiresAt: late, billingTrialAvailable: true};
+      data.read = {venues: [{venueId: id, level: 'registered', trial: null, canStartTrial: true, connectedPrice: {currency: 'EUR', netCents: price, grossCents: Math.round(price * 1.21)}}]};
+    }
     const answer = data[url.split('/').at(-1)!];
     return answer ? route.fulfill({json: answer}) : route.fulfill({status: 503, json: {error: 'unavailable'}});
   });
@@ -66,6 +70,65 @@ for (const [name, change, expected] of [
   assert.deepEqual(await said(), expected);
   await page.close();
 });
+
+for (const locale of ['en', 'es'] as const) for (const [name, change] of [
+  ['all well', {stream: '2026-12-26T11:16:00.000Z'}],
+  ['trouble', {venue: {lastContactAt: '2026-12-26T11:17:00.000Z'}, overview: {latestSnapshotAt: now, latestSnapshotVerification: 'failed'}}],
+  ['blocked', {venue: {menuBlockedByWaitron: true}, states: {continuous_backup: bad}}],
+] as const) test(`${locale}: with text at twice the size the venue's rows are whole and apart (${name})`, async () => {
+  const {page, rows} = await open({...change as Change, locale});
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await rows.count(), 4);
+  assert.deepEqual(await rows.evaluateAll(all => {
+    const card = all[0]!.closest('wt-card')!.getBoundingClientRect(), wrong: string[] = [];
+    const words = (e: Element) => { const range = document.createRange(); range.selectNodeContents(e); return range.getBoundingClientRect(); };
+    let below = card.top;
+    for (const row of all) {
+      const label = row.querySelector('.fact-label')!, value = row.querySelector('.fact-value')!, arrow = row.querySelector('wt-icon')?.getBoundingClientRect();
+      for (const part of [label, value]) {
+        const text = words(part), said = part.textContent!.trim();
+        if (parseFloat(getComputedStyle(part).fontSize) < 28) wrong.push(said + ' did not grow');
+        if (text.top < below - 1) wrong.push(said + ' covers the line above');
+        if (text.left < card.left || text.right > (arrow ? arrow.left : card.right) + 1) wrong.push(said + ' runs out of its place');
+        for (let box: Element | null = part; box && box.tagName !== 'WT-CARD'; box = box.parentElement)
+          if (getComputedStyle(box).overflow !== 'visible' && (box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1)) wrong.push(said + ' is cut');
+        below = text.bottom;
+      }
+      if (arrow && arrow.right > card.right) wrong.push('an arrow runs out of the card');
+    }
+    if (below > card.bottom) wrong.push('the last row runs out of the card');
+    return wrong;
+  }), []);
+  await page.close();
+});
+
+for (const [locale, price, sentence] of [
+  ['en', 1000, '€10 a month + VAT, free for 30 days.'], ['es', 1000, '10 € al mes + IVA, gratis 30 días.'],
+  ['en', 1250, '€12.50 a month + VAT, free for 30 days.'], ['es', 1250, '12,50 € al mes + IVA, gratis 30 días.'],
+] as const) test(`${locale}: a venue without a plan shows the price ${price} and a main button that leads to the trial in Billing`, async () => {
+  const {page, c} = await open({locale, price, venue: {environment: 'test'}, overview: {...none, needsPlan: true}, states: {continuous_backup: off, remote_access: off, retained_snapshots: off}, stream: null});
+  const step = page.locator('.venue-step');
+  assert.deepEqual((await step.locator('strong, p').allInnerTexts()).map(text => text.replaceAll('\u00a0', ' ')), [c.planAdvice, sentence]);
+  const start = step.getByRole('button', {name: c.billingStart, exact: true});
+  assert.equal(await step.locator('wt-button').getAttribute('variant'), 'primary');
+  await start.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/account/billing');
+  await page.waitForFunction(() => document.activeElement?.id === 'connected-trial-start');
+  await page.close();
+});
+
+for (const [locale, heading, download] of [['en', 'Diagnostics', 'Download diagnostic report'], ['es', 'Diagnóstico', 'Descargar informe de diagnóstico']] as const)
+  test(`${locale}: Diagnostics in More opens a page that says what its button downloads`, async () => {
+    const {page, c} = await open({locale});
+    await page.getByRole('button', {name: c.more, exact: true}).click();
+    await page.getByRole('link', {name: heading, exact: true}).click();
+    await page.getByRole('heading', {level: 1, name: heading, exact: true}).waitFor();
+    await page.getByText(c.diagnosticHelp, {exact: true}).waitFor();
+    await page.getByRole('button', {name: download, exact: true}).waitFor();
+    await page.close();
+  });
 
 test('an old last backup keeps its date, and a first one under check says so', async () => {
   for (const [overview, row] of [
@@ -112,7 +175,7 @@ for (const [locale, remove] of [['en', 'Remove Café Sol'], ['es', 'Quitar Café
   assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
   await page.getByRole('button', {name: c.more, exact: true}).click();
   assert.deepEqual((await page.locator('main wt-disclosure a').allTextContents()).map(text => text.trim()),
-    [c.venueDetails, c.translationConsent, c.sentReports, c.diagnosticDownload, remove]);
+    [c.venueDetails, c.translationConsent, c.sentReports, locale === 'en' ? 'Diagnostics' : 'Diagnóstico', remove]);
   await page.getByRole('link', {name: remove, exact: true}).click();
   await page.getByRole('heading', {level: 1, name: remove, exact: true}).waitFor();
   assert.equal(await page.title(), remove + ' · Waitron Cloud');

@@ -275,6 +275,29 @@ for (const [locale, sentences, buttons] of [
   assert.equal(await offers.locator('wt-card').count(), 2);
 });
 
+test('the list of venues has the drawn sizes, and an offer stands 16 pixels above it', async t => {
+  const {open, main, tab} = await portal(t, {offers: [offered], owned: [venue(alba, 'Alba'),
+    {...venue(zest, 'Zest'), canRevoke: false, lastContactAt: new Date().toISOString(), leaseExpiresAt: '2099-01-01T00:00:00Z'} as unknown as Venue]});
+  await tab.setViewportSize({width: 390, height: 844});
+  await open('/account');
+  await main.locator('.venue-group .venue-link').nth(1).waitFor();
+  const look = await main.locator('.venue-group').evaluate(card => {
+    const box = card.getBoundingClientRect(), rows = [...card.querySelectorAll('.venue-link')], muted = document.createElement('i');
+    muted.style.color = 'var(--wt-color-text-muted)'; card.append(muted);
+    const grey = getComputedStyle(muted).color; muted.remove();
+    const offer = document.querySelector('main .venue-step')!.getBoundingClientRect();
+    return {
+      names: rows.map(row => getComputedStyle(row.querySelector('strong')!).fontSize), states: rows.map(row => getComputedStyle(row.querySelector('span')!).fontSize),
+      grey: rows.map(row => getComputedStyle(row.querySelector('span')!).color === grey), trouble: rows.map(row => !!row.querySelector('dashboard-status-dot')),
+      top: Math.round(rows[0]!.querySelector('strong')!.getBoundingClientRect().top - box.top), bottom: Math.round(box.bottom - rows[1]!.querySelector('span')!.getBoundingClientRect().bottom),
+      offer: Math.round(box.top - offer.bottom),
+    };
+  });
+  assert.ok(look.top >= 12 && look.top <= 16, 'above the first name: ' + look.top);
+  assert.ok(look.bottom >= 12 && look.bottom <= 17, 'below the last state: ' + look.bottom);
+  assert.deepEqual({...look, top: 0, bottom: 0}, {names: ['16px', '16px'], states: ['14px', '14px'], grey: [false, true], trouble: [true, false], top: 0, bottom: 0, offer: 16});
+});
+
 test('an offer stays off the pages below the first one and is still on the Account page', async t => {
   const {open, main, tab} = await portal(t, {owned: two, offers: [offered]});
   await open(page(alba));

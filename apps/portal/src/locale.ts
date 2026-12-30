@@ -403,6 +403,7 @@ const enBase = {
   monitorPublicUnknown:"Public website monitoring is unknown because no recent external check is available. A missing recent check does not confirm an outage.",
   monitorStaffUnknown:"Staff access monitoring is unknown because no recent external check is available. A missing recent check does not confirm an outage.",
 
+  diagnostics:"Diagnostics",
   diagnosticDownload:"Download diagnostic report",
   diagnosticHelp:"Download a redacted report of this venue’s current Cloud status to share when troubleshooting.",
   diagnosticUnavailable:"The diagnostic report is temporarily unavailable.",
@@ -489,7 +490,7 @@ const enBase = {
   boxAdvice:"Check the box is switched on and has internet.",sellingAdvice:"Selling doesn't need Cloud.",
   connectAdvice:'Finish connecting in the Dashboard, in Cloud services.',stoppedAdvice:'This venue no longer uses Cloud.',
   staleAdvice:"Cloud can't see this venue's current status.",checkAdvice:'Check Backups in the Dashboard.',
-  setupAdvice:'Set up backups in the Dashboard.',planAdvice:'Remote access and backups come with the Connected plan.',
+  setupAdvice:'Set up backups in the Dashboard.',planAdvice:'Remote access and backups come with the Connected plan.',trialPrice:'{price} a month + VAT, free for 30 days.',
   menuTrouble:'Guest menu blocked by Waitron',notYet:'Not connected yet',notSince:'Not connected since',
   remoteTrouble:'Remote access not working',liveTrouble:'Live backup not working',oldBackup:'Last checked backup too old',
   failedBackup:'Latest backup failed its check',checkingBackup:'Checking first backup',backupsOff:'Backups off',liveUnclear:'Live backup status not known',remoteUnclear:'Remote access status not known',noProblems:'No problems',
@@ -996,6 +997,7 @@ const esBase: typeof enBase = {
   monitorPublicUnknown:"La supervisión del sitio público es desconocida porque no hay una comprobación externa reciente. La falta de una comprobación reciente no confirma una caída.",
   monitorStaffUnknown:"La supervisión del acceso del personal es desconocida porque no hay una comprobación externa reciente. La falta de una comprobación reciente no confirma una caída.",
 
+  diagnostics:"Diagnóstico",
   diagnosticDownload:"Descargar informe de diagnóstico",
   diagnosticHelp:"Descarga un informe sin datos sensibles sobre el estado actual de Cloud de este local para compartirlo al investigar un problema.",
   diagnosticUnavailable:"El informe de diagnóstico no está disponible temporalmente.",
@@ -1082,7 +1084,7 @@ const esBase: typeof enBase = {
   boxAdvice:'Comprueba que el servidor esté encendido y tenga internet.',sellingAdvice:'Puedes vender sin Cloud.',
   connectAdvice:'Termina la conexión en Servicios Cloud, en tu panel de Waitron.',stoppedAdvice:'Este local ya no usa Cloud.',
   staleAdvice:'Cloud no puede ver el estado actual de este local.',checkAdvice:'Revisa las copias de seguridad en tu panel de Waitron.',
-  setupAdvice:'Configura las copias de seguridad en tu panel de Waitron.',planAdvice:'El plan Connected incluye el acceso remoto y las copias de seguridad.',
+  setupAdvice:'Configura las copias de seguridad en tu panel de Waitron.',planAdvice:'El plan Connected incluye el acceso remoto y las copias de seguridad.',trialPrice:'{price} al mes + IVA, gratis 30 días.',
   menuTrouble:'Waitron ha bloqueado la carta',notYet:'Aún sin conexión',notSince:'Sin conexión desde',
   remoteTrouble:'El acceso remoto no funciona',liveTrouble:'La copia en directo no funciona',oldBackup:'La última copia comprobada es demasiado antigua',
   failedBackup:'La última copia no pasó la comprobación',checkingBackup:'Comprobando la primera copia',backupsOff:'Copias desactivadas',liveUnclear:'No se sabe el estado de la copia en directo',remoteUnclear:'No se sabe el estado del acceso remoto',noProblems:'Sin problemas',

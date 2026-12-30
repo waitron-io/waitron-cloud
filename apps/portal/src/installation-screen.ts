@@ -8,8 +8,7 @@ import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
-import {monthlyPriceText} from './billing-screen.ts';
-import {remoteScreen,trialLink} from './remote-screen.ts';
+import {remoteScreen,openTrial} from './remote-screen.ts';
 import {serviceProblems,backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
@@ -17,6 +16,7 @@ import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts
 import {html,nothing,type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import {venueSections,type AccountInstallation} from './installation-types.ts';
+import type {BillingVenue} from './billing-types.ts';
 import type {PortalApp} from './app.ts';
 const dot=html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`;
 function boxState(i:AccountInstallation){
@@ -58,6 +58,11 @@ export function venueStatus(i:AccountInstallation,verified=i.overview?.verifiedS
  return backup;
 }
 
+function trialPrice(app:PortalApp,{currency,netCents}:NonNullable<BillingVenue['connectedPrice']>){
+ const price=new Intl.NumberFormat(app.locale==='en'?'en-GB':'es-ES',{style:'currency',currency,trailingZeroDisplay:'stripIfInteger'}).format(netCents/100);
+ return html`<p>${app.copy.trialPrice.replace('{price}',()=>price)}</p>`;
+}
+
 function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
  const [rank,key]=venueStatus(i,verified),c=app.copy;
  if(rank>8)return nothing;
@@ -72,7 +77,7 @@ function nextStep(app:PortalApp,i:AccountInstallation,verified?:string|null){
    :html`<strong>${rank===5||rank===7?c[key]:advice}</strong>
    ${rank===5||rank===7||key==='notSince'?html`<p>${key==='notSince'?c.sellingAdvice:advice}</p>`:nothing}`}
   ${rank===7&&verified?html`<p>${c.verifiedSnapshot} · <time datetime=${verified}>${formatRecentMinute(verified,app.locale)}</time></p>`:nothing}
-  ${offer?html`${monthlyPriceText(app,offer.connectedPrice)}${trialLink(app,i.venueId)}`:nothing}
+  ${offer?html`${offer.connectedPrice?trialPrice(app,offer.connectedPrice):nothing}<div class="snapshot-actions"><wt-button variant="primary" @click=${(event:MouseEvent)=>openTrial(app,event,i.venueId)}>${c.billingStart}</wt-button></div>`:nothing}
   ${!(plan&&rank===8)&&document.querySelector('meta[name="contact-page"]')?html`<a class="tap-link" href=${'/contact#lang='+app.locale}>${c.contactTitle}</a>`:nothing}
  </wt-card>`;
 }
@@ -155,7 +160,7 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
 export function sectionNames(app:PortalApp,venue:AccountInstallation):Record<string,string>{
  const c=app.copy;
  return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
-  requests:c.countryFeatureRequests,diagnostics:c.diagnosticDownload,remove:c.removeVenue.replace('{venue}',()=>app.venueTitle(venue))};
+  requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:c.removeVenue.replace('{venue}',()=>app.venueTitle(venue))};
 }
 
 export function restaurantRefresh(app:PortalApp){
@@ -314,7 +319,7 @@ export function installationScreen(app:PortalApp){
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
-    <wt-card class="venue-group">${repeat(group,row=>row.venue.installationId,venueLink)}</wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
+    <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
     ${section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}

@@ -8,7 +8,7 @@ import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {LitElement} from 'lit';
 import {formatDate, formatDateTime} from './dates.ts';
 
-export function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').BillingVenue['connectedPrice']){
+function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').BillingVenue['connectedPrice']){
  const c=app.copy;
  let monthlyPrice:string|undefined;
  if(price){

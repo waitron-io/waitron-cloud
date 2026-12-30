@@ -999,7 +999,7 @@ test('More opens one restaurant section at a time without starting an action', a
   assert.equal(await page.locator('main wt-disclosure').count(),1);
   for(const section of ['details','translation','reports','requests','diagnostics','remove']){
     await page.getByRole('button',{name:'More'}).click();
-    assert.equal(await page.getByRole('link',{name:'Download diagnostic report',exact:true}).count(),1);
+    assert.equal(await page.getByRole('link',{name:'Diagnostics',exact:true}).count(),1);
     await page.locator('a[href="'+base+'/'+section+'"]').click();
     await page.waitForURL(origin+base+'/'+section);
     await page.reload();
@@ -1269,9 +1269,11 @@ test('a venue without backups offers a trial only when Billing confirms that ven
     await Promise.all([page.waitForResponse('**/api/account/billing/read'),page.reload()]);
     await page.locator('.venue-fact').last().waitFor();
     assert.match(await step.innerText(),/Remote access and backups come with the Connected plan/);
-    const trial=step.getByRole('link',{name:'Start free trial'});
+    const trial=step.getByRole('button',{name:'Start free trial'});
+    assert.equal(await trial.count(),Number(canStartTrial));
     if(canStartTrial){
-      assert.match(await step.innerText(),/€10.00.*€12.10/);
+      await step.getByText('€10 a month + VAT, free for 30 days.',{exact:true}).waitFor();
+      assert.equal(await step.locator('wt-button').getAttribute('variant'),'primary');
       await trial.click();
       await page.locator('#connected-trial-start').waitFor();
       assert.equal(await page.locator('#billing-venue').inputValue(),venue.venueId);
@@ -1284,7 +1286,7 @@ test('a venue without backups offers a trial only when Billing confirms that ven
       await page.getByText('Last trial day',{exact:true}).waitFor();
       await page.goBack();
       await step.getByText('Set up backups in the Dashboard.',{exact:true}).waitFor();
-    }else assert.doesNotMatch(await step.innerText(),/Start free trial|€/);
+    }else assert.doesNotMatch(await step.innerText(),/Start free trial|€|30 days/);
   }
 });
 
