@@ -73,7 +73,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
   ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
-  <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
+  <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
    :html`<wt-form-actions class="in-place" .error=${verificationError(app,'address')}>${stop}
     <wt-button variant="primary" .loading=${r.pending||app.action?.request.name==='remote-address'&&!!app.action.hidden} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('address',e.currentTarget as HTMLElement)}>${c.addressChoose}</wt-button>
    </wt-form-actions>`}
@@ -94,7 +94,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
     const button=event.currentTarget as HTMLElement;
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
     else if(r.failedAction==='check'||r.addressError==='requestFailed')focusRedLine(button);
-    else if(r.view?.venueName?.hostname)app.focusPublicAddress();
+    else if(r.view?.venueName?.hostname){app.focusPublicAddress();app.readOlderList();}
     else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions>`;
@@ -118,7 +118,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const savingDomain=app.action?.request.name==='remote-domain'&&!!app.action.hidden;
  const busy=app.installations.pending||r.pending||!!r.waiting,disabled=busy||savingDomain,ready=remoteReady(v);
  const openAgain=()=>{
-  const trigger=html`<wt-button .disabled=${busy} @click=${()=>{app.focusHeading();void r.open(id,installation.overview?.venueName,realVenue(installation));}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
+  const trigger=html`<wt-button .disabled=${busy} @click=${()=>{app.focusHeading();void r.open(id,installation.overview?.venueName,realVenue(installation)).then(()=>app.readOlderList());}}>${revokedAt?c.guestMenuTitle:c.remoteSetup}</wt-button>`;
   return installation.menuBlockedByWaitron?html`<div class="remote-closed">${trigger}<span>${c.guestMenuTitle}: <strong>${c.menuBlockState}</strong></span></div>`:trigger;
  };
  const menu=v?.guestMenu,waitronBlock=menu?.waitronBlock,menuStatusId='guest-menu-status-'+id;

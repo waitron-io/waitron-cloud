@@ -380,3 +380,36 @@ for(const locale of ['en','es'] as const)test(`${locale}: in Preparation only th
   assert.deepEqual(await says(),[c.healthFailed]);assert.equal(await warned(),1);
  }finally{await browser.close();}
 });
+
+for(const way of ['Open remote access','Check address','Check again'] as const)for(const answer of ['read','failed','limited'] as const)
+ test(`${way} finds newer settings: the venue list is read once more (${answer})`,async()=>{
+ const {browser,page,installation,view,list,settings,load,words,button,panel,remote}=await portal('en');
+ try{
+  view.venueName={eligible:true};
+  if(way==='Open remote access'){
+   settings.fails=true;
+   await load('');await page.locator('main a.venue-fact[href$="/remote-access"]').click();
+   await button(c.remoteSetup).waitFor();settings.fails=false;
+  }else await load('/remote-access');
+  if(way==='Check again'){
+   await button(c.addressCheck).click();
+   settings.claimLost=settings.fails=true;
+   await button(c.addressChoose).click();await button(c.remoteCheckAgain).waitFor();settings.fails=false;
+  }
+  view.revision=installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
+  if(way!=='Open remote access'){settings.taken=true;view.venueName={eligible:true,hostname:'alba.example',state:'setting-up'};}
+  list.fails=answer==='failed';list.limited=answer==='limited';
+  const reads=list.reads;let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});
+  await button(way==='Open remote access'?c.remoteSetup:way==='Check address'?c.addressCheck:c.remoteCheckAgain).click();
+  await panel.locator('#remote-name-public').waitFor();
+  if(way!=='Open remote access')await panel.getByText(c.addressSettingUp,{exact:true}).waitFor();
+  assert.deepEqual(await words(),[],'no old state word while the list is read');
+  await page.waitForFunction(()=>(window as any).app.installations.pending);
+  release();list.held=undefined;
+  await page.waitForFunction(()=>!(window as any).app.installations.pending);
+  if(answer==='read')assert.deepEqual(await words(),['Setting up']);
+  else{await page.waitForTimeout(2300);assert.deepEqual(await words(),[]);}
+  assert.equal(list.reads,reads+1);
+  assert.equal(await page.locator(way==='Open remote access'?'main h1':'#remote-name-public').evaluate(el=>el===document.activeElement),true,'the keyboard stays');
+ }finally{await browser.close();}
+});

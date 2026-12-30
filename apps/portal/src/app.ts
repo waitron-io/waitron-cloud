@@ -586,7 +586,7 @@ export class PortalApp {
       if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
         this.#remoteStopped = !!target.revokedAt;
         void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target)).then(() => {
-          if (this.#listBehind) void this.installations.load();
+          this.readOlderList();
         });
       }
       if (this.place?.section === 'reports' && this.sentReports.venueId !== target.venueId) void this.sentReports.open(target.venueId);
@@ -928,6 +928,10 @@ export class PortalApp {
     const {view}=this.remote;
     return !!view&&this.installations.installations.some(i=>i.installationId===view.installationId&&i.revision<view.revision);
   }
+  /** Call it once after an action that may have brought newer settings, never while drawing: a refused read must not start another. */
+  readOlderList(){
+    if(this.#listBehind)void this.installations.load();
+  }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
@@ -945,7 +949,8 @@ export class PortalApp {
         if(choosing)await r.claimAddress(hostname);
         else await r.apply();
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
-        if(this.#listBehind||(choosing?r.view?.venueName?.hostname:r.notice))void this.installations.load();
+        if(choosing?r.view?.venueName?.hostname:r.notice)void this.installations.load();
+        else this.readOlderList();
         return 'done';
       },
       failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
