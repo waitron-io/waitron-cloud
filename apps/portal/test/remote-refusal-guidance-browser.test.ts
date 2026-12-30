@@ -68,6 +68,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'the revoked card guidance names the existing installation refresh');
       assert.equal(await page.locator('.installation').getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
      }else{
+      assert.equal(await section.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0,'the title already offers Refresh');
+      if(action==='dns'){
+       await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+       await section.locator('input').fill('staff.cafe.example');
+       await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
+       await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
+      }
       await back.click();await page.getByRole('heading',{name:billing?c.billing:c.account,exact:true}).waitFor();
       if(billing)await page.locator('#connected-trial').getByText(c.billingRegistered,{exact:true}).waitFor();
      }

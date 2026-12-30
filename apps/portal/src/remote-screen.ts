@@ -184,7 +184,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
  const refusalNavigation=r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error);
- const retry=opened&&!v&&!r.pending;
+ const retry=opened&&!v&&!r.pending&&(!refusalNavigation||r.error==='remoteRevoked');
  return html`<div class="remote-setup">
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
   ${r.error==='pairEnrollment'||refusalNavigation||retry?html`<div class="snapshot-actions">
