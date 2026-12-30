@@ -31,8 +31,8 @@ unknown. Keep the 120-second acquisition limit.
 [Inspection failures and probes](https://github.com/waitron-io/waitron-cloud/pull/1203)
 
 An [oversized-daemon inspection case](https://github.com/waitron-io/waitron-cloud/actions/runs/42161904817/job/127709403709)
-in PR #994 read an incomplete state file at `ci-test-postgres.test.mjs:146`. On a recurrence, investigate
-the fixture writer and its termination boundary.
+in PR #994 read an incomplete state file at `ci-test-postgres.test.mjs:146`. That fixture has
+since replaced the file whole (#1048); on a recurrence, look for another cause.
 
 ## Bound verifier test failure cleanup (D530)
 

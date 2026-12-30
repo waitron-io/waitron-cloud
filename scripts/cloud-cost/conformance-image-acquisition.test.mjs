@@ -14,26 +14,29 @@ async function prepare(t,scenario={}) {
   await mkdir(bin);
   await writeFile(state,JSON.stringify({calls:[],failures:[],...scenario}));
   await writeFile(join(bin,'docker'),`#!${process.execPath}
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,renameSync,writeFileSync} from 'node:fs';
 const path=${JSON.stringify(state)},data=JSON.parse(readFileSync(path)),args=process.argv.slice(2);
-data.calls.push(args);writeFileSync(path,JSON.stringify(data));
+// The driver reads this file while the fake runs, and a kill can land mid-save, so each save replaces it whole.
+const save=()=>{const temporary=path+'.'+process.pid;writeFileSync(temporary,JSON.stringify(data));renameSync(temporary,path);};
+data.calls.push(args);save();
 const fail=message=>{console.error(message);process.exit(1);};
 if(args[0]==='image'&&args[1]==='inspect') {
   if(data.inspectFailure)fail(data.inspectFailure);
   if(!data.cached)fail('Error: No such image: '+args[2]);
   console.log('INSPECT_JSON_DETAILS');
 } else if(args[0]==='pull') {
-  if(data.hang){data.pid=process.pid;writeFileSync(path,JSON.stringify(data));setInterval(()=>{},1000);}
+  if(data.hang){data.pid=process.pid;save();setInterval(()=>{},1000);}
   else {
-  if(data.failures.length){const message=data.failures.shift();writeFileSync(path,JSON.stringify(data));fail(message);}
+  if(data.failures.length){const message=data.failures.shift();save();fail(message);}
   }
 } else fail('Unexpected Docker operation: '+args.join(' '));
 `,{mode:0o700});
   const driver=join(root,'driver.mjs');
+  // The shortened deadline waits for the recorded pid so a slow start cannot trigger it early, and is capped so a stall before that still ends.
   await writeFile(driver,`import fs from 'node:fs';import {syncBuiltinESMExports} from 'node:module';
 const original=fs.mkdtempSync;fs.mkdtempSync=(...args)=>{const path=original(...args);fs.writeFileSync(${JSON.stringify(join(root,'scratch'))},path);return path;};syncBuiltinESMExports();
 ${scenario.interrupt?`const timers=await import('node:timers/promises');const timer=timers.default.setTimeout;timers.default.setTimeout=(ms,...args)=>timer(ms===1000?30000:ms,...args);syncBuiltinESMExports();`:''}
-${scenario.shortTimeout?"const timer=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...args)=>timer(fn,ms>290000?1500:ms,...args);":''}
+${scenario.shortTimeout?`const timer=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...args)=>{if(ms<=290000)return timer(fn,ms,...args);const cap=performance.now()+3000,poll=setInterval(()=>{if(performance.now()<cap&&!JSON.parse(fs.readFileSync(${JSON.stringify(state)})).pid)return;clearInterval(poll);fn(...args);},20);return poll;};`:''}
 ${scenario.expiredBudget?`const now=performance.now.bind(performance);Object.defineProperty(performance,'now',{value:()=>now()+(JSON.parse(fs.readFileSync(${JSON.stringify(state)})).calls.some(args=>args[0]==='pull')?301000:0)});`:''}
 ${scenario.expireDuringBackoff?`const now=performance.now.bind(performance);let firstPull;Object.defineProperty(performance,'now',{value:()=>{const elapsed=now();if(JSON.parse(fs.readFileSync(${JSON.stringify(state)})).calls.some(args=>args[0]==='pull'))firstPull??=elapsed;return elapsed+(firstPull!==undefined&&elapsed-firstPull>500?301000:0);}});`:''}
 const {prepareConformance}=await import(${JSON.stringify(new URL('./conformance-prepare.mjs',import.meta.url).href)});
