@@ -80,6 +80,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     stage('request password reset');
     await expireRateWindows();
     const newPassword='A changed authenticator account password';
+    await page.locator('.credential-settings > summary').click();
     await page.getByRole('link',{name:c.forgot,exact:true}).click();await page.locator('input[name=email]').fill(owner.email);await page.getByRole('button',{name:c.sendReset,exact:true}).click();await page.getByText(c.emailSent,{exact:true}).waitFor();await f.drainMail();
     const resetText=await mailFor(owner.email,locale==='en'?'Reset your Waitron Cloud password':'Restablece tu contraseña de Waitron Cloud',f.mailEvidence);
     const resetUrl=resetText.match(/http:\/\/localhost:[^\s]+/)?.[0];assert.ok(resetUrl,'password reset link missing');

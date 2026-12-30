@@ -47,6 +47,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);
     await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
     const old=await f.browser.newContext({storageState:await context.storageState()});
+    await page.locator('.credential-settings > summary').click();
     await page.getByRole('link',{name:c.forgot,exact:true}).click();await page.getByLabel(c.email).fill(email);
     await page.getByRole('button',{name:c.sendReset,exact:true}).click();await page.getByRole('heading',{name:c.checkEmail}).waitFor();
     await f.drainMail();
@@ -92,6 +93,7 @@ test('another account can complete signup without changing the existing session;
     await page.getByLabel('Email').fill(second);await page.locator('input[name=password]').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();await completeBrowserEmail(f,page,second);await openAccountSettings(page, translations.en);
     assert.notEqual((await (await context.request.get(`${f.origin}/api/account/session`)).json()).accountId,owner.accountId);
+    await page.locator('.credential-settings > summary').click();
     await page.getByRole('link',{name:'Forgot your password?',exact:true}).click();await page.getByLabel('Email').fill(second);
     await page.getByRole('button',{name:'Send reset link',exact:true}).click();await page.getByRole('heading',{name:'Check your email'}).waitFor();await f.drainMail();
     const reset=(await mailFor(second,'Reset your Waitron Cloud password',f.mailEvidence)).match(/http:\/\/[^\s]+\/reset-password#[^\s]+/)?.[0];assert.ok(reset);
