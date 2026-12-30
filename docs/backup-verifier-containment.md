@@ -99,7 +99,11 @@ venue whose copies have not passed again can also count as having no checked cop
 
 Some copies can never pass the new checker. Until its first real venue, Waitron rewrites its starting
 database in place, so a copy made before the last such change is refused (`target_incompatible`) for as
-long as the new checker is in use. Update or reset the boxes first, then switch and take new copies.
+long as the new checker is in use. Reset the boxes onto the new release first (this erases their data; an
+update alone will not start), then switch the same day and take new copies. A weekly copy the earlier
+checker called invalid counts as failed, and the clean-up keeps only copies still waiting for their check: if
+the switch waits into the next month and a newer copy passes first, the older one can be deleted before it is
+checked again.
 A box set up with letters in its invoice codes on a Waitron from before #7932 filed its number without them:
 its copies fail (`module_integrity`) until it is reset.
 
