@@ -77,8 +77,8 @@ To refresh portal’s table, take the basename and `durationMs` from each
 `# File duration:` record in all six portal jobs of one healthy hosted run.
 The portal table uses rounded milliseconds from all six jobs of
 [run 52077971786](https://github.com/waitron-io/waitron-cloud/actions/runs/52077971786).
-With this table, `connect-password-browser.test.ts` runs alone. The other
-jobs share the remaining files, including `connect-method-browser.test.ts`.
+The times of the five `old-addresses`, `remote-page`, `venue-menu`, `venue-rows` and
+`venue-fit` browser files come from one local run of each on a Mac.
 Check a file’s time beside others when it moves out of a job of its own.
 The method file took 275 seconds alone in the source run and 411 seconds
 beside 33 other files in job 2 of [run 52013779583](https://github.com/waitron-io/waitron-cloud/actions/runs/52013779583).

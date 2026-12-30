@@ -936,10 +936,11 @@ export class PortalApp {
     if (!link || link.path !== this.path || !id || this.remote.pending) return;
     this.#remoteLink = undefined;
     if (link.focus === 'menuNotice') this.root.querySelector<HTMLElement>('#guest-menu-status-' + id)?.focus();
-    else this.focusPublicAddress();
+    // After signing in the title has the keyboard, put there by the page and not by the person.
+    else if (document.activeElement === document.body || document.activeElement?.matches('main h1')) this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
   focusPublicAddress(){
-    if(document.activeElement===document.body||document.activeElement?.matches('main h1'))this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+    if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
   async saveRemote(kind:'address'|'domain',opener:HTMLElement){
     const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;

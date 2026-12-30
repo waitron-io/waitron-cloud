@@ -4,6 +4,7 @@ import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
 import {formatDateTime,formatSentenceDate,formatSentenceMinute} from './dates.ts';
 import {offeredNames} from './owner-transfer-types.ts';
+import {translationReadError} from './installation-screen.ts';
 /** One half of the transfers: the offers this person can answer, or all the others. */
 function transferList(app:PortalApp,incoming:boolean){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
@@ -32,8 +33,9 @@ function acceptBy(app:PortalApp,time:string){
 export function offeredBusinesses(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const offers=t.data.offers.filter(offer=>offer.incoming&&offer.state==='pending'&&Date.parse(offer.expiresAt)>Date.now());
- const error=app.action?undefined:t.error,listError=app.installations.error;
- return html`${error&&!(listError&&c[listError]===c[error])?html`<p role="alert">${c[error]}</p>`:nothing}${offers.length?html`<section aria-label=${c.receiveBusinessTitle}>${offers.map(offer=>{
+ const error=app.action?undefined:t.error,list=app.installations;
+ const said=[list.error,translationReadError(app,list.installations.filter(i=>!i.portalRemovedAt))].some(key=>key&&error&&c[key]===c[error]);
+ return html`${error&&!said?html`<p role="alert">${c[error]}</p>`:nothing}${offers.length?html`<section aria-label=${c.receiveBusinessTitle}>${offers.map(offer=>{
   const decide=(action:'accept'|'cancel')=>(event:Event)=>app.askTransferDecision(event.currentTarget as HTMLElement,offer,action);
   return html`<wt-card class="venue-step">
    <p>${c.transferOffer.replace(/\{businesses\}|\{email\}/g,key=>key==='{email}'?offer.senderEmail:offeredNames(offer)||c.unnamedBusiness)}</p>

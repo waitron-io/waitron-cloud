@@ -28,7 +28,7 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
   t.after(() => tab.close());
   tab.setDefaultTimeout(4000);
   const c = translations[locale];
-  const state = {owned, offers, list: undefined as Promise<void> | undefined, failed: false, offersFailed: false, offersHeld: undefined as Promise<void> | undefined,
+  const state = {owned, offers, list: undefined as Promise<void> | undefined, failed: false, offersFailed: false, translationFailed: false, offersHeld: undefined as Promise<void> | undefined,
     businesses: [['Sol SL', sol]] as [string, string][], businessesFailed: false};
   const calls: string[] = [];
   await tab.route(origin + '/**', async route => {
@@ -41,6 +41,7 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
     calls.push(endpoint);
     const refuse = () => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
     const proof = mockActionProof(route, true); if (proof) return proof;
+    if (endpoint === '/translation-consent' && state.translationFailed) return refuse();
     if (endpoint === '/installations') { await state.list; return state.failed ? refuse() : route.fulfill({json: {installations: state.owned}}); }
     if (endpoint === '/owner-transfers/accept' || endpoint === '/owner-transfers/cancel') {
       const accepted = endpoint.endsWith('accept');
@@ -370,6 +371,16 @@ test('when the list and the offers both fail, the first page says it once', asyn
   await tab.waitForLoadState('networkidle');
   assert.equal(await main.getByText(c.unavailable, {exact: true}).count(), 1);
 });
+
+for (const [name, owned] of [['the list', two], ['a sole venue', one]] as const)
+  test(`when the offers and the menu translation both fail on ${name}, the page says it once`, async t => {
+    const {open, main, tab, state, c} = await portal(t, {owned: [...owned]});
+    state.offersFailed = state.translationFailed = true;
+    await open('/account');
+    await main.getByRole('alert').first().waitFor();
+    await tab.waitForLoadState('networkidle');
+    assert.equal(await main.getByText(c.unavailable, {exact: true}).count(), 1);
+  });
 
 test('Refresh does not ask for the offers again while they are being read', async t => {
   const {open, main, tab, state, calls} = await portal(t, {owned: one, offers: [offered]});

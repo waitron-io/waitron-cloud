@@ -163,6 +163,12 @@ export function sectionNames(app:PortalApp,venue:AccountInstallation):Record<str
   requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:c.removeVenue.replace('{venue}',()=>app.venueTitle(venue))};
 }
 
+/** Why the menu translation choices could not be read, when one of these venues shows that. */
+export function translationReadError(app:PortalApp,venues:AccountInstallation[]){
+ const consent=app.translationConsent;
+ return app.accountPage==='venues'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
+}
+
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
@@ -223,9 +229,9 @@ export function installationScreen(app:PortalApp){
  const refresh=()=>void controller.load();
  const venueLink=({venue:i,status:[rank,key]}:VenueRow)=>
   venueRow(app,'/account/venues/'+i.venueId,app.venueTitle(i),html`${rank<=8?dot:nothing}${key==='notSince'?notConnectedSince(app,i.lastContactAt!):c[key]}`);
- const consent=app.translationConsent,session=app.session.state;
+ const session=app.session.state;
  const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
- const translationReadError=app.accountPage==='venues'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
+ const translationError=translationReadError(app,venues);
  const date=(v:string|null)=>v?html`<time datetime=${v}>${formatDateTime(v,app.locale)}</time>`:c.neverContacted;
  const labels={remote_access:c.remoteAccess,continuous_backup:c.recoveryLiveBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
@@ -321,7 +327,7 @@ export function installationScreen(app:PortalApp){
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:app.withoutVenues?html`<wt-card><ol class="steps"><li>${c.connectStepDashboard}</li><li>${c.connectStepServices}</li><li>${c.connectStepPress}</li></ol><p>${c.connectAfter}</p></wt-card>
    ${controller.installations.length?html`<p>${c.removedVenuesElsewhere}</p>`:nothing}`:nothing}
-  ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
+  ${translationError?html`<p class="translation-read-error" role="alert">${c[translationError]}</p>${permissionActions(app,translationError)}`:nothing}
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
     <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
