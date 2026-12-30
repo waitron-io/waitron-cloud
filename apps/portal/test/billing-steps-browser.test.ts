@@ -412,8 +412,10 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.deepEqual(await stepStyle(),firstStyle);
  assert.equal(await page.locator('dd').first().evaluate(el=>getComputedStyle(el).textAlign),'end');
  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
+ if(offer==='ended')assert.equal(await page.locator('#billing-tax-form').evaluate(el=>getComputedStyle(el).paddingBottom),'0px');
  await address.fill('Office street');await button('Back').click();
  await page.getByText('Card ··7316',{exact:true}).waitFor();
+ assert.ok(await button('Switch to direct debit').isVisible());
  await button('Continue').click();assert.equal(await address.inputValue(),'Office street');
  assert.deepEqual(server.writes,[]);
  await button(offer==='trial'?'Start paid plan':'Pay €12.10 and start').click();
@@ -480,12 +482,19 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
  assert.deepEqual(await plan.locator('dt').allTextContents(),[c.billingLastDay,c.billingAfter]);
  assert.match(await plan.innerText(),/12[.,]10/);
  assert.ok((await plan.innerText()).includes(c.billingWithoutPlan.split('{day}')[0]!));
+ assert.ok((await plan.innerText()).includes(locale==='en'?'and you pay nothing':'y no pagas nada'));
  await capture('last-week');await button(c.billingMove).click();
  await button(c.billingMethodCard).waitFor();await capture('method');
  await button(c.billingMethodCard).click();await button(c.billingSaveCard).click();
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  await button(c.billingChoose).waitFor();await capture('tax');
  await button(c.billingChoose).click();await page.getByText(c.billingChoiceSaved,{exact:true}).waitFor();await capture('done');
+ await page.locator('.billing-tax wt-disclosure').getByRole('button').first().click();
+ await page.locator('#billing-tax-save').waitFor();
+ await page.locator('.billing-tax wt-disclosure').evaluate(async el=>{await new Promise(requestAnimationFrame);await Promise.allSettled(el.shadowRoot!.getAnimations().map(a=>a.finished));});
+ const gap=await page.locator('#billing-tax-save').evaluate(el=>el.closest('wt-card')!.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom);
+ assert.ok(gap>=15,'Space below Save: '+gap);
+ await capture('09e');await page.locator('wt-input[name=billingTax-address] input').fill('Market street');await capture('09g');
 });
 
 test('A saved paid-plan link cannot switch owners or fall back to a different venue',async t=>{
@@ -537,6 +546,7 @@ for(const sibling of [false,true])test('A pending card is not a paid plan until 
  if(sibling){
   const saved=page.getByText('Payment pending.',{exact:true});
   await saved.waitFor();await page.reload();await saved.waitFor();
+  assert.equal(await page.getByRole('status').locator('dashboard-status-dot[tone=warning]').count(),1);
   state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await move.click();await page.getByRole('button',{name:'Pay €12.10 and start'}).waitFor();
   return;
@@ -606,7 +616,7 @@ for(const interrupted of [true,false])test(interrupted?'retry a debit check with
   await button('Try again').click();
  }
  await button('Check again').waitFor();
- assert.match(await page.locator('.billing-pending').innerText(),/You can come back while you’re still signed in\./);
+ assert.equal(await page.locator('.billing-pending').innerText(),'Your direct debit is not confirmed yet.');
  assert.equal(server.verifies,1);
  server.state='verified';
  await page.reload();

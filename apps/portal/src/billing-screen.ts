@@ -93,7 +93,7 @@ export function billingScreen(app:PortalApp){
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const success=venue.planChosen&&trial?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
- const content=html`${pending?html`<p role="status">${c.billingPaymentPending}</p>`
+ const content=html`${pending?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
@@ -193,7 +193,7 @@ function methodCard(app:PortalApp,disabled:boolean){
   ${b.methodCheckout&&b.checkedCard&&b.methodState==='pending'&&!error?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
    <span>${c.billingPendingCard}</span></p>`:nothing}
   ${b.pendingDebit&&!unchecked?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
-   <span>${c.billingPendingDebit} ${step?c.billingLater:methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
+   <span>${c.billingPendingDebit} ${!step&&methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
    <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
     @widget-ready=${()=>{b.cardReady=true;app.draw();}}
@@ -212,7 +212,7 @@ function methodCard(app:PortalApp,disabled:boolean){
     ${!methods.selected?html`<p>${c.billingHow}</p><p class="help">${c.billingStripe}</p>`:nothing}
     <div class="billing-answers">
      ${(['card','direct_debit'] as const).map(kind=>html`<wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod(kind,event.currentTarget as HTMLElement)}>
-      ${kind==='card'?card?c.billingChangeCard:c.billingMethodCard:methods.selected==='direct_debit'?c.billingChangeDebit:c.billingMethodDebit}</wt-button>`)}
+      ${kind==='card'?card?c.billingChangeCard:methods.selected?c.billingAddCard:c.billingMethodCard:card?c.billingAddDebit:methods.selected?c.billingChangeDebit:c.billingMethodDebit}</wt-button>`)}
     </div>${retry}
     <wt-form-actions class="in-place" .error=${error}>
      <wt-button slot="start" .disabled=${disabled} @click=${()=>{if(history.state?.fromBilling)history.back();else{app.closePlan();b.closeMethod();app.focusHeading();}}}>${c.connectAppBack}</wt-button>
