@@ -178,27 +178,20 @@ collection times with unpaid orders. Keep the production pilot guest-only: finis
 box's access switch, outside sign-in and interrupted backup downloads through the paired gateway before switching on
 outside staff access. The limit warnings must work there too; today only the guest-only gateway sends them. [Limits, warnings and open checks](backlog/gateway-limits.md).
 
-**Box tunnel (A951, A2581).** The two-venue path works in test. In local tests a full gateway
-can admit another restaurant after cleanup removes an expired demo. Pairing and backup restore tests keep the printed name
-when another venue takes the removed box’s address. Local guest menu checks cover demo,
-practice and live venues on one gateway. In the local connected Go live rehearsal,
-Live started without the practice sale and sold while Cloud was unavailable.
-Both snapshots uploaded and the venue catalogue listed only the Live copy after
-the second upload. Cloud refused recovery by the saved practice snapshot ID
-as unavailable. Waitron restored each download into a fresh folder with only
-its own sale. The rehearsal read storage directly. The menu app returned
-the same dish and the original code opened the same table through the local
-HTTPS gate in both environments. Check the deployed gateway and a restore
-on a released box before enabling connected Go live.
-Also cover a switch that Cloud never accepts after Live opens. Make sure the
-owner can finish the switch after practice and its key are gone. Check that
-Cloud retires the old registration and shows the Live box. An offline label
-alone leaves the owner looking at the practice registration
-(`packages/registration/src/pairing.ts:241–247`,
-`apps/portal/src/installation-screen.ts:18–23`).
-Joint reboot, renewal, revocation, offline
-sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
-remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
+**Box tunnel (A951, A2581).** The two-venue path works in test, and connected Go live passed
+[local rehearsals](waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), which read storage directly
+and did not start a restored box. Keep it off until a released Waitron box supports it. Before enabling it:
+
+- Require zero rows from the [practice billing check](../deploy/one-host/README.md#take-a-preparation-venue-live).
+- Check the deployed gateway and a restore on a released box.
+- Cover a switch that Cloud never accepts after Live opens. The owner must be able to finish it after practice
+  and its key are gone, and Cloud must retire the old registration and show the Live box. An offline label
+  alone leaves the owner looking at the practice registration (`packages/registration/src/pairing.ts:241–247`,
+  `apps/portal/src/installation-screen.ts:18–23`).
+
+Joint reboot, renewal, revocation, offline sales, signed tunnel provisioning, connected-machine isolation and
+deployment of the lasting gateway remain open. Admission stays CLOSED.
+[State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 
 **Data protection and venue exit (D101).** The owner lets this proceed in cleared slices, on our best
 reading of the rules, with a specialist confirming later. Local tests cover the owner's
@@ -221,38 +214,26 @@ until release qualification. Recheck active migration reservations before new da
 
 ## Public customer menus (D643)
 
-**Readable venue names (D800).** Build the [one-time address choice](superpowers/plans/2026-12-28-d800-venue-name.md)
-before venues print table codes. Local [replacement tests](../packages/backups/test/replacement.test.ts)
-check that the new box keeps the printed address, chosen name and custom domain.
-The local [certificate tests](../packages/remote-access/test/public-certificates.test.ts)
-check that a gateway move waits for the chosen name’s certificate and disabling that
-name keeps the printed and custom certificates.
-The [menu checks](../packages/remote-access/test/guest-readiness.test.ts) exercise
-each address and keep the chosen name after its first successful opening. Local
-[account tests](../packages/account-http/test/remote-access.test.ts) cover checking and claiming a name.
-[Gateway tests](../packages/remote-access/test/public-gate.test.ts) check a disputed name
-against a cached menu. [DNS tests](../packages/remote-access/test/name-records.test.ts)
-use a local stand-in. The [box configuration test](../packages/account-http/test/installations.test.ts)
-checks that the reminder link disappears when a preparation venue chooses a name
-or uses its own domain. Local [portal tests](../apps/portal/test/remote-address-browser.test.ts)
-cover the choice, lost replies, verified links, blocked names and removing a custom domain.
-The [domain checks](../apps/portal/test/remote-action-proof-browser.test.ts) cover
-saving the reviewed name once verification succeeds, without a second press.
-The [address confirmation tests](../apps/portal/test/remote-browser.test.ts) check that
-Cancel keeps the name you typed and returns focus to Review DNS settings without applying the change.
-The [DNS recheck tests](../apps/portal/test/remote-record-moved-browser.test.ts) check that
-a failed check moves focus to the reason beside Check again for the affected address.
-The [menu tests](../apps/portal/test/menu-block-browser.test.ts) check that a refusal to stop sharing
-or refresh the status moves focus to the error beside the button you pressed.
-Check [dispute handling](menu-blocks.md#disable-a-disputed-address) before rollout,
-then add the reminder approved on 28 December.
+**Before rollout:** check [dispute handling](menu-blocks.md#disable-a-disputed-address) for chosen names (D800) and follow the
+[upgrade order](#upgrade-cloud-before-boxes-run-a-newer-waitron). Before switching on Spain's production menus,
+verify that the deployed account can reach the guest gateway over trusted HTTPS and that the live dish link and photo load.
+Handover checks, the full proxy check for a chosen name and production recovery at the original address
+also remain open. [Menu backlog](backlog/guest-menu.md)
 
-Upgrade the gateway to a version with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802
-([#1820](https://github.com/waitron-io/waitron-cloud/pull/1820)) before a connected box runs a Waitron version with
-[#7592](https://github.com/clintongormley/waitron/pull/7592), which publishes language-first links and sends the
-collection flag and phone number. Before switching on Spain's production menus, verify that the deployed account can reach the guest gateway
-over trusted HTTPS and that the live dish link and photo load. Handover checks, the full proxy check for a chosen
-name (D800) and production recovery at the original address also remain open. [Menu backlog](backlog/guest-menu.md)
+## Upgrade Cloud before boxes run a newer Waitron
+
+Each line names what Cloud needs before a box runs that Waitron change.
+
+| Waitron | Cloud first |
+| --- | --- |
+| [#7592](https://github.com/clintongormley/waitron/pull/7592): language-first links, collection flag and phone number | A gateway with D801 ([#1819](https://github.com/waitron-io/waitron-cloud/pull/1819)) and D802 ([#1820](https://github.com/waitron-io/waitron-cloud/pull/1820)) |
+| [#7575](https://github.com/clintongormley/waitron/pull/7575): grouped temporary passwords and login codes | The mail workers, then the API, with [A2407 login codes](transactional-email-relay-contract.md#proposed-wire-exchange). Check the full reset on a test box and test Cloud before release |
+| [#7569](https://github.com/clintongormley/waitron/pull/7569): linked password resets, greetings, built-in roles, refund details and invoice languages | The mail workers, then the API, at `c38938115` or later. Clock emails without a staff name also need [#1881](https://github.com/waitron-io/waitron-cloud/pull/1881) |
+| [#7557](https://github.com/clintongormley/waitron/pull/7557): every connected venue may send | [#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike |
+| [#7595](https://github.com/clintongormley/waitron/pull/7595): the restored box's signed list, before the first Live box | [#1823](https://github.com/waitron-io/waitron-cloud/pull/1823) |
+
+Once every box sends grouped passwords and queued resets have drained, remove six-digit support for forgotten
+passwords. Keep six digits for invitations, login, PIN recovery and email changes.
 
 ## EU Digital Services Act duties (D731)
 
@@ -276,26 +257,13 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Before a box runs Waitron [#7575](https://github.com/clintongormley/waitron/pull/7575), upgrade the mail workers,
-then the API, to Cloud with [A2407 login codes and grouped temporary passwords](transactional-email-relay-contract.md#proposed-wire-exchange).
-Local relay tests cover both forms. Check the full reset on a test box and test Cloud before release.
-Once every box sends grouped passwords and queued resets have drained, remove six-digit support for forgotten
-passwords. Keep six digits for invitations, login, PIN recovery and email changes.
-
-Before a box runs Waitron [#7569](https://github.com/clintongormley/waitron/pull/7569),
-deploy the mail workers with `@waitron-io/ui-core` 0.2.195 or later, which drops the field
-instruction from linked password resets.
-
-Every connected venue may send through Cloud (D779). Deploy Cloud with
-[#1797](https://github.com/waitron-io/waitron-cloud/pull/1797), test and production alike, before a box runs Waitron with
-[#7557](https://github.com/clintongormley/waitron/pull/7557). **Open:** the owner's step of switching on real sending,
+Every connected venue may send through Cloud (D779), after the [upgrade](#upgrade-cloud-before-boxes-run-a-newer-waitron).
+**Open:** the owner's step of switching on real sending,
 [paired and live delivery checks](backlog/venue-email.md#paired-and-live-delivery-checks), and the production hourly
 limits that order notifications and receipts share. [What is left](backlog/venue-email.md) ·
 [relay contract](transactional-email-relay-contract.md)
 
-After the Cloud update, the box still has to send the verified Dashboard address for password resets and the greeting for
-staff codes, built-in roles for invitations, cancellation details for corrective collection receipts, and each invoice's
-language where supported (D784). Add Basque invoice emails.
+Add Basque invoice emails (D784).
 
 ## Launch platform work, in priority order
 
@@ -420,55 +388,7 @@ implementation or production evidence.
   [release guide](shared-ui-release.md) before adopting it. [Current pins](backlog/shared-ui.md).
 - **Identity and organisations.** Local signup, box and delayed email recovery, passkeys, authenticator
   controls, account sessions, pairing approval and encrypted transactional mail are
-  implemented. The [Account confirmation tests](../apps/portal/test/passkey-browser.test.ts)
-  cover removing a sign-in method and requesting new recovery codes. The
-  [transfer tests](../apps/portal/test/owner-transfer-browser.test.ts) cover sending
-  an offer and confirming acceptance before the identity check. The
-  [removal tests](../apps/portal/test/installation-stop-browser.test.ts) check that
-  the window names the venue and closes if you lose permission to remove it.
-  The [account security tests](../apps/portal/test/account-security-browser.test.ts)
-  check that a password change finishes after the emailed code and that a refused
-  email change keeps the address you typed (D812). The
-  [window tests](../apps/portal/test/action-window-browser.test.ts) cover the automatic
-  passkey prompt, switching to a code, the address shown after sending one and
-  the 800 ms pause that prevents a second press from sending or verifying a code.
-  The [backup deletion tests](../apps/portal/test/backup-delete-browser.test.ts)
-  check that you confirm the selection before verification and that cancelling
-  verification keeps the selection.
-  The [account proof tests](../packages/account-http/test/account-action-proof.test.ts)
-  check the recipient on success and its absence from refusals and status replies.
-  The
-  [sign-out](../apps/portal/test/current-session-signout-browser.test.ts) and
-  [retry tests](../apps/portal/test/account-security-cooldown-browser.test.ts)
-  check that a failed sign-out, session revocation or list retry focuses the error
-  beside the button you pressed. The [Account error tests](../apps/portal/test/red-line-browser.test.ts)
-  check that a failed transfer refresh, passkey addition or authenticator setup
-  moves focus to the error above the button you pressed. They also check that
-  a late alert error leaves you typing the transfer address and that a refused
-  email change leaves Try again available if the sessions list failed to load.
-  The [backup list tests](../apps/portal/test/backup-list-browser.test.ts) check
-  that after you confirm a failed backup with a recent identity check, focus
-  returns to Download on that backup.
-  The [authenticator tests](../apps/portal/test/authenticator-refusal-browser.test.ts)
-  check that an interrupted confirmation focuses the error above Confirm and Cancel.
-  When you cancel first-time setup and the request is interrupted, the same tests
-  check that the error appears above Set up authenticator.
-  The [business form tests](../apps/portal/test/account-businesses-browser.test.ts)
-  check that a refused registration or shared name moves keyboard focus
-  to the error beside the button you pressed. The
-  [service alert tests](../apps/portal/test/alert-save-unchanged-browser.test.ts)
-  check that an unconfirmed save focuses the error above Save and leaves your choices editable.
-  The [Billing tests](../apps/portal/test/billing-tax-details-browser.test.ts)
-  check the same focus after a refused tax details save. The
-  [payment method tests](../apps/portal/test/billing-methods-browser.test.ts)
-  check that a refused card setup, saved method check, trial start or request to
-  end test backups focuses the error beside the relevant button. They also check
-  that if you only have email, scheduling the end of test backups shows a link to
-  Account security and offers no email code.
-  Sign-in, sign-up,
-  password reset and owner recovery use the shared password eye. The
-  [browser cases](../apps/portal/test/red-line-browser.test.ts) check reset and owner recovery in both
-  languages at 390 pixels with doubled text. Production ingress, email and key qualification, password screening
+  implemented. Production ingress, email and key qualification, password screening
   operations, retention, platform/support permissions and legacy-account recovery
   remain open. See [requirements, remaining work and deliberate limits](backlog/identity-and-organisations.md),
   including the email-region decision and the boundaries of local browser evidence.
@@ -505,13 +425,7 @@ implementation or production evidence.
   promises about portal outages.
 - **Spain pilot and independent countries (P3 / D112-S).** The [one-host setup](../deploy/one-host/README.md)
   passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
-  Cloud accepts a switch signed by the practice and Live installations in the local pairing tests
-  (`packages/account-http/test/pairing.test.ts`, cases named `source-signed`).
-  When several businesses match, the tests check that Cloud keeps a matching
-  practice business or uses the lowest matching ID in the organisation.
-  Keep it off pending a released Waitron client and the deployed checks.
-  Before enabling connected Go live, require zero rows from the
-  [practice billing check](../deploy/one-host/README.md#take-a-preparation-venue-live).
+  Connected Go live stays off until its [checks](#current-state) are done.
   [Practice billing](backlog/billing.md) needs automatic settlement before it opens to customers.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
@@ -551,26 +465,12 @@ implementation or production evidence.
   scheduled uploads, supply backup settings to the deployed account server and check an upload against the provider. Open:
   production custody,
   release qualification, provider isolation, capacity, lifecycle policies and fiscal verification in the deployed service.
-  The [operator check](../packages/account-http/test/backup-alarm.test.ts) covers silence after the plan ends.
-  When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
-  The [portal checks](../apps/portal/test/backup-list-browser.test.ts) cover a retained file without an age warning while scheduled backups are unconfigured.
-  They also check that you see a warning before downloading a backup that failed its check (D812).
-  Local checks cover weekly warnings in the portal, operations and [owner email](local-monitoring.md#when-a-weekly-backup-is-overdue) and the signed file check in Cloud.
-  The [local worker checks](../packages/backups/test/worker.test.ts) cover delayed monthly copies, a month missing from Paris, a weekly file kept because it has no check result, and a final look seven days after deletion. A later arrival can escape that check.
-  Open: if clean-up empties Spain but loses the record, and the restaurant goes live before the next pass, Cloud looks in Spain for a practice month that is only in Paris. This affects practice data only.
-  The copy to Paris [passed one try at Amazon](aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups; downloading a month from Paris through Cloud was not tried.
-
-  See the [local monthly copy and recovery checks](waitron-integration-contract.md#weekly-backups-a2330-local-only). Check the [listing permission](aws-infrastructure.md#what-the-account-server-may-do-in-storage) before activation. Keep weekly and monthly copying off (A2330).
-  A [command](authenticated-captures.md#switch-a-restaurant-between-daily-and-weekly) switches one restaurant to weekly and back, checked locally only. Do not use it until the owner approves weekly backups.
-  Deploy the worker first, then the server and portal. The replacement box needs a release with [Waitron #7752](https://github.com/clintongormley/waitron/pull/7752).
-  Before switching on either schedule, clean up old versions and abandoned uploads and agree the timing.
-  The [portal tests](../apps/portal/test/recovery-snapshot-approval-browser.test.ts) exercise approval with only unchecked months left, including a simulated live storage outage. The local recovery test checks a chosen month again after a checker change using synthetic verification results.
-  After a 503, the portal can omit the refusal when you first approve with only checked copies or when you approve again (apps/portal/src/recovery-controller.ts:88).
-  Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified: keep snapshots
-  unavailable and deployment enforcement off until its gates pass. [Requirements and limits](backlog/data-lifecycle.md)
+  Keep [weekly and monthly copying](backlog/data-lifecycle.md#weekly-and-monthly-copies-a2330) off until its checks are done
+  and the owner approves weekly backups.
+  Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified.
+  [Requirements and limits](backlog/data-lifecycle.md)
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's
   [decision for the day it can happen](backlog/data-lifecycle.md#backups-from-before-a-box-was-replaced-d782) is kept.
-  Today, a box restored from an older copy loses Cloud's newer copies on their ordinary dates, with no warning.
 
 ## CI and test failures without a known cause
 
@@ -633,8 +533,7 @@ Cloud provisioning and trial onboarding, Cloud-only redundancy, the current-gene
 devices and archive advice came from [Waitron's backlog](https://github.com/clintongormley/waitron/blob/830cf71fe854c7aa0b0d8c95078d3fe49ca05a10/docs/backlog.md).
 All are open, and none declares Waitron's own prerequisites implemented. Remote support is an unapproved
 proposal, and each use would need the customer's explicit approval for one server and a limited period. A running follower
-needs separate future approval. Deploy Cloud with #1823 before the first Live box runs Waitron with
-[#7595](https://github.com/clintongormley/waitron/pull/7595). [Each item and its limits](backlog/from-waitron.md)
+needs separate future approval. [Each item and its limits](backlog/from-waitron.md)
 
 ## A way forward after every refusal (D254)
 
@@ -642,5 +541,5 @@ Most rows of the [refusal audit](refusal-self-service-audit.md) are delivered, a
 [points still open](backlog/refusals.md) (R2, R3, R5, R8, R9, R10 and R11) are separate small changes with tests first.
 Authentication, recovery, tenant permissions and fiscal changes keep their full review and owner gates.
 
-**"Server" in English on the recovery page.** Many of its sentences still say "replacement server", "old server" or "restored server"
-where Waitron says "box"; others already say "box" (D780). The menu translation consent also says "your server". The Spanish keeps «servidor».
+**"Server" in English (D780).** The menu translation consent still says "your server" where Waitron says "box"
+(`translationConsentHelp` in `apps/portal/src/locale.ts`). The Spanish keeps «servidor».
