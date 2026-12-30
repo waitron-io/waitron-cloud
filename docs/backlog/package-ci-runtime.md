@@ -4,7 +4,7 @@
 
 The nine registration jobs share files using the weights in
 [`ci-registration-durations.json`](../../scripts/ci-registration-durations.json);
-[how files are assigned](../ci-package-selection.md#keep-slow-files-apart) is shared with the other packages.
+[how files are assigned](../ci-package-selection.md#keep-slow-files-apart) is described with portal and account HTTP.
 
 To refresh the table, read the `# File duration:` JSON records from every
 registration job in a healthy, passing hosted run. Use only complete file

@@ -84,8 +84,9 @@ activation.
   synthetic database, about 1 GB compressed, and ask Lane I for private transfer into one isolated
   55-minute Linux slot (an estimate). At the measured growth a venue reaches the 4 GiB expanded
   limit after about 15–16 months; Cloud then reports capture failure and keeps the last copy.
-  The [LAN worker](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker)
-  verified an archive of exactly 512 MiB with a 1 GiB memory limit.
+  The earlier LAN checker, from Waitron `71daa2410a`,
+  [verified an archive of exactly 512 MiB](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker)
+  with a 1 GiB memory limit.
   The year-sized capture, preview and staging still need testing. Copies over 512 MiB also wait for the
   machine's size (watcher, 28 December 2026): a check of 1 GB ran past Cloud's 270 seconds on a busy Mac, and by
   the documents the checker does not fit beside the Madrid server's other programs.

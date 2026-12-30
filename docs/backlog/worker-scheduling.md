@@ -2,16 +2,18 @@
 
 ## Worker shutdown during polling and error reporting (D459)
 
-The account worker and the Test Cloud venue relay stop within their containers' allowances in local checks and in
+The account worker, the Test Cloud venue relay and the monitor stop within their containers' allowances in local checks and in
 [seven Stockholm cases](https://github.com/waitron-io/waitron-cloud/pull/1656) on 12 December 2026 (slowest 9,763 ms
 of 10 seconds). A five-second drain bounds claims, admission and the wait for an SMTP reply, and PostgreSQL has until
-eight seconds after the signal to record a result. The stop allowance is 10 seconds in Compose, 30 in the
-[Kubernetes services pod](../../deploy/kubernetes/services.mjs) and 15 in the
-[local capture pod](../../deploy/kubernetes/local-checks.yaml).
+eight seconds after the signal to record a result. The email worker's stop allowance is 10 seconds in
+the root and Test Cloud Compose files, 12 in the [one-host file](../../deploy/one-host/compose.yaml) and 15 in the
+[local capture pod](../../deploy/kubernetes/local-checks.yaml). The
+[country workloads](../../deploy/kubernetes/country.yaml) set none, so Kubernetes' own default applies.
 
 Limits you should know: a write that misses the deadline keeps its claim, and the account message is retried after
 its 60-second lease, which can duplicate one the relay already accepted. A committed claim uses one attempt even if
-admission never starts. A silent reply after the venue relay sends leaves delivery uncertain, and it does not send again.
+admission never starts. A venue relay message still waiting for admission keeps its payload and becomes available
+again after its lease. A silent reply after the venue relay sends leaves delivery uncertain, and it does not send again.
 
 ```sh
 node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/registration/test/email-worker-shutdown.test.ts packages/registration/test/email-worker-disconnect-shutdown.test.ts packages/registration/test/email-worker-reconnect.test.ts
@@ -24,7 +26,7 @@ node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/re
 - A new PostgreSQL connection that accepts TCP without answering can outlast the settlement deadline. PostgreSQL can
   still commit a claim or admission it received before the worker disconnected, and a disconnected session can
   remain until its lock is released.
-- Signals before the monitor process replaces its launcher, stalled key file reads, and first-time relay key
+- Signals in the final instructions before the monitor process replaces its launcher, stalled key file reads, and first-time relay key
   creation on a writable Kubernetes mount.
 - Other SMTP stages, a real relay, other command modes, longer waits, retention that changes stored jobs, alert
   recipients, and real database scheduling and recovery.

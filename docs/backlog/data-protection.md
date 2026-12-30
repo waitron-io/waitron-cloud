@@ -7,9 +7,10 @@ best guess and ask for confirmation from the specialist later”. The
 [provisional privacy answers](../superpowers/specs/2026-11-24-d101-privacy-answers.md)
 record the research for the specialist to confirm. The
 [test-Cloud owner download](../test-cloud.md#save-a-verified-backup-while-the-test-box-stays-online)
-passed as a disposable, owner-only rehearsal through the fixed 90-day deadline, including a
-[near-512 MiB archive](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#isolate-and-fix-browser-memory-growth)
-in three browsers.
+passed as a disposable, owner-only rehearsal through the fixed 90-day deadline, in Chromium
+with archives up to about 20 MiB. Separate
+[browser runs](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#isolate-and-fix-browser-memory-growth)
+before it saved a near-508 MiB archive in Chromium, Firefox and WebKit.
 Real venue exit still needs the
 [support controls](../superpowers/plans/2026-10-22-cloud-data-protection.md#slice-6-every-action-support-audit-cancellation-and-emergency-route)
 and [machine-key controls](../superpowers/plans/2026-10-22-cloud-data-protection.md#slice-7-machine-scoped-key-service-separate-human-paths).
