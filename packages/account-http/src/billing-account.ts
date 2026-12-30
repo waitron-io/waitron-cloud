@@ -97,7 +97,7 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
  const paid=history.paid.filter(p=>p.level==='connected');
- if(!ended&&!paid.length&&!current.lapsedOn)conflict();
+ if(!ended&&!paid.length)conflict();
  const periods=paid.filter(p=>p.from<=today&&today<p.until);
  const covered=periods.length&&(await client.query(`SELECT 1 FROM billing_payment_attempts
   WHERE organisation_id=$1 AND legal_business_id=$2 AND state='succeeded' AND charge_id=ANY($3::uuid[])`,
@@ -118,7 +118,7 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
  }
  await client.query('UPDATE billing_venues SET plan_chosen=true WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3',args);
  if(sibling){
-  await store.checkFirstRefusalOn(client,scope,venue.id,sibling==='succeeded'?today:null,'start');
+  await store.checkRestartOn(client,scope,venue.id,sibling==='succeeded'?today:null,'start');
   return;
  }
  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});

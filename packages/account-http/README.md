@@ -1059,11 +1059,12 @@ For example, a trial with `endsOn` set to `2020-01-31` has a last free day of
 `2020-01-30` (see the expired trial case in `test/billing-account.test.ts`).
 
 With exit downloads configured, the Billing API returns `backupEnd` for a test venue with
-an eligible Connected trial or a saved schedule. It includes `effectiveEndAt`,
+an eligible Connected trial or a schedule still in force. It includes `effectiveEndAt`,
 `deadlineAt` and `scheduled`. To confirm the preview, send a POST to
 `/api/account/billing/schedule-test-backup-end` with `venueId` and the exclusive
 `trialEndsOn` date from the preview. In addition to the Billing checks, this
-request needs fresh verification and an enrolled factor. An identical authorised
+request needs fresh verification and an enrolled factor. Saving the schedule
+clears the venue’s plan choice. While that schedule applies, an identical authorised
 confirmation returns the same `venueId`, `effectiveEndAt` and `deadlineAt` even
 after the trial ends. See the [Test Cloud walkthrough](../../docs/test-cloud.md).
 
@@ -1152,18 +1153,20 @@ A pending attempt can still be waiting for the provider's first reply.
 Refresh shares an 11-second limit across provider calls. If it runs out, the
 reply keeps the original pending view. A definite invalid request refusal
 before payment creation has no payment reference and you can retry it.
-Once the bank is processing the first debit, service starts. A refusal ends
-service. If you retry after a refusal, service resumes on confirmed payment.
+If the venue has no recorded exit, service starts when the bank begins processing
+the first debit. A refusal ends service. A stopped venue needs confirmed payment
+to resume service.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
 If another venue is still on the plan and has paid for today, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
 
-You can also press Start after the 90-day download window closes. Your venue
-For an unpaid trial with no saved end date, Start records the original trial end. A refused payment leaves the expired download window closed.
-stays stopped until payment is confirmed. If you cancel while payment is pending,
-you need to press Start again. If your venue has already paid for today, Start
+You can press Start even after the 90-day download window closes. If the end
+of an unpaid trial was never recorded, Start then uses the original trial end.
+A refused payment leaves the expired download window closed.
+If you cancel while payment is pending, press Start again to resume service.
+If your venue has already paid for today, Start
 uses that payment. See the winter cases in [the Start tests](test/billing-start.test.ts).
 
 Automatic renewal is still [open](../../docs/backlog/billing.md).

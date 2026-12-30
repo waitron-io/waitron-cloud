@@ -297,9 +297,9 @@ export class BillingStore{
     AND (a.state='pending' OR a.succeeded_at IS NOT NULL AND c.id=$5)`,
    [scope.organisationId,scope.legalBusinessId,venueId,payment.attemptId,payment.chargeId])).rowCount)
    throw new BillingError('billing_state_conflict');
-  await this.checkFirstRefusalOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
+  await this.checkRestartOn(client,scope,venueId,reserving?null:bill.renewal_date,reserving?'start':'own');
  }
- async checkFirstRefusalOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
+ async checkRestartOn(client:PoolClient,scope:BillingScope,venueId:string,paidOn:string|null,mode:'start'|'own'|'sibling'){
   await assertBillingTransaction(client);
   const args=[scope.organisationId,scope.legalBusinessId];
   if(!(await client.query('SELECT id FROM venues WHERE organisation_id=$1 AND legal_business_id=$2 AND id=$3 FOR UPDATE',[...args,venueId])).rowCount)

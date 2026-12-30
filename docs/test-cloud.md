@@ -328,7 +328,9 @@ The reminders are unavailable while the Amazon email provider pilot is enabled.
 
 ### Schedule the end of test backups
 
-This schedule is final. Check the venue and both dates before you confirm it.
+Check the venue and both dates before confirming. Scheduling clears the saved
+plan choice. Once the trial ends, you can start again through the
+[Billing API](../packages/account-http/README.md). Confirmed payment restores service.
 Use a listed test owner with exit downloads configured. Sign in to Test Cloud
 and verify again with a passkey or authenticator app. For example, download a
 test backup from **Backups** to get the verification prompt. Run the commands
