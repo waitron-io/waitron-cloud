@@ -91,7 +91,7 @@ export function billingScreen(app:PortalApp){
  const paid=venue.firstPayment;
  const content=html`${paid?.state==='pending'?html`<p role="status">${c.billingPaymentPending}</p>`
   :paid?.state==='failed'&&controller.offersPlan?html`<p role="alert">${c.billingNotPaid}</p>`
-  :controller.planSaved&&trial?html`<p role="status">${c.billingChoiceSaved}</p>`
+  :(controller.planSaved&&trial||venue.planChosen&&venue.level==='registered')?html`<p role="status">${c.billingChoiceSaved}</p>`
   :controller.planSaved?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
@@ -170,6 +170,7 @@ function methodCard(app:PortalApp,disabled:boolean){
  if(!methods||(!step&&!methods.selected)||!b.venue?.connectedPrice)return nothing;
  const verify=async()=>{
   await b.verifyMethod();
+  if(step&&b.planStep==='tax')app.focusHeading();
   const panel=app.root.querySelector<HTMLElement>('.billing-methods');
   if(panel&&(b.errorAction==='verify'||b.methodState==='failed'))focusRedLine(panel);
  };
@@ -202,7 +203,7 @@ function methodCard(app:PortalApp,disabled:boolean){
       ${kind==='card'?card?c.billingChangeCard:c.billingMethodCard:methods.selected==='direct_debit'?c.billingChangeDebit:c.billingMethodDebit}</wt-button>`)}
     </div>
     <wt-form-actions class="in-place" .error=${error}>
-     <wt-button slot="start" .disabled=${disabled} @click=${()=>{app.closePlan();b.closeMethod();app.focusHeading();}}>${c.connectAppBack}</wt-button>
+     <wt-button slot="start" .disabled=${disabled} @click=${()=>{if(history.state?.fromBilling)history.back();else{app.closePlan();b.closeMethod();app.focusHeading();}}}>${c.connectAppBack}</wt-button>
      ${methods.selected?html`<wt-button variant="primary" .disabled=${disabled} @click=${()=>{b.planStep='tax';b.error=undefined;app.draw();app.focusHeading();}}>${c.continue}</wt-button>`:nothing}
     </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
     <div class="billing-ways"><wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>

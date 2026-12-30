@@ -14,7 +14,7 @@ const sdk=`window.mounts=0;window.unmounts=0;window.SumUpCard={mount(options){wi
 async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'trial'|'ended'){
  let selected:'card'|'direct_debit'|null=offer?null:'direct_debit',setup:unknown=null,verifyState='pending',starts=0,verifies=0,charges=0,enrolled=true,freshUntil:string|null='2099-01-01T00:00:00Z';
  const writes:unknown[]=[];
- let chosen=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
+ let chosen=false,lostReply=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
  await page.route('https://portal.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text});
@@ -29,7 +29,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
    if(!path.endsWith('/read')){
     const body=route.request().postDataJSON();writes.push(body);
     if(path.endsWith('/save'))profile={legalName:body.legalName,address:body.address,taxNumber:body.taxNumber};
-    else chosen=!decline;
+    else {chosen=!decline;if(lostReply)return route.abort();}
    }
    return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,
     ...offer==='trial'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
@@ -44,6 +44,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
   }
   if(path.endsWith('/method/verify')){
    verifies++;assert.deepEqual(route.request().postDataJSON(),{venueId:expectedVenue});
+   if(verifyState==='refused')return route.fulfill({status:403,json:{error:'proof_required'}});
    if(verifyState==='verified')selected=(setup as {kind:'card'|'direct_debit'}).kind;
    if(setup&&verifyState==='verified')setup={...(setup as object),state:verifyState};return route.fulfill({json:{state:verifyState}});
   }
@@ -51,7 +52,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
  });
  await page.route('https://gateway.sumup.com/**',route=>route.fulfill({contentType:route.request().resourceType()==='script'?'text/javascript':'text/html',body:route.request().resourceType()==='script'?sdk:'<!doctype html><title>Synthetic card fields</title><p>Provider test fields</p>'}));
  await page.route('https://checkout.stripe.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic mandate</title><p>Provider test mandate</p><a href="https://portal.test/account/billing">Return</a>'}));
- return {writes,set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
+ return {writes,set lost(value:boolean){lostReply=value;},set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
 }
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: test payment panel preserves a method through pending and failed card setup`,async()=>{
  const browser=await chromium.launch({headless:true});
@@ -212,6 +213,9 @@ test('each venue choice checks a pending method once and only a fresh Stripe ret
   await page.getByRole('button',{name:'Change direct debit'}).click();
   await page.getByRole('link',{name:'Return'}).click();
   await failure.waitFor();assert.equal(server.verifies,3);
+  server.venue=first;server.state='refused';
+  await page.reload();await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByText(translations.en.billingMethodRestart,{exact:true}).count(),0);
   assert.ok(await page.getByText('Direct debit ··6094',{exact:true}).isVisible());
  }finally{await browser.close();}
 });
@@ -376,6 +380,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  const address=page.locator('wt-input[name=billingTax-address] input');
  assert.equal(await address.inputValue(),'Venue street');
+ assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
  await address.fill('Office street');await button('Back').click();
  await page.getByText('Card ··7316',{exact:true}).waitFor();
  await button('Continue').click();assert.equal(await address.inputValue(),'Office street');
@@ -390,7 +395,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.equal(await page.getByText(/Your choice has been saved|You are on the paid plan/).count(),0);
 });
 
-test('Paid plan from Stripe waits for confirmation and keeps the address on refusal',async t=>{
+for(const lost of [false,true])test('Paid plan from Stripe keeps the address on refusal, lost reply '+lost,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
  const server=await fixture(page,false,first,'ended');
@@ -404,6 +409,7 @@ test('Paid plan from Stripe waits for confirmation and keeps the address on refu
  server.state='verified';await button('Check again').click();
  const address=page.locator('wt-input[name=billingTax-address] input');
  await address.fill('Office street');server.decline=true;
+ server.lost=lost;
  await button('Pay €12.10 and start').click();
  await page.getByRole('alert').filter({hasText:'The payment did not go through'}).waitFor();
  assert.equal(await address.inputValue(),'Office street');
@@ -439,8 +445,8 @@ test('A saved paid-plan link cannot switch owners or fall back to a different ve
  const venue={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
   planChosen:false,paymentMethods:{selected:null,setup:null},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
  const price={currency:'EUR',netCents:1000,grossCents:1210};
- let priced=true,enabled=true;
- await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{...venue,...enabled?{}:{paymentMethods:undefined},...priced?{connectedPrice:price}:{}}]}}));
+ let priced=true,enabled=true,multiple=false;
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[...multiple?[{...venue,venueId:second,connectedPrice:price}]:[],{...venue,...enabled?{}:{paymentMethods:undefined},...priced?{connectedPrice:price}:{}}]}}));
  const billing='https://portal.test/account/billing';
  await page.goto(billing);
  const move=page.getByRole('button',{name:'Move to the paid plan',exact:true});
@@ -453,11 +459,14 @@ test('A saved paid-plan link cannot switch owners or fall back to a different ve
  await move.click();await page.getByRole('button',{name:'Card',exact:true}).waitFor();
  priced=false;await page.reload();await page.locator('#connected-trial').waitFor();
  assert.equal(page.url(),billing);assert.equal(await move.count(),0);
- priced=true;enabled=false;await page.goto(billing+'/paid-plan');await page.locator('#connected-trial').waitFor();
+ priced=true;multiple=true;await page.goto(billing+'/paid-plan');
+ await page.locator('#connected-trial, .billing-methods').first().waitFor();
+ assert.equal(page.url(),billing);
+ multiple=false;enabled=false;await page.goto(billing+'/paid-plan');await page.locator('#connected-trial').waitFor();
  assert.equal(page.url(),billing);assert.equal(await move.count(),0);
 });
 
-test('A pending card is not a paid plan and a later refusal offers Start again',async t=>{
+for(const sibling of [false,true])test('A pending card is not a paid plan until confirmation for '+(sibling?'another venue':'this venue'),async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
  await fixture(page,false,first,'ended');
@@ -467,7 +476,7 @@ test('A pending card is not a paid plan and a later refusal offers Start again',
  let state:string|undefined;
  await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
   if(route.request().url().endsWith('/start'))state='pending';
-  return route.fulfill({json:{venues:[{...row,planChosen:state==='pending',firstPayment:state?{grossCents:1210,state}:undefined}]}});
+  return route.fulfill({json:{venues:[{...row,planChosen:state==='pending',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
  });
  await page.goto('https://portal.test/account/billing');
  const move=page.getByRole('button',{name:'Move to the paid plan'});
@@ -475,7 +484,27 @@ test('A pending card is not a paid plan and a later refusal offers Start again',
  await page.locator('#connected-trial').waitFor();
  assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
  assert.equal(await move.count(),0);
+ if(sibling){
+  const saved=page.getByText('Your choice has been saved.',{exact:true});
+  await saved.waitFor();await page.reload();await saved.waitFor();
+  return;
+ }
  await page.getByText('Payment pending.',{exact:true}).waitFor();
  state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await move.waitFor();await page.getByText(/The payment did not go through/).waitFor();
+});
+
+test('Back from payment methods leaves one Billing entry in browser history',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'trial');
+ const billing='https://portal.test/account/billing';
+ await page.goto(billing);
+ await page.locator('#billing-venue').selectOption(first);
+ await page.evaluate(()=>{history.replaceState(null,'','/account/venues');history.pushState(null,'','/account/billing');});
+ await page.getByRole('button',{name:'Move to the paid plan'}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await page.waitForURL(billing);
+ await page.goBack();
+ assert.equal(new URL(page.url()).pathname,'/account/venues');
 });

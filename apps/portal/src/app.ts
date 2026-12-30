@@ -209,7 +209,8 @@ export class PortalApp {
       if(this.accountPage==='billing'&&b.loaded&&!b.busy&&!b.readFailure){
         const onSteps=this.path==='/account/billing/paid-plan';
         const saved=history.state;
-        if(onSteps&&saved?.billingOwner&&(this.session.state.kind!=='authenticated'||
+        if(onSteps&&!saved?.billingOwner&&b.venues.length>1)this.closePlan();
+        else if(onSteps&&saved?.billingOwner&&(this.session.state.kind!=='authenticated'||
           saved.billingOwner!==this.session.state.accountId||saved.billingVenue!==b.selected))this.closePlan();
         else if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
         else if(onSteps&&!b.offersPlan)this.closePlan();
@@ -286,7 +287,7 @@ export class PortalApp {
       this.businesses.account(undefined);
       this.draw();
     });
-    window.addEventListener('pagehide', () => { this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recoveryBackups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
+    window.addEventListener('pagehide', () => { this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined,true); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recoveryBackups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void this.#returnEndedSetup(); });
     // Fires when the browser gives up leaving, for instance on its Stop button. Without it, a reload frees the page.
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
@@ -646,7 +647,7 @@ export class PortalApp {
   openPlan(push=true){
     const b=this.billing;
     this.path='/account/billing/paid-plan';
-    const state={billingVenue:b.selected,billingOwner:this.session.state.kind==='authenticated'?this.session.state.accountId:undefined};
+    const state={fromBilling:push||history.state?.fromBilling,billingVenue:b.selected,billingOwner:this.session.state.kind==='authenticated'?this.session.state.accountId:undefined};
     if(push)history.pushState(state,'',this.path);
     else history.replaceState(state,'',this.path);
     b.planStep??=b.venue?.paymentMethods?.selected&&!b.pendingDebit?'tax':'method';

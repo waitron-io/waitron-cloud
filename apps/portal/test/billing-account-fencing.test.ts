@@ -214,7 +214,7 @@ test('a saved Spanish tax number opens without its country prefix but edits are 
  assert.equal(c.taxDraft?.taxNumber,'ES12345678Z');
 });
 
-for(const outcome of ['verified','already verified','pending','different owner'] as const)test('Stripe resumes only the owner’s paid steps and draft: '+outcome,async t=>{
+for(const outcome of ['verified','already verified','pending','different owner','sign out'] as const)test('Stripe resumes only the owner’s paid steps and draft: '+outcome,async t=>{
  t.after(()=>sessionStorage.removeItem('billing-debit'));
  let away=false,verified=false;
  const calls:string[]=[];
@@ -234,6 +234,12 @@ for(const outcome of ['verified','already verified','pending','different owner']
  before.account('owner');await before.load();before.select(second);
  before.planStep='tax';before.editTax('address','Unsaved address');before.planStep='method';
  await before.startMethod('direct_debit');assert.ok(away);
+ if(outcome==='sign out'){
+  assert.match(sessionStorage.getItem('billing-debit')!,/Unsaved address/);
+  before.account(undefined);
+  assert.equal(sessionStorage.getItem('billing-debit'),null);
+  return;
+ }
  const after=new BillingController(()=>{},request);
  after.onBilling=()=>true;after.account(outcome==='different owner'?'other':'owner');await after.load();
  const same=outcome!=='different owner';

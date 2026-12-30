@@ -32,10 +32,10 @@ for(const ordinary of [true,false])test((ordinary?'ordinary billing discovery':'
  const section=page.getByRole('region',{name:translations.en.billingTitle,exact:true});
  await section.getByText('Connected',{exact:true}).waitFor();
  assert.equal(await section.getByText(translations.en.billingIncludes,{exact:true}).count(),1);
- assert.equal(await section.getByRole('region',{name:translations.en.billingMethodsTitle}).count(),0);
+ assert.equal(await page.getByRole('region',{name:translations.en.billingMethodsTitle}).count(),0);
  assert.equal(await page.locator('billing-card').count(),0);
- assert.equal(await page.getByRole('button',{name:'Add or switch test card',exact:true}).count(),0);
- assert.equal(await page.getByRole('button',{name:translations.en.billingAddDebit,exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:translations.en.billingAddCard,exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:translations.en.billingChangeDebit,exact:true}).count(),0);
  await page.waitForLoadState('networkidle');
  assert.deepEqual(requests,[]);
 });

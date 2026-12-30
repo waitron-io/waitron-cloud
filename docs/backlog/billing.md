@@ -83,7 +83,7 @@ records SumUp card and Stripe SEPA test paths; both suppliers and their live cou
 flows remain unqualified. The test tax-details save checks Spanish tax numbers.
 Before showing the paid journey, check zero-value card setup in the SumUp sandbox.
 The local [Start tests](../../packages/account-http/test/billing-start.test.ts) use a provider substitute.
-Paid-plan controls, collection after the trial, cancellation, account closure, hosting enrolment,
+Opening the paid page to customers, automatic collection after the trial, cancellation, account closure, hosting enrolment,
 supplier qualification and production billing remain open. When Billing can cancel, the
 **Remove** confirmation gains the instruction to cancel in Billing before
 removing the venue to stop charges.
