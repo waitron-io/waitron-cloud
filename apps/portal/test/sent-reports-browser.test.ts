@@ -78,28 +78,62 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    const refresh = page.locator('.restaurant-title wt-button');
    await first;
    assert.equal(await region.innerText(), '');
-   if (!statusSaved) {
-    await region.locator('wt-placeholder').first().waitFor();
-    await region.getByText(c.historyWaiting).waitFor();
-   }
-   fail();
-   await region.getByText(locale === 'en' ? 'Sent reports could not be loaded.' : 'No se pudieron cargar los informes enviados.').waitFor();
    const picture = async (state: string) => {
     if (screenshots) await page.screenshot({path: `${screenshots}/${state}-${locale}-${colorScheme}-${width}.png`});
    };
+   if (!statusSaved || screenshots && width === 390) {
+    await region.locator('wt-placeholder').first().waitFor();
+    await region.getByText(c.historyWaiting).waitFor();
+    await picture('waiting');
+   }
+   fail();
+   await region.getByText(locale === 'en' ? 'Sent reports could not be loaded.' : 'No se pudieron cargar los informes enviados.').waitFor();
    await picture('failed');
+   assert.equal(await region.evaluate(el => !!el.closest('wt-card')), false);
    await page.route(list, route => route.fulfill({json: {venueId: box.venueId, reports: [], nextCursor: null}}), {times: 1});
    await region.getByRole('button', {name: c.historyRetry}).click();
    await region.getByText(c.noSentReports).waitFor();
    assert.equal(await region.getByRole('button').count(), 0);
    await picture('empty');
-   await page.route(list, async route => {
+   const newest = () => page.route(list, async route => {
     const response = await route.fetch();
     await route.fulfill({response, json: {...await response.json(), nextCursor: 'older'}});
    }, {times: 1});
+   await newest();
    await refresh.click();
    await region.getByRole('button', {name: c.olderSentReports, disabled: false}).waitFor();
    await picture('several');
+   const retry = region.getByRole('button', {name: c.historyRetry});
+   const older = region.getByRole('button', {name: c.olderSentReports, disabled: false});
+   const olderPage = () => page.route(list, route => route.fulfill({json: {
+    venueId: box.venueId, reports: [], nextCursor: null,
+   }}), {times: 1});
+   await page.route(list, route => route.abort(), {times: 1});
+   await older.click();
+   await region.getByText(c.historyOffline).waitFor();
+   await olderPage();
+   const retried = page.waitForRequest(list);
+   await retry.click();
+   assert.equal((await retried).postDataJSON().cursor, 'older');
+   await region.getByText(c.noSentReports).waitFor();
+   await newest();
+   await refresh.click();
+   await older.waitFor();
+   await olderPage();
+   await older.click();
+   await region.getByText(c.noSentReports).waitFor();
+   await newest();
+   await refresh.click();
+   await older.waitFor();
+   await page.route(list, route => route.fulfill({status: 503}), {times: 1});
+   await refresh.click();
+   await region.getByText(c.sentReportsFailed).waitFor();
+   await retry.waitFor();
+   assert.equal(await region.locator('li').count(), 3);
+   await picture('refresh-failed');
+   await retry.click();
+   await retry.waitFor({state: 'hidden'});
+   await region.getByRole('button', {name: /1\.2\.3/, disabled: false}).waitFor();
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
@@ -110,6 +144,8 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
     await openAccountMenu(page);
     await page.getByRole('button', {name: translations.en.signout, exact: true}).click();
     await page.getByText(translations.en.logoutFailed, {exact: true}).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#account-menu:popover-open").waitFor({state: "detached"});
     statusSaved = true;
    }
    const item = region.getByRole('button', {disabled: false, name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
@@ -117,8 +153,11 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    const reportList = region.getByRole('list');
    assert.equal(await reportList.getByRole('listitem').first().evaluate(row => getComputedStyle(row).listStyleType),
     'none', 'Sent reports should use the same marker-free list as Activity history');
+   await page.route('**/api/account/sent-reports/read', route => route.fulfill({status: 503}), {times: 1});
    await item.focus();
    await page.keyboard.press('Enter');
+   await region.getByText(locale === 'en' ? 'The report could not be loaded.' : 'No se pudo cargar el informe.').waitFor();
+   await retry.click();
    await region.locator('pre').nth(1).waitFor();
    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
    assert.deepEqual(await region.locator('pre').allTextContents(), [original, later]);

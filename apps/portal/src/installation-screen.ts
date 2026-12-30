@@ -173,7 +173,7 @@ export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
  const reports=app.place?.section==='reports'?app.sentReports:undefined;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${!!controller.waiting||!!reports?.waiting||!!reports?.pending||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
+       .disabled=${!!controller.waiting||!!reports?.waiting||reports?.pending&&reports.target!=='newest'||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending||!!reports?.pending&&reports.target==='newest'} @click=${()=>{
          if(reports)void reports.load();
          if(remote){
           const current=app.sameView();
@@ -322,7 +322,8 @@ export function installationScreen(app:PortalApp){
    }}>${sectionNames(app,i)[section]}</wt-button>`:nothing;
   }
  };
- const pageError=app.action?.request.name==='remove-venue'?undefined:controller.error;
+ const reportsFailed=section==='reports'&&app.sentReports.error==='unavailable';
+ const pageError=reportsFailed&&controller.error==='unavailable'||app.action?.request.name==='remove-venue'?undefined:controller.error;
  return html`<section aria-label=${venueId&&venues[0]?(section&&section!=='backups'?sectionNames(app,venues[0])[section]:app.venueTitle(venues[0])):c.installations}>
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:app.withoutVenues?html`<wt-card><ol class="steps"><li>${c.connectStepDashboard}</li><li>${c.connectStepServices}</li><li>${c.connectStepPress}</li></ol><p>${c.connectAfter}</p></wt-card>
@@ -331,7 +332,7 @@ export function installationScreen(app:PortalApp){
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
     <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
-    ${section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:summary(i)}
+    ${section&&venueSections(i).includes(section)?section==='reports'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;

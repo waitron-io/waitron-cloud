@@ -9,6 +9,8 @@ export class SentReportsController {
  detail: SentReportDetail|undefined;
  error: keyof Copy|undefined;
  pending = false;
+ target: 'newest'|'older'|SentReportSummary = 'newest';
+ unreachable = false;
  stage: FirstReadView = 'quiet';
  #stopRead?: () => void;
 
@@ -49,6 +51,7 @@ export class SentReportsController {
  close() {
   this.#generation++;
   this.venueId = undefined;
+  this.target = 'newest';
   this.page = undefined;
   this.detail = undefined;
   if (!this.waiting) this.error = undefined;
@@ -59,26 +62,29 @@ export class SentReportsController {
   const venueId = this.venueId;
   const cursor = older ? this.page?.nextCursor : null;
   if (!venueId || (older && !cursor)) return;
-  await this.#load<SentReportsPage>('/sent-reports/list', {venueId, ...(cursor ? {cursor} : {})}, page => {
+  await this.#load<SentReportsPage>(older ? 'older' : 'newest', '/sent-reports/list', {venueId, ...(cursor ? {cursor} : {})}, page => {
    if (page.venueId !== venueId) return false;
    this.page = page;
    return true;
   });
  }
 
- async read({installationId, reportId}: SentReportSummary) {
+ async read(report: SentReportSummary) {
+  const {installationId, reportId} = report;
   const venueId = this.venueId;
   if (!venueId || !this.page?.reports.some(r => r.installationId === installationId && r.reportId === reportId)) return;
-  await this.#load<SentReportDetail>('/sent-reports/read', {venueId, installationId, reportId}, detail => {
+  await this.#load<SentReportDetail>(report, '/sent-reports/read', {venueId, installationId, reportId}, detail => {
    if (detail.venueId !== venueId || detail.installationId !== installationId || detail.reportId !== reportId) return false;
    this.detail = detail;
    return true;
   });
  }
 
- async #load<T>(path: string, body: Record<string, string>, apply: (value: T) => boolean) {
+ async #load<T>(target: SentReportsController['target'], path: string, body: Record<string, string>, apply: (value: T) => boolean) {
   if (!this.#account || this.pending || this.waiting) return;
   const generation = this.#generation;
+  this.target = target;
+  this.unreachable = false;
   this.pending = true;
   if (!this.page) this.#stopRead = watchFirstRead(stage => {this.stage = stage; this.#changed();});
   this.detail = undefined;
@@ -90,6 +96,7 @@ export class SentReportsController {
   if (reply.ok) {
    if (!apply(reply.value)) this.error = 'unavailable';
   } else {
+   this.unreachable = reply.status === 0;
    this.#retryUntil = Math.max(this.#retryUntil, performance.now() + reply.retryAfterMs);
    if (reply.status === 401 || reply.status === 403) this.page = undefined;
    this.error = reply.status === 429 ? 'limited' : reply.status === 401 ? 'pairSession'
