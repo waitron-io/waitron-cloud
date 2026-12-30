@@ -442,7 +442,9 @@ or monthly backup for a Live or Preparation restaurant. In trial mode, you can
 recover only a test restaurant. If the test request uses continuous recovery,
 check the recoverable time before accepting the loss of later changes.
 Confirm that the old server and any surviving server with newer data are stopped
-or permanently unavailable.
+or permanently unavailable. Choose **Authorise recovery**. If Cloud asks you to
+verify your identity, completing that check sends the approval. Closing the
+window cancels the check and leaves the request open.
 
 Return to the replacement after approval. For a snapshot, choose a checked copy
 in setup, enter that copy's master key or choose its recovery pack, review its capture

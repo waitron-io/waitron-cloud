@@ -26,9 +26,7 @@ export class BackupController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
  close(){this.cancelDownload();this.stopSelecting();clearTimeout(this.#watch);this.#watch=undefined;this.#quietUntil=0;this.#generation++;this.listing++;this.venueId=undefined;this.page=undefined;this.showAll=false;this.downloadsEnded=false;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
- pendingDownload:(()=>void)|undefined;
  cancelDownload(){
-  this.pendingDownload=undefined;
   this.downloadError=undefined;
   this.#exportManifest=undefined;
   this.exporting=false;this.#download?.abort();this.#download=undefined;this.downloadProof=false;
@@ -133,6 +131,7 @@ export class BackupController {
   if(result.ok){
    if(result.value.venueId!==venueId)return false;
    this.page=result.value;this.downloadsEnded=!!result.value.exitRecovery?.expired;
+   if(this.downloadsEnded&&this.downloadProof)this.cancelDownload();
    if(this.page.deletionAvailable===true&&(this.page.nextCursor===null||this.deletion)){this.#dropTicks();this.#changed();}else this.#endSelecting();
    return true;
   }
@@ -149,12 +148,8 @@ export class BackupController {
   }
   return false;
  }
- resumeDownloadProof(){
-  const start=this.pendingDownload;
-  this.pendingDownload=undefined;
-  if(start)start();else this.#finishProof?.(true);
- }
- async download(action:BackupDownload,refreshProof?:()=>Promise<boolean>){
+ continueDownload(){this.#finishProof?.(true);}
+ async download(action:BackupDownload){
   const venueId=this.venueId,pointId=this.selected;
   if(!this.#account||!venueId||!pointId||!this.canDownload(action)||this.pending||this.#download||this.waiting)return;
   if(action==='download-manifest'){
@@ -165,15 +160,16 @@ export class BackupController {
   if(action==='download')this.#exportManifest=undefined;
   this.exporting=action==='download';
   const transfer=new AbortController();this.#download=transfer;this.downloadError=undefined;this.#listError=undefined;this.#changed();
+  let continued=false;
   const renewProof=async()=>{
-   if(!refreshProof||transfer.signal.aborted)return false;
+   if(transfer.signal.aborted)return false;
    let finish!:(proved:boolean)=>void;
    const resumed=new Promise<boolean>(resolve=>{finish=resolve;});
    this.#finishProof=finish;
    const cancel=()=>finish(false);
    transfer.signal.addEventListener('abort',cancel,{once:true});
    this.downloadProof=true;this.#changed();
-   try{return await refreshProof()||await resumed;}
+   try{continued=await resumed;return continued;}
    finally{
     transfer.signal.removeEventListener('abort',cancel);
     if(this.#finishProof===finish){this.#finishProof=undefined;this.downloadProof=false;this.#changed();}
@@ -187,13 +183,12 @@ export class BackupController {
    }else{
     this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
     if(result.status===401||result.code==='permission_denied'){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
-    this.downloadError=result.code==='proof_required'?'snapshotDownloadProof':result.code==='enrollment_required'?'pairEnrollment':
+    this.downloadError=result.code==='proof_required'?'actionProofUnavailable':result.code==='enrollment_required'?'pairEnrollment':
      result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='permission_denied'?'permissionBusiness':'forbidden'):
      result.code==='download_too_large'?'snapshotDownloadTooLarge':
      result.code==='restore_key_unavailable'?'snapshotRestoreKeyUnavailable':
      result.code==='database_storage_unavailable'?(action==='download'?'snapshotBackupStorageUnavailable':'snapshotDatabaseStorageUnavailable'):
-     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?'snapshotDownloadUnavailable':'requestFailed';
-    this.downloadProof=result.code==='proof_required'||result.code==='enrollment_required';
+     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?(continued?'continueFailed':'snapshotDownloadUnavailable'):continued?'continueFailed':'requestFailed';
     if(result.code==='enrollment_required')document.dispatchEvent(new Event(enrollmentRequiredEvent));
    }
   }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}

@@ -201,7 +201,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   return html`
     ${i.canRevoke?nextStep(app,i,verified):nothing}
     <div class="restaurant-cards">
-    ${i.canRevoke?html`${continuousCopyCard(app,i,service.live)}<wt-card>${backupScreen(app,i,!i.revokedAt&&backupRank<=8?c[problem]:undefined)}</wt-card>`:nothing}
+    ${i.canRevoke?html`${continuousCopyCard(app,i,service.live)}<wt-card>${backupScreen(app,!i.revokedAt&&backupRank<=8?c[problem]:undefined)}</wt-card>`:nothing}
     <wt-card>
     ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&service.remote)}
     </wt-card>

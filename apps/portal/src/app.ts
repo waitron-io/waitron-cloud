@@ -15,7 +15,6 @@ import {TranslationConsentController} from './translation-consent-controller.ts'
 import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
-import type {BackupDownload} from './backup-types.ts';
 import {venueSections,type AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
@@ -161,14 +160,8 @@ export class PortalApp {
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
       if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
-      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'||this.billing?.error==='billingBackupProof'))this.billing.error=undefined;
-      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.recovery?.error==='pairEnrollment')this.recovery.error=undefined;
-      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.recovery?.error==='actionProofUnavailable'||this.recovery?.error==='recoveryProofRequired'))this.recovery.error=undefined;
+      if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
-      if(!this.actionProof.pending&&this.backups?.downloadProof){
-        if(this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.backups.downloadError==='pairEnrollment')this.backups.downloadError=undefined;
-        if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
-      }
       this.draw();
     },this.#request,()=>{void this.session.check({fresh:true});});
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
@@ -817,10 +810,23 @@ export class PortalApp {
     const route = this.#route;
     this.readFields();
     this.#clearRefusal();
-    if(this.pairing.view?.state==='awaiting_cloud'&&this.pairing.businesses.some(b=>b.legalBusinessId===this.pairing.selected)){
-      const proved=await this.#requireActionProof();
-      if(this.actionProof.status?.methods.every(m=>m==='email')){this.pairing.error='pairEnrollment';this.draw();this.#focusRefusal();return;}
-      if(!proved)return;
+    const p=this.pairing,view=p.view,business=p.businesses.find(b=>b.legalBusinessId===p.selected);
+    if(view?.state==='awaiting_cloud'&&business){
+      const replacing=p.replacing?.installationId,code=p.code;
+      return openAction(this,{
+        name:'approve-venue',ask:false,proof:'enrolled',opener:this.root.querySelector<HTMLElement>('#submit'),
+        heading:()=>replacing?this.copy.pairReplaceProof:this.copy.pairApproveProof,
+        confirm:()=>replacing?this.copy.pairReplace:this.copy.pairApprove,
+        valid:()=>p.view===view&&p.requestId===view.requestId&&p.code===code&&p.replacing?.installationId===replacing
+          &&p.selected===business.legalBusinessId&&p.businesses.includes(business),
+        run:async()=>{
+          await p.approve();
+          if(p.error==='actionProofUnavailable'){p.error=undefined;return 'proof';}
+          return 'done';
+        },
+        failed:error=>{p.error=error;this.#focusErrors();},
+        after:()=>p.businessError?this.root.querySelector<HTMLSelectElement>('select[name=legalBusinessId]'):p.error?redLineTarget(this.root.querySelector('#submit')?.closest('wt-form-actions'))??null:this.root.querySelector('h1'),
+      });
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
     if (route !== this.#route) return;
@@ -832,40 +838,24 @@ export class PortalApp {
     await this.recovery.inspect();
     if (this.recovery.error) this.#focusErrors();
   }
-  async approveRecovery(){
-    const recovery=this.recovery,view=recovery.view;
-    if(!view||(view.state!=='awaiting_owner'&&view.operation?.status!=='pending')||recovery.pending||recovery.waiting)return;
-    this.error=undefined;recovery.action='approve';
-    const proved=await this.#requireActionProof();
-    if(recovery.view!==view)return;
-    if(this.actionProof.status?.methods.every(m=>m==='email'))recovery.error='pairEnrollment';
-    else if(!proved)recovery.error=this.actionProof.error?'actionProofUnavailable':'recoveryProofRequired';
-    else {await recovery.approve();return;}
-    this.draw();
-  }
-  async downloadBackup(action:BackupDownload){
-    const b=this.backups,{listing}=b,point=b.selected;
-    if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
-    b.pendingDownload=undefined;
-    b.downloadProof=true;
-    const route=this.#route,proved=await this.#requireActionProof();
-    if(route!==this.#route||listing!==b.listing||point!==b.selected||!b.downloadProof)return;
-    if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
-    else if(!proved){
-      b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
-      b.pendingDownload=()=>this.downloadBackup(action);
-    }
-    else{
-      b.downloadProof=false;
-      if(action==='download-manifest')this.draw();
-      const transfer=b.download(action,()=>this.#requireActionProof());
-      if(action!=='download')await transfer;
-      else await Promise.resolve();
-      if(route===this.#route&&listing===b.listing&&point===b.selected&&document.activeElement===document.body)
-        this.root.querySelector<HTMLElement>(`[data-point="${point}"] [data-download="${action}"]`)?.focus({preventScroll:true});
-      return transfer;
-    }
-    this.draw();
+  async approveRecovery(opener:HTMLElement){
+    const r=this.recovery,view=r.view,op=view?.operation;
+    if(!view||(op?op.status!=='pending':view.state!=='awaiting_owner')||r.pending||r.waiting)return;
+    const {code,venueId,source}=r;
+    this.error=r.error=undefined;r.action='approve';
+    return openAction(this,{
+      name:'approve-recovery',ask:false,proof:'enrolled',opener,
+      heading:()=>this.copy.recoveryProofRequired,confirm:()=>this.copy.recoveryApprove,
+      valid:()=>r.view===view&&r.requestId===view.requestId&&r.code===code&&r.venueId===venueId&&r.source===source
+        &&r.stopped&&r.acceptLoss&&!r.uncertain&&Date.parse(op?.expiresAt??view.expiresAt)>Date.now(),
+      run:async()=>{
+        await r.approve();
+        if(r.error==='recoveryProofRequired'){r.error=undefined;return 'proof';}
+        return 'done';
+      },
+      failed:error=>{r.error=error;this.#focusErrors();},
+      after:()=>r.error?redLineTarget(opener.closest('wt-form-actions'))??this.root.querySelector('[role=alert]'):this.root.querySelector('h1'),
+    });
   }
   async startPaymentMethod(kind:'card'|'direct_debit',opener:HTMLElement){
     const billing=this.billing,venue=billing.venue;
@@ -885,14 +875,22 @@ export class PortalApp {
       failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
-  async prepareBackupEnd(){
-    if(this.actionProof.pending)return;
-    await this.billing.prepareBackupEnd(async()=>{
-      const proved=await this.#requireActionProof();
-      if(this.actionProof.status?.methods.every(method=>method==='email'))return 'billingBackupEnrollment';
-      if(!proved)return 'billingBackupProof';
+  async scheduleBackupEnd(opener:HTMLElement,body:()=>unknown){
+    const billing=this.billing,venue=billing.venue;
+    if(!venue?.backupEnd||venue.backupEnd.scheduled)return;
+    billing.error=undefined;
+    await openAction(this,{
+      name:'schedule-backup-end',ask:true,proof:'enrolled',opener,body,
+      heading:()=>this.copy.billingBackupSchedule,verifyHeading:()=>this.copy.billingBackupProof,
+      confirm:()=>this.copy.billingBackupConfirm,valid:billing.backupChoice(venue),
+      run:async()=>{
+        await billing.confirmBackupEnd(venue);
+        if(billing.error==='billingBackupProof'){billing.error=undefined;return 'proof';}
+        return 'done';
+      },
+      after:()=>billing.error?redLineTarget(this.root.querySelector('#billing-backup-open')?.closest('wt-form-actions'))??redLineTarget(this.root.querySelector('#connected-trial wt-form-actions'))??null:
+        this.root.querySelector<HTMLElement>('#billing-backup-confirm'),
     });
-    this.root.querySelector<HTMLElement>('#billing-backup-confirm')?.focus();
   }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
@@ -1459,7 +1457,6 @@ export class PortalApp {
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
     const proved = await this.actionProof.verify(method);
-    if(proved&&route===this.#route)this.backups.resumeDownloadProof();
     if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     if (!proved && route === this.#route && this.root.querySelector<WtInput>('.action-proof wt-input[name=actionProofCode]')?.error)
       await focusControl(this.root, '.action-proof wt-input[name=actionProofCode]');
@@ -1477,7 +1474,6 @@ export class PortalApp {
     await this.actionProof.load();
     if (!current() || action !== this.action) return false;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
-    if(proved)this.backups.resumeDownloadProof();
     if (!proved && this.actionProof.status) {
       if (notice === 'passkeyCancelled') this.actionProof.notice = notice;
       // Cloud refuses a passkey here with the same code as a missing check.

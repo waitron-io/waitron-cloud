@@ -214,7 +214,7 @@ test('a window that is not ready sends nothing, and keeps the keyboard when that
 });
 
 test('a double click on the red button runs the action once', async () => {
-  const {page, ask, confirm, cancel, dialog, runs, finish, closes, close} = await open();
+  const {page, ask, confirm, cancel, dialog, runs, finish, closes, close} = await open({section: '/remove', from: 'own'});
   await ask({results: ['wait', 'done']}); await confirm.dblclick();
   assert.deepEqual([await confirm.isDisabled(), await cancel.isDisabled(), await runs()], [true, true, 1]);
   await finish('done'); await dialog.waitFor({state: 'detached'}); assert.deepEqual([await runs(), await closes()], [1, 0]);
@@ -222,7 +222,6 @@ test('a double click on the red button runs the action once', async () => {
   await ask({results: ['wait', 'done']}); await page.evaluate(() => { const {app, submitAction} = window as any; void submitAction(app); void submitAction(app); });
   assert.equal(await runs(), 1);
   await finish('done'); await dialog.waitFor({state: 'detached'});
-  // Run the instant close last. The second click can land on Download underneath and open its own window.
   await ask({results: ['done', 'done']}); await confirm.dblclick(); await dialog.waitFor({state: 'detached'}); assert.equal(await runs(), 1);
   await close();
 });
@@ -844,17 +843,18 @@ test('a check made for an action does not go on with a passkey that was being ad
   await app.close();
 });
 
-test('a backup download that waits for its check is dropped, and one that is running goes on', async () => {
+test('a cancelled download check starts nothing and another check leaves a paused transfer alone', async () => {
   const worker = ({page}: Opened) => page.evaluate(() => { const w = window as any; w.workers = 0;
     w.Worker = class { onmessage?: (event: {data: unknown}) => void; constructor() { w.workers++; w.worker = this; } postMessage() {} terminate() { w.ended = true; } }; });
   const state = ({page}: Opened) => page.evaluate(() => { const w = window as any, b = w.app.backups; return [w.workers, b.downloading, b.downloadProof]; });
-  for (const methods of [['passkey'], ['app']] as Method[][]) {
-    const app = await open({methods, from: 'own'}), {page, ask, box, confirm, dialog, runs, idle} = app, download = page.locator('[data-download=download]');
-    await worker(app); await download.first().click(); await page.locator('.action-proof').waitFor(); await idle();
-    assert.deepEqual(await state(app), [0, false, true]);
-    await ask({proof: 'any'}); if (methods[0] === 'app') { await confirm.click(); await box.fill('123456'); }
-    await confirm.click(); await dialog.waitFor({state: 'detached'}); await idle(); await page.waitForTimeout(100);
-    assert.deepEqual([await runs(), await state(app), await page.locator('.action-proof').count(), await download.count()], [1, [0, false, false], 0, 2]);
+  {
+    const app = await open({methods:['app'], from:'own'}), {page, dialog, cancel, ask, confirm, box, runs} = app;
+    await worker(app); await page.locator('[data-download=download]').first().click(); await box.waitFor();
+    assert.deepEqual(await state(app), [0, false, false]);
+    await cancel.click(); await dialog.waitFor({state:'detached'});
+    await ask({proof:'any'}); await confirm.click(); await box.fill('123456'); await confirm.click();
+    await dialog.waitFor({state:'detached'});
+    assert.deepEqual([await runs(), await state(app), await page.locator('[data-download=download]').count()], [1,[0,false,false],2]);
     await app.close();
   }
   const app = await open({fresh: late, from: 'own'}), {page, ask, confirm, dialog, runs} = app;
@@ -862,10 +862,13 @@ test('a backup download that waits for its check is dropped, and one that is run
   await ask({proof: 'any'}); await confirm.click(); await dialog.waitFor({state: 'detached'});
   assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended)], [1, [1, true, false], false]);
   // The same download, stopped halfway because its check ran out.
-  app.cloud.fresh = null; await page.evaluate(() => { void (window as any).worker.onmessage({data: {kind: 'proof'}}); }); await page.locator('.action-proof').waitFor(); await app.idle();
+  app.cloud.fresh = null; await page.evaluate(() => { void (window as any).worker.onmessage({data: {kind: 'proof'}}); }); await page.getByText('Download paused').waitFor(); await app.idle();
   assert.deepEqual(await state(app), [1, true, true]);
   await ask({proof: 'any'}); await confirm.click(); await app.box.fill('123456'); await confirm.click(); await dialog.waitFor({state: 'detached'}); await app.idle();
-  assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended), await page.locator('.action-proof').count()], [1, [1, false, false], true, 0]);
+  assert.deepEqual([await runs(), await state(app), await page.evaluate(() => !!(window as any).ended)], [1,[1,true,true],false]);
+  await page.getByRole('button',{name:'Cancel download',exact:true}).click();
+  await page.waitForFunction(() => (window as any).ended);
+  assert.deepEqual(await state(app),[1,false,false]);
   await app.close();
 });
 
