@@ -75,11 +75,12 @@ test('through the real proxy, a guest who leaves while their send waits sends no
  try{
   docker(['build','-f','deploy/local-remote/Dockerfile','-t',tag,'.'],150000);image=true;
   // The traffic fixtures check that no other container changes, except those with this label.
-  docker(['create','--name',tag,'--label','io.waitron.traffic-owner='+tag,'--network','none',tag,'node','--test','--test-reporter=tap','--test-timeout=25000','test/fixtures/left-guest-haproxy.ts']);container=true;
+  docker(['create','--name',tag,'--label','io.waitron.traffic-owner='+tag,'--network','none','--memory=384m','--cpus=1',tag,'node','--test','--test-reporter=tap','--test-timeout=25000','test/fixtures/left-guest-haproxy.ts']);container=true;
   docker(['cp','packages/remote-access/test',tag+':/app/test']);
-  const result=spawnSync('docker',['start','--attach',tag],{cwd:root,timeout:45000,encoding:'utf8'});
+  const result=spawnSync('docker',['start','--attach',tag],{cwd:root,timeout:45000,maxBuffer:8*1024*1024,encoding:'utf8'});
   for(const line of (result.stdout+result.stderr).split('\n'))t.diagnostic(line);
-  assert.equal(result.status,0);assert.match(result.stdout,/^# pass 1$/m);
+  if(result.error)throw result.error;
+  assert.equal(result.status,0);assert.match(result.stdout,/^# pass 1$/m);assert.match(result.stdout,/^# fail 0$/m);assert.match(result.stdout,/^# skipped 0$/m);
  }finally{
   try{if(container)docker(['rm','--force',tag]);}finally{if(image)docker(['image','rm',tag]);}
  }

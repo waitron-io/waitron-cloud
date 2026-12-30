@@ -894,8 +894,8 @@ async function occupyMenuBox(t:TestContext,more:Partial<NonNullable<Parameters<t
   await f.close();
   await settled;
  });
- const send=(path:string,headers?:Record<string,string>)=>{
-  const response=f.send(path,headers);
+ const send=(path:string,headers?:Record<string,string>,method?:string,body?:string)=>{
+  const response=f.send(path,headers,method,body);
   pending.push(response);
   void response.catch(()=>{});
   return response;
@@ -1030,6 +1030,34 @@ test('300 requests wait at a venue and the next is refused at once',async t=>{
  const box=setInterval(()=>{for(const res of arrivals)res.end();},10);
  t.after(()=>clearInterval(box));
  assert.deepEqual([...new Set((await Promise.all(waiting)).map(({status})=>status))],[200]);
+});
+
+for(const [kind,path,lane,places] of [['menu pages',menuPath,'menu',0],['photos',waitingPhoto,'menu',0],['ordering reads','/_order/api/order','order',2],['sends','/_order/api/orders','send',2]] as const)test(`of 241 ${kind} waiting at a venue, one is refused at once and 240 wait on`,async t=>{
+ const {f,send,waitFor}=await occupyMenuBox(t);
+ const ask=(headers?:Record<string,string>)=>lane==='send'?send(path,{...own,...headers},'POST','{}'):send(path,headers);
+ for(let i=0;i<places;i++)ask();
+ await waitFor(4+places);
+ const started=performance.now(),line=Array.from({length:241},(_,i)=>ask(guest(i)));
+ assert.equal((await Promise.race(line)).status,429);
+ // Whoever waits in vain is refused too, but only after three seconds or more.
+ assert.ok(performance.now()-started<2000);
+ await until(()=>f.gate.stats()[lane]?.buckets===242);
+ await delay(50);
+ assert.equal(f.gate.stats()[lane]?.rejected,1);
+});
+
+test('a guest of a replaced box does not find the old box’s waiting line full',async t=>{
+ const {f,arrivals,asked,send}=await occupyMenuBox(t);
+ for(let i=0;i<240;i++)send(menuPath);
+ await until(()=>asked()===244);
+ f.replaceBox();
+ const started=performance.now(),fresh=send(menuPath);
+ await until(()=>asked()===245);
+ await delay(150);
+ const box=setInterval(()=>{for(const res of arrivals)res.end();},10);
+ t.after(()=>clearInterval(box));
+ assert.equal((await fresh).status,200);
+ assert.ok(performance.now()-started<2000);
 });
 
 test('waiting pages go to the box before photos that waited longer, and a page that left holds no photo back',async t=>{

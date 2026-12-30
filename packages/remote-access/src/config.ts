@@ -86,6 +86,7 @@ backend ${name(r,kind,'public')}
   tcp-request content reject if { sc1_conn_cur gt ${staffConnectionsPerVenue} } { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${r.publicHostnames.join(' ')} }
   tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${r.publicHostnames.join(' ')} }`).join('\n')+'\n':'';
+ // abortonclose: without it the gate does not learn that an HTTP/1.1 guest has left, and a send still waiting for its place reaches the box.
  // Every guest connection counts twice, at ingress and at public_https. Staff share the same total.
  return `global
   maxconn ${2*guestConnections+300}

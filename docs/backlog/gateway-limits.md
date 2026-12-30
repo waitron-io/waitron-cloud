@@ -2,13 +2,13 @@
 
 Return to the [backlog index](../backlog.md#current-state).
 
-## Limits and warnings (D761, D792)
+## Limits and warnings (D761, D792, D827)
 
 **Metered gateway (D792).** With up to one second for the proxy to open its socket, the [local metering check](../../packages/remote-access/test/gateway-traffic-finish.test.ts) kept the first reading and signed end with a 350 ms socket delay and recorded a gap when the socket never opened.
 
-**Waiting for a place (D827).** In the local [gateway tests](../../packages/remote-access/test/public-gate.test.ts), 40 guests opened a table page at once against a stand-in box that took 90 ms, and all 40 got it. With 240 photos waiting at one venue, the next was refused at once.
-With 240 pages and 60 photos waiting, so was the next photo. In a local [test through the real proxy](../../packages/remote-access/test/fixtures/left-guest-haproxy.ts), a guest who left while their send waited sent nothing to the box.
-Two venues with full lines can use more than the gateway's 400 places for guests (calculated, not tried).
+**Waiting for a place (D827).** A page or read waits up to three seconds for a place. In the local [gateway tests](../../packages/remote-access/test/public-gate.test.ts), 40 guests opened a table page at once against a stand-in box that took 90 ms, and all 40 got it. With 240 of one kind waiting at one venue (menu pages, photos, ordering reads or sends), the next was refused at once.
+With 240 pages and 60 photos waiting, so was the next photo. In a local [test through the gateway's own proxy](../../packages/remote-access/test/fixtures/left-guest-haproxy.ts), over HTTP/1.1 and without the one-host front proxy, a guest who left while their send waited sent nothing to the box.
+Not tried: the [two known limits](../waitron-integration-contract.md#limits) through the proxy, and a real phone.
 
 **Online orders (D761, D792).** In the local [gateway tests](../../packages/remote-access/test/public-gate.test.ts),
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.

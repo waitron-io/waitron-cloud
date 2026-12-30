@@ -169,7 +169,7 @@ interface CachedMenu<R> {
 /** `next` are the guests already holding a place whose stored copy ran out, so they need the box after all. */
 interface MenuSlots {active:number;box:number;next:Set<{page:boolean;sharedRead?:string}>}
 type Waiting=Record<MenuKind|'order'|'send',number>;
-const waitingPerVenue=300,waitingPerKind=240;
+const waitingPerRoute=300,waitingPerKind=240;
 /** Menus, ordering reads and sends each count their own places, so none can use up another's. */
 interface Lane {
  perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
@@ -204,7 +204,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
- /** For each venue, how many requests of each kind wait for a place. */
+ /** For each route, how many requests of each kind wait for a place. A replaced box has a new route, so its guests start a new line. */
  const waiting=new Map<string,Waiting>();
  // Only outstanding reads need ordering. A newer answer retires older reads for its venue.
  const pendingPages=new Set<{venue:string}>();
@@ -242,7 +242,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   return ++bucket.count<=limit?0:bucket.until-time;
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,{hostname,source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
-  const visitor=new AbortController(),host=route.publicHostnames[0]!,venue=contactKey(route),root=path.split('?',1)[0]==='/';
+  const visitor=new AbortController(),host=route.publicHostnames[0]!,venue=contactKey(route),lineKey=JSON.stringify(route),root=path.split('?',1)[0]==='/';
   const pageRead={venue};
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
@@ -283,7 +283,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   const leaveLine=()=>{
    if(!line)return;
    line[sort]--;line=undefined;
-   if(!Object.values(waiting.get(venue)!).some(Boolean))waiting.delete(venue);
+   if(!Object.values(waiting.get(lineKey)!).some(Boolean))waiting.delete(lineKey);
   };
   try{
    // Cloud's own readiness check, a HEAD, gives up after 5 seconds, box time included.
@@ -297,7 +297,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     // Guests who hold a place go before those who wait for one, and pages before photos. Whoever waits for another guest's copy needs no place.
     for(const other of venueSlots?.next??[])
      if(other!==self&&(!holding||kind==='asset'&&other.page)&&!beingFetched(other.sharedRead))return false;
-    return holding||kind!=='asset'||!waiting.get(venue)?.page;
+    return holding||kind!=='asset'||!waiting.get(lineKey)?.page;
    };
    const stored=()=>{
     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
@@ -310,9 +310,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      if(cached||boxAvailable())break;
     }
     if(!line){
-     const found=waiting.get(venue)??{page:0,asset:0,order:0,send:0};
-     if(found[sort]>=waitingPerKind||Object.values(found).reduce((a,b)=>a+b)>=waitingPerVenue){noPlace();return;}
-     waiting.set(venue,found);line=found;line[sort]++;
+     const found=waiting.get(lineKey)??{page:0,asset:0,order:0,send:0};
+     if(found[sort]>=waitingPerKind||Object.values(found).reduce((a,b)=>a+b)>=waitingPerRoute){noPlace();return;}
+     waiting.set(lineKey,found);line=found;line[sort]++;
     }
     if(performance.now()>=deadline){noPlace();return;}
     await wait(20,undefined,{signal});
