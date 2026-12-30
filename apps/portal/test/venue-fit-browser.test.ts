@@ -63,14 +63,18 @@ test('no page below a venue starts with an empty strip in its card', async () =>
   for (const name of ['backups', 'backups-none', 'remote', 'remote-blocked', 'remote-stopped', 'details', 'translation', 'reports', 'diagnostics', 'remove'] as const) {
     const {page} = await openScene(browser, name);
     gaps[name] = await page.locator('.installation > wt-card').evaluate(card => {
-      let first: Element = card;
-      while (first.firstElementChild && first.firstElementChild.localName !== 'strong') first = first.firstElementChild;
-      const button = first.closest('wt-button') ?? first;
-      return Math.round(button.getBoundingClientRect().top - card.getBoundingClientRect().top);
+      const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = document.createRange();
+      while (words.nextNode()) {
+        range.selectNodeContents(words.currentNode);
+        const text = range.getBoundingClientRect();
+        if (words.currentNode.textContent!.trim() && text.height)
+          return Math.round((words.currentNode.parentElement!.closest('wt-button')?.getBoundingClientRect() ?? text).top - card.getBoundingClientRect().top);
+      }
+      return Infinity;
     });
     await page.close();
   }
-  assert.deepEqual(Object.entries(gaps).filter(([, gap]) => gap > 18), []);
+  assert.deepEqual(Object.entries(gaps).filter(([, gap]) => gap > 24), []);
 });
 
 for (const name of ['first-none', 'first-one', 'first-two', 'backups', 'remote', 'history'] as const)

@@ -328,7 +328,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; min-block-size: var(--wt-tap-min); margin-block: -.5rem .25rem; }
 .backup-list > .backup-file:first-child { border-top: 0; }
-.backup-list > :is(p, dl):first-child { margin-block-start: 0; }
+.backup-list > :is(p, dl):first-child, .backup-list > wt-selecting-header:first-child:not([open]) + p { margin-block-start: 0; }
 .backup-list > p:last-child { margin-block-end: 0; }
 .backup-list .list-head wt-button { --wt-action-text: var(--wt-color-primary-text); --wt-action-padding: 0; }
 .backup-list .file-line, .backup-list .more-files {
