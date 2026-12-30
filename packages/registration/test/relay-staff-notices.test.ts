@@ -905,6 +905,17 @@ test('a masked account can still name a bank with a year in its label', () => {
   assert.match(renderPaid({class: 'box_alert', facts}).text, /Caja Rural 2024 Oficina principal/);
 });
 
+test('monthly reminders link to the month being closed on the accepted Dashboard', () => {
+  const render = (hoursUrl: string) => renderPaid({...hours, facts: {...hours.facts, periodStart: '2025-12-01', hoursUrl}});
+  const link = hoursOrigin + '/hours/month/2025-12';
+  const reminder = render(link);
+  assert.ok(reminder.text.endsWith(link));
+  assert.ok(reminder.html?.includes(`href="${link}"`));
+  for (const other of [hoursOrigin + '/hours/month/2026-01', 'https://elsewhere.example.test/hours/month/2025-12', link + '?extra=1']) {
+    assert.throws(() => render(other), {code: 'invalid_message'});
+  }
+});
+
 test('paid notices reject misplaced links and malformed facts', () => {
   assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: 'https://elsewhere.example.test/hours'}}),
     {code: 'invalid_message'});

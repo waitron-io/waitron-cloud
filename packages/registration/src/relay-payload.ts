@@ -124,8 +124,11 @@ export function relayLinkOrigin(body: RelayBody): string | undefined {
 /** The Dashboard link a staff notice carries, refused unless it is the page at the accepted address. */
 export function relayNoticeLink(body: RelayBody, origin: string): string | undefined {
   let path: string, sent: string;
-  if (body.class === 'monthly_hours_reminder') [path, sent] = ['/hours', body.facts.hoursUrl];
-  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts)
+  if (body.class === 'monthly_hours_reminder') {
+    sent = body.facts.hoursUrl;
+    if (sent === new URL('/hours', origin).href) return sent;
+    path = '/hours/month/' + body.facts.periodStart.slice(0, 7);
+  } else if (body.class === 'box_alert' && 'backupsUrl' in body.facts)
     [path, sent] = ['/backup', body.facts.backupsUrl];
   else return;
   const link = new URL(path, origin).href;
