@@ -538,7 +538,7 @@ needs separate future approval. [Each item and its limits](backlog/from-waitron.
 ## A way forward after every refusal (D254)
 
 Most rows of the [refusal audit](refusal-self-service-audit.md) are delivered, and it records their limits. The
-[points still open](backlog/refusals.md) (R2, R3, R5, R8, R9, R10 and R11) are separate small changes with tests first.
+[points still open](backlog/refusals.md) (R5, R8, R9, R10 and R11) are separate small changes with tests first.
 Authentication, recovery, tenant permissions and fiscal changes keep their full review and owner gates.
 
 **"Server" in English (D780).** The menu translation consent still says "your server" where Waitron says "box"
