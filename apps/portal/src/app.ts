@@ -1,6 +1,6 @@
 import {AccountBusinessesController} from './account-businesses-controller.ts';
 import {OwnerRecoveryController} from './owner-recovery-controller.ts';
-import type {OwnerTransfer} from './owner-transfer-types.ts';
+import {offeredNames, type OwnerTransfer} from './owner-transfer-types.ts';
 import {OwnerTransferController} from './owner-transfer-controller.ts';
 import type {CloudActionRequest} from './cloud-actions-controller.ts';
 import {CloudActionsController} from './cloud-actions-controller.ts';
@@ -1660,7 +1660,7 @@ export class PortalApp {
   }
   askTransferDecision(opener:HTMLElement,offer:OwnerTransfer,action:'accept'|'cancel'){
     const accept=action==='accept',refuse=!accept&&offer.incoming;
-    const businesses=offer.businessNames?.join(', ')||offer.organisationName;
+    const businesses=offeredNames(offer);
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
       verifyHeading:()=>accept?this.copy.verifyAcceptTransfer:refuse?this.copy.verifyRefuseTransfer:this.copy.verifyCancelTransfer,

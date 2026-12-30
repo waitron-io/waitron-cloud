@@ -2,7 +2,8 @@ import {focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
-import {formatDateTime} from './dates.ts';
+import {formatDateTime,formatSentenceDate,formatSentenceMinute} from './dates.ts';
+import {offeredNames} from './owner-transfer-types.ts';
 /** One half of the transfers: the offers this person can answer, or all the others. */
 function transferList(app:PortalApp,incoming:boolean){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
@@ -20,10 +21,25 @@ function transferList(app:PortalApp,incoming:boolean){
      <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${offer.incoming?c.transferRefuse:c.transferCancel}</wt-button></div>`:nothing}</li>`;
   })}</ul>`:nothing;
 }
+/** Until when an offer can be accepted, which is never more than a day away. */
+function acceptBy(app:PortalApp,time:string){
+ const c=app.copy,minute=formatSentenceMinute(time,app.locale),day=formatSentenceDate(time,app.locale),clock=minute.slice(day.length+1);
+ const today=new Date(),tomorrow=new Date(today);tomorrow.setDate(today.getDate()+1);
+ if(day===formatSentenceDate(today,app.locale))return c.transferByToday.replace('{time}',clock);
+ return day===formatSentenceDate(tomorrow,app.locale)?c.transferByTomorrow.replace('{time}',clock):c.transferBy.replace('{time}',minute);
+}
 /** The businesses offered to this person, at the top of the first page. */
 export function offeredBusinesses(app:PortalApp){
- const offers=transferList(app,true),c=app.copy;
- return offers===nothing?nothing:html`<wt-card class="offered"><section aria-labelledby="offered-heading"><h2 id="offered-heading">${c.receiveBusinessTitle}</h2>${offers}</section></wt-card>`;
+ const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
+ const offers=t.data.offers.filter(offer=>offer.incoming&&offer.state==='pending'&&Date.parse(offer.expiresAt)>Date.now());
+ return offers.length?html`<section aria-label=${c.receiveBusinessTitle}>${offers.map(offer=>{
+  const decide=(action:'accept'|'cancel')=>(event:Event)=>app.askTransferDecision(event.currentTarget as HTMLElement,offer,action);
+  return html`<wt-card class="venue-step">
+   <p>${c.transferOffer.replace(/\{businesses\}|\{email\}/g,key=>key==='{email}'?offer.senderEmail:offeredNames(offer)||c.unnamedBusiness)}</p>
+   <p>${acceptBy(app,offer.expiresAt)}</p>
+   <div class="snapshot-actions"><wt-button variant="primary" .disabled=${busy} @click=${decide('accept')}>${c.transferAccept}</wt-button>
+    <wt-button .disabled=${busy} @click=${decide('cancel')}>${c.transferRefuse}</wt-button></div></wt-card>`;
+ })}</section>`:nothing;
 }
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;

@@ -227,9 +227,10 @@ for (const [name, owned, title, after] of [
     await open('/account');
     await main.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
     const offer = main.getByRole('region', {name: 'Receive a business', exact: true});
-    await offer.getByText('Luna SL', {exact: true}).waitFor();
-    await offer.getByText('ana@example.test', {exact: true}).waitFor();
+    await offer.getByText('ana@example.test wants to transfer Luna SL to you.', {exact: true}).waitFor();
     assert.ok((await offer.boundingBox())!.y < (await main.locator('form').boundingBox())!.y, 'the offer is above the venues');
+    const bar = (await main.locator('h1').locator('..').boundingBox())!;
+    assert.ok((await offer.boundingBox())!.y >= bar.y + bar.height + 20, 'the offer stands clear of the title');
     await offer.getByRole('button', {name: 'Accept', exact: true}).click();
     const asked = tab.locator('.action-window');
     await tab.getByRole('dialog', {name: 'Accept Luna SL from ana@example.test?', exact: true}).waitFor();
@@ -255,12 +256,31 @@ for (const [name, owned, title, after] of [
   });
 }
 
+for (const [locale, sentences, buttons] of [
+  ['en', ['ana@example.test wants to transfer Luna SL, Mar SL to you.', 'Accept by 23:30.', 'ana@example.test wants to transfer Bar Luna to you.', 'Accept by tomorrow 16:24.'], ['Accept', 'Refuse']],
+  ['es', ['ana@example.test quiere traspasarte Luna SL, Mar SL.', 'Acepta antes de las 23:30.', 'ana@example.test quiere traspasarte Bar Luna.', 'Acepta antes de mañana a las 16:24.'], ['Aceptar', 'Rechazar']],
+] as const) test(`${locale}: each offer is one sentence, its deadline and two buttons, and one that has expired is not shown`, async t => {
+  const {open, main, tab, c} = await portal(t, {owned: one, locale, offers: [
+    {...offered, businessNames: ['Luna SL', 'Mar SL'], expiresAt: new Date(2026, 11, 28, 23, 30).toISOString()},
+    {...offered, id: id('a'), businessNames: [], expiresAt: new Date(2026, 11, 29, 16, 24).toISOString()},
+    {...offered, id: id('b'), expiresAt: new Date(2026, 11, 28, 16, 24).toISOString()},
+  ]});
+  await tab.clock.install({time: new Date(2026, 11, 28, 16, 25)});
+  await open('/account');
+  const offers = main.getByRole('region', {name: c.receiveBusinessTitle, exact: true});
+  await offers.waitFor();
+  assert.deepEqual((await offers.locator('p').allInnerTexts()).map(text => text.replaceAll('\u00a0', ' ')), sentences);
+  assert.deepEqual(await offers.locator('wt-button').evaluateAll(all => all.map(e => [e.textContent!.trim(), e.getAttribute('variant')])),
+    [[buttons[0], 'primary'], [buttons[1], 'secondary'], [buttons[0], 'primary'], [buttons[1], 'secondary']]);
+  assert.equal(await offers.locator('wt-card').count(), 2);
+});
+
 test('an offer stays off the pages below the first one and is still on the Account page', async t => {
   const {open, main, tab} = await portal(t, {owned: two, offers: [offered]});
   await open(page(alba));
   await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
   await tab.waitForLoadState('networkidle');
-  assert.equal(await main.getByText('Luna SL', {exact: true}).count(), 0);
+  assert.equal(await main.getByText('Luna SL').count(), 0);
   await open('/account/settings');
   await main.locator('#owner-transfer-section').getByText('Luna SL', {exact: true}).waitFor();
 });
@@ -273,7 +293,7 @@ test('Refresh on the first page finds a new offer, and a failed read of offers i
   await main.getByRole('alert').waitFor();
   state.offersFailed = false; state.offers = [offered];
   await tab.getByRole('button', {name: 'Refresh status'}).click();
-  await main.getByText('Luna SL', {exact: true}).waitFor();
+  await main.getByText('Luna SL').waitFor();
   assert.equal(await main.getByRole('alert').count(), 0);
 });
 

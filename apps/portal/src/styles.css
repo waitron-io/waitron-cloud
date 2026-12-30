@@ -299,7 +299,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
   margin: calc(-1 * var(--wt-space-4));
 }
 
-.restaurant-title:has(+ form, + wt-card) { margin-block-end: 1.5rem; }
+.restaurant-title:has(+ form, + wt-card, + section) { margin-block-end: 1.5rem; }
 .restaurant-title wt-button { --wt-font-size-lg: 1.5rem; }
 .restaurant-header .tap-link, main > .tap-link:has(+ .restaurant-title) {
   gap: .5rem; font-size: .875rem; font-weight: 600; text-decoration: none;
@@ -383,12 +383,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .venue-step > :first-child { font-size: 1rem; font-weight: 600; }
 .venue-step > p > a { display: inline-flex; align-items: center; min-height: var(--wt-tap-min); }
 .venue-step > :last-child:not(.tap-link) { margin-block-end: 0; }
-wt-card.offered { display: block; margin-block-end: 1.5rem; }
-.offered h2 { font-size: 1rem; margin-block: 0; }
-.offered > section > ul { list-style: none; margin: 0; padding: 0; }
-.offered .installation:first-child { border: 0; margin-block-start: 0; }
-.offered .installation:last-child { margin-block-end: 0; padding-block-end: 0; }
-.offered .installation:last-child > .snapshot-actions { margin-block-end: 0; }
+.venue-step > .snapshot-actions { display: flex; margin-block: var(--wt-space-3) 0; }
 .steps { margin: 0; padding-inline-start: 1.5rem; }
 .steps li + li { margin-block-start: .75rem; }
 .steps li::marker { color: var(--wt-color-primary); font-weight: 600; }
