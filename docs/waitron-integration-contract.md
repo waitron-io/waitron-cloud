@@ -5293,9 +5293,9 @@ serves it. These are the addresses agreed for Waitron 7a and Cloud D826.
 | POST | `/_book/api/bookings` | Create with submissionId. Cloud passes back 201 or the box's JSON refusal |
 | POST | `/_book/api/booking/change`, `/_book/api/booking/cancel` | Bearer key and change or cancellation |
 
-Cloud drops queries on pages. Only days and times take API queries. Send each field once in any order.
-Success is 200 without redirects except for creation (201). Change and cancellation return the booking. The box
-checks the values. Address names use 1–63 lowercase ASCII letters, digits or
+Cloud drops queries on pages. Only days and times take API queries. Send each field once in any order. The box checks the values.
+Success is 200 without redirects except for creation (201). Change and cancellation return the booking.
+Address names use 1–63 lowercase ASCII letters, digits or
 internal hyphens. Page keys use 16–512 ASCII letters, digits, dots, underscores
 or hyphens. Use existing menu assets. There is no session exchange or HEAD.
 Cloud strips cookies and passes bearer credentials only on the three keyed

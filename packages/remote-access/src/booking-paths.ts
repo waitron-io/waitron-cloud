@@ -5,7 +5,7 @@ const readable=/^\/(?:[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*\/)?(?:book|reservar)(?:\/
 export const bookingPlace='/_book/api/place/';
 export const bookingCreate='/_book/api/bookings';
 
-/** Reserve readable booking paths before the broader menu matcher, even on a bad query. */
+/** Reserve readable booking paths before the broader menu matcher. */
 export function isBookingPath(target:string){
  return target.startsWith('/_book/')||readable.test(target);
 }

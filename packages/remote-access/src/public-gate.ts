@@ -171,7 +171,6 @@ interface CachedMenu<R> {
 interface MenuSlots {active:number;box:number;next:Set<{page:boolean;sharedRead?:string}>}
 type Waiting=Record<MenuKind|'order'|'send',number>;
 const waitingPerRoute=300,waitingPerKind=240;
-/** Menus, ordering reads and sends each count their own places, so none can use up another's. */
 interface Lane {
  perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
  counters:{forwarded:number;rejected:number;hits:number};
@@ -525,10 +524,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     counters.rejected++;
     if(options.production&&menu&&options.retryName?.(host)){
      const headers={'Retry-After':'1'};
-     if(order?.api){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
-     if((req.method==='GET'||req.method==='HEAD')&&(order||menuPagePath(path))){
+     if(order?.api||path.startsWith('/_book/api/')){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
+     if((req.method==='GET'||req.method==='HEAD')&&(order||booking||menuPagePath(path))){
       const language=req.headers['accept-language'];
-      const page=order?venueUnreachable(undefined,language,booking):menuUnreachable(language);
+      const page=order||booking?venueUnreachable(undefined,language,booking):menuUnreachable(language);
       reply(503,page.body,page.type,{...page.headers,...headers});return;
      }
     }

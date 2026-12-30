@@ -2574,9 +2574,12 @@ test('a withdrawn menu gives a localised retry and orders get JSON until the box
  assert.equal(spanish.headers.get('content-language'),'es');
  assert.match(await spanish.text(),/Ahora mismo no podemos abrir esta carta/);
  assert.equal((await f.send('/',{},'HEAD')).status,503);
- const lostBooking=await f.send('/book',menuAccept);
- assert.equal(lostBooking.status,503);
- assert.match(await lostBooking.text(),/No online bookings right now/);
+ for(const path of ['/book','/book/bad-']){
+  const lostBooking=await f.send(path,menuAccept);
+  assert.equal(lostBooking.status,503);
+  assert.match(await lostBooking.text(),/No online bookings right now/);
+ }
+ await assertOrderRefusal(await f.send('/_book/api/days/sol'),503,'venue.unavailable');
  const order=await f.send(orderLive);
  assert.equal(order.status,503);
  assert.deepEqual(await order.json(),{error:{code:'venue.unavailable',params:{}}});
@@ -2888,7 +2891,7 @@ test('booking refuses a venue that no longer shares without contacting the box',
 });
 
 test('booking counts new submissions separately from orders and lets a phone repeat one',async t=>{
- const {f}=await venueBox(t);
+ const {f}=await venueBox(t,{collectionLimit:1});
  const send=(n:number)=>post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+String(n).padStart(2,'0')}),bookingPath+'s');
  for(let i=0;i<60;i++)assert.equal((await send(i)).status,200);
  await assertOrderRefusal(await send(60),429,'limit.reached');
@@ -2994,10 +2997,12 @@ test('a full booking counter still admits a new guest after the minute rolls ove
 
 test('a closed booking page refers to bookings in both languages and keeps the page framing rule',async t=>{
  const {f}=await venueBox(t,{respond:(_,res)=>res.writeHead(404).end()});
- const reply=await f.send('/book',{accept:'text/html'});
- assert.equal(reply.status,404);
- assert.match(await reply.text(),/No online bookings right now.*reservas en línea/);
- assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
+ for(const path of ['/book','/book/bad-']){
+  const reply=await f.send(path,{accept:'text/html'});
+  assert.equal(reply.status,404);
+  assert.match(await reply.text(),/No online bookings right now.*reservas en línea/);
+  assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
+ }
 });
 
 test('a bad booking query gets a booking refusal only on a known host',async t=>{
