@@ -646,10 +646,6 @@ with feedback enabled, recreate all three services with
 
 Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`), 144 (`144_release_removed_address.sql`) or 148 (`148_booking_mail.sql`), stop the monitor, account server and sender with `compose stop monitor-worker account email-worker` (include `feedback` when enabled), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
 
-Before going back to an older release, run `compose stop monitor-worker email-worker`
-using the current Compose file. Restore the matching Compose file and settings for the
-older image before starting any program. Older monitors can send weekly and Preparation warnings.
-
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 
 ```sh
@@ -664,6 +660,10 @@ compose up -d --wait --wait-timeout 90 email-worker
 ```
 
 In either case, [check and start the monitor](#check-quiet-box-warnings) after updating the account and proxy.
+
+Before going back to an older release, run `compose stop monitor-worker email-worker`
+using the current Compose file. Restore the matching Compose file and settings for the
+older image before starting any program. Older monitors can send weekly and Preparation warnings.
 
 To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the guest gateway fills or the owner's email, a report or a contact message cannot be delivered, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
 
