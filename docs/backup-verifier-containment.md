@@ -200,11 +200,9 @@ upload and no Amazon host. The service rehearsals that read these files, through
 [release rehearsal's](local-deployment.md) `--streamed` build, were not run with them. A later Waitron can need another rebuild even
 without a database change: [when to switch](#switch-to-the-checker-from-another-waitron-release).
 
-On 30 December 2026 both files were rebuilt from Waitron `d6f5035eb5896410fb382644df0e6d1eaf65824a`,
-the open pull request #7932, whose checker accepts a box number that starts with the venue's letters
-(`B2-0FY3V`). The `--amazon-test` and `--streamed` builds accepted them. **Do not switch a Cloud to this
-build.** Wait until #7932 has landed and both files are built again from the landed commit: the worker
-compares the whole commit, so switching now would mean switching twice.
+On 30 December 2026 both files were rebuilt from Waitron `794cc3e172d3dd2542a75a4a69859a8b9f5da15c`
+(#7932), whose checker accepts a box number that starts with the venue's letters (`B2-0FY3V`). The
+`--amazon-test` and `--streamed` builds accepted them. No running Cloud has been switched to it yet.
 
 With `<checker image ID>` from the `--amazon-test` build, this checks that such a copy passes, and one
 without letters too. Ordinary CI skips it, because no workflow builds a checker image. Run it by hand each
@@ -216,8 +214,8 @@ TEST_CLOUD_WORKER_VERIFIER_IMAGE=<checker image ID> \
 ```
 
 It uses the worker's own container call with 1 GiB of scratch, but no Cloud database job, upload or
-Amazon host. A checker built from `2d591d0d5a`, the commit #7932 starts from, refused the copy with letters
-(`module_integrity`) and passed one without.
+Amazon host. While #7932 was still a pull request, a checker built from `2d591d0d5a`, a Waitron without it,
+refused a copy with letters (`module_integrity`) and passed one without.
 
 ## Prepare a customer worker
 

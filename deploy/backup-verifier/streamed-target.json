@@ -1,9 +1,9 @@
 {
   "version": 1,
   "runtime": {
-    "release": "waitron-d6f5035eb5896410fb382644df0e6d1eaf65824a",
-    "revision": "d6f5035eb5896410fb382644df0e6d1eaf65824a",
-    "fingerprint": "ad709ae9540ac20663994820b8d27c8f891ce8426d4bdc38b29fb4acfaee5889"
+    "release": "waitron-794cc3e172d3dd2542a75a4a69859a8b9f5da15c",
+    "revision": "794cc3e172d3dd2542a75a4a69859a8b9f5da15c",
+    "fingerprint": "c1026a7295611fa5c5d7d6d855262f8a69d825d87017745aef912598756195ff"
   },
   "modules": [
     {
@@ -24,7 +24,7 @@
       "requires": {},
       "schema": 1,
       "migrationTable": "__drizzle_migrations_db",
-      "migrationDigest": "fc9b9a9d409044c2a96edaeea2d7dd8f0711cfa60b2412165281db8680a6a953",
+      "migrationDigest": "18744d93aae86f5b531a4e5fb13666799d322b00ad6d7d11c34c0e9a43dc4dc2",
       "semanticsVersion": 1,
       "policyDigest": "1df2398bc484931aa00681b58861ea58a0bc61758474a636528153c2da4bfc87"
     },
@@ -100,7 +100,7 @@
     }
   ],
   "compositionDigest": "0f6e849edc1d33ade4479326a2754b72e4171b378553f64c8220d778b4d423c6",
-  "migrationDigest": "1a280449b253ba64f1ead315df8a830f20dc663e5e4a2641616df39464d3796e",
+  "migrationDigest": "b14ebe6ca97c48be39e88d565adc025fbfe595b96d1990daf22b496dc5ad66e2",
   "policyDigest": "cd2230f1bfcdbbec3e30d0c6575c42bc463045913e908f0d59e9baab60457f25",
-  "digest": "f61d884f16af8c302fba11ab54a1c40f66e5d1f280f8c24eb30d2f071bbab36d"
+  "digest": "70c37d876d7edffb10402ec44b1575b762be00c817b54519df57aa38acbdf319"
 }
