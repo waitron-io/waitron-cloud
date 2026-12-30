@@ -151,6 +151,7 @@ test('Billing keeps a rate limit visible when refreshing an empty list',async t=
  await page.getByText('You have no venues.',{exact:true}).waitFor();
  await page.route('**/api/account/billing/read',route=>route.fulfill({status:429,headers:{'retry-after':'20'},json:{error:'rate_limited'}}));
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
  await page.getByRole('status').filter({hasText:/You can try again in/}).waitFor();
  assert.equal(await page.getByRole('alert').filter({hasText:translations.en.limited}).count(),1);
 });

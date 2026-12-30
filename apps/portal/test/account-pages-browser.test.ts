@@ -440,8 +440,10 @@ test('a person can sign out from Venues', async t => {
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
 });
 
-test('Billing stays quiet during the session check before the first read',async t=>{
+test('Billing shows loading progress during the session check before the first read',async t=>{
   const {page,calls}=await account(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now()+60_000));
   await page.goto(origin+'/account/settings');
   const link=page.getByRole('navigation',{name:'Cloud account'}).getByRole('link',{name:'Billing',exact:true});
   await link.waitFor();
@@ -456,7 +458,17 @@ test('Billing stays quiet during the session check before the first read',async 
     assert.equal(calls.includes('/billing/read'),false);
     assert.equal(await page.locator('main .first-read-notice').count(),0);
     assert.equal(await page.getByRole('main').getByRole('alert').count(),0);
-  }finally{release();}
+    const shapes=page.locator('main .read-list-shapes');
+    const waiting=page.getByText('Still waiting for Waitron Cloud…',{exact:true});
+    assert.equal(await shapes.count(),0);
+    await page.clock.fastForward(300);
+    assert.equal(await shapes.isVisible(),true);
+    assert.equal(await waiting.count(),0);
+    await page.clock.fastForward(4700);
+    assert.equal(await waiting.isVisible(),true);
+    assert.equal(await page.getByText('Billing could not be loaded.',{exact:true}).count(),0);
+    assert.equal(calls.includes('/billing/read'),false);
+  }finally{release();await page.clock.resume();}
   await page.getByText('You have no venues.',{exact:true}).waitFor();
 });
 

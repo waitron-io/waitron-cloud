@@ -39,8 +39,7 @@ export function billingScreen(app:PortalApp){
  const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
  if(controller.readFailure==='denied')return html`<wt-card>
   <p role="alert" class="history-denied">${c.billingDenied}</p>${permissionActions(app,'permissionBusiness')}</wt-card>`;
- if(!controller.loaded&&!controller.loadAttempted&&app.routeEntrySessionPending)return nothing;
- const failed=!!controller.readFailure||!controller.loaded&&!controller.pending;
+ const failed=!!controller.readFailure||!controller.loaded&&!controller.pending&&(controller.loadAttempted||!app.routeEntrySessionPending);
  const copy={waiting:c.historyWaiting,retry:c.historyRetry,unreachable:c.historyOffline};
  const failure=controller.error==='limited'?c.limited
   :controller.error&&controller.error!=='unavailable'?c[controller.error]:c.billingReadUnavailable;
