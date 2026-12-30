@@ -14,7 +14,7 @@ test(`${action} explains request-body refusal ${status} and retains the entered 
   assert.equal(controller.error,`${action==='approve'?'pairingApprove':'pairing'}Request${cause}`);assert.equal(controller.pending,false);
   assert.equal(controller.view,prior);assert.equal(controller.code,'12345678');assert.equal(controller.selected,business.legalBusinessId);
   for(const locale of ['en','es'] as const){
-    const c=translations[locale];assert.equal(c[controller.error!],c[`requestBody${cause}`]+(status===408?` ${action==='approve'?c.pairApprove:c.pairInspect}.`:''));
+    const c=translations[locale];assert.equal(c[controller.error!],c[`requestBody${cause}`]);
   }
 });
 test('inspection never approves; approval uses only an offered business and stays recoverable after a lost reply',async()=>{

@@ -41,7 +41,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.addScriptTag({content:axe.source});assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
   if(process.env.CLOUD_ACTION_SCREENSHOTS){await mkdir(process.env.CLOUD_ACTION_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/${locale}-${theme}-${width}.png`,fullPage:true});}
-  refused=true;await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  refused=true;await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('listitem').count(),0);assert.equal(reads,2);
   await page.getByRole('link',{name:locale==='en'?'Account':'Cuenta',exact:true}).click();
   assert.equal(new URL(page.url()).pathname,'/account/settings');
@@ -92,30 +92,30 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await proposal.getByText(locale==='en'?'Approved':'Aprobada',{exact:true}).first().waitFor();assert.equal(decisions,1);assert.equal(await form.locator('select[name=actionId]').inputValue(),'machine_drain');
   assert.equal(await proposal.getByRole('button').count(),0);assert.match(await proposal.innerText(),locale==='en'?/Approval expires/:/La aprobación caduca/);
   const approved=requests[0]!;requests=[{...approved,state:'superseded'}];
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();await proposal.getByText(locale==='en'?'Superseded':'Sustituida',{exact:true}).waitFor();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();await proposal.getByText(locale==='en'?'Superseded':'Sustituida',{exact:true}).waitFor();
   assert.doesNotMatch(await proposal.innerText(),locale==='en'?/Approval expires/:/La aprobación caduca/);
-  requests=[approved];await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();await proposal.getByText(locale==='en'?'Approved':'Aprobada',{exact:true}).first().waitFor();
+  requests=[approved];await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();await proposal.getByText(locale==='en'?'Approved':'Aprobada',{exact:true}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:/execute|ejecutar/i}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.addScriptTag({content:axe.source});assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
   requests=[{...approved,actionId:'cloud_restart',policy:'act-and-report',state:'pending',decidedAt:null,approvalExpiresAt:null}];
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await proposal.getByText(locale==='en'?'Pending':'Pendiente',{exact:true}).waitFor();
   assert.equal(await proposal.getByRole('button').count(),0);
   requests=[{...requests[0]!,...{dispatchStartedAt:'2026-11-16T19:02:00Z',outcome:null}}];
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await proposal.getByText(locale==='en'?'Action dispatched; not yet confirmed. It will not be repeated.':'Acción enviada; aún sin confirmar. No se repetirá.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(process.env.CLOUD_ACTION_SCREENSHOTS){await mkdir(process.env.CLOUD_ACTION_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/dispatch-${locale}-${theme}-${width}.png`,fullPage:true});}
   requests=[{...approved,actionId:'cloud_restart',policy:'act-and-report',state:'pending',decidedAt:null,approvalExpiresAt:null,...{outcome:{status:'confirmed'},dispatchStartedAt:'2026-11-16T19:02:00Z'}}];
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await proposal.getByText(locale==='en'?'Synthetic action confirmed':'Acción sintética confirmada',{exact:true}).waitFor();
   assert.equal(await proposal.getByText(locale==='en'?'Pending':'Pendiente',{exact:true}).count(),0);
   if(process.env.CLOUD_ACTION_SCREENSHOTS){await mkdir(process.env.CLOUD_ACTION_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/decision-${locale}-${theme}-${width}.png`,fullPage:true});}
   requests=[{...approved,actionId:'release_expand',cell:'first',target:'a'.repeat(40),evidence:'b'.repeat(40),
    occurrence:'release:'+'a'.repeat(40)+':first:1',proposal:locale==='en'?'Apply the reviewed account release':'Aplicar la versión revisada de cuentas',
    ...{outcome:{status:'held',reason:'source_changed'},dispatchStartedAt:'2026-11-16T19:02:00Z'}}];
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await proposal.getByText(locale==='en'?'Release held because the Flux source changed.':'Versión detenida porque cambió la fuente de Flux.',{exact:true}).waitFor();
   assert.doesNotMatch(await proposal.innerText(),locale==='en'?/Approval expires/:/La aprobación caduca/);
   assert.equal(await proposal.getByRole('button').count(),0);
@@ -160,7 +160,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: operator notice delive
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.addScriptTag({content:axe.source});assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
   if(process.env.CLOUD_ACTION_SCREENSHOTS){await mkdir(process.env.CLOUD_ACTION_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/notice-${locale}-${theme}-${width}.png`,fullPage:true});}
-  noticeStatus='sent';await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  noticeStatus='sent';await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await article.getByText(locale==='en'?'Notice sent':'Aviso enviado',{exact:false}).waitFor();assert.doesNotMatch(await article.innerText(),new RegExp(failed));
   await page.close();
  }}finally{await browser.close();}

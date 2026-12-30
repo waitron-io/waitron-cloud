@@ -115,7 +115,7 @@ export async function runTranslationProof(caseName,{failAfterLaunch=false,readFi
   assert.equal(completion.status(),200);
   const connected=await request('GET','cloud/status');assert.equal(connected.state,'complete');receipt.installationId=connected.registration.installationId;
   stage='consent';await portal.goto(f.origin+'/account/venues/'+ connected.registration.venueId+'/translation');await portal.getByRole('button',{name:'Allow menu translation',exact:true}).click();
-  await portal.getByText('Menu translation is allowed for this venue.',{exact:true}).waitFor();
+  await portal.getByText('Menu translation is allowed.',{exact:true}).waitFor();
   const consents=await (await context.request.get(f.origin+'/api/account/translation-consent')).json();
   receipt.consent={venueId:connected.registration.venueId,consents:consents.consents};
   assert.ok(consents.consents.some(row=>row.venueId===connected.registration.venueId&&row.consented===true),'translation_proof_consent_saved');

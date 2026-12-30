@@ -62,7 +62,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(unexpected,[]);assert.deepEqual(pageErrors,[]);
   bodyRefused=true;await page.getByRole("button",{name:translations[locale].refreshStatus,exact:true}).click();const c=translations[locale],message=section.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await message.waitFor();
-  assert.equal(await message.textContent(),`${c.requestBodyInterrupted} ${c.latestSnapshots}.`);assert.equal(await refresh.isEnabled(),true);
+  assert.equal(await message.textContent(),c.requestBodyInterrupted);assert.equal(await refresh.isEnabled(),true);
   if(process.env.BACKUP_CLOCK_RECEIPT_DIR)await section.screenshot({path:`${process.env.BACKUP_CLOCK_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});
  }finally{await browser.close();}
 });

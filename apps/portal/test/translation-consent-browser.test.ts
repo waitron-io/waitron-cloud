@@ -43,7 +43,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const readError=page.locator('.translation-read-error');
   const section=page.getByRole('group',{name:locale==='en'?'Menu translation':'Traducción de la carta',exact:true});
   const allow=locale==='en'?'Allow menu translation':'Permitir la traducción de la carta',stop=locale==='en'?'Stop menu translation':'Dejar de traducir la carta';
-  const allowed=locale==='en'?'Menu translation is allowed for this venue.':'La traducción de la carta está permitida en este local.';
+  const allowed=locale==='en'?'Menu translation is allowed.':'La traducción de la carta está permitida.';
   await readError.getByText(c.unavailable,{exact:true}).waitFor();
   assert.equal(await section.getByRole('button',{name:allow,exact:true}).isEnabled(),false);
   // Settle activity before the explicit warm-up read, then test the separate rate-limit response.
@@ -51,18 +51,18 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const initialActivity=page.waitForResponse(response=>response.url().endsWith('/api/account/session/activity')&&response.request().method()==='POST'&&response.status()===200);
   const initialReload=page.waitForResponse(response=>response.url().endsWith('/api/account/translation-consent')&&response.request().method()==='GET'&&response.status()===503);
   await Promise.all([initialActivity,readError.getByText(c.unavailable,{exact:true}).click()]);
-  await Promise.all([initialReload,section.getByRole('button',{name:c.translationConsentRefresh,exact:true}).click()]);
+  await Promise.all([initialReload,section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click()]);
   await readError.getByText(c.unavailable,{exact:true}).waitFor();
   primingActivity=false;record('initial activity and consent settled');
-  await section.getByRole('button',{name:c.translationConsentRefresh,exact:true}).click();
+  await section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click();
   await readError.getByText(c.limited,{exact:true}).waitFor();
-  assert.equal(await section.getByRole('button',{name:c.translationConsentRefresh,exact:true}).isEnabled(),false);
+  assert.equal(await section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).isEnabled(),false);
   // Hold activity so the successful manual read completes before its session reply.
   record('manual retry starts');holdActivity=true;
   await page.clock.fastForward(61_000);record('manual clock returned');
   const retryReply=page.waitForResponse(response=>response.url().endsWith('/api/account/translation-consent')&&response.request().method()==='GET'&&response.status()===200);
   record('manual response listener registered');
-  await Promise.all([retryReply,section.getByRole('button',{name:c.translationConsentRefresh,exact:true}).click()]);
+  await Promise.all([retryReply,section.getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click()]);
   record('manual retry replied');holdActivity=false;releaseActivity();
   await section.getByRole('button',{name:allow,exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/account/venues/'+installed.venueId+'/translation');
@@ -77,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const saved=(await f.db.pool.query('SELECT venue_id,consent_version,withdrawn_at FROM translation_consents')).rows[0];assert.equal(saved.venue_id,installed.venueId);assert.equal(saved.consent_version,'providers-2026-10-14');assert.equal(saved.withdrawn_at,null);
   trace!.stage('reload saved consent');await page.reload();await section.getByRole('button',{name:stop,exact:true}).waitFor();
   f.loseAccountReply('/translation-consent','body');await section.getByRole('button',{name:stop,exact:true}).click();
-  await section.getByText(locale==='en'?'We could not confirm your choice. Try again.':'No hemos podido confirmar tu elección. Vuelve a intentarlo.',{exact:true}).waitFor();
+  await section.getByText(locale==='en'?'We could not confirm your choice.':'No hemos podido confirmar tu elección.',{exact:true}).waitFor();
   assert.ok((await f.db.pool.query('SELECT withdrawn_at FROM translation_consents')).rows[0].withdrawn_at);
   await section.getByRole('button',{name:stop,exact:true}).click();await section.getByRole('button',{name:allow,exact:true}).waitFor();
   assert.equal(await section.getByText(allowed,{exact:true}).count(),0);

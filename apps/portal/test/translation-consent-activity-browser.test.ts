@@ -69,7 +69,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account/venues'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await showTranslation(page);
       const section = page.getByRole('group', {name: c.translationConsent, exact: true}), alert = page.locator('.translation-read-error');
-      const retry = section.getByRole('button', {name: c.translationConsentRefresh, exact: true});
+      const retry = section.getByRole('button', {name: `${c.refreshStatus} · ${c.translationConsent}`, exact: true});
       await alert.getByText(c.unavailable, {exact: true}).waitFor();
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await section.getByRole('button', {name: c.translationConsentAgree, exact: true}).isDisabled(), true, 'a failed read cannot permit consent changes');
@@ -141,7 +141,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
       });
       await page.goto('https://portal.test/account/venues'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await showTranslation(page);
-      const section = page.getByRole('group', {name: c.translationConsent, exact: true}), retry = section.getByRole('button', {name: c.translationConsentRefresh, exact: true});
+      const section = page.getByRole('group', {name: c.translationConsent, exact: true}), retry = section.getByRole('button', {name: `${c.refreshStatus} · ${c.translationConsent}`, exact: true});
       await page.locator('.translation-read-error').getByText(['new account', 'failed navigation'].includes(scenario) ? c.unavailable : c.limited, {exact: true}).waitFor();
       if (scenario === 'cooldown' || scenario === 'blocked startup') {
         assert.equal(await retry.isDisabled(), true);
@@ -212,7 +212,7 @@ test(`navigation during a translation-consent read preserves its attempt and lat
     await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
     assert.equal(reads, 1, 'the completed read retains its attempt across navigation');
     assert.equal(await page.locator('.translation-read-error').getByText(translations.en.unavailable, {exact: true}).count(), 1);
-    assert.equal(await section.getByRole('button', {name: translations.en.translationConsentRefresh, exact: true}).isEnabled(), true);
+    assert.equal(await section.getByRole('button', {name: `${translations.en.refreshStatus} · ${translations.en.translationConsent}`, exact: true}).isEnabled(), true);
   } finally {releaseRead(); await browser.close();}
 });
 
@@ -259,7 +259,7 @@ for (const status of [401, 403]) {
       await page.waitForFunction(() => !(window as unknown as {translationActivityApp: {translationConsent: {pending: boolean}}}).translationActivityApp.translationConsent.pending);
       assert.equal(reads, 1, 'activity cannot replace a refused consent change with an automatic read after navigation');
       assert.equal(await refusal.count(), 1);
-      await section.getByRole('button', {name: c.translationConsentRefresh, exact: true}).click();
+      await section.getByRole('button', {name: `${c.refreshStatus} · ${c.translationConsent}`, exact: true}).click();
       await page.waitForFunction(() => (window as any).translationActivityApp.translationConsent.loaded); assert.equal(reads, 2); assert.equal(writes, 1, 'Refresh never repeats the refused consent change');
       assert.equal(await section.getByRole('alert').count(), 0);
     } finally {releaseActivity(); await browser.close();}

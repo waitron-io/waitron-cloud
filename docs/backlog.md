@@ -57,9 +57,10 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
   “I'd like the quiet at the end option, but i think it needs to be earlier, at the start of
   setup, because we need access to address completion and emails during setup” (owner,
   20 November 2026 at 13:11). Remote access still needs a trial or paid level.
-- You may remove a venue while its trial or paid period runs. The confirmation says the venue
-  is hidden and its connection stopped, but charges continue and Billing still lists it (owner,
-  19 November 2026 at 19:23, choosing this over refusing removal).
+- You may remove a venue while its trial or paid period runs. The confirmation says what
+  stops (owner, 19 November 2026 at 19:23, choosing this over refusing removal). It says that
+  charges continue only for a venue that is paid for, or will be when its trial ends
+  (owner, 30 December 2026 at 11:35).
 - Live Google address completion serves “Yes, every registered box”, inside each box's existing
   limit (owner, 21 November 2026 at 10:34). The private launcher still serves one approved box;
   [what is left](backlog/free-services.md).
@@ -163,6 +164,10 @@ A venue shows its connection, remote access, live backup and backups in one card
 Remote access have their own addresses. Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
+- In the list of places where your account is signed in, every other one still reads **Another session**.
+  Naming them by browser and device comes next (D815).
+- Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
+  check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - Remote access still has its old look. Its new layout, with windows to choose the name and use your
   own domain, and a page for Venue email come next.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.

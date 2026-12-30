@@ -132,7 +132,7 @@ test('the Account page has one address under one menu link', async t => {
 const first='11111111-1111-4111-8111-111111111111';
 const installation=(digit:string,venueName?:string)=>{
   const id=digit.repeat(8)+'-1111-4111-8111-111111111111';
-  return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:0,
+  return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:1,
     revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
     overview:{organisationName:'Cloud Company',businessName:'Cloud Company SL',countryCode:'ES',
       latestSnapshotAt:null,verifiedSnapshotAt:null,...(venueName ? {venueName} : {})},
@@ -323,14 +323,15 @@ test('connected venues rank service faults before backup trouble even without mo
   await page.goBack();
   await page.locator('.venue-step a').click();
   const panel=page.locator('.remote-setup');
-  await panel.getByText('Remote access not working',{exact:true}).waitFor();
+  await panel.getByText('Not working',{exact:true}).waitFor();
+  assert.equal(await panel.getByText('Waitron Cloud could not open the guest address.',{exact:true}).count(),1);
   await page.route('**/api/account/remote-access/status',route=>route.fulfill({json:{
     installationId:domain.installationId,revision:1,revoked:false,names:null,
     service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
   }}));
   delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
-  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
-  await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await panel.getByText('Not working',{exact:true}).waitFor({state:'detached'});
   await page.goBack();
   await page.locator('.venue-step').waitFor({state:'detached'});
 });
@@ -378,7 +379,7 @@ test('venue links rank problems before names and open the selected box', async t
   assert.equal(await venue.count(),1);
   assert.deepEqual(await page.locator("main h1").allTextContents(), ["Alba Bakery"]);
   assert.equal(await page.getByRole("heading",{name:"Alba Bakery",exact:true}).count(),1);
-  const refresh=page.getByRole('button',{name:'Refresh status',exact:true});
+  const refresh=page.getByRole('button',{name:'Refresh',exact:true});
   assert.equal((await refresh.boundingBox())?.width,44);
   const reads=calls.filter(call=>call==='/installations').length;
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/installations')),refresh.click()]);
@@ -546,7 +547,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
     subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
   };
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   let firstReads = 0, olderReads = 0;
   let release!: () => void;
@@ -613,7 +614,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
 test('staff history makes no audit request without an owned organisation', async t => {
   const {page, calls} = await account(t);
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [], businesses: [], canStartOrganisation: true,
+    organisations: [], businesses: [], canStartOrganisation: true, countryCode: 'ES',
   }}));
   await page.goto(origin + '/account/settings');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
@@ -625,7 +626,7 @@ async function singleHistory(t: TestContext) {
   const {page} = await account(t);
   const organisationId = '12345678-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
-    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null, events: [{
@@ -716,7 +717,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   const first = '12345678-0000-4000-8000-000000000001', second = '12345678-0000-4000-8000-000000000002';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: first, name: 'Group A', canRegister: false}, {id: second, name: 'Group B', canRegister: false}],
-    businesses: [], canStartOrganisation: false,
+    businesses: [], canStartOrganisation: false, countryCode: 'ES',
   }}));
   const reads: string[] = [];
   await page.route('**/api/account/security-audit/read', route => {
@@ -752,7 +753,7 @@ test('activity history names the venue and actor without depending on billing or
   const installationId = '98765432-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: organisationId, name: 'Café Group', canRegister: false}],
-    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false,
+    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false, countryCode: 'ES',
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
@@ -1089,7 +1090,7 @@ test('the sole venue loads its backups once on entry and again on Refresh',async
   await page.locator('.venue-fact').last().waitFor();
   assert.deepEqual(requests,[{venueId:venue.venueId}]);
   const refreshed=page.waitForResponse('**/api/account/backups/list');
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await refreshed;
   assert.deepEqual(requests,[{venueId:venue.venueId},{venueId:venue.venueId}]);
 });
@@ -1113,7 +1114,7 @@ test('the venue page keeps the backup warning on the Backups row and its rows co
   await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
     venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
   }}));
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await rows.nth(3).click();
   await page.locator('main wt-lozenge').filter({hasText:'Failed'}).waitFor();
   assert.equal(await page.locator('main wt-banner').count(),0);
@@ -1127,13 +1128,28 @@ test('retry a venue link after the first read fails',async t=>{
   await page.goto(url);
   await page.getByRole('alert').waitFor();
   assert.equal(page.url(),url);
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
   const labels=await page.locator('.venue-details dt').allTextContents();
   assert.ok(labels.includes('Last contact'));
   assert.ok(!labels.includes('Cloud access expires'));
   assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
+});
+
+test('Venue details marks a test or preparation venue once, and says nothing about an ordinary one',async t=>{
+  for(const [environment,preparation,mark] of [['test',true,'Preparation'],['test',false,'Test venue'],['production',false,'']] as const){
+    const venue=installation('2','Alba');
+    Object.assign(venue,{environment});
+    Object.assign(venue.overview!,{countryCode:'ES',...(preparation&&{preparation:true})});
+    const {page}=await account(t,true,false,[venue]);
+    await page.goto(origin+'/account/venues/'+venue.venueId+'/details');
+    const details=page.locator('.venue-details');
+    await details.waitFor();
+    assert.equal((await details.locator('dl').first().evaluate(list=>[...list.parentElement!.children].slice(0,[...list.parentElement!.children].indexOf(list)).map(part=>part.textContent!.trim()).join('|'))),mark);
+    assert.equal(await details.getByText('ES',{exact:true}).count(),0);
+    assert.equal(await page.locator('main wt-lozenge').count(),mark?1:0);
+  }
 });
 
 test('the sole venue takes focus from the loading heading',async t=>{
@@ -1145,7 +1161,7 @@ test('the sole venue takes focus from the loading heading',async t=>{
   await page.goto(origin+'/account/settings');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
-  assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
 });
@@ -1229,11 +1245,11 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.goto(origin+'/account/venues/'+venue.venueId);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('alert').waitFor();
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.equal(page.url(),origin+'/account');
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });
 
@@ -1349,7 +1365,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations, offers:[]}}));
   await page.route('**/api/account/businesses', route => route.fulfill({json:{
-    organisations, canStartOrganisation:false,
+    organisations, canStartOrganisation:false, countryCode:'ES',
     businesses,
   }}));
   await page.goto(origin + '/account/settings');
@@ -1461,7 +1477,7 @@ async function transferQuestion(t:TestContext,venues:unknown[]=[]){
   const organisations=[{id:first,name:'Market',canRegister:true}];
   await page.route('**/api/account/action-proof',route=>mockActionProof(route));
   await page.route('**/api/account/owner-transfers',route=>route.fulfill({json:{organisations,offers:[]}}));
-  await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false,
+  await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false, countryCode:'ES',
     businesses:[{id:first,organisationId:first,legalName:'Market SL',countryCode:'ES',taxNumber:null}]}}));
   await page.goto(origin+'/account/settings');
   await page.getByLabel('Recipient email',{exact:true}).fill('new@example.test');
@@ -1528,7 +1544,7 @@ test('a venue list retry delay leaves Refresh visible on the first page',async t
   await dialog.getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
-  assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
+  assert.ok(await page.getByRole('button',{name:'Refresh',exact:true}).isDisabled());
 });
 
 for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no list':'the venue still listed'} reports the read result before retrying`,async t=>{
@@ -1536,11 +1552,14 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
   await page.getByRole('button',{name:'Remove Alba',exact:true}).click();
-  if(lostRead)await page.route('**/api/account/installations',route=>route.abort(),{times:1});
   let writes=0;
   const stamp='2026-12-01T10:00:00Z';
-  await page.route('**/api/account/installations/remove',route=>++writes===1?route.abort():
-    route.fulfill({json:{...venue,revokedAt:stamp,portalRemovedAt:stamp}}));
+  await page.route('**/api/account/installations/remove',async route=>{
+    if(++writes>1)return route.fulfill({json:{...venue,revokedAt:stamp,portalRemovedAt:stamp}});
+    // Only the read after the lost reply fails.
+    if(lostRead)await page.route('**/api/account/installations',read=>read.abort(),{times:1});
+    return route.abort();
+  });
   const dialog=page.locator('.action-window');
   const confirm=dialog.getByRole('button',{name:'Remove',exact:true});
   await confirm.click();

@@ -31,7 +31,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto('https://portal.test/recover#request='+id);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const c=translations[locale],code=page.getByRole('textbox',{name:c.pairCode,exact:true});await code.fill(' 00123456 ');await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   const refusal=page.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await refusal.waitFor();
-  assert.equal(await refusal.textContent(),`${c.requestBodyInterrupted} ${c.pairInspect}.`);
+  assert.equal(await refusal.textContent(),c.requestBodyInterrupted);
   if(process.env.RECOVERY_REFUSAL_RECEIPT_DIR){await mkdir(process.env.RECOVERY_REFUSAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-inspect.png`,fullPage:true});}
   inspectRefused=false;await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   const close=page.getByRole('button',{name:c.recoveryCancel,exact:true});await close.waitFor();

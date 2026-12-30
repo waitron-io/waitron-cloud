@@ -70,7 +70,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await t.test('a successful retry clears the read error and a failed write names only its venue',async()=>{
    readStatus=200;
-   await group().getByRole('button',{name:c.translationConsentRefresh,exact:true}).click();
+   await group().getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).click();
    await page.waitForFunction(()=>(window as any).app.translationConsent.loaded);
    assert.equal(await readAlerts.count(),0);
    for(const index of [1,0]){await visit(index);
@@ -88,9 +88,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     for(const index of [1,0]){await visit(index);
      await group().getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).click();
      await group().getByRole('alert').filter({hasText:message}).waitFor();
-     const refresh=group().getByRole('button',{name:c.translationConsentRefresh,exact:true});
+     const refresh=group().getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true});
      assert.equal(await refresh.count(),1,'the refused choice must offer the refresh named in its message');
-     await visit(1-index);assert.equal(await group().getByRole('button',{name:c.translationConsentRefresh,exact:true}).count(),0);await visit(index);
+     await visit(1-index);assert.equal(await group().getByRole('button',{name:`${c.refreshStatus} · ${c.translationConsent}`,exact:true}).count(),0);await visit(index);
      if(process.env.TRANSLATION_ALERT_RECEIPT_DIR&&status===408&&index===1)await group().screenshot({path:`${process.env.TRANSLATION_ALERT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});
      const reply=page.waitForResponse(response=>response.url().endsWith('/translation-consent')&&response.request().method()==='GET'&&response.status()===200);
      await Promise.all([reply,refresh.click()]);

@@ -38,7 +38,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     const session=(await context.cookies()).find(cookie=>cookie.name==='cloud_session');assert.ok(session?.httpOnly);
     assert.equal((await context.cookies()).find(cookie=>cookie.name==='cloud_csrf')?.httpOnly,false);
     const before=(await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString();
-    await page.reload();await page.getByText(c.accountIntro).waitFor();
+    await page.reload();await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
     assert.equal((await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString(),before);
     await Promise.all([page.waitForResponse('**/session/activity'),page.keyboard.press('Tab')]);
     assert.ok((await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString()>before);

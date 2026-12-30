@@ -46,7 +46,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       }
       if(endpoint==='/installations')return route.fulfill({json:{installations:[{
         venueId,installationId,organisationId:venueId,legalBusinessId:venueId,environment:'test',
-        overview:{venueName:'Casa Ñandú & Cía.',organisationName:'Group',businessName:'Kitchen',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
+        overview:{venueName:'Casa Ñandú & Cía.',organisationName:'Group',businessName:'Kitchen',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null,...(entry==='verify'&&{remoteTrouble:true})},
         revision:1,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:entry!=='non-owner',
         services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({
           service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
@@ -82,7 +82,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         const saved=entry==='co-owner'&&checks.length>0||claims.length>0&&entry!=='taken'&&entry!=='unsaved';
         reads.push(route.request().postDataJSON());
         return route.fulfill({json:{installationId,revision:1,revoked:false,
-          ...(entry==='verify'&&!saved&&{publicForward:{category:null,observedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()}}),
+          ...(entry==='verify'&&!saved&&{publicForward:{category:'upstream_timeout',observedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()}}),
           ...((withReply||entry==='verify'||entry==='slow mail')&&{venueEmail:{replyTo:null,domain:{address:'owner@example.org',records:[alias]}}}),
           names:check?{
           staff:{assigned:'staff-a.es.waitron.io',current:'staff-a.es.waitron.io'},public:{assigned,current}
@@ -289,7 +289,8 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await panel.getByText(c.remoteSaved).waitFor();
       assert.deepEqual(applies,[{installationId,kind:'public',hostname:replacement,expectedRevision:'1'}]);
       assert.equal(await list.locator('dd').first().textContent(),replacement);
-      assert.equal(await input.inputValue(),assigned);
+      assert.equal(await input.inputValue(),'');
+      assert.ok(await panel.locator('#remote-review button').isDisabled());
       return;
     }
     if(save){
@@ -363,7 +364,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       }
       if(['lost','unsaved','taken'].includes(entry))assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       if(entry==='verify'){
-        assert.equal(await panel.getByText(c.forwardSuccess,{exact:true}).count(),1);
+        assert.equal(await panel.getByText(c.remoteNoAnswer,{exact:true}).count(),1);
         assert.equal(reads.length,2,'initial read and claim only');
         await panel.getByText(c.venueDnsVerified,{exact:true}).waitFor();
         assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));

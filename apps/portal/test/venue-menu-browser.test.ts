@@ -54,7 +54,7 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
       '/session': {accountId: 'owner', email, expiresAt: '2099-01-01T00:00:00Z', ...(billing && {billingTrialAvailable: true}), ...(enrol && {enrollmentRequired: true})},
       '/sessions': {sessions: []}, '/passkeys': {passkeys: []}, '/alerts': {enabled: false, locale}, '/translation-consent': {consents: []},
       '/authenticator': {active: false, version: 0, recoveryCodesRemaining: 0, available: true}, '/billing/read': {venues: []},
-      '/businesses': {organisations: [{id: sol, name: 'Stored group', canRegister: false}], canStartOrganisation: false,
+      '/businesses': {organisations: [{id: sol, name: 'Stored group', canRegister: false}], canStartOrganisation: false, countryCode: 'ES',
         businesses: state.businesses.map(([legalName, businessId]) => ({id: businessId, organisationId: sol, legalName, taxNumber: null, countryCode: 'ES'}))},
       '/security-audit/read': {version: 1, nextCursor: null, events: []},
       '/backups/list': {venueId: request.method() === 'POST' ? request.postDataJSON().venueId : '', points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null},
@@ -125,7 +125,7 @@ test('a failed list keeps Venue and shows no steps, also while it is read again'
   let release!: () => void;
   state.list = new Promise<void>(resolve => { release = resolve; });
   state.failed = false;
-  await tab.getByRole('button', {name: 'Refresh status'}).click();
+  await tab.getByRole('button', {name: 'Refresh', exact: true}).click();
   await main.getByRole('alert').waitFor({state: 'detached'});
   assert.equal(await main.locator('ol').count(), 0, 'no steps while the list is read again');
   release();
@@ -180,7 +180,7 @@ for (const [name, owned, path] of [['the first page without a venue', [], '/acco
       await tab.waitForLoadState('networkidle');
       assert.equal(await tab.locator('header .business').textContent(), shown);
       await tab.keyboard.press('Tab');
-      await tab.getByRole('button', {name: 'Refresh status'}).or(tab.locator('main h1')).first().click();
+      await tab.getByRole('button', {name: 'Refresh', exact: true}).or(tab.locator('main h1')).first().click();
       await tab.waitForLoadState('networkidle');
       assert.equal(calls.filter(call => call === '/businesses').length, 1);
     }
@@ -358,7 +358,7 @@ for (const [name, owned, title] of [['the steps', [], 'Connect your venue'], ['t
     await main.getByRole('alert').waitFor();
     assert.deepEqual(await main.getByRole('alert').allInnerTexts(), [c.unavailable]);
     state.offersFailed = false; state.offers = [offered];
-    await tab.getByRole('button', {name: 'Refresh status'}).click();
+    await tab.getByRole('button', {name: 'Refresh', exact: true}).click();
     await main.getByText('Luna SL').waitFor();
     assert.equal(await main.getByRole('alert').count(), 0);
   });
@@ -391,7 +391,7 @@ test('Refresh does not ask for the offers again while they are being read', asyn
   const reads = (path: string) => calls.filter(call => call === path).length;
   for (const lists of [2, 3]) {
     const list = tab.waitForResponse('**/installations');
-    await tab.getByRole('button', {name: 'Refresh status'}).click();
+    await tab.getByRole('button', {name: 'Refresh', exact: true}).click();
     await list;
     assert.equal(reads('/installations'), lists);
   }

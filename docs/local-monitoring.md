@@ -115,7 +115,8 @@ continuous-server recoverability or permission to trade.
 
 On the venue's page, open **More** and choose **Venue details** for individual checks and dates.
 When monitoring is enabled and its report is missing or over five minutes old, this view shows
-monitoring as unknown and keeps the last incident evidence visible.
+**Not known** and keeps the last incident evidence visible. When monitoring is off, it has no
+**Monitoring** part.
 
 You see backup age warnings only while scheduled backups are configured, even if
 monitoring is off. Stopping Cloud access hides the warning on the venue's page. Venue details
@@ -123,11 +124,11 @@ still shows the age warning for a verified file if the schedule remains configur
 The venue's page and Venue details warn after 48 hours on a daily schedule or eight days
 on a weekly schedule. The venue's page uses the verified file in the list when available.
 If no backup has passed verification, it warns once the newest file passes
-that age or while the monitoring alert is open. Venue details shows only that
-alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
+that age or while the monitoring alert is open. While the monitoring alert is
+open, Venue details shows only that alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
 [venue page checks](../apps/portal/test/account-pages-browser.test.ts) and
 [Venue details display](../apps/portal/src/installation-screen.ts).
-When the box is offline, remote access reads **Unknown**.
+When the box is offline, remote access reads **Not known**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 
@@ -138,7 +139,9 @@ service again; known old contact or snapshot evidence retains its age.
 ## Check a remote-access alert
 
 Open the Account link in the email and find the venue with the ID shown in the alert.
-Public website and staff access have separate check results and dates.
+In **Venue details**, **Guest address** and **Staff address** have separate check results and dates.
+Each reads **Working**, **Not working** or **Not known**. If the address's DNS record has moved, it
+says so instead.
 
 - If a recent check failed, check the venue's internet connection. Open **Remote
   access** for that venue and check the address and setup status. For a public menu,
@@ -157,7 +160,7 @@ addresses when an eligible box submits its signed tunnel key.
 
 The focused browser check exercises both languages, themes and screen widths with
 synthetic server replies. It follows the named setup and refresh controls, checks
-the hostname and pending status, and preserves the distinction between failed,
+the addresses and the state **Not known**, and preserves the distinction between failed,
 unknown and healthy results:
 
 ```sh
@@ -276,7 +279,7 @@ time is rejected so a bad clock cannot leave a stopped worker looking fresh.
 
 The monitor marks remote access **Ready** for a current test installation when both
 routes have fresh, successful checks and valid certificates. After a configuration
-change, the portal can show remote access as pending while Cloud waits for new checks.
+change, the portal can show remote access as **Setting up** while Cloud waits for new checks.
 Missing, stale or failed checks, an invalid certificate or a moved custom DNS record
 also return the service to pending. Refresh the paired box to see the latest state.
 Both routes share it, so a staff TLS failure can hide **Copy link** and the QR code.
@@ -495,17 +498,16 @@ in P1 deployments, qualify the gateway/collector mounts, primary-only reads and
 backup exclusion in that deployment. No deployment is enabled by this change;
 reporting remains disabled in deployments.
 
-### Inspect the last recorded attempt in Remote access
+### See why Remote access is not working
 
 If guests cannot open a venue's website, open that venue in Cloud and choose
-**Remote access**. **Last recorded forwarding attempt** shows the latest accepted gateway
-result, its observation time and its expiry. In Spanish these labels are
-**Acceso remoto** and **Último intento de conexión registrado**.
-Only the current owner can read it.
+**Remote access** (in Spanish, **Acceso remoto**). When it says **Not working**, the latest
+accepted gateway result gives the reason until it expires. Only the current owner can read it.
 
-An unsuccessful application response, a connection timeout, a response that exceeds
-the gateway limit, a lost connection and an internal forwarding failure have
-separate explanations. Check the venue application and its connection.
+A connection timeout or a lost connection reads **The box did not answer.** An unsuccessful
+application response or one that exceeds the gateway limit reads **The box answered with an
+error.** An internal forwarding failure gives no reason of its own. A moved record is
+explained beside its address instead.
 A non-200 application response
 alone does not establish a Cloud routing fault.
 
@@ -513,7 +515,7 @@ Use the round refresh button beside the title to read the stored observation aga
 This neither probes nor repairs the route. A successful recorded attempt says
 nothing about later visitors; no current result means unknown. For example, after
 a recorded timeout, a newer successful attempt replaces that failure. If no newer
-report arrives before expiry, the panel shows no current result instead of keeping
+report arrives before expiry, the reason disappears instead of keeping
 the timeout visible. Evidence expires on the open screen without another request.
 
 The panel clears its evidence before refresh, on account or venue changes, on

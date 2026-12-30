@@ -108,7 +108,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await capturePage();
       await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
       await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
-      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Venue identifier':'Identificador del local');
+      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Venue ID':'ID del local');
       await capturePage('approved');
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
@@ -127,6 +127,9 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       const panel=page.getByRole('region',{name:c.recoveryReplacementTitle});
       assert.equal(await panel.locator('dt').first().innerText(),c.recoveryRestaurant);
       assert.equal(await panel.locator('dd').first().innerText(),'Café Sol');
+      assert.deepEqual(await panel.locator('dt').allInnerTexts(),locale==='en'
+        ?['Venue','Business','Venue ID','Box being replaced',c.recoveryNewPublicKey]:['Local','Negocio','ID del local','Servidor que se sustituye',c.recoveryNewPublicKey]);
+      assert.equal(await panel.getByRole('status').first().innerText(),locale==='en'?'The restored box has asked to reconnect.':'El servidor restaurado ha pedido volver a conectarse.');
       const words=await panel.innerText();
       assert.match(words,noList
         ?locale==='en'?/will not be told to stop selling/:/no recibirá el aviso de dejar de vender/
@@ -140,6 +143,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await replace.click();
       assert.equal((await lost).status,200);
       await page.getByText(c.recoveryReplacementComplete,{exact:true}).first().waitFor();
+      assert.equal(await panel.getByText(locale==='en'?'New box':'Servidor nuevo',{exact:true}).count(),1);
       const active=await f.db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venue.venueId]);
       assert.equal(active.rowCount,1);
       assert.notEqual(active.rows[0].id,venue.installationId);

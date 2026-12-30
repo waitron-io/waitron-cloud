@@ -31,7 +31,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       let fresh = true, monitorCheckedAt: string | null = checkedAt;
       let staffCheckedAt = checkedAt;
       let staffStatus: 'healthy' | 'failed' = 'failed';
-      let status: 'healthy' | 'failed' = 'failed', incident = false, stale = false, missing = false;
+      let status: 'healthy' | 'failed' = 'failed', incident = false, stale = false, missing = false, moved = false;
       const installations = (): AccountInstallation[] => [1].map(n => ({
         installationId: `00000000-0000-4000-8000-00000000000${n}`,
         venueId: `${n}0000000-0000-4000-8000-000000000000`,
@@ -45,6 +45,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         })),
         monitoring: {enabled: true, fresh, checkedAt: monitorCheckedAt, incidents: (['public', 'staff'] as const).flatMap(kind => [
           ...(incident ? [{kind: `${kind}_route_failed` as const, openedAt, changedAt: checkedAt}] : []),
+          ...(moved && kind === 'public' ? [{kind: `${kind}_record_moved` as const, openedAt, changedAt: checkedAt}] : []),
           ...(stale ? [{kind: `${kind}_probe_stale` as const, openedAt, changedAt: checkedAt}] : []),
         ]), remoteChecks: {
           public: missing ? null : {status, checkedAt, certificateNotAfter: expiresAt},
@@ -82,13 +83,16 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         {name: 'missing check', status: 'failed', incident: true, missing: true, want: 'Unknown'},
         {name: 'monitor not fresh', status: 'healthy', incident: false, fresh: false, want: 'Unknown'},
         {name: 'monitor date expired', status: 'healthy', incident: true, date: '2026-10-24T11:00:00Z', want: 'Unknown'},
+        {name: 'moved record with a passing check', status: 'healthy', incident: false, moved: true, want: 'Moved', staffWant: 'Healthy'},
+        {name: 'moved record without a recent check', status: 'healthy', incident: false, moved: true, stale: true, want: 'Moved', staffWant: 'Unknown'},
         {name: 'monitor date missing', status: 'failed', incident: false, date: null, want: 'Unknown'},
       ] as const;
+      const states = {Healthy: c.healthHealthy, Failed: c.healthFailed, Unknown: c.remoteUnknown, Moved: c.monitorRecordMoved};
       for (const scenario of cases) await t.test(scenario.name, async () => {
         status = scenario.status; incident = scenario.incident;
         staffCheckedAt = 'expiredStaff' in scenario ? openedAt : checkedAt;
         staffStatus = 'staffStatus' in scenario ? scenario.staffStatus : status;
-        stale = 'stale' in scenario; missing = 'missing' in scenario;
+        stale = 'stale' in scenario; missing = 'missing' in scenario; moved = 'moved' in scenario;
         fresh = !('fresh' in scenario); monitorCheckedAt = 'date' in scenario ? scenario.date : checkedAt;
         const response = page.waitForResponse('**/api/account/installations');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
@@ -107,10 +111,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         for (const kind of ['Public', 'Staff'] as const) {
           const want = kind === 'Staff' && 'staffWant' in scenario ? scenario.staffWant : scenario.want;
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
-          await group.getByText(c[`monitor${kind}${want}`], {exact: true}).waitFor();
-          for (const other of ['Healthy', 'Failed', 'Unknown'] as const) {
-            assert.equal(await group.getByText(c[`monitor${kind}${other}`], {exact: true}).count(), other === want ? 1 : 0);
-          }
+          await group.getByText(states[want], {exact: true}).waitFor();
+          assert.deepEqual(await group.locator('p:not(:has(time))').allTextContents(), [states[want]]);
           assert.deepEqual(await group.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))), missing ? [] : [kind === 'Staff' ? staffCheckedAt : checkedAt]);
         }
         assert.equal(await monitoring.getByText(c.monitorNoAlerts, {exact: true}).count(),

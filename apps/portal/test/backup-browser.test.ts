@@ -25,7 +25,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
   await page.setViewportSize({width:390,height:900});
   await openVenueSection(page,'details');
-  await page.getByText(locale==='en'?'There is no checked backup from the last 48 hours. Check the box’s backups.':'No hay ninguna copia comprobada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'There is no checked backup from the last 48 hours.':'No hay ninguna copia comprobada de las últimas 48 horas.',{exact:true}).waitFor();
   const visitDetails=async()=>{await page.locator('main a.tap-link').click();await openVenueSection(page,'details');await page.goBack();await page.goBack();};
   const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
   await picture('alert');
@@ -369,7 +369,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await (await listed).finished();
   await page.locator('main a.tap-link').click();
   await openVenueSection(page,'details');
-  await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
+  // An ordinary venue has no mark: the "Test venue" one goes when the new list arrives.
+  await page.locator('.venue-details:not(:has(wt-lozenge))').waitFor();
   await page.goBack();await page.goBack();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();

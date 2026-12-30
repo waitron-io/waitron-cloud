@@ -1,4 +1,4 @@
-import {focusControl,focusRedLine} from './page-parts.ts';
+import {focusControl,focusRedLine,venueMark} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -15,7 +15,7 @@ import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
 import {html,nothing,type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
-import {venueSections,type AccountInstallation} from './installation-types.ts';
+import {realVenue,venueSections,type AccountInstallation} from './installation-types.ts';
 import type {BillingVenue} from './billing-types.ts';
 import type {PortalApp} from './app.ts';
 const dot=html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`;
@@ -150,9 +150,10 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
   if(service.health!=='healthy')return 'remoteUnknown';
  }
  if(i.environment==='production')return 'healthHealthy';
- if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return i.canRevoke?'remoteUnknown':'healthDegraded';
+ const ignored=['snapshot_stale','verification_failed',...(realVenue(i)?['staff_route_failed','staff_probe_stale']:[])];
+ if(m?.incidents.some(({kind})=>!ignored.includes(kind)))return i.canRevoke?'remoteUnknown':'healthDegraded';
  if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return 'remoteUnknown';
- const checks=Object.values(m.remoteChecks).map(check=>recentCheck(check,cutoff));
+ const checks=(realVenue(i)?[m.remoteChecks.public]:Object.values(m.remoteChecks)).map(check=>recentCheck(check,cutoff));
  if(checks.includes('failed'))return 'healthFailed';
  return checks.every(result=>result==='healthy')?'healthHealthy':'remoteUnknown';
 }
@@ -204,6 +205,13 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  </div>`;
 }
 
+/** How remote access is now: the same word on the venue's card and on its own page. */
+function remoteState(i:AccountInstallation){
+ const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
+ const warning=!!i.canRevoke&&!i.revokedAt&&serviceProblems(i).remote;
+ return {faults,warning,status:remoteStatus(i,faults,warning)} as const;
+}
+
 /** The newest checked backup, from the list or from the venue's summary, whichever knows a later one. */
 function verifiedBackup(app:PortalApp,i:AccountInstallation){
  const page=app.backups.page;
@@ -237,9 +245,9 @@ export function installationScreen(app:PortalApp){
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
  const section=app.place?.section;
- const remoteSummary=(i:AccountInstallation,warning:boolean)=>{
-  const faults=boxState(i)==='accessActive'?remoteFaults(i):new Map<'public'|'staff','failed'|'moved'>();
-  return html`${factRow(app,i.canRevoke?'/account/venues/'+i.venueId+'/remote-access':undefined,c.remoteAccess,warning,c[remoteStatus(i,faults,warning)])}
+ const remoteSummary=(i:AccountInstallation)=>{
+  const {faults,warning,status}=remoteState(i);
+  return html`${factRow(app,i.canRevoke?'/account/venues/'+i.venueId+'/remote-access':undefined,c.remoteAccess,warning,c[status])}
     ${!i.canRevoke&&i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${!i.canRevoke&&faults.size?html`<div role="group" aria-label=${c.monitoring}>${Array.from(faults,([route,reason])=>{
       const label=route==='public'?c.monitorPublic:c.monitorStaff;
@@ -253,7 +261,7 @@ export function installationScreen(app:PortalApp){
     <div class="restaurant-cards">
     <wt-card>
     ${connectionRow(app,i)}
-    ${remoteSummary(i,!!i.canRevoke&&!i.revokedAt&&serviceProblems(i).remote)}
+    ${remoteSummary(i)}
     ${i.canRevoke?html`${liveBackupRow(app,i)}${backupsRow(app,i,verified)}`:nothing}
     </wt-card>
     <wt-card>
@@ -265,9 +273,9 @@ export function installationScreen(app:PortalApp){
  const content=(i:AccountInstallation)=>{
   switch(section){
    case 'backups':return backupScreen(app);
-   case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>${app.remote.view?.revoked||app.remote.error==='remoteRevoked'?nothing:html`<p>${c.remoteRevoked}</p>`}`:nothing}${remoteScreen(app,i)}`;
+   case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>`:nothing}${remoteScreen(app,i,remoteState(i).status)}`;
    case 'details':return html`<div class="venue-details">
-    <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
+    ${i.environment==='test'?html`<p>${venueMark(c,i.overview?.preparation)}</p>`:nothing}
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
       ${i.services.map(s=>{
         if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){
@@ -282,7 +290,7 @@ export function installationScreen(app:PortalApp){
         return html`<dt>${labels[s.service]}</dt><dd>${state}${current&&s.health!=='unknown'?' · '+health[s.health]:nothing}</dd>`;
       })}</dl>
     ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
-      ${backupOverdue(i,i.overview.verifiedSnapshotAt)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
+      ${!(i.monitoring?.enabled&&i.monitoring.incidents.some(x=>x.kind==='snapshot_stale'))&&backupOverdue(i,i.overview.verifiedSnapshotAt)?html`<p>${i.overview.weekly?c.weeklySnapshotOld:c.snapshotOld}</p>`:nothing}`:nothing}
     ${monitoringScreen(app,i)}</div>`;
    case 'translation':return translationConsentScreen(app,i.venueId);
    case 'reports':return sentReportsScreen(app,i.venueId);
@@ -301,16 +309,23 @@ export function installationScreen(app:PortalApp){
    }
    case 'remove':return i.canRevoke?html`<wt-button .disabled=${disabled} @click=${(event:Event)=>{
     const id=i.installationId;
+    const charged=()=>(controller.installations.find(row=>row.installationId===id)??i).overview?.charges;
     controller.choose(id);
     void openAction(app,{
      name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
      heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
-     body:()=>html`<p>${app.copy.removeHelp}</p>${permissionActions(app,controller.error)}`,
+     body:()=>{
+      const charges=charged();
+      return html`<p>${app.copy.removeHelp}</p>${charges?html`<p>${charges==='now'?app.copy.removeChargesNow:app.copy.removeChargesAfterTrial}</p>`:nothing}${permissionActions(app,controller.error)}`;
+     },
      confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
      ready:()=>!controller.pending&&!controller.waiting,
      closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),
      run:async()=>{
-      await controller.remove();
+      const shown=charged();
+      await controller.load();
+      // The person confirmed the sentence about charges that the window showed, and no other.
+      if(!controller.error&&charged()===shown)await controller.remove();
       const uncertain=controller.error==='removeUncertain'&&controller.confirming===id;
       if(uncertain)await controller.load();
       const venue=controller.installations.find(row=>row.installationId===id);
@@ -318,6 +333,10 @@ export function installationScreen(app:PortalApp){
       if(uncertain)return {error:venue&&!controller.error?'requestFailed':'removeUncertain'};
       return {error:controller.error==='permissionBusiness'?'removeDenied':controller.error??'requestFailed'};
      },
+    });
+    const asked=app.action;
+    void controller.load().then(()=>{
+     if(controller.error==='limited'&&asked&&app.action===asked){asked.error='limited';app.draw();}
     });
    }}>${sectionNames(app,i)[section]}</wt-button>`:nothing;
   }

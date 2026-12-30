@@ -53,7 +53,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
   ${replacement?html`<section aria-label=${c.recoveryReplacementTitle}>
     <h2>${c.recoveryReplacementTitle}</h2>
     <p role="status">${complete?c.recoveryReplacementComplete:replacement.state==='awaiting_owner'?c.recoveryReplacementReady:c.recoveryReplacementWaiting}</p>
-    <dl style="min-width:0;overflow-wrap:anywhere">${restaurant?html`<dt>${c.recoveryRestaurant}</dt><dd>${restaurant}</dd>`:nothing}<dt>${c.recoveryOrganisation}</dt><dd>${replacement.organisationName}</dd><dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.recoveryRestaurantId}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
+    <dl style="min-width:0;overflow-wrap:anywhere">${restaurant?html`<dt>${c.recoveryRestaurant}</dt><dd>${restaurant}</dd>`:nothing}<dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.recoveryRestaurantId}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
     ${complete?html`<p>${c.recoveryReplacementCheck}</p><p>${c.recoveryReplacementStopAccess}</p>`:!expired&&op?.status==='restored'&&replacement.state==='awaiting_owner'?html`
       ${replacement.environment==='production'?html`
         <p>${replacement.hasReplacementChart?c.recoveryReplacementStop:c.recoveryReplacementNoList}</p>

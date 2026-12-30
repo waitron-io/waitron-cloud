@@ -253,10 +253,10 @@ test('with only the public address changeable, editing starts there and the assi
   calls.push({path,body});return {ok:true,value:(path.endsWith('/apply')?{...view,changeable:['public'],revision:2}:custom) as T};
  });
  c.account('owner');await c.open(id);
- assert.equal(c.kind,'public');assert.equal(c.hostname,view.names.public.current);
+ assert.equal(c.kind,'public');assert.equal(c.hostname,'');
  c.useAssigned('staff');
  assert.deepEqual(c.confirmation,{kind:'staff',hostname:view.names.staff.assigned,revision:1,records:[]});
- assert.equal(c.hostname,view.names.public.current,'the public field keeps its own name');
+ assert.equal(c.hostname,'','the public field stays empty');
  await c.apply();
  assert.deepEqual(calls.at(-1),{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:view.names.staff.assigned,expectedRevision:'1'}});
  assert.equal(c.view?.names?.staff.current,view.names.staff.assigned);assert.equal(c.notice,'remoteNameSaved');

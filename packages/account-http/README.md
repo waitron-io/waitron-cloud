@@ -7,9 +7,9 @@ awaits ingress, service-adapter and deployment checks. The real Waitron administ
 adapter is included in the local integration proof.
 
 Set `CLOUD_COUNTRY_CODE=ES` for Spain's account service. It defaults to `ES` and
-requires two uppercase letters. On **Account**, registering a business in a
-different country returns HTTP 400 `{"error":"country_unavailable"}`. Correct the
-country and retry registration. Only `ES` is configured end to end.
+requires two uppercase letters. A `POST /api/account/businesses` for a different country returns
+HTTP 400 `{"error":"country_unavailable"}`. The form on **Account** always sends the
+country this Cloud serves. Only `ES` is configured end to end.
 
 ## Run locally
 
@@ -149,8 +149,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 Account business management uses the current session. Both writes require the
 portal Origin and CSRF header. The three successful responses return
 `organisations` (`id`, `name`, `canRegister`), `businesses` (`id`,
-`organisationId`, `legalName`, `countryCode`, `taxNumber`), and
-`canStartOrganisation`. Older records can have null names, country or tax details.
+`organisationId`, `legalName`, `countryCode`, `taxNumber`),
+`canStartOrganisation` and `countryCode`, the country this Cloud serves. Older records can have null names, country or tax details.
 
 | Request | JSON body | Result |
 | --- | --- | --- |
@@ -632,6 +632,8 @@ and approval must send back its `installationId` as `replacingInstallationId`. A
 the same ID, even if that box has ended since and the reply no longer has `replacing`.
 When the old box has ended but the venue still has its printed address, an owner gets Cloud's saved name
 and that address as `keptAddress`.
+A member of the organisation that holds the requested venue gets `preparation: true` when that venue is in
+preparation, also after the box has connected. A Go live request never carries it.
 They do not renew the session. Start and approval do not create an
 installation. Waitron polls signed status, shows the selected names locally and requires
 local administrator confirmation before signing complete with the selected IDs.
@@ -857,8 +859,12 @@ and remote access. When the current guest domain points away from Cloud,
 has opened, a failed check also raises this warning unless the front page
 returned 404, as it does when you switch off the last menu. For that response
 at the current address, the owner sees `guestMenuOff` during setup. A moved
-domain still takes precedence. These flags appear only
-when true. See the [installation tests](test/installations.test.ts).
+domain still takes precedence. `charges` tells the owner whether removing the venue
+leaves something to pay: `now` for a paid plan that is neither cancelled nor lapsed, or
+`after_trial` for an active trial at a business with a payment method, when the plan was
+chosen for that venue or the business pays for another venue. It is left out otherwise,
+and always for a venue in preparation. The other flags appear only when true. See the
+[installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
 ## Translation consent

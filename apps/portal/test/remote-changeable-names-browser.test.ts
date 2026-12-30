@@ -47,10 +47,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await input.waitFor();
    const shown=async(text:string)=>await section.getByText(text).count()>0;
    assert.equal(await chooser.count(),only?0:1);
-   assert.equal(await section.getByRole('textbox',{name:only?c.remotePublic:c.remoteHostname,exact:true}).inputValue(),only?assigned.public:assigned.staff);
-   assert.equal(await shown(c.remoteLan),!only);assert.equal(await shown(c.remotePending),!only);
-   assert.equal(await shown(c.remotePrivacy),!only);assert.equal(await shown(c.remotePrivacyPublic),true);
-   assert.equal(await useAssigned.count(),setup==='public with own staff name'?2:1);
+   assert.equal(await section.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),'');
+   assert.equal(await page.evaluate(()=>(window as any).app.remote.kind),only?'public':'staff');
+   assert.equal(await shown(c.remoteLan),!only);assert.equal(await section.getByRole('status').getByText(c.serviceUnconfigured,{exact:true}).count(),1);
+   assert.equal(await shown(c.remotePrivacy),!only);assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
+   assert.equal(await useAssigned.count(),setup==='public with own staff name'?1:0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(setup==='public with own staff name'){
     await useAssigned.first().click();await confirmation.waitFor();
@@ -59,7 +60,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     assert.equal(await confirm.count(),0,'nothing checks DNS when going back to the assigned name');
     await confirmation.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
     assert.deepEqual(calls,[{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:assigned.staff,expectedRevision:'1'}}]);
-    assert.equal(await useAssigned.count(),1);
+    assert.equal(await useAssigned.count(),0);
     return;
    }
    const kind=only?'public':'staff',hostname=only?'menu.cafe.example':own;
@@ -67,6 +68,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),!only);
    await confirm.click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
+   if(!only){
+    await chooser.selectOption('public');await input.fill('menu.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
+    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),false,'the local network help is about the staff address only');
+   }
   }finally{await browser.close();}
  });
 }

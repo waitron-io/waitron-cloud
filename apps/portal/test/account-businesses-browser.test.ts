@@ -7,10 +7,10 @@ import {prepareConnectionProof} from '../../../packages/registration/test/fixtur
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const copy = {
-  en: {section: 'Your businesses', name: 'Legal business name', country: 'Country', tax: 'Tax number',
-    register: 'Register a business', rename: 'Name for all your businesses', save: 'Save name'},
-  es: {section: 'Tus negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'Número fiscal',
-    register: 'Registrar un negocio', rename: 'Nombre para todos tus negocios', save: 'Guardar nombre'},
+  en: {section: 'Your businesses', name: 'Legal business name', country: 'Country', tax: 'Tax ID', spain: 'Spain', added: 'Business added.', refused: 'This country is not available.',
+    register: 'Add business', rename: 'Name for all your businesses', save: 'Save name'},
+  es: {section: 'Tus negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'NIF', spain: 'España', added: 'Negocio añadido.', refused: 'Este país no está disponible.',
+    register: 'Añadir negocio', rename: 'Nombre para todos tus negocios', save: 'Guardar nombre'},
 };
 
 test('Account owners can register a business and rename the group', async t => {
@@ -53,13 +53,17 @@ test('Account owners can register a business and rename the group', async t => {
           await rename.screenshot({path: new URL(`../dist/rename-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           await panel.getByLabel(c.name, {exact: true}).fill('Third SL');
           await panel.getByLabel(c.tax, {exact: true}).fill('ES-0456');
-          await panel.getByLabel(c.country, {exact: true}).selectOption('FR');
-          await panel.getByRole('button', {name: c.register, exact: true}).click();
           const registration = panel.getByRole('form', {name: c.register});
+          assert.deepEqual(await registration.locator('dt, dd').allTextContents(), [c.country, c.spain]);
+          assert.equal(await registration.locator('select').count(), 0);
+          await page.route('**/api/account/businesses', route => route.fulfill({status: 400, json: {error: 'country_unavailable'}}), {times: 1});
+          const sent = page.waitForRequest(request => request.url().endsWith('/api/account/businesses') && request.method() === 'POST');
+          await panel.getByRole('button', {name: c.register, exact: true}).click();
+          assert.equal((await sent).postDataJSON().countryCode, 'ES');
           const countryError = registration.getByRole('alert');
           await countryError.waitFor();
           assert.equal(await nameError.count(), 0);
-          if (locale === 'en') assert.equal((await countryError.textContent())?.trim(), "Waitron Cloud isn't available in France yet");
+          assert.equal((await countryError.textContent())?.trim(), c.refused);
           assert.equal(await countryError.count(), 1);
           assert.ok(await countryError.evaluate(line => {
             const box = line.getBoundingClientRect();
@@ -68,16 +72,19 @@ test('Account owners can register a business and rename the group', async t => {
           await registration.screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           if (locale === 'en' && colorScheme === 'light' && width === 390) {
             await registration.getByText('Café Group', {exact: true}).waitFor();
-            await panel.getByLabel(c.country, {exact: true}).selectOption('ES');
             await panel.getByLabel(c.tax, {exact: true}).fill('ES-0123');
             await panel.getByRole('button', {name: c.register, exact: true}).click();
             await panel.getByText('These details conflict with an existing registration.', {exact: true}).waitFor();
+            assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
             await panel.getByLabel(c.tax, {exact: true}).fill('ES-0456');
             await panel.getByRole('button', {name: c.register, exact: true}).click();
             await panel.getByText('Third SL', {exact: true}).waitFor();
+            await registration.getByRole('status').getByText(c.added, {exact: true}).waitFor();
+            await registration.screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
             await panel.getByLabel(c.rename, {exact: true}).fill('Renamed Group');
             await panel.getByRole('button', {name: c.save, exact: true}).click();
             await panel.getByRole('heading', {name: 'Renamed Group', exact: true}).waitFor();
+            assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
             await page.locator('#owner-transfer-section').locator('option').filter({hasText: /^Renamed Group$/}).waitFor({state: 'attached'});
             await f.db.pool.query('UPDATE organisations SET name=NULL WHERE id=$1', [owner.organisationId]);
             await page.reload();

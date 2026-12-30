@@ -36,7 +36,7 @@ async function start(page: Page, eligible = false, registration: 'fresh' | 'staf
       : route.fulfill({status: 401, json: {error: 'unauthenticated'}});
     if (path === '/businesses') return route.fulfill({json: {
       organisations: registration === 'owner' ? [{id: business.organisationId, name: null, canRegister: true}] : [],
-      businesses: [], canStartOrganisation: registration === 'fresh',
+      businesses: [], canStartOrganisation: registration === 'fresh', countryCode: 'ES',
     }});
     if (path === '/pairing/businesses') return route.fulfill({json: {businesses: account === 'business-owner' ? [business] : []}});
     if (request.method() === 'POST') writes.push({path, body: request.postDataJSON()});
@@ -64,7 +64,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const c = translations[locale], api = await start(page);
       await page.getByText(c.pairNoBusinesses, {exact: true}).waitFor();
       assert.equal(await page.getByText(noBusinesses[locale], {exact: true}).count(), 1, 'the message says only what failed');
-      const register = page.getByRole('link', {name: locale === 'en' ? 'Register a business' : 'Registrar un negocio', exact: true});
+      const register = page.getByRole('link', {name: locale === 'en' ? 'Add business' : 'Añadir negocio', exact: true});
       assert.equal(await register.getAttribute('href'), '/account/settings');
       assert.ok((await page.locator('main').innerText()).includes(locale === 'en'
         ? 'Then start Connect again on your box.' : 'Después, vuelve a iniciar la conexión en tu servidor.'));

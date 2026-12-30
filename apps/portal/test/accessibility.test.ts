@@ -17,7 +17,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       await page.route('**/api/account/installations',route=>route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,overview:{organisationName:'Café Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},services}]}}));
       await page.route('**/api/account/action-proof', route => mockActionProof(route));
       await page.route('**/api/account/translation-consent', route => route.fulfill({json: {consents: []}}));
-      await page.route('**/api/account/businesses', route => route.fulfill({json: {organisations: [{id,name:'Café Sol',canRegister:true}], businesses: [{id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}], canStartOrganisation: false}}));
+      await page.route('**/api/account/businesses', route => route.fulfill({json: {organisations: [{id,name:'Café Sol',canRegister:true}], businesses: [{id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}], canStartOrganisation: false, countryCode: 'ES'}}));
       await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [{id,name:'Café Sol',canRegister:true}], offers: []}}));
       await page.route('**/api/account/passkeys', route => route.fulfill({json: {passkeys: [{id, providerName: 'Office', createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null}]}}));
       await page.route('**/api/account/authenticator', route => route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}}));
@@ -46,7 +46,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await page.keyboard.press('Escape');
         }
         if (route === '/account/settings') {
-          await page.getByText(c.accountIntro, {exact: true}).waitFor();
+          await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
           await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
           await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();
           const dialog = page.locator('.action-window');

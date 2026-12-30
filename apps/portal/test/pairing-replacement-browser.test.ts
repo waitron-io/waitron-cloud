@@ -76,7 +76,7 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await fact(page, w.box).locator('time').getAttribute('datetime'), replacing.lastContactAt);
       const c = translations[locale];
       assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
-        [w.name, w.box, w.address, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
+        [w.name, w.box, w.address, c.pairVenue, c.pairBusiness]);
       assert.equal(await page.getByRole('heading', {name: w.title, exact: true}).count(), 1);
       assert.equal(await page.title(), `${w.title} · Waitron Cloud`);
       assert.equal(await page.getByText(w.confirm, {exact: true}).count(), 1);
@@ -130,7 +130,7 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await page.getByRole('heading', {name: c.connect, exact: true}).count(), 1);
       for (const text of [c.pairIntro, c.pairConfirm]) assert.equal(await page.getByText(text, {exact: true}).count(), 1);
       assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
-        [w.name, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
+        [w.name, c.pairVenue, c.pairBusiness]);
       api.refusal = {status: 400, error: 'registration_conflict'};
       await button.click();
       await page.getByRole('alert').getByText(translations[locale].unavailable, {exact: true}).waitFor();
@@ -147,7 +147,7 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await page.locator('.pairing-details').evaluate(list => list.previousElementSibling?.textContent), w.codes);
       assert.equal(await fact(page, w.address).textContent(), address);
       assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
-        [w.name, w.address, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
+        [w.name, w.address, c.pairVenue, c.pairBusiness]);
       for (const text of [w.title, w.confirm, w.box, w.replace]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
       assert.equal(await page.getByText(w.loss).count(), 0);
       assert.equal(await fits(page), true);

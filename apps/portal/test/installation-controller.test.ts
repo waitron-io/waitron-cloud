@@ -58,6 +58,13 @@ test('an explicit Venues organisation choice replaces the remembered Recovery ch
  assert.equal(controller.selectedOrganisation,third);
 });
 
+test('the overview says charges continue now or after the trial, and refuses anything else',()=>{
+ const services=['remote_access','continuous_backup','retained_snapshots'].map(service=>({service,state:'ready',health:'unknown',observedAt:null}));
+ const valid=(overview:object)=>validInstallation({...view,services,overview:{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null,...overview}});
+ for(const overview of [{},{charges:'now'},{charges:'after_trial'}])assert.equal(valid(overview),true,JSON.stringify(overview));
+ for(const charges of ['later','',true,false,null,['now']])assert.equal(valid({charges}),false,JSON.stringify(charges));
+});
+
 test('overview accepts only true for the optional weekly flag',()=>{
  const services=['remote_access','continuous_backup','retained_snapshots'].map(service=>({service,state:'ready',health:'unknown',observedAt:null}));
  const valid=(weekly:unknown)=>validInstallation({...view,services,overview:{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null,weekly}});

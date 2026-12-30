@@ -80,20 +80,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await response;
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
-          const message = group.getByText(c[`monitor${kind}${scenario === 'failed' ? 'Failed' : 'Unknown'}`], {exact: true});
-          await message.waitFor();
-          const text = await message.innerText();
-          if (scenario === 'stale') {
-            assert.doesNotMatch(text, /Refresh status|Actualizar estado/);
-            assert.match(text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
-            assert.match(text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
-            assert.equal(await group.getByText(c[`monitor${kind}Failed`], {exact: true}).count(), 0);
-          } else {
-            assert.ok(text.includes(c.remoteSetup));
-            assert.match(text, locale === 'en' ? /selected hostname and status/ : /nombre seleccionado y el estado/);
-            assert.doesNotMatch(text, /Gateway changes still require operator tools|Los cambios de pasarela aún requieren herramientas de operador/);
-
-          }
+          const state = scenario === 'failed' ? c.healthFailed : c.remoteUnknown;
+          await group.getByText(state, {exact: true}).waitFor();
+          assert.deepEqual(await group.locator('p:not(:has(time))').allTextContents(), [state]);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) {
@@ -107,7 +96,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await nav.getByRole('link', {name: c.venueTitle, exact: true}).click();
         await page.locator('main a[href$="/remote-access"]').click();
         const remote = venue.locator('.remote-setup');
-        await remote.getByText(c.remotePending, {exact: true}).waitFor();
+        await remote.getByRole('status').getByText(locale === 'en' ? 'Not known' : 'No se sabe', {exact: true}).waitFor();
         assert.equal(await remote.getByText('staff.cafe.example', {exact: true}).isVisible(), true);
         assert.equal(await remote.getByText('cafe.example', {exact: true}).isVisible(), true);
         assert.equal(await remote.getByText(c.remoteBoxSwitch, {exact: true}).isVisible(), true);
@@ -115,7 +104,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const response = page.waitForResponse('**/api/account/remote-access/status');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
         await response;
-        await remote.getByText(c.remotePending, {exact: true}).waitFor();
+        await remote.getByRole('status').getByText(locale === 'en' ? 'Not known' : 'No se sabe', {exact: true}).waitFor();
         assert.deepEqual(reads, [{installationId: id}, {installationId: id}]);
         assert.deepEqual(writes, []);
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) await remote.screenshot({path: `${process.env.MONITORING_ACTION_RECEIPT_DIR}/${locale}-${theme}-${width}-setup.png`});
@@ -128,7 +117,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await monitoring.getByText(c.monitorNoAlerts, {exact: true}).waitFor();
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
-          assert.equal(await group.getByText(c[`monitor${kind}Healthy`], {exact: true}).isVisible(), true);
+          assert.equal(await group.getByText(c.healthHealthy, {exact: true}).isVisible(), true);
         }
         assert.deepEqual(writes, []);
       });

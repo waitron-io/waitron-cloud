@@ -15,7 +15,7 @@ import {TranslationConsentController} from './translation-consent-controller.ts'
 import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
-import {venueSections,type AccountInstallation} from './installation-types.ts';
+import {realVenue,venueSections,type AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
@@ -585,7 +585,9 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
         this.#remoteStopped = !!target.revokedAt;
-        void this.remote.open(target.installationId, target.overview?.venueName);
+        void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target)).then(() => {
+          this.readOlderList();
+        });
       }
       if (this.place?.section === 'reports' && this.sentReports.venueId !== target.venueId) void this.sentReports.open(target.venueId);
       this.#openRestaurantBackups(target);
@@ -921,6 +923,15 @@ export class PortalApp {
     // After signing in the title has the keyboard, put there by the page and not by the person.
     else if (document.activeElement === document.body || document.activeElement?.matches('main h1')) this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
+  /** The venue list was read before the latest change of the open venue's settings. */
+  get #listBehind(){
+    const {view}=this.remote;
+    return !!view&&this.installations.installations.some(i=>i.installationId===view.installationId&&i.revision<view.revision);
+  }
+  /** Call it once after an action that may have brought newer settings, never while drawing: a refused read must not start another. */
+  readOlderList(){
+    if(this.#listBehind)void this.installations.load();
+  }
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
@@ -938,6 +949,8 @@ export class PortalApp {
         if(choosing)await r.claimAddress(hostname);
         else await r.apply();
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+        if(choosing?r.view?.venueName?.hostname:r.notice)void this.installations.load();
+        else this.readOlderList();
         return 'done';
       },
       failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},

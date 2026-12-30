@@ -37,7 +37,9 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const refresh=page.getByRole('button',{name:c.refreshStatus,exact:true});
   await refresh.click();
   await page.getByText(c.accessStopped,{exact:true}).waitFor();
-  await page.locator('.remote-setup').getByText(c.remoteRevoked,{exact:true}).waitFor();
+  await page.locator('.remote-setup input').first().waitFor({state:'detached'});
+  assert.equal(await page.getByText(c.accessStopped,{exact:true}).count(),1);
+  assert.equal(await page.getByText(c.remoteRevoked,{exact:true}).count(),0,'the page says once that Cloud access stopped');
   assert.equal(await page.locator('.remote-setup input').count(),0);
   assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
   await page.locator('.installation').screenshot({path:new URL(`../dist/guest-${locale}-${colorScheme}-${width}-revoked-entry.png`,import.meta.url).pathname});
@@ -74,7 +76,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const c=translations[locale];
   await page.goto(portal.origin+'/account/venues/'+venueId+'/remote-access');
   const region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
-  await region.getByRole('status').getByText(locale==='en'?'Guest menus require Connected or Hosted.':'Las cartas para clientes requieren Connected o Hosted.',{exact:true}).waitFor();
+  await region.getByRole('status').getByText(locale==='en'?'Guest menus come with the Connected plan.':'El plan Connected incluye las cartas para clientes.',{exact:true}).waitFor();
   assert.equal(await region.locator('a[href*="/m/"]').count(),0);
   await region.getByRole('button',{name:c.guestMenuBlock,exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

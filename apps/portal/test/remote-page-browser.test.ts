@@ -28,7 +28,7 @@ async function portal(t: TestContext, {stopped = false, blocked = false, email =
   const calls: string[] = [], reads: string[] = [];
   const venue = (venueId: string, venueName: string) => {
     const off = state.stopped && venueId === alba;
-    return {installationId: venueId, venueId, organisationId: id('1'), legalBusinessId: id('1'), environment: 'test', revision: 0, canRevoke: true,
+    return {installationId: venueId, venueId, organisationId: id('1'), legalBusinessId: id('1'), environment: 'test', revision: 1, canRevoke: true,
       revokedAt: off ? '2026-12-01T10:00:00Z' : null, lastContactAt: null, leaseExpiresAt: null, ...(state.blocked && venueId === alba && {menuBlockedByWaitron: true}),
       overview: {venueName, organisationName: 'Company', businessName: 'Company SL', countryCode: 'ES', latestSnapshotAt: null, verifiedSnapshotAt: null},
       services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service, state: 'unconfigured', health: 'unknown', failure: null, observedAt: null}))};
@@ -107,7 +107,7 @@ for (const stopped of [false, true]) test(`a slow first reply for a ${stopped ? 
   assert.equal(lists(), before + 1);
   release();
   await settings(alba).waitFor();
-  assert.equal(await page.getByText(c.remoteRevoked, {exact: true}).count() > 0, stopped);
+  assert.equal(await page.getByText(c.accessStopped, {exact: true}).count(), stopped ? 1 : 0);
   assert.deepEqual(reads, [alba]);
 });
 
@@ -193,7 +193,7 @@ test('settings and typed text stay inside the venue and are dropped on leaving i
   await page.goBack();
   await at(remote(alba));
   await settings(alba).waitFor();
-  assert.equal(await hostname.inputValue(), staff(alba));
+  assert.equal(await hostname.inputValue(), '');
   assert.deepEqual(reads, [alba, alba]);
 });
 

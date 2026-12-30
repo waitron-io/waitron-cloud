@@ -114,10 +114,13 @@ challenge record is absent. Pebble images are pinned by digest in
 ## Set up your venue in the account portal
 
 Open your venue in Cloud and choose **Remote access**. You must be an
-owner. Start with the assigned staff and public addresses. If your
-server is still waiting for an address, the panel shows that status.
+owner. The first line says how remote access is now, in the same word as on the venue's page.
+Under **Not working** it adds the reason when Cloud knows one. A live venue, or one in
+Preparation, shows only its guest address. **Staff** shows there only while you still use
+your own domain for it, so that you can stop. A test venue shows **Staff** and **Guests**.
+**Waitron address** shows beside **Address in use** only while you use your own domain.
 
-For a live or preparation venue with customer menus, open **Public address**.
+For a live or preparation venue with customer menus, go to **Guests**.
 Edit the suggested name and select **Check address**. Read the full address before
 you select **Choose address**. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
@@ -126,17 +129,20 @@ Open **Use your own domain** to add a domain. To remove it, open **Your own doma
 and select **Stop using** beside the domain name. Check which address takes over
 before you confirm. Links and printed codes that use the domain will stop working.
 
-If the panel offers both staff and public addresses, choose which one to change.
-Enter your domain, such as `menu.your-cafe.es`, and select **Review DNS settings**. Create the displayed CNAME record at your domain
+If the panel offers both staff and guest addresses, choose which one to change.
+**Address on your domain** is empty until you use a domain of your own.
+Enter your domain, such as `menu.your-cafe.es`, and select **Continue**. Create the displayed CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while
 you use the name. Use a subdomain because many DNS providers cannot put a CNAME at
 the domain root. The name can contain at most 237 characters.
 
-Select **Check DNS and use this name** when the record is present. A failed check
+Select **Use this address** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
-and retry. In the panel with both choices, select **Use assigned name** to review
-a switch back without custom records.
+and retry. In the panel with both choices, **Use the Waitron address** shows while you use
+your own domain. It asks you to confirm the switch back, which needs no records.
+After you save an address, the first line goes until Cloud has read your venues again. If that
+read fails, the line stays away: use the round refresh button beside the title.
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
@@ -144,13 +150,13 @@ With `CLOUD_CUSTOMER_MENU_CELLS` set, the panel lets an owner change only the pu
 address, and Cloud refuses a new staff name of their own. One saved while the setting was
 on shows in the portal only: the box and the gateway keep the assigned one, and Cloud
 issues no certificate for the owner's name. One saved before that still reaches the box and
-closes the guest menu until either address is next saved. **Use assigned name** under the staff address clears either.
+closes the guest menu until either address is next saved. **Use the Waitron address** under **Staff** clears either.
 
 Changing a custom domain returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the
 updated gateway route and issue a matching certificate after an operator changes the
 trusted mapping. This screen does not
-activate a live subscription or install a tunnel on a customer appliance. Under **Public address**, each menu address
+activate a live subscription or install a tunnel on a customer appliance. Under **Guests**, each menu address
 becomes a link when Cloud has opened it successfully.
 The staff address becomes a link when the service is ready and healthy. Its
 confirmation expires with the observation or connection lease, even on an open page.
@@ -715,7 +721,7 @@ setup metadata. A paid organisation needs a test venue and explicit remote
 provisioning; the plan alone supplies neither a tunnel nor a certificate.
 
 Remote access explains these limits in English and Spanish. You can return to
-**Account** or refresh installations after a stopped-access refusal. Refresh reads
+**Account** or choose **Refresh** after a stopped-access refusal. Refresh reads
 current status; it does not restore access. Plan changes and gateway provisioning
 still use the operator commands below. Account has no customer control for those
 changes or for restoring stopped access.

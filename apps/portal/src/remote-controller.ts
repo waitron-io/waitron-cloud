@@ -70,7 +70,7 @@ export class RemoteController {
  }
  get hostnameChanged(){
   const name=this.view?.names?.[this.kind],input=this.hostname.trim().toLowerCase().replace(/\.$/,'');
-  return !!name&&input!==name.current&&!(this.kind==='public'&&name.current===name.assigned&&input===this.openChoice);
+  return !!name&&!!input&&input!==name.current&&!(this.kind==='public'&&name.current===name.assigned&&input===this.openChoice);
  }
  // Relative server waits keep their deadline across wall-clock corrections and account changes.
  #retryUntil=0;
@@ -150,13 +150,13 @@ export class RemoteController {
   this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=this.reading=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
- async open(id:string,venueName=''){
+ async open(id:string,venueName='',real=false){
   if(!this.#account)return;
   this.close();
   this.addressLabel=venueName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,63).replace(/-$/,'');
-  this.installationId=id;this.kind='staff';await this.load();this.#changed();
+  this.installationId=id;this.kind=real?'public':'staff';await this.load();this.#changed();
  }
- choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.view?.names?.[kind].current??'');}
+ choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.ownDomain(kind)??'');}
  edit(value:string){this.verificationError=undefined;this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>){
   this.#clearForward();
@@ -181,7 +181,7 @@ export class RemoteController {
   this.#clearForward();const generation=this.#generation,id=this.installationId;this.pending=this.reading=true;this.error=undefined;this.confirmation=undefined;this.venueEmailResult=undefined;this.#changed();
   const result=await this.#request<RemoteView>('/remote-access/status',{installationId:id});if(generation!==this.#generation)return;
   this.pending=this.reading=false;
-  if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id){this.#accept(result.value);this.hostname=result.value.names?.[this.kind].current??'';this.venueEmailDraft=result.value.venueEmail?.replyTo??'';this.venueDomainDraft=result.value.venueEmail?.domain?.address??'';}
+  if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id){this.#accept(result.value);this.hostname=this.ownDomain(this.kind)??'';this.venueEmailDraft=result.value.venueEmail?.replyTo??'';this.venueDomainDraft=result.value.venueEmail?.domain?.address??'';}
   else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}
   if(this.#unconfirmed&&this.view){
    this.addressUnknown=true;
@@ -212,7 +212,7 @@ export class RemoteController {
   this.pending=false;
   if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id){
    this.confirmation=undefined;
-   this.#accept(result.value);this.hostname=result.value.names?.[this.kind].current??'';
+   this.#accept(result.value);this.hostname=this.ownDomain(this.kind)??'';
    this.#changed();
    await this.#checkVenueDns();
    return result.value.names?.[kind].recordMoved===false;
@@ -225,6 +225,10 @@ export class RemoteController {
  get openChoice(){
   const choice=this.view?.venueName;
   return choice?.state==='open'&&choice.hostname&&this.view?.openedAddresses?.includes(choice.hostname)?choice.hostname:undefined;
+ }
+ ownDomain(kind:RemoteKind){
+  const name=this.view?.names?.[kind];
+  return name&&name.current!==name.assigned&&!(kind==='public'&&name.current===this.openChoice)?name.current:undefined;
  }
  useAssigned(kind:RemoteKind){
   if(!this.view?.names||this.view.revoked||this.pending||this.waiting)return;
@@ -252,7 +256,7 @@ export class RemoteController {
   // Removing a domain restores the generated route even when new links use the chosen name.
   const expected=change.kind==='public'&&change.hostname===this.openChoice?this.view?.names?.public.assigned:change.hostname;
   if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id&&expected&&result.value.names?.[change.kind].current===expected){
-   this.#accept(result.value);this.hostname=result.value.names[change.kind].current;this.#saved(change.kind);
+   this.#accept(result.value);this.hostname=this.ownDomain(this.kind)??'';this.#saved(change.kind);
   }
   else if(!result.ok){
    this.#failure(result);

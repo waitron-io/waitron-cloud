@@ -786,6 +786,32 @@ test('a practice copy cannot replace the real box',async()=>{
   await assert.rejects(approve(box),{message:'permission_denied',reason:'venue_went_live'});
   assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await installations(),before);
 });
+const mark=(reply:object)=>(reply as {preparation?:unknown}).preparation;
+test('only a member of its organisation is told that the asking box is for a venue in preparation, also after it connects',async()=>{
+  const old=await connectedBox(),{stranger,theirs}=await strangerAccount();
+  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[old.venueId]);
+  const box=await asking(old.venueId);
+  assert.equal(mark(await inspect(box)),true);
+  assert.equal(Object.hasOwn(await inspect(box,theirs),'preparation'),false,'a stranger learns nothing');
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,false)',[stranger.accountId,owner.organisationId]);
+  assert.equal(mark(await inspect(box,theirs)),true);
+  await setRecoveryScope(db.pool,stranger.accountId);
+  assert.equal(Object.hasOwn(await inspect(box,theirs),'preparation'),false,'recovery scope applies');
+  assert.equal(mark(await replace(box,old.installationId)),true);
+  assert.equal(mark(await inspect(box)),true);
+  for(const reply of [await store.start(box),await store.status(status(box)),await store.complete(completion(box))])
+    assert.equal(Object.hasOwn(reply,'preparation'),false,'the box is not told');
+  const done=await inspect(box);assert.equal(done.state,'complete');assert.equal(mark(done),true);
+});
+test('a new or ordinary test venue is not called a preparation venue, and only the requested venue counts',async()=>{
+  const fresh=await asking('');assert.equal(Object.hasOwn(await inspect(fresh),'preparation'),false);
+  const old=await connectedBox(),preparing=await connectedBox();
+  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[preparing.venueId]);
+  assert.equal(Object.hasOwn(await inspect(await asking(old.venueId)),'preparation'),false);
+  assert.equal(Object.hasOwn(await inspect(await asking(preparing.venueId,{environment:'production'})),'preparation'),false,'a real box is not marked');
+  assert.equal(Object.hasOwn(await approve(fresh),'preparation'),false);
+  await store.complete(completion(fresh));assert.equal(Object.hasOwn(await inspect(fresh),'preparation'),false);
+});
 const pick=(c:PairingClaims,[org,business]:readonly [string,string],who=session,target=store)=>target.approve(c.requestId,c.code,org,business,who.token,who.csrfToken);
 const refusal=async(c:PairingClaims)=>(await store.status(status(c))).refusal;
 async function secondBusiness():Promise<[string,string]> {

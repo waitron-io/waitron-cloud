@@ -70,15 +70,14 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 ## Manage your businesses
 
 Open **Account** to see your businesses grouped by their shared name, including
-businesses without venues. Use **Register a business** to add its legal name,
-tax number and country. If you can register businesses under more than one
+businesses without venues. Use **Add business** to add its legal name
+and tax ID. The form shows the country this Cloud serves. If you can register businesses under more than one
 name, choose one. Retrying the same name and tax number keeps one business.
 Cloud refuses details that conflict with an existing registration
 for that tax number. If you have no group yet, Cloud uses the name of your
 first business as the shared name.
 
-Choose a country served by this Cloud. If it refuses the country, change your selection
-and retry with the same details. An older account with one business and no
+If the server refuses the country, the form says that the country is not available. An older account with one business and no
 venues can fill its missing tax number using its existing legal name and country.
 
 Use **Name for all your businesses** to rename the group. Each business keeps its own

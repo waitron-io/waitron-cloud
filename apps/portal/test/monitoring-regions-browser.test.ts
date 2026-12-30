@@ -91,9 +91,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         for (let n = 0; n < 2; n++) {
           await visit(n);const venue = venues;
           for (const name of [c.monitoring, c.monitorPublic, c.monitorStaff]) assert.equal(await venue.getByRole('heading', {name, exact: true}).count(), 1);
-          for (const text of [c.monitorDisconnected, n === 0 ? c.monitorPublicFailed : c.monitorPublicUnknown,
-            n === 0 ? c.monitorStaffHealthy : c.monitorStaffUnknown]) assert.equal(await venue.getByText(text, {exact: true}).isVisible(), true);
-          assert.equal(await venue.getByText(c.monitorUnknown, {exact: true}).count(), n === 0 ? 0 : 1);
+          assert.equal(await venue.getByText(c.monitorDisconnected, {exact: true}).isVisible(), true);
+          for (const [name, text] of [[c.monitorPublic, n === 0 ? c.healthFailed : c.remoteUnknown], [c.monitorStaff, n === 0 ? c.healthHealthy : c.remoteUnknown]] as const)
+            assert.equal(await venue.getByRole('group', {name, exact: true}).getByText(text, {exact: true}).isVisible(), true);
+          assert.deepEqual(await venue.getByRole('group', {name: c.monitoring, exact: true}).getByRole('status').allTextContents(), n === 0 ? [] : [c.remoteUnknown]);
           const times = venue.locator('time');
           assert.ok((await times.evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')))).includes(openedAt));
           assert.equal(await times.filter({hasText: locale === 'en' ? '24 Oct 2026' : '24 oct 2026'}).count() > 0, true);
@@ -109,10 +110,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         }
         enabled = false;
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
-        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[1]!.venueId);await venues.getByText(c.monitorOff, {exact: true}).waitFor();
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[1]!.venueId);await venues.getByRole('group', {name: c.monitoring, exact: true}).waitFor({state: 'detached'});
         assert.equal(await page.getByRole('heading', {name: c.monitoring, exact: true}).count(), 0);
-        assert.equal(await page.getByText(c.monitorOff, {exact: true}).count(), 1);
-        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[0]!.venueId);await venues.getByText(c.monitorOff,{exact:true}).waitFor();
+        assert.equal(await venues.locator('.venue-details > :last-child').evaluate(node => node.tagName), 'DL');
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[0]!.venueId);await page.getByRole('link',{name:c.venueTitle+' · 10000000',exact:true}).waitFor();
+        assert.equal(await venues.locator('.venue-details > :last-child').evaluate(node => node.tagName), 'DL');
         assert.deepEqual(writes, []);
       });
     } finally { await browser.close(); }
