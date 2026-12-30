@@ -60,7 +60,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    }
    denied='';revoked=false;statusRevoked=true;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
    await page.locator('.remote-setup').getByRole('status').filter({hasText:c.remoteRevoked}).waitFor();
-   assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'revoked status names its existing refresh control');
+   assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1,'the page of a venue whose Cloud access was stopped keeps its one Refresh');
    assert.equal(await page.locator('.remote-setup input').count(),0);
    assert.equal(await page.locator('.remote-setup a[target=_blank]').count(),0);
    assert.equal(writes.filter(path=>path==='remote-access/apply').length,4,'one deliberate save refusal per cause; no automatic replay');
