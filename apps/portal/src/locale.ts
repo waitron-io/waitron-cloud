@@ -8,22 +8,18 @@ export function chooseLocale(saved: string | null, languages: readonly string[])
   }
   return 'en';
 }
-const bodyRefusalActions = {
-  account:'continue', accountCreate:'create', accountReset:'sendReset', accountPassword:'savePassword',
-  factorSignIn:'login', factorVerify:'factorVerify', factor:'factorRefresh', sessionRevoke:'sessionRevoke', sessionSignOut:'sessionSignOut', logout:'signout',
-  alerts:'alertsSave', snapshots:'latestSnapshots', diagnostic:'diagnosticDownload', installations:'refreshStatus',
-  recovery:'recoveryCheckRequest', recoveryInspect:'pairInspect', pairing:'pairInspect', pairingApprove:'pairApprove', remote:'refreshStatus', translationConsent:'translationConsentRefresh',
-} as const;
-type BodyRefusalCopyKey = `${keyof typeof bodyRefusalActions}Request${'Interrupted'|'Size'|'Format'}`;
+const bodyRefusalContexts = [
+  'account','accountCreate','accountReset','accountPassword',
+  'factorSignIn','factorVerify','factor','sessionRevoke','sessionSignOut','logout',
+  'alerts','snapshots','diagnostic','installations',
+  'recovery','recoveryInspect','pairing','pairingApprove','remote','translationConsent',
+] as const;
+type BodyRefusalCopyKey = `${typeof bodyRefusalContexts[number]}Request${'Interrupted'|'Size'|'Format'}`;
 function bodyRefusalCopy(copy: typeof enBase): Record<BodyRefusalCopyKey,string> {
   const messages = {} as Record<BodyRefusalCopyKey,string>;
-  for (const context of Object.keys(bodyRefusalActions) as (keyof typeof bodyRefusalActions)[]) {
-    for (const cause of ['Interrupted','Size','Format'] as const) {
-      const action = context==='installations'||context==='translationConsent'
-        || cause==='Interrupted'&&!['factor','sessionRevoke','sessionSignOut','alerts','remote'].includes(context);
-      messages[`${context}Request${cause}`] = copy[`requestBody${cause}`]+(action?` ${copy[bodyRefusalActions[context]]}.`:'');
-    }
-  }
+  for (const context of bodyRefusalContexts)
+    for (const cause of ['Interrupted','Size','Format'] as const)
+      messages[`${context}Request${cause}`] = copy[`requestBody${cause}`];
   return messages;
 }
 const enBase = {
@@ -108,8 +104,8 @@ const enBase = {
   enrollmentRequiredTitle:'Set up sign-in protection', enrollmentRequiredHelp:'Add a passkey or authenticator app before using your account.',
   actionRequestSize:'This request’s size wasn’t accepted.',actionRequestFormat:'This request arrived in an unsupported format.',
   requestBodyInterrupted:'This request was interrupted.',
-  requestBodySize:'This request’s size wasn’t accepted; sending it again won’t help.',
-  requestBodyFormat:'This request arrived in an unsupported format; sending it again won’t help.',
+  requestBodySize:'This request’s size wasn’t accepted.',
+  requestBodyFormat:'This request arrived in an unsupported format.',
   billingMethodsTitle:'Test payment method',billingMethodsIntro:'Test accounts only. Use a sandbox card or test IBAN. Saving a card makes a €1 sandbox payment. No live payment or renewal is collected.',
   billingSelectedMethod:'Saved method:',billingMethodCard:'Card',billingMethodDebit:'Direct debit',billingMethodNone:'None',billingAddCard:'Add or switch test card',billingAddDebit:'Add or switch test direct debit',
   billingMethodCardConsent:'To save your card for monthly payments, turn on “Save for future payments”.',
@@ -276,7 +272,7 @@ const enBase = {
   venueEmailReset:'Use standard sender',
   venueEmailCleared:'Standard sender restored.',
   venueEmailInvalid:'Enter a valid reply address.',
-  venueEmailConnectedRequired:'Email settings require Connected or Hosted.',
+  venueEmailConnectedRequired:'Email settings come with the Connected plan.',
   venueEmailFailed:'Could not save the reply address.',
   forwardTitle:"Last recorded forwarding attempt",
   forwardUnknown:"No current forwarding result is available.",
@@ -289,7 +285,7 @@ const enBase = {
   forwardCheck:"Check the venue application and its connection.",
   forwardObserved:"Observed",
   forwardExpires:"Expires",
-  guestMenuTitle:'Guest menu',guestMenuPlanRequired:'Guest menus require Connected or Hosted.',guestMenuAllowed:'Menu sharing allowed',guestMenuBlocked:'Menu sharing blocked',guestMenuBlock:'Block sharing',guestMenuEnable:'Allow sharing',
+  guestMenuTitle:'Guest menu',guestMenuPlanRequired:'Guest menus come with the Connected plan.',guestMenuAllowed:'Menu sharing allowed',guestMenuBlocked:'Menu sharing blocked',guestMenuBlock:'Block sharing',guestMenuEnable:'Allow sharing',
   remoteBlockState:'Blocked by Waitron',menuBlockState:'Blocked by Waitron',menuBlockSince:'Since',menuBlockWhat:'What is blocked',menuBlockEverything:'All your online menus, in every country',
   menuBlockHowLong:'How long',menuBlockUntilLifted:'Until Waitron lifts its block',menuBlockReason:'Reason',
   menuBlockLaw:'Illegal content',menuBlockTerms:'Against Waitron’s terms',menuBlockOrder:'Official order',
@@ -302,7 +298,7 @@ const enBase = {
   remoteReady:"Recent checks confirm remote access is working.",
   remotePending:"Setup is pending, or recent checks have not confirmed access.",
   remoteNotPlaced:"Waiting for your box to get a remote address.",
-  remoteConnectedRequired:"Remote access comes with Connected.",
+  remoteConnectedRequired:"Remote access comes with the Connected plan.",
   remotePlanRequired:"Remote access needs a paid plan in this local trial. Plan changes use operator tools and are not available here.",
   remoteSetupRequired:"Remote access is not configured. Gateway setup uses operator tools in this local trial; you cannot enable it here.",
   remoteTestOnly:"This local remote-access trial supports test venues only.",
@@ -375,12 +371,15 @@ const enBase = {
   alertsLoad:"Load alert preferences",
   alertsUncertain:"We could not confirm your preference change.",
   translationConsent:"Menu translation",
-  translationConsentHelp:"Translate all sends this venue's menu names — staff names, customer-facing names and categories — to a language-model provider, which suggests names in your other languages. Waitron Cloud may use OpenAI, Anthropic or Google. Cloud deletes the names once your server has collected the suggestions, or after 24 hours. Staff names can hold anything typed into them, so keep personal details out of them.",
+  translationConsentSent:"Sent when you press Translate all in the Dashboard:", translationConsentSentWhat:"your menu’s names and categories, including names only staff see.",
+  translationConsentTo:"To an AI service:", translationConsentToWhom:"OpenAI, Anthropic or Google.",
+  translationConsentDeleted:"Deleted from Waitron Cloud:", translationConsentDeletedWhen:"when your box has the translations, or after 24 hours.",
+  translationConsentPersonal:"Don’t put personal details in these names.",
   translationConsentRefresh:"Refresh translation status",
   translationConsentAgree:"Allow menu translation",
   translationConsentWithdraw:"Stop menu translation",
-  translationConsentOn:"Menu translation is allowed for this venue.",
-  translationConsentUncertain:"We could not confirm your choice. Try again.",
+  translationConsentOn:"Menu translation is allowed.",
+  translationConsentUncertain:"We could not confirm your choice.",
   monitoring:"Monitoring",
   monitorOff:"Monitoring is not enabled for this installation.",
   monitorUnknown:"Monitoring status is unknown. Refresh later to check for new observations.",
@@ -405,7 +404,7 @@ const enBase = {
 
   diagnostics:"Diagnostics",
   diagnosticDownload:"Download diagnostic report",
-  diagnosticHelp:"Download a redacted report of this venue’s current Cloud status to share when troubleshooting.",
+  diagnosticHelp:"The state of this venue’s Cloud services. No names or sales.",
   diagnosticUnavailable:"The diagnostic report is temporarily unavailable.",
 
   downloadFailedQuestion:'Download a backup that failed its check?',mayNotRestore:'It may not restore.',
@@ -495,7 +494,7 @@ const enBase = {
   chooseOrganisation:'Businesses', latestSnapshot:'Latest backup', verifiedSnapshot:'Latest checked backup', noSnapshot:'No backups', noVerifiedSnapshot:'No checked backup', snapshotOld:'This checked backup is more than two days old.',
   more:'More', remoteStopped:'Stopped', copyStopped:'Stopped', remoteUnknown:'Not known', venueDetails:'Venue details', venueTitle:'Venue',
   installations:'Your venues', connectStepDashboard:'At the venue, open the Waitron Dashboard.', connectStepServices:'Open Cloud services.', connectStepPress:'Press Connect to Cloud.', connectAfter:'Your venue then appears here.',
-  refreshStatus:'Refresh status', lastContact:'Last contact', neverContacted:'Not yet contacted',
+  refreshStatus:'Refresh', lastContact:'Last contact', neverContacted:'Not yet contacted',
   boxAdvice:"Check the box is switched on and has internet.",sellingAdvice:"Selling doesn’t need Cloud.",
   connectAdvice:'Finish connecting in the Dashboard, in Cloud services.',stoppedAdvice:'This venue no longer uses Cloud.',
   staleAdvice:"Cloud can’t see this venue’s current status.",checkAdvice:'Check Backups in the Dashboard.',
@@ -515,7 +514,7 @@ const enBase = {
   healthHealthy:'Working', healthDegraded:'Needs attention', healthFailed:'Not working',
 
   connect:'Connect your venue', pairCode:'Code shown in Waitron', pairCodeError:'Enter the eight-digit code shown in Waitron.',
-  pairIntro:'Enter the code from Cloud services in your Waitron dashboard.', pairInspect:'Check code',
+  pairIntro:'Enter the code shown in the Dashboard, in Cloud services.', pairInspect:'Check code',
   pairApproveProof:'Verify it’s you to approve this venue', pairReplaceProof:'Verify it’s you to replace the box',
   pairBusiness:'Legal business', pairChoice:'Choose a business for this venue.', pairApprove:'Approve this venue', pairEnrollment:'Your account has no passkey or authenticator app.',
   pairConfirm:'Check that this is the venue you want to connect.', pairVenue:'Venue identifier', pairVenueName:'Venue name', pairInstallation:'Installation', pairNewVenue:'New venue', pairTest:'Test installation', pairProduction:'Production installation',
@@ -525,11 +524,11 @@ const enBase = {
   pairReplacingActive:'The box being replaced was in contact with Waitron Cloud less than five minutes ago.',
   pairApproved:'Approved in Cloud. Return to Waitron, check the selected business and confirm the connection there.',
   pairComplete:'This venue is connected. Return to Waitron to manage its services.',
-  pairMissing:'Open Cloud services in your Waitron dashboard and use its Open Cloud link.',
-  pairUnavailable:'This request is unavailable. Check the code, or start again from Cloud services in Waitron.',
+  pairMissing:'Open this page from Cloud services in the Dashboard.',
+  pairUnavailable:'This request is unavailable.',
   pairOtherBusiness:'This venue belongs to a different business.',
   pairVenueLive:'This venue is already live.',
-  pairPermission:'You cannot approve this request with this account and business. Check your account or start again from Waitron.',
+  pairPermission:'This account cannot connect this venue.',
   pairSession:'Your session has ended.', pairUncertain:'We could not confirm the approval.',
   pairRestart:'Then start Connect again on your box.',
   pairNoBusinesses:'This account has no businesses that you can connect venues to.', pairLoading:'Loading your businesses…',
@@ -541,7 +540,7 @@ const enBase = {
   receiveBusinessTitle: 'Receive a business',
   receiveBusinessScope: 'The transfer includes every business listed in the offer. Review and accept it in Account.',
   receiveBusinessSignup: 'If you need an account, create one with the invited email.',
-  businessesTitle:'Your businesses', businessRegister:'Register a business',
+  businessesTitle:'Your businesses', businessRegister:'Add business',
   businessTaxNumber:'Tax number', businessCountry:'Country', chooseBusinessCountry:'Choose a country',
   businessGroupHint:'This name groups your businesses.',
   businessSaveName:'Save name', unnamedBusiness:'Unnamed business', unnamedOrganisation:'Unnamed',
@@ -711,8 +710,8 @@ const esBase: typeof enBase = {
   enrollmentRequiredTitle:'Configura la protección de acceso', enrollmentRequiredHelp:'Añade una llave de acceso o una app de autenticación antes de usar tu cuenta.',
   actionRequestSize:'No se ha aceptado el tamaño de esta solicitud.',actionRequestFormat:'Esta solicitud llegó en un formato no admitido.',
   requestBodyInterrupted:'Esta solicitud se interrumpió.',
-  requestBodySize:'No se ha aceptado el tamaño de esta solicitud; volver a enviarla no sirve.',
-  requestBodyFormat:'Esta solicitud llegó en un formato no admitido; volver a enviarla no sirve.',
+  requestBodySize:'No se ha aceptado el tamaño de esta solicitud.',
+  requestBodyFormat:'Esta solicitud llegó en un formato no admitido.',
   billingMethodsTitle:'Método de pago de prueba',billingMethodsIntro:'Solo cuentas de prueba. Usa una tarjeta sandbox o un IBAN de prueba. Guardar una tarjeta hace un pago sandbox de 1 €. No se cobran pagos reales ni renovaciones.',
   billingSelectedMethod:'Método guardado:',billingMethodCard:'Tarjeta',billingMethodDebit:'Domiciliación',billingMethodNone:'Ninguno',billingAddCard:'Añadir o cambiar tarjeta de prueba',billingAddDebit:'Añadir o cambiar domiciliación de prueba',
   billingMethodCardConsent:'Para guardar tu tarjeta para los pagos mensuales, activa «Guardar para pagos futuros».',
@@ -879,7 +878,7 @@ const esBase: typeof enBase = {
   venueEmailReset:'Usar remitente habitual',
   venueEmailCleared:'Remitente habitual restaurado.',
   venueEmailInvalid:'Introduce una dirección de respuesta válida.',
-  venueEmailConnectedRequired:'Los ajustes del correo requieren Connected o Hosted.',
+  venueEmailConnectedRequired:'El plan Connected incluye los ajustes del correo.',
   venueEmailFailed:'No se pudo guardar la dirección de respuesta.',
   forwardTitle:"Último intento de conexión registrado",
   forwardUnknown:"No hay un resultado de conexión vigente.",
@@ -892,7 +891,7 @@ const esBase: typeof enBase = {
   forwardCheck:"Comprueba la aplicación del local y su conexión.",
   forwardObserved:"Observado",
   forwardExpires:"Caduca",
-  guestMenuTitle:'Carta para clientes',guestMenuPlanRequired:'Las cartas para clientes requieren Connected o Hosted.',guestMenuAllowed:'Se permite compartir la carta',guestMenuBlocked:'Carta bloqueada',guestMenuBlock:'Bloquear la carta',guestMenuEnable:'Permitir compartir',
+  guestMenuTitle:'Carta para clientes',guestMenuPlanRequired:'El plan Connected incluye las cartas para clientes.',guestMenuAllowed:'Se permite compartir la carta',guestMenuBlocked:'Carta bloqueada',guestMenuBlock:'Bloquear la carta',guestMenuEnable:'Permitir compartir',
   remoteBlockState:'Bloqueado por Waitron',menuBlockState:'Bloqueada por Waitron',menuBlockSince:'Desde',menuBlockWhat:'Qué se ha bloqueado',menuBlockEverything:'Todas tus cartas en internet, en todos los países',
   menuBlockHowLong:'Cuánto tiempo',menuBlockUntilLifted:'Hasta que Waitron retire su bloqueo',menuBlockReason:'Motivo',
   menuBlockLaw:'Contenido ilegal',menuBlockTerms:'Contrario a las condiciones de Waitron',menuBlockOrder:'Orden oficial',
@@ -905,7 +904,7 @@ const esBase: typeof enBase = {
   remoteReady:"Las comprobaciones recientes confirman que el acceso remoto funciona.",
   remotePending:"La configuración está pendiente o las comprobaciones recientes no han confirmado el acceso.",
   remoteNotPlaced:"Esperando a que tu servidor reciba una dirección de acceso remoto.",
-  remoteConnectedRequired:"El acceso remoto está incluido en Connected.",
+  remoteConnectedRequired:"El plan Connected incluye el acceso remoto.",
   remotePlanRequired:"El acceso remoto requiere un plan de pago en esta prueba local. Los cambios de plan usan herramientas de operador y no están disponibles aquí.",
   remoteSetupRequired:"El acceso remoto no está configurado. La pasarela usa herramientas de operador en esta prueba local; no puedes activarla aquí.",
   remoteTestOnly:"Esta prueba local de acceso remoto solo admite locales de prueba.",
@@ -978,12 +977,15 @@ const esBase: typeof enBase = {
   alertsLoad:"Cargar preferencias de alertas",
   alertsUncertain:"No hemos podido confirmar el cambio.",
   translationConsent:"Traducción de la carta",
-  translationConsentHelp:"Traducir todo envía los nombres de la carta de este local (nombres internos, nombres para clientes y categorías) a un proveedor de modelos de lenguaje, que sugiere nombres en tus otros idiomas. Waitron Cloud puede usar OpenAI, Anthropic o Google. Cloud borra los nombres cuando tu servidor ha recogido las sugerencias, o a las 24 horas. Los nombres internos pueden contener cualquier cosa que se escriba, así que no pongas datos personales en ellos.",
+  translationConsentSent:"Se envían al pulsar Traducir todo en el panel de Waitron:", translationConsentSentWhat:"los nombres y las categorías de tu carta, también los nombres que solo ve el personal.",
+  translationConsentTo:"A un servicio de inteligencia artificial:", translationConsentToWhom:"OpenAI, Anthropic o Google.",
+  translationConsentDeleted:"Se borran de Waitron Cloud:", translationConsentDeletedWhen:"cuando tu servidor tenga las traducciones, o a las 24 horas.",
+  translationConsentPersonal:"No pongas datos personales en estos nombres.",
   translationConsentRefresh:"Actualizar estado de traducción",
   translationConsentAgree:"Permitir la traducción de la carta",
   translationConsentWithdraw:"Dejar de traducir la carta",
-  translationConsentOn:"La traducción de la carta está permitida en este local.",
-  translationConsentUncertain:"No hemos podido confirmar tu elección. Vuelve a intentarlo.",
+  translationConsentOn:"La traducción de la carta está permitida.",
+  translationConsentUncertain:"No hemos podido confirmar tu elección.",
   monitoring:"Supervisión",
   monitorOff:"La supervisión no está activada para esta instalación.",
   monitorUnknown:"El estado de la supervisión es desconocido. Actualiza más tarde para ver nuevas comprobaciones.",
@@ -1008,7 +1010,7 @@ const esBase: typeof enBase = {
 
   diagnostics:"Diagnóstico",
   diagnosticDownload:"Descargar informe de diagnóstico",
-  diagnosticHelp:"Descarga un informe sin datos sensibles sobre el estado actual de Cloud de este local para compartirlo al investigar un problema.",
+  diagnosticHelp:"El estado de los servicios de Cloud de este local. Sin nombres ni ventas.",
   diagnosticUnavailable:"El informe de diagnóstico no está disponible temporalmente.",
 
   downloadFailedQuestion:'¿Descargar una copia que no superó la comprobación?',mayNotRestore:'Puede que no se pueda restaurar.',
@@ -1098,11 +1100,11 @@ const esBase: typeof enBase = {
   chooseOrganisation:'Negocios', latestSnapshot:'Última copia', verifiedSnapshot:'Última copia comprobada', noSnapshot:'No hay copias de seguridad', noVerifiedSnapshot:'No hay ninguna copia comprobada', snapshotOld:'Esta copia comprobada tiene más de dos días.',
   more:'Más', remoteStopped:'Detenido', copyStopped:'Detenida', remoteUnknown:'No se sabe', venueDetails:'Detalles del local', venueTitle:'Local',
   installations:'Tus locales', connectStepDashboard:'En el local, abre el panel de Waitron.', connectStepServices:'Abre Servicios Cloud.', connectStepPress:'Pulsa Conectar con Cloud.', connectAfter:'Después, tu local aparecerá aquí.',
-  refreshStatus:'Actualizar estado', lastContact:'Último contacto', neverContacted:'Sin contacto todavía',
+  refreshStatus:'Actualizar', lastContact:'Último contacto', neverContacted:'Sin contacto todavía',
   boxAdvice:'Comprueba que el servidor esté encendido y tenga internet.',sellingAdvice:'Puedes vender sin Cloud.',
-  connectAdvice:'Termina la conexión en Servicios Cloud, en tu panel de Waitron.',stoppedAdvice:'Este local ya no usa Cloud.',
-  staleAdvice:'Cloud no puede ver el estado actual de este local.',checkAdvice:'Revisa las copias de seguridad en tu panel de Waitron.',
-  setupAdvice:'Configura las copias de seguridad en tu panel de Waitron.',planAdvice:'El plan Connected incluye el acceso remoto y las copias de seguridad.',trialPrice:'{price} al mes + IVA, gratis 30 días.',
+  connectAdvice:'Termina la conexión en Servicios Cloud, en el panel de Waitron.',stoppedAdvice:'Este local ya no usa Cloud.',
+  staleAdvice:'Cloud no puede ver el estado actual de este local.',checkAdvice:'Revisa las copias de seguridad en el panel de Waitron.',
+  setupAdvice:'Configura las copias de seguridad en el panel de Waitron.',planAdvice:'El plan Connected incluye el acceso remoto y las copias de seguridad.',trialPrice:'{price} al mes + IVA, gratis 30 días.',
   menuTrouble:'Waitron ha bloqueado la carta',notYet:'Aún sin conexión',notSince:'Sin conexión desde',
   remoteTrouble:'El acceso remoto no funciona',liveTrouble:'La copia en directo no funciona',oldBackup:'La última copia comprobada es demasiado antigua',
   failedBackup:'La última copia no pasó la comprobación',checkingBackup:'Comprobando la primera copia',backupsOff:'Copias desactivadas',liveUnclear:'No se sabe el estado de la copia en directo',remoteUnclear:'No se sabe el estado del acceso remoto',noProblems:'Sin problemas',
@@ -1118,7 +1120,7 @@ const esBase: typeof enBase = {
   healthHealthy:'Funcionando', healthDegraded:'Necesita atención', healthFailed:'No funciona',
 
   connect:'Conecta tu local', pairCode:'Código que aparece en Waitron', pairCodeError:'Introduce el código de ocho dígitos que aparece en Waitron.',
-  pairIntro:'Introduce el código de Servicios Cloud en tu panel de Waitron.', pairInspect:'Comprobar código',
+  pairIntro:'Introduce el código que aparece en Servicios Cloud, en el panel de Waitron.', pairInspect:'Comprobar código',
   pairApproveProof:'Verifica que eres tú para aprobar este local', pairReplaceProof:'Verifica que eres tú para sustituir el servidor',
   pairBusiness:'Negocio legal', pairChoice:'Elige un negocio para este local.', pairApprove:'Aprobar este local', pairEnrollment:'Tu cuenta no tiene ninguna llave de acceso ni app de autenticación.',
   pairConfirm:'Comprueba que este es el local que quieres conectar.', pairVenue:'Identificador del local', pairVenueName:'Nombre del local', pairInstallation:'Instalación', pairNewVenue:'Nuevo local', pairTest:'Instalación de prueba', pairProduction:'Instalación de producción',
@@ -1128,11 +1130,11 @@ const esBase: typeof enBase = {
   pairReplacingActive:'El servidor que se sustituye estuvo en contacto con Waitron Cloud hace menos de cinco minutos.',
   pairApproved:'Aprobado en Cloud. Vuelve a Waitron, comprueba el negocio elegido y confirma allí la conexión.',
   pairComplete:'Este local está conectado. Vuelve a Waitron para gestionar sus servicios.',
-  pairMissing:'Abre Servicios Cloud en tu panel de Waitron y utiliza su enlace Abrir Cloud.',
-  pairUnavailable:'Esta solicitud no está disponible. Comprueba el código o empieza de nuevo desde Servicios Cloud en Waitron.',
+  pairMissing:'Abre esta página desde Servicios Cloud, en el panel de Waitron.',
+  pairUnavailable:'Esta solicitud no está disponible.',
   pairOtherBusiness:'Este local pertenece a otro negocio.',
   pairVenueLive:'Este local ya está en vivo.',
-  pairPermission:'No puedes aprobar esta solicitud con esta cuenta y este negocio. Comprueba tu cuenta o empieza de nuevo desde Waitron.',
+  pairPermission:'Esta cuenta no puede conectar este local.',
   pairSession:'Tu sesión ha terminado.', pairUncertain:'No hemos podido confirmar la aprobación.',
   pairRestart:'Después, vuelve a iniciar la conexión en tu servidor.',
   pairNoBusinesses:'Esta cuenta no tiene negocios para los que puedas conectar locales.', pairLoading:'Cargando tus negocios…',
@@ -1144,7 +1146,7 @@ const esBase: typeof enBase = {
   receiveBusinessTitle: 'Recibir un negocio',
   receiveBusinessScope: 'El traspaso incluye todos los negocios de la oferta. Revísalo y acéptalo en Cuenta.',
   receiveBusinessSignup: 'Si necesitas una cuenta, créala con el correo de la invitación.',
-  businessesTitle:'Tus negocios', businessRegister:'Registrar un negocio',
+  businessesTitle:'Tus negocios', businessRegister:'Añadir negocio',
   businessTaxNumber:'Número fiscal', businessCountry:'País', chooseBusinessCountry:'Elige un país',
   businessGroupHint:'Este nombre agrupa tus negocios.',
   businessSaveName:'Guardar nombre', unnamedBusiness:'Negocio sin nombre', unnamedOrganisation:'Sin nombre',

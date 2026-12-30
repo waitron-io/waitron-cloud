@@ -329,7 +329,7 @@ test('connected venues rank service faults before backup trouble even without mo
     service:{state:'ready',health:'healthy',observedAt:now,validUntil:'2099-01-01T00:00:00Z'}
   }}));
   delete (domain.overview as {remoteTrouble?:boolean}).remoteTrouble;
-  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await panel.getByText('Remote access not working',{exact:true}).waitFor({state:'detached'});
   await page.goBack();
   await page.locator('.venue-step').waitFor({state:'detached'});
@@ -378,7 +378,7 @@ test('venue links rank problems before names and open the selected box', async t
   assert.equal(await venue.count(),1);
   assert.deepEqual(await page.locator("main h1").allTextContents(), ["Alba Bakery"]);
   assert.equal(await page.getByRole("heading",{name:"Alba Bakery",exact:true}).count(),1);
-  const refresh=page.getByRole('button',{name:'Refresh status',exact:true});
+  const refresh=page.getByRole('button',{name:'Refresh',exact:true});
   assert.equal((await refresh.boundingBox())?.width,44);
   const reads=calls.filter(call=>call==='/installations').length;
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/installations')),refresh.click()]);
@@ -1089,7 +1089,7 @@ test('the sole venue loads its backups once on entry and again on Refresh',async
   await page.locator('.venue-fact').last().waitFor();
   assert.deepEqual(requests,[{venueId:venue.venueId}]);
   const refreshed=page.waitForResponse('**/api/account/backups/list');
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await refreshed;
   assert.deepEqual(requests,[{venueId:venue.venueId},{venueId:venue.venueId}]);
 });
@@ -1113,7 +1113,7 @@ test('the venue page keeps the backup warning on the Backups row and its rows co
   await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
     venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
   }}));
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await rows.nth(3).click();
   await page.locator('main wt-lozenge').filter({hasText:'Failed'}).waitFor();
   assert.equal(await page.locator('main wt-banner').count(),0);
@@ -1127,7 +1127,7 @@ test('retry a venue link after the first read fails',async t=>{
   await page.goto(url);
   await page.getByRole('alert').waitFor();
   assert.equal(page.url(),url);
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
   const labels=await page.locator('.venue-details dt').allTextContents();
@@ -1145,7 +1145,7 @@ test('the sole venue takes focus from the loading heading',async t=>{
   await page.goto(origin+'/account/settings');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
-  assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
 });
@@ -1229,11 +1229,11 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.goto(origin+'/account/venues/'+venue.venueId);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.getByRole('alert').waitFor();
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.equal(page.url(),origin+'/account');
-  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });
 
@@ -1528,7 +1528,7 @@ test('a venue list retry delay leaves Refresh visible on the first page',async t
   await dialog.getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
-  assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
+  assert.ok(await page.getByRole('button',{name:'Refresh',exact:true}).isDisabled());
 });
 
 for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no list':'the venue still listed'} reports the read result before retrying`,async t=>{

@@ -67,7 +67,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(writes.includes('installations/remove'),false);
    connectedRequired=true;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
    const panel=page.locator('.remote-setup');
-   await panel.getByRole('status').filter({hasText:locale==='en'?'Remote access comes with Connected.':'El acceso remoto está incluido en Connected.'}).waitFor();
+   await panel.getByRole('status').filter({hasText:locale==='en'?'Remote access comes with the Connected plan.':'El plan Connected incluye el acceso remoto.'}).waitFor();
    assert.equal(await panel.locator('input').count(),0);
    if(process.env.REMOTE_REFUSAL_RECEIPT_DIR){
     await panel.scrollIntoViewIfNeeded();

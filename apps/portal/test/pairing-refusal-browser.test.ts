@@ -31,7 +31,7 @@ test(`${locale} ${theme} ${width}: pairing shows body refusal advice for inspect
    if(action==='approve'){await page.getByRole('button',{name:c.pairInspect,exact:true}).click();await page.getByRole('button',{name:c.pairApprove,exact:true}).waitFor();}
    refused='/'+action;const before=calls.length;await page.getByRole('button',{name:action==='inspect'?c.pairInspect:c.pairApprove,exact:true}).click();
    const alert=page.getByRole('alert');await alert.filter({hasText:c[`requestBody${cause}`]}).waitFor();
-   await alert.getByText(c[`requestBody${cause}`]+(response===408?` ${action==='approve'?c.pairApprove:c.pairInspect}.`:''),{exact:true}).waitFor();
+   await alert.getByText(c[`requestBody${cause}`],{exact:true}).waitFor();
    assert.equal(await page.locator('input[name=pairingCode]').inputValue(),'12345678');assert.equal(calls.length,before+1);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.PAIRING_REFUSAL_RECEIPT_DIR){await mkdir(process.env.PAIRING_REFUSAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.PAIRING_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-${action}-${response}.png`,fullPage:true});}

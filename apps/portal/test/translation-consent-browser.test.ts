@@ -43,7 +43,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const readError=page.locator('.translation-read-error');
   const section=page.getByRole('group',{name:locale==='en'?'Menu translation':'Traducción de la carta',exact:true});
   const allow=locale==='en'?'Allow menu translation':'Permitir la traducción de la carta',stop=locale==='en'?'Stop menu translation':'Dejar de traducir la carta';
-  const allowed=locale==='en'?'Menu translation is allowed for this venue.':'La traducción de la carta está permitida en este local.';
+  const allowed=locale==='en'?'Menu translation is allowed.':'La traducción de la carta está permitida.';
   await readError.getByText(c.unavailable,{exact:true}).waitFor();
   assert.equal(await section.getByRole('button',{name:allow,exact:true}).isEnabled(),false);
   // Settle activity before the explicit warm-up read, then test the separate rate-limit response.
@@ -77,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const saved=(await f.db.pool.query('SELECT venue_id,consent_version,withdrawn_at FROM translation_consents')).rows[0];assert.equal(saved.venue_id,installed.venueId);assert.equal(saved.consent_version,'providers-2026-10-14');assert.equal(saved.withdrawn_at,null);
   trace!.stage('reload saved consent');await page.reload();await section.getByRole('button',{name:stop,exact:true}).waitFor();
   f.loseAccountReply('/translation-consent','body');await section.getByRole('button',{name:stop,exact:true}).click();
-  await section.getByText(locale==='en'?'We could not confirm your choice. Try again.':'No hemos podido confirmar tu elección. Vuelve a intentarlo.',{exact:true}).waitFor();
+  await section.getByText(locale==='en'?'We could not confirm your choice.':'No hemos podido confirmar tu elección.',{exact:true}).waitFor();
   assert.ok((await f.db.pool.query('SELECT withdrawn_at FROM translation_consents')).rows[0].withdrawn_at);
   await section.getByRole('button',{name:stop,exact:true}).click();await section.getByRole('button',{name:allow,exact:true}).waitFor();
   assert.equal(await section.getByText(allowed,{exact:true}).count(),0);

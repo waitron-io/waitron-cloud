@@ -96,7 +96,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto('https://portal.test/login');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.locator('input[name=email]').fill('owner@example.test');await page.locator('input[name=password]').fill('current password');await page.getByRole('button',{name:c.login,exact:true}).click();
   await page.locator('input[name=factorProof]').fill('123456');const verify=page.getByRole('button',{name:c.factorVerify,exact:true});await verify.click();
-  const message=page.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await message.waitFor();assert.equal(await message.getByText(`${c.requestBodyInterrupted} ${c.factorVerify}.`,{exact:true}).count(),1);assert.equal(await verify.isEnabled(),true);
+  const message=page.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await message.waitFor();assert.equal(await message.getByText(c.requestBodyInterrupted,{exact:true}).count(),1);assert.equal(await verify.isEnabled(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.AUTHENTICATOR_REFUSAL_RECEIPT_DIR}/${locale}-${theme}-${width}-verify.png`});}
  }finally{await browser.close();}

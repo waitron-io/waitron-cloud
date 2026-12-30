@@ -15,14 +15,42 @@ test('a browser in Catalan, Galician or Basque gets Spanish, unless English come
   assert.deepEqual([chooseLocale(null, ['cs', 'en']), chooseLocale(null, ['et', 'gd'])], ['en', 'en']);
 });
 
-for(const locale of ['en','es'] as const)test(`${locale}: size and format messages offer only a different read`,()=>{
+for(const locale of ['en','es'] as const)test(`${locale}: a refused request says only what failed, on every page`,()=>{
   const c=translations[locale];
-  for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','recovery','recoveryInspect','remote'] as const)
-    for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`]);
-  for(const context of ['factor','sessionRevoke','sessionSignOut','alerts','remote'] as const)
-    for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`]);
-  for(const [context,action] of [['installations','refreshStatus'],['translationConsent','translationConsentRefresh']] as const)
-    for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],`${c[`requestBody${cause}`]} ${c[action]}.`);
+  for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','factor','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','installations','recovery','recoveryInspect','pairing','pairingApprove','remote','translationConsent'] as const)
+    for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`],context+cause);
+});
+
+test('the plain wording the owner approved for D815', () => {
+  const words = {
+    translationConsentSent: ['Sent when you press Translate all in the Dashboard:', 'Se envían al pulsar Traducir todo en el panel de Waitron:'],
+    translationConsentSentWhat: ['your menu’s names and categories, including names only staff see.', 'los nombres y las categorías de tu carta, también los nombres que solo ve el personal.'],
+    translationConsentTo: ['To an AI service:', 'A un servicio de inteligencia artificial:'],
+    translationConsentToWhom: ['OpenAI, Anthropic or Google.', 'OpenAI, Anthropic o Google.'],
+    translationConsentDeleted: ['Deleted from Waitron Cloud:', 'Se borran de Waitron Cloud:'],
+    translationConsentDeletedWhen: ['when your box has the translations, or after 24 hours.', 'cuando tu servidor tenga las traducciones, o a las 24 horas.'],
+    translationConsentPersonal: ['Don’t put personal details in these names.', 'No pongas datos personales en estos nombres.'],
+    translationConsentOn: ['Menu translation is allowed.', 'La traducción de la carta está permitida.'],
+    translationConsentUncertain: ['We could not confirm your choice.', 'No hemos podido confirmar tu elección.'],
+    remoteConnectedRequired: ['Remote access comes with the Connected plan.', 'El plan Connected incluye el acceso remoto.'],
+    guestMenuPlanRequired: ['Guest menus come with the Connected plan.', 'El plan Connected incluye las cartas para clientes.'],
+    venueEmailConnectedRequired: ['Email settings come with the Connected plan.', 'El plan Connected incluye los ajustes del correo.'],
+    pairIntro: ['Enter the code shown in the Dashboard, in Cloud services.', 'Introduce el código que aparece en Servicios Cloud, en el panel de Waitron.'],
+    connectAdvice: ['Finish connecting in the Dashboard, in Cloud services.', 'Termina la conexión en Servicios Cloud, en el panel de Waitron.'],
+    checkAdvice: ['Check Backups in the Dashboard.', 'Revisa las copias de seguridad en el panel de Waitron.'],
+    setupAdvice: ['Set up backups in the Dashboard.', 'Configura las copias de seguridad en el panel de Waitron.'],
+    diagnosticHelp: ['The state of this venue’s Cloud services. No names or sales.', 'El estado de los servicios de Cloud de este local. Sin nombres ni ventas.'],
+    businessRegister: ['Add business', 'Añadir negocio'],
+    pairMissing: ['Open this page from Cloud services in the Dashboard.', 'Abre esta página desde Servicios Cloud, en el panel de Waitron.'],
+    pairUnavailable: ['This request is unavailable.', 'Esta solicitud no está disponible.'],
+    pairPermission: ['This account cannot connect this venue.', 'Esta cuenta no puede conectar este local.'],
+    requestBodyInterrupted: ['This request was interrupted.', 'Esta solicitud se interrumpió.'],
+    requestBodySize: ['This request’s size wasn’t accepted.', 'No se ha aceptado el tamaño de esta solicitud.'],
+    requestBodyFormat: ['This request arrived in an unsupported format.', 'Esta solicitud llegó en un formato no admitido.'],
+    refreshStatus: ['Refresh', 'Actualizar'],
+  } as const;
+  const keys = Object.keys(words) as (keyof typeof words)[];
+  assert.deepEqual(Object.fromEntries(keys.map(key => [key, [translations.en[key], translations.es[key]]])), words);
 });
 
 test('the portal says venue, never restaurant, and the recovery page names the way to Remove', () => {

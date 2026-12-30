@@ -74,7 +74,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   const c=translations[locale];
   await page.goto(portal.origin+'/account/venues/'+venueId+'/remote-access');
   const region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
-  await region.getByRole('status').getByText(locale==='en'?'Guest menus require Connected or Hosted.':'Las cartas para clientes requieren Connected o Hosted.',{exact:true}).waitFor();
+  await region.getByRole('status').getByText(locale==='en'?'Guest menus come with the Connected plan.':'El plan Connected incluye las cartas para clientes.',{exact:true}).waitFor();
   assert.equal(await region.locator('a[href*="/m/"]').count(),0);
   await region.getByRole('button',{name:c.guestMenuBlock,exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

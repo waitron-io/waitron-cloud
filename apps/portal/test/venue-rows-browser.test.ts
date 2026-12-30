@@ -161,7 +161,7 @@ test('Remote access and Backups open their own pages, and only the rows and More
   await page.waitForURL('**/' + id + '/backups');
   await page.locator('h1:focus').filter({hasText: /^Backups$/}).waitFor();
   assert.equal(await page.locator('main').getByRole('heading').count(), 1);
-  assert.equal(await page.getByRole('button', {name: 'Refresh status'}).count(), 1);
+  assert.equal(await page.getByRole('button', {name: 'Refresh', exact: true}).count(), 1);
   assert.equal(await page.locator('[data-point]').count(), 1);
   assert.equal(await page.locator('main').getByText('Live backup').count(), 0);
   await page.close();

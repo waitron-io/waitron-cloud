@@ -84,7 +84,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await message.waitFor();
           const text = await message.innerText();
           if (scenario === 'stale') {
-            assert.doesNotMatch(text, /Refresh status|Actualizar estado/);
+            assert.doesNotMatch(text, /Refresh|Actualiza/);
             assert.match(text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
             assert.match(text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
             assert.equal(await group.getByText(c[`monitor${kind}Failed`], {exact: true}).count(), 0);

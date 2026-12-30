@@ -16,7 +16,7 @@ for (const locale of ['en', 'es'] as const) for (const kind of ['public', 'staff
       assert.ok(mail.text.includes('https://cloud.example.test/account'));
       assert.ok(mail.text.includes(base.venueId));
       if (condition === 'probe_stale') {
-        assert.doesNotMatch(mail.text, /Refresh status|Actualizar estado/);
+        assert.doesNotMatch(mail.text, /Refresh|Actualiza/);
         assert.match(mail.text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
         assert.match(mail.text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
         assert.doesNotMatch(mail.text, locale === 'en' ? /failed its latest/ : /falló en la última/);

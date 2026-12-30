@@ -58,7 +58,7 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   assert.equal(await file.count(),0);await page.goBack();await page.goBack();await openInstalled();await openBackups();await file.waitFor();await page.goBack();
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[installed.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) VALUES($1,'remote_access',0,'healthy',clock_timestamp()-interval '299 seconds')",[installed.installationId]);
-  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await page.getByRole('button',{name:locale==='en'?'Refresh':'Actualizar',exact:true}).click();
   await openVenueSection(page,'details');
   await page.getByText(c.snapshotOld,{exact:true}).waitFor();assert.equal(await page.locator('time[datetime="'+capturedAt+'"]').count(),2);
   const remote=page.locator('.venue-details dt').filter({hasText:c.remoteAccess}).locator('xpath=following-sibling::dd[1]');
