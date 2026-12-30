@@ -31,18 +31,22 @@ for(const live of [true,false])test(`a ${live?'live':'practice'} restaurant send
  const branded={...plain.body,logo:proof,facts:{...plain.body.facts,privacy:{...plain.body.facts.privacy,issuerName:'Café Norte SL'}}};
  const report=dailyReportTotals(c.message()),reset=c.message(),{code:_code,...notice}=c.message();
  const ready={...notice,version:2,class:'collection_ready',facts:{orderNumber:42}};
+ const booking={...notice,messageId:randomUUID(),version:2,class:'booking_confirmed',
+  facts:{businessDay:'2031-02-14',arrival:'2031-02-14T23:30:00Z',party:2,guestName:'Alex',venueAddress:'',venuePhone:'',holdMinutes:0}};
  assert.deepEqual(await c.submit(receipt.body,receipt.detached),[202,'queued']);
  assert.deepEqual(await c.submit(branded,{...plain.detached,logo}),[202,'queued']);
- for(const body of [report,ready,reset])assert.deepEqual(await c.submit(body),[202,'queued']);
+ for(const body of [report,ready,booking,reset])assert.deepEqual(await c.submit(body),[202,'queued']);
  const mail=await c.f.deliver();
  assert.deepEqual((await mail(receipt.body)).files,['A-1.pdf']);
  const own=await mail(branded);
  assert.deepEqual(own.files,['A-1.pdf','logo.png']);
  for(const part of [own.text,own.html])assert.ok(part.includes('Café Norte SL uses your name'),part);
  assert.ok((await mail(report)).text.includes('https://manage.example.test/sales/daily-report/2026-11-29'));
+ const overnight=await mail(booking);
+ for(const part of [overnight.html,overnight.text])assert.match(part.replaceAll(' ',' '),/Friday night, 00:30 .Sat 15 Feb/);
  assert.equal((await mail(ready)).subject,'Your order 42 is ready');
  assert.ok((await mail(reset)).text.includes(reset.code));
- for(const {messageId} of [receipt.body,branded,report,ready,reset])assert.deepEqual(await c.rows(messageId),{queued:1,admitted:1,recorded:1});
+ for(const {messageId} of [receipt.body,branded,report,ready,booking,reset])assert.deepEqual(await c.rows(messageId),{queued:1,admitted:1,recorded:1});
 });
 
 test('a live box and a practice box of one owner cannot use each other’s number',async t=>{

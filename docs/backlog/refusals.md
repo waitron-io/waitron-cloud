@@ -8,8 +8,6 @@ causes; most rows are delivered and it records their limits. Authentication, rec
 permissions and fiscal changes keep their full review and owner gates. Still open, each a
 separate small change with tests first:
 
-- R2: concurrent background passkey list reads are unqualified.
-- R3: the box button to set aside an unreadable reconnection request belongs to Waitron.
 - R5: customer plan, setup and restart controls and membership changes need real product
   paths.
 - R8: same-account membership and business creation during connection.

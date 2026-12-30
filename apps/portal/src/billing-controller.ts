@@ -18,22 +18,21 @@ export class BillingController{
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
- backupEndConfirmation:BillingVenue|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
- account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();this.#changed();}}
+ account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();}
+ fence(){if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async load(){
   if(!this.#account||this.pending||this.waiting)return;
-  const generation=this.#generation;this.#clearMethod();this.backupEndConfirmation=undefined;this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
+  const generation=this.#generation;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
   const result=await this.#request<BillingView>('/billing/read',{});
   if(generation!==this.#generation)return;
   this.pending=false;
@@ -57,21 +56,14 @@ export class BillingController{
   if(this.error&&this.selected===venueId)this.errorAction='trial';
   this.#changed();
  }
- async prepareBackupEnd(prove:()=>Promise<keyof Copy|undefined>){
-  const venue=this.venue,generation=this.#generation;
-  if(!venue?.backupEnd||venue.backupEnd.scheduled||this.pending||this.waiting)return;
-  const error=await prove();
-  if(generation!==this.#generation||this.venue!==venue||this.pending)return;
-  this.error=error;
-  if(error)this.errorAction='backup';
-  if(!error)this.backupEndConfirmation=venue;
-  this.#changed();
+ backupChoice(venue:BillingVenue){
+  const generation=this.#generation;
+  return ()=>generation===this.#generation&&this.venue===venue&&venue.backupEnd?.scheduled===false&&!this.pending&&!this.waiting;
  }
- cancelBackupEnd(){this.backupEndConfirmation=undefined;this.#changed();}
- async confirmBackupEnd(venue:BillingVenue,refreshProof?:()=>Promise<unknown>){
+ async confirmBackupEnd(venue:BillingVenue){
   const backupEnd=venue.backupEnd,generation=this.#generation,venueId=venue.venueId;
   if(this.venue!==venue||!backupEnd||backupEnd.scheduled||this.pending||this.waiting)return;
-  this.backupEndConfirmation=undefined;this.pending=true;this.loadAttempted=false;this.error=undefined;this.#changed();
+  this.pending=true;this.loadAttempted=false;this.error=undefined;this.#changed();
   const result=await this.#request<BackupEndResult>('/billing/schedule-test-backup-end',{venueId,trialEndsOn:backupEnd.effectiveEndAt.slice(0,10)});
   if(generation!==this.#generation)return;
   this.pending=false;this.loadAttempted=true;
@@ -79,7 +71,6 @@ export class BillingController{
    this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:{...backupEnd,scheduled:true}}:item);
   }else if(!result.ok&&(result.code==='proof_required'||result.code==='enrollment_required')){
    this.error=result.code==='proof_required'?'billingBackupProof':'billingBackupEnrollment';
-   await refreshProof?.();
   }else if(result.ok||result.status===0||result.status===409||result.status>=500){
    if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
    this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:undefined}:item);

@@ -158,7 +158,7 @@ test('backup download preserves the account enrollment event and distinguishes C
   await f.controller.download('download');
   assert.equal(enrollment,1);
   assert.equal(f.controller.error,'pairEnrollment');
-  assert.equal(f.controller.downloadProof,true);
+  assert.equal(f.controller.downloadProof,false);
   await f.controller.download('download');
   assert.equal(f.controller.error,'forbidden');
   await f.controller.download('download');
@@ -218,7 +218,7 @@ test('changing snapshot clears a download refusal and keeps a catalogue refusal 
   await f.controller.open(venueId);
   workerRefusals(t,{status:403,code:'proof_required'});
   await f.controller.download('download');
-  assert.equal(f.controller.error,'snapshotDownloadProof');
+  assert.equal(f.controller.error,'actionProofUnavailable');
   f.controller.select(olderPointId);
   assert.equal(f.controller.error,undefined);
   assert.equal(f.controller.downloadProof,false);

@@ -14,24 +14,26 @@ async function acquire(t, scenario = {}) {
   const state = join(root, 'state.json');
   await writeFile(state, JSON.stringify({calls: [], failures: [], ...scenario}));
   await writeFile(join(root, 'docker'), `#!${process.execPath}
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 const path = ${JSON.stringify(state)}, data = JSON.parse(readFileSync(path)), args = process.argv.slice(2);
 if (!existsSync(path + '.warm')) {
   if (data.coldStartMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, data.coldStartMs);
   writeFileSync(path + '.warm', 'ready');
 }
 if (args[0] === '--warm-up') process.exit(0);
-data.calls.push(args); writeFileSync(path, JSON.stringify(data));
+// A kill can land mid-save, so each save replaces this file whole.
+const save = () => { const temporary = path + '.' + process.pid; writeFileSync(temporary, JSON.stringify(data)); renameSync(temporary, path); };
+data.calls.push(args); save();
 const fail = message => { console.error(message); process.exit(1); };
 if (args[0] === 'image' && args[1] === 'inspect') {
   if (data.inspectFailure) fail(data.inspectFailure);
   if (!data.cached) fail('Error: No such image: node:26-slim');
-  if (data.hangInspect) { data.pid = process.pid; writeFileSync(path, JSON.stringify(data)); setInterval(() => {}, 1000); }
+  if (data.hangInspect) { data.pid = process.pid; save(); setInterval(() => {}, 1000); }
   else console.log(${JSON.stringify(imageId)});
 } else if (args[0] === 'pull') {
-  if (data.hang) { data.pid = process.pid; writeFileSync(path, JSON.stringify(data)); setInterval(() => {}, 1000); }
-  else if (data.failures.length) { const message = data.failures.shift(); writeFileSync(path, JSON.stringify(data)); fail(message); }
-  else { data.cached = true; writeFileSync(path, JSON.stringify(data)); }
+  if (data.hang) { data.pid = process.pid; save(); setInterval(() => {}, 1000); }
+  else if (data.failures.length) { const message = data.failures.shift(); save(); fail(message); }
+  else { data.cached = true; save(); }
 } else fail('Unexpected operation: ' + args.join(' '));
 `, {mode: 0o700});
   const script = `import assert from 'node:assert/strict';

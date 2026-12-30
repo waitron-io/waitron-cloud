@@ -90,9 +90,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const captureWindow=async(state:string)=>{
    for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
     await page.emulateMedia({colorScheme});await page.setViewportSize({width,height:900});
-    await (state==='proof'?page.locator('#action-proof-heading'):choices).evaluate(element=>element.scrollIntoView({block:'start'}));
+    await (['proof','continue'].includes(state)?page.locator('.action-window input').first():['paused','expired','enroll'].includes(state)?verified:choices).evaluate(element=>element.scrollIntoView({block:'start'}));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await page.screenshot({path:new URL(`../dist/backup-exit-${locale}-${colorScheme}-${width}-${state}.png`,import.meta.url).pathname,fullPage:true});
+    await page.screenshot({path:new URL(`../dist/backup-exit-${locale}-${colorScheme}-${width}-${state}.png`,import.meta.url).pathname,fullPage:!['paused','expired','enroll','proof','continue'].includes(state)});
    }
    await page.emulateMedia({colorScheme:'light'});await page.setViewportSize(viewport);
   };
@@ -144,28 +144,28 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await verified.waitFor();
   await captureWindow('open');
   assert.deepEqual(page.viewportSize(),viewport);
-  const proofPrompt=page.locator('#action-proof-heading');
+  const proofPrompt=page.locator('.action-window');
   const code=page.locator('wt-input[name=actionProofCode] input');
-  const confirm=page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true});
+  const confirm=proofPrompt.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true});
   await saveArchive.click();
-  await proofPrompt.waitFor();
-  assert.equal(await saveArchive.count(),0);
-  const refreshed=page.waitForResponse('**/api/account/installations');
-  await page.getByRole('button',{name:refresh,exact:true}).click();
-  await refreshed;
+  await code.waitFor();
+  await proofPrompt.getByText(c.verifyBackup,{exact:true}).waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await code.waitFor();
   await code.fill('123');
   await confirm.click();
-  await page.locator('.action-proof wt-input[name=actionProofCode]').getByText(c.factorCodeInvalid,{exact:true}).waitFor();
+  await page.locator('.action-window wt-input[name=actionProofCode]').getByText(c.connectCodeWrong,{exact:true}).waitFor();
   await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
   assert.equal(exportsStarted,0);
-  await verified.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
-  await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
-  await proofPrompt.waitFor({state:'hidden'});
+  assert.equal(await proofPrompt.locator(':scope > p').count(),0);
+  await proofPrompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+  await proofPrompt.waitFor({state:'detached'});
   assert.ok(await saveArchive.evaluate(el=>el.matches(':focus')));
   if(locale==='es')await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveDatabase.click();
-  await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
-  if(locale==='es'){await verified.getByRole('button',{name:c.retry,exact:true}).waitFor();assert.equal(await verified.getByText(c.requestFailed,{exact:true}).count(),1);await verified.getByRole('button',{name:c.retry,exact:true}).click();}
+  if(locale==='es'){await verified.getByText(c.requestFailed,{exact:true}).waitFor();await saveDatabase.click();}
+  await proofPrompt.getByText(c.verifyDatabase,{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='actionProofCode');
   await code.fill('1'.repeat(32));
 
   await page.route("**/api/account/backups/download",async route=>{
@@ -192,13 +192,21 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   },{times:1});
   await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveArchive.click();
-  await verified.getByRole('button',{name:c.retry,exact:true}).click();
+  await verified.getByText(c.requestFailed,{exact:true}).waitFor();
+  await saveArchive.click();
   await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);
   assert.equal(await saveArchive.isEnabled(),true);
+  for(const [error,words] of [['proof_required',c.actionProofUnavailable],['enrollment_required',c.pairEnrollment]] as const){
+   await page.route('**/api/account/backups/export',route=>route.fulfill({status:403,json:{error}}),{times:1});
+   await saveArchive.click();
+   await verified.getByText(words,{exact:true}).waitFor();
+   assert.equal(await saveArchive.isEnabled(),true);
+   if(error==='enrollment_required'){await verified.getByRole('alert').getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();await captureWindow('enroll');}
+  }
   proof=false;
   await saveArchive.click();
-  await proofPrompt.waitFor();
+  await code.waitFor();
   await captureWindow('proof');
   await code.fill('1'.repeat(32));
   const [copy]=await Promise.all([page.waitForEvent('download',{timeout:15000}),confirm.click()]);
@@ -264,6 +272,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await verified.waitFor();
    await saveDatabase.waitFor();
 
+  }
+  {
    const piece = 4 * 1024 ** 2, attemptId = randomUUID();
    const largeDatabase = Buffer.concat([venueDatabase, Buffer.alloc(piece)]);
    const largePayload={database:largeDatabase,keyRecords:[numberedKeyRecord]};
@@ -302,15 +312,44 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    });
    await Promise.all([page.waitForResponse(response=>response.url().endsWith('/download-range/read')&&response.status()===403),
     saveDatabase.click()]);
-   await page.locator('#action-proof-heading').waitFor();
+   const resume=verified.getByRole('button',{name:c.continue,exact:true});
+   await verified.getByText(c.downloadPaused,{exact:true}).waitFor();
+   assert.equal(await verified.locator('.snapshot-actions').count(),0);
+   await captureWindow('paused');
+   await resume.click();
+   await proofPrompt.getByText(c.verifyContinue,{exact:true}).waitFor();
+   await captureWindow('continue');
+   await proofPrompt.locator('[slot=cancel]').click();
+   await visitDetails();
+   await resume.click();
    assert.deepEqual(offsets,[0,piece]);
-   await page.locator('wt-input[name=actionProofCode] input').fill('1'.repeat(32));
+   await code.fill('1'.repeat(32));
    const [resumed]=await Promise.all([page.waitForEvent('download',{timeout:15000}),
-    page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click()]);
+    proofPrompt.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click()]);
    assert.deepEqual(await readFile((await resumed.path())!),largeDatabase);
+   assert.ok(await verified.evaluate(e=>e.matches(':focus-within')));
    const [encrypted]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);
    assert.deepEqual(await readFile((await encrypted.path())!),bytes);
    assert.deepEqual(offsets,[0,piece,piece]);assert.equal(releases,2);
+   expireOnSecondRead=true;
+   await saveDatabase.click();await resume.waitFor();
+   await page.route('**/api/account/backups/download-range/read',route=>route.fulfill({status:403,json:{error:'proof_required'}}),{times:1});
+   await resume.click();await code.fill('1'.repeat(32));await confirm.click();
+   await verified.getByText(c.actionProofUnavailable,{exact:true}).waitFor();
+   assert.deepEqual(offsets.slice(-2),[0,piece]);
+   expireOnSecondRead=true;
+   await saveDatabase.click();await resume.waitFor();
+   await page.route('**/api/account/backups/download-range/read',route=>route.abort(),{times:1});
+   await resume.click();await code.fill('1'.repeat(32));await confirm.click();
+   await verified.getByText(c.continueFailed,{exact:true}).waitFor();
+   expireOnSecondRead=true;
+   await saveDatabase.click();await resume.waitFor();
+   await page.route('**/api/account/backups/download-range/read',route=>route.fulfill({status:410,json:{error:'unavailable'}}),{times:1});
+   await resume.click();await code.fill('1'.repeat(32));await confirm.click();
+   await verified.getByText(c.continueFailed,{exact:true}).waitFor();
+   await captureWindow('expired');
+   const [retry]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveDatabase.click()]);
+   assert.deepEqual(await readFile((await retry.path())!),largeDatabase);
   }
   expired=true;
   await page.getByRole('button',{name:refresh,exact:true}).click();

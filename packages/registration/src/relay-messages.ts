@@ -1,10 +1,10 @@
 import {requireTestPlanVenue,type PlanMode} from './organisation-plans.ts';
 import {RelayBounds,RelayBoundsError,type RelayBoundsConfig} from './relay-bounds.ts';
-import type {Pool} from 'pg';
+import type {Pool,PoolClient} from 'pg';
 import {InstallationStore,publicNamesSql} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,relayConnected,reserveRelay} from './relay-connection.ts';
-import {RelayKeys,relayBody,relayLinkOrigin,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {isBooking,bookingHost,RelayKeys,relayBody,relayLinkOrigin,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -17,6 +17,19 @@ export type RelayAction='email-submit'|'email-status'|'email-cancel';
 export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
 interface MessageRow extends RelayPayloadBinding {binding:string;replay_key_id:string;payload:Buffer|null;state:string;status_revision:number;reason:string|null;expires_at:Date}
 function view(row:MessageRow){return {version:1,messageId:row.message_id,state:row.state,statusRevision:row.status_revision,expiresAt:row.expires_at.toISOString(),reason:row.reason};}
+export async function checkBookingLinks(client:PoolClient,venueId:string,body:RelayBody){
+ if(!isBooking(body)||(!body.facts.bookingUrl&&!body.facts.bookAgainUrl))return;
+ const names=(await client.query<{names:string[]}>(`SELECT ${publicNamesSql('h')} AS names
+  FROM remote_hostnames h WHERE venue_id=$1 AND kind='public'`,[venueId])).rows[0]?.names;
+ for(const field of ['bookingUrl','bookAgainUrl'] as const){
+  const link=body.facts[field];
+  if(!link)continue;
+  const host=bookingHost(field,link);
+  if(host&&names?.includes(host))continue;
+  delete body.facts[field];
+ }
+}
+
 /** Admission stays separately configured from the local capture worker. */
 export class RelayMessages {
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;
@@ -79,9 +92,10 @@ export class RelayMessages {
     const deadline=Date.parse(submitted.expiresAt);
     const codeExpiresAt=submitted.version===1&&submitted.class==='email_change'?submitted.codeExpiresAt:undefined;
     const codeDeadline=codeExpiresAt?Date.parse(codeExpiresAt):undefined;
-    const expiry=Math.min(deadline,codeDeadline??Infinity,now+86400000);
+    const arrival=submitted.class==='booking_reminder'?Date.parse(submitted.facts.arrival):Infinity;
+    const expiry=Math.min(deadline,arrival,codeDeadline??Infinity,now+86400000);
     if(expiry<=now||deadline>claims.issuedAt+86400000||(codeDeadline!==undefined&&codeDeadline>claims.issuedAt+86400000))messageError('invalid_message');
-    const counterEnd=await this.#bounds.reserve(client,{venueId:reservation.venueId,recipient:submitted.recipient,halfLimit:submitted.class==='collection_ready'});
+    const counterEnd=await this.#bounds.reserve(client,{venueId:reservation.venueId,recipient:submitted.recipient,halfLimit:submitted.class==='collection_ready'||isBooking(submitted)});
     const typedRetry=submitted.typedRetry?this.#typedRetry:undefined;
     if(typedRetry){
      await client.query(legacySuppressionLock);
@@ -116,6 +130,7 @@ export class RelayMessages {
      messageError('invalid_message');
     if(submitted.class==='invoice'&&!(await client.query(`SELECT 1 FROM remote_hostnames h WHERE venue_id=$1 AND kind='public' AND $2 = ANY(${publicNamesSql('h')})`,
      [installation.venue_id,relayOrderHost(submitted.facts.orderUrl)])).rowCount)delete submitted.facts.orderUrl;
+    await checkBookingLinks(client,installation.venue_id,submitted);
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin,...(remote&&{linkOrigin}),
      ...(detached&&{detached})});

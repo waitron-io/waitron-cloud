@@ -36,6 +36,16 @@ package tool's start inside CI; never raise the limit. The header-progress, exha
 and body-stall cases now use a controlled clock; production networks and expiry before a request
 reaches the server stay unmeasured.
 
+Repaired: a [hanging-build case](https://github.com/waitron-io/waitron-cloud/actions/runs/52683577407/job/163043801968)
+killed its fake Docker at a one-second test deadline and then read an incomplete state file. A
+three-second pause forced into the fake's state write reproduced that error. The image-build,
+image-acquisition and isolation-image fakes now replace the file whole. In the first two, the
+shortened deadline waits for the hanging command to be recorded, up to a limit
+(`node --test scripts/cloud-cost/conformance-image-build.test.mjs scripts/cloud-cost/conformance-image-acquisition.test.mjs scripts/cloud-cost/isolation-image-acquisition.test.mjs`).
+The isolation test keeps its real 500 ms deadline, so a slow fake can still be killed before it is
+recorded. `conformance-setup-diagnostics.test.mjs` and `conformance-install-diagnostics.test.mjs`
+also keep a fixed one-second deadline; on a missing marker there, look at that first.
+
 ### Litestream conformance transport-close refusal (D141)
 
 [Cost run 39987879658](https://github.com/waitron-io/waitron-cloud/actions/runs/39987879658/job/120531832768)

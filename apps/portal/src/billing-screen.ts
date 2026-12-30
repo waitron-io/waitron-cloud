@@ -31,9 +31,7 @@ export function billingScreen(app:PortalApp){
  const runAction=async(action:Promise<void>)=>{
   await action;
   const panel=app.root.querySelector<HTMLElement>('#connected-trial');
-  if(panel&&controller.error==='billingBackupProof'&&document.activeElement===document.body)
-   app.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
-  else if(panel)focusRedLine(panel);
+  if(panel)focusRedLine(panel);
  };
  const trialError=venue?.canStartTrial&&controller.errorAction==='trial'&&controller.error?c[controller.error]:'';
  const draft=controller.taxDraft;
@@ -47,15 +45,17 @@ export function billingScreen(app:PortalApp){
  };
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
- const backupEnd=venue?.backupEnd,confirming=!!venue&&controller.backupEndConfirmation===venue;
- const backupError=backupEnd&&!backupEnd.scheduled&&!confirming&&controller.errorAction==='backup'&&controller.error&&controller.error!=='billingBackupProof'?c[controller.error]:'';
+ const backupEnd=venue?.backupEnd;
+ const backupError=backupEnd&&!backupEnd.scheduled&&controller.errorAction==='backup'&&controller.error&&controller.error!=='billingBackupProof'?c[controller.error]:'';
  const timestamp=(value:string)=>html`<time datetime=${value}>${formatDateTime(value,app.locale,'UTC')} UTC</time>`;
+ const dates=()=>backupEnd?html`<dl><dt>${app.copy.billingBackupCutoff}</dt><dd>${timestamp(backupEnd.effectiveEndAt)}</dd>
+    <dt>${app.copy.billingBackupDeadline}</dt><dd>${timestamp(backupEnd.deadlineAt)}</dd></dl>`:nothing;
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
  return html`<section id="connected-trial" aria-label=${c.billingTitle}><h2>${c.billingTitle}</h2><p>${c.billingIntro}</p>
-  ${controller.error==='billingBackupProof'?html`<p role="status">${c.billingBackupProof}</p>`:nothing}${permissionActions(app,controller.error)}
+  ${permissionActions(app,controller.error)}
   ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
   ${venue?html`<dl><dt>${c.billingVenue}</dt><dd class="venue-id">${venue.venueName??venue.venueId}</dd><dt>${c.billingLevel}</dt><dd>${levels[venue.level]}</dd>
     ${end?html`<dt>${c.billingLastDay}</dt><dd><time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time></dd>`:nothing}</dl>
@@ -71,16 +71,13 @@ export function billingScreen(app:PortalApp){
     }}>${c.billingStart}</wt-button>
    `:nothing}
   </wt-form-actions>
-  ${venue&&backupEnd?(backupEnd.scheduled||confirming?html`<section aria-labelledby="billing-backup-confirm">
-   <h3 id="billing-backup-confirm" tabindex="-1">${backupEnd.scheduled?c.billingBackupScheduled:c.billingBackupSchedule}</h3>
-   <dl><dt>${c.billingBackupCutoff}</dt><dd>${timestamp(backupEnd.effectiveEndAt)}</dd>
-    <dt>${c.billingBackupDeadline}</dt><dd>${timestamp(backupEnd.deadlineAt)}</dd></dl>
-   ${confirming?html`<p>${c.billingBackupFixed}</p><div class="factor-actions">
-    <wt-button .disabled=${disabled} @click=${()=>runAction(controller.confirmBackupEnd(venue,()=>app.actionProof.load()))}>${c.billingBackupConfirm}</wt-button>
-    <wt-button @click=${()=>{controller.cancelBackupEnd();app.root.querySelector<HTMLElement>('#billing-backup-open')?.shadowRoot?.querySelector('button')?.focus();}}>${c.billingBackupCancel}</wt-button>
-   </div>`:nothing}
+  ${venue&&backupEnd?(backupEnd.scheduled?html`<section aria-labelledby="billing-backup-confirm">
+   <h3 id="billing-backup-confirm" tabindex="-1">${c.billingBackupScheduled}</h3>
+   ${dates()}
   </section>`:html`<wt-form-actions class="in-place" .error=${controller.error==='billingBackupEnrollment'?enrollmentError(app):backupError}>
-    <wt-button id="billing-backup-open" .disabled=${disabled||app.actionProof.pending} @click=${()=>runAction(app.prepareBackupEnd())}>${c.billingBackupSchedule}</wt-button>
+    <wt-button id="billing-backup-open" .disabled=${disabled||app.actionProof.pending}
+     @click=${(event:Event)=>app.scheduleBackupEnd(event.currentTarget as HTMLElement,()=>html`
+      <p>${choiceLabels[controller.venues.indexOf(venue)]}</p>${dates()}<p>${app.copy.billingBackupFixed}</p>`)}>${c.billingBackupSchedule}</wt-button>
    </wt-form-actions>`):nothing}
   ${draft?html`<form id="billing-tax-form" method="post" action="/api/account/billing/tax/save" aria-labelledby="billing-tax-title"
     @submit=${(event:SubmitEvent)=>{event.preventDefault();void saveTax(event.currentTarget as HTMLFormElement);}}>

@@ -37,6 +37,7 @@ interface ActionDetails {
  closed?:()=>void;
  /** The control that was pressed, from `event.currentTarget`. Every caller passes it: Safari does not focus a clicked button. */
  opener?:HTMLElement|null;
+ refreshedOpener?:()=>HTMLElement|null;
  /** Where the keyboard goes after success. By default, back to the opener. */
  after?:()=>HTMLElement|null;
 }
@@ -131,7 +132,6 @@ export async function openAction(app:PortalApp,request:ActionRequest):Promise<vo
  if(request.proof!==false){
   // A check made for this action must not also set off something else that was waiting for one.
   app.stopProvingFirstMethod();
-  if(app.backups.downloadProof)app.backups.cancelDownload();
   app.actionProof.fence();
  }
  await (request.ask?showWindow(app,asked):submitAction(app));
@@ -176,7 +176,7 @@ export function closeAction(app:PortalApp):void{
  if(asked.checking)asked.sending=false;
  removeAction(app);
  if(asked.request.ask&&asked.request.question&&!asked.request.question.restoreFocus())return;
- void returnKeyboard(app,asked.opener);
+ void returnKeyboard(app,asked.request.refreshedOpener?.()??asked.opener);
 }
 
 // Keep the main button focusable while it replaces the control just pressed.

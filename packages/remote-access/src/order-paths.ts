@@ -1,6 +1,5 @@
 import {uuidPattern} from './manifest.ts';
 
-/** One of the ordering addresses, without the query it came with. A guest's `POST` goes to those with `send`, a read to the rest. */
 export interface OrderPath {path:string;send:boolean;api:boolean;shareSeconds:number;sendsPass:boolean}
 
 export const orderCollectionPath='/_order/collect';

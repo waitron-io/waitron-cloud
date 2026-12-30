@@ -442,7 +442,9 @@ or monthly backup for a Live or Preparation venue. In trial mode, you can
 recover only a test venue. If the test request uses continuous recovery,
 check the recoverable time before accepting the loss of later changes.
 Confirm that the old server and any surviving server with newer data are stopped
-or permanently unavailable.
+or permanently unavailable. Choose **Authorise recovery**. If Cloud asks you to
+verify your identity, completing that check sends the approval. Closing the
+window cancels the check and leaves the request open.
 
 Return to the replacement after approval. For a snapshot, choose a checked copy
 in setup, enter that copy's master key or choose its recovery pack, review its capture
@@ -621,8 +623,10 @@ response includes the proposal and completed result. These routes remain limited
 to verified test snapshots. An expired or closed recovery cannot start a replacement,
 but an exact completed result remains retrievable while its installation is active.
 
-If Waitron cannot read its saved reconnection request, the matching box action is
-still separate work. Cloud accepts `POST /api/replacement/reissue` when the separate
+If Waitron cannot read its saved request, choose **Get a fresh reconnection request**
+on the primary box. After the hour expires, choose **Connect to Cloud** and select
+the existing restaurant (Waitron `docs/developers/cloud-connection.md:775–785`).
+Cloud accepts `POST /api/replacement/reissue` when the separate
 recovery key remains usable and the restored recovery is still open within its
 original hour. Sign the ordinary nine-field v2 replacement payload with action
 `reissue`, using that recovery key and a fresh installation key. Generate a fresh

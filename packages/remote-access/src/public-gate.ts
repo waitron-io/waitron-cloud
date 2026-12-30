@@ -1,6 +1,7 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {bookingCreate,bookingPlace,isBookingPath,matchBookingPath} from './booking-paths.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
@@ -32,10 +33,10 @@ function reportableCollection(body:Buffer){
   return value?.collection!==null&&typeof value?.collection==='object'&&!Array.isArray(value.collection)&&!Object.hasOwn(value,'table');
  }catch{return false;}
 }
-function collectionKey(body:Buffer,venue:string):string|false|undefined{
+function submissionKey(body:Buffer,venue:string,booking:boolean):string|false|undefined{
  try{
   const value=JSON.parse(body.toString());
-  if(value&&Object.hasOwn(value,'table')&&!Object.hasOwn(value,'collection'))return false;
+  if(!booking&&value&&Object.hasOwn(value,'table')&&!Object.hasOwn(value,'collection'))return false;
   return isUuid(value?.submissionId)?venue+':'+value.submissionId:undefined;
  }catch{return undefined;}
 }
@@ -170,7 +171,6 @@ interface CachedMenu<R> {
 interface MenuSlots {active:number;box:number;next:Set<{page:boolean;sharedRead?:string}>}
 type Waiting=Record<MenuKind|'order'|'send',number>;
 const waitingPerRoute=300,waitingPerKind=240;
-/** Menus, ordering reads and sends each count their own places, so none can use up another's. */
 interface Lane {
  perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
  counters:{forwarded:number;rejected:number;hits:number};
@@ -199,6 +199,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
  const collections=new Map<string,{count:number;until:number;ids?:Set<string>}>();
+ const bookings:typeof collections=new Map();
+ const bookingLane=newLane(1200,2),bookingSendLane=newLane(240,2);
  const collectionChecks=new Map<string,{count:number;until:number}>();
  const buckets=new Map<string,{count:number;until:number}>();
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
@@ -232,7 +234,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
   if(!bucket){
-   if(counts.size>=4096)return counts===collections?0:duration;
+   if(counts.size>=4096)return counts===collections||counts===bookings?0:duration;
    bucket={count:0,until:time+duration};counts.set(source,bucket);
   }
   if(id){
@@ -244,7 +246,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  async function forwardMenu(menu:MenuForward<R>,route:R,{hostname,source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
   const visitor=new AbortController(),host=route.publicHostnames[0]!,venue=contactKey(route),lineKey=JSON.stringify(route),root=path.split('?',1)[0]==='/';
   const pageRead={venue};
-  const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
+  const booking=lane===bookingLane||lane===bookingSendLane;
+  const cacheKey=!booking&&req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
   res.once('close',close);
@@ -346,8 +349,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    slots.box++;boxReserved=true;
    if(sharedRead!==undefined){orderFetches.add(sharedRead);fetching=true;}
    if(!current()||!await authorized()||!current()){refuse(404);return;}
+   if(sent&&path===bookingCreate){
+    const id=submissionKey(sent,venue,true);
+    const wait=admissionWait(bookings,source,defaultCollectionLimit,600000,id||undefined);
+    if(wait){refuse(429,Math.ceil(wait/1000));return;}
+   }
    if(sent&&order?.path==='/_order/api/orders'){
-    const id=collectionKey(sent,venue);
+    const id=submissionKey(sent,venue,false);
     const limit=options.collectionLimit??defaultCollectionLimit;
     const wait=id===false?0:admissionWait(collections,source,limit,600000,id);
     if(wait){
@@ -366,13 +374,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
    if(sent)signal=AbortSignal.timeout(10000);
-   if(kind==='page'||order?.api===false)pendingPages.add(pageRead);
+   if(!booking&&(kind==='page'||order?.api===false))pendingPages.add(pageRead);
    const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
     if(req.headers.accept)headers.accept=req.headers.accept;
     if(req.headers['accept-language'])headers['accept-language']=req.headers['accept-language'];
-    if(order?.sendsPass&&req.headers.authorization)headers.authorization=req.headers.authorization;
+    if(order?.sendsPass&&req.headers.authorization&&(!booking||/^Bearer [A-Za-z0-9._-]+$/i.test(req.headers.authorization)))headers.authorization=req.headers.authorization;
     if(sent)Object.assign(headers,{'content-type':req.headers['content-type'],origin:req.headers.origin});
     const outbound=request({host:route.address,port:menu.port,servername:route.staffHostname,ca:options.ca,
      method:req.method,path,headers,timeout:5000,signal,agent:false},response=>{
@@ -397,7 +405,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    }
    let boxRefusal=order!==undefined&&status>=400&&status<500&&jsonType.test(upstream.headers['content-type']??'');
    let body:Buffer|undefined;
-   if(order&&(status===200||boxRefusal)&&!oversized){
+   const created=path===bookingCreate&&status===201;
+   if(order&&(status===200||created||boxRefusal)&&!oversized){
     // A read's sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
     const chunks:Buffer[]=[];
     try{for await(const _chunk of bounded(upstream,chunks));}
@@ -450,7 +459,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      return;
     }
    }
-   if((!body&&upstream.destroyed)||(status!==200&&!boxRefusal)||oversized){refuse(503);return;}
+   if((!body&&upstream.destroyed)||(status!==200&&!created&&!boxRefusal)||oversized){refuse(503);return;}
+   if(body&&status===200&&path.startsWith(bookingPlace))contacts.learn(venue,'booking',body);
    if(body&&status===200&&path.startsWith(orderLivePath))contacts.learn(venue,path===orderLivePath+'collect',body);
    signal.throwIfAborted();
    if(body){
@@ -492,13 +502,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   const reply=(status:number,body='',type='text/plain; charset=utf-8',headers:Record<string,string>={},menu=false)=>{
    const mode=req.headers['sec-fetch-mode'];
    const navigation=mode==='navigate'||(mode===undefined&&(req.headers.accept??'').split(',').some(value=>value.trim().split(';')[0]==='text/html'));
-   const text=(menu?menuRefusals[status]:undefined)??rejectionText[status];
+   const bookingPage=menu&&isBookingPath(req.url??'');
+   const text=bookingPage&&status===404?['This page is unavailable.','Esta página no está disponible.']:(menu?menuRefusals[status]:undefined)??rejectionText[status];
    if(!body&&navigation&&text){
     const [en,es]=text;
     body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu||status===421?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
     type='text/html; charset=utf-8';
    }
-   const policy=menu?`default-src 'none'; ${req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:
+   const policy=menu?`default-src 'none'; ${bookingPage||req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:
     "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':policy,...headers});res.end(body);
   };
@@ -507,29 +518,37 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
    const route=options.routes().find(r=>r.publicHostnames.includes(host));
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
-   const order=menu&&matchOrderPath(path);
+   const booking=menu&&isBookingPath(path);
+   const order=menu&&(booking?matchBookingPath(path):matchOrderPath(path));
+   const bookingCard=booking&&(path.startsWith('/_book/b/')?'private':'new');
    if(!route){
     counters.rejected++;
     if(options.production&&menu&&options.retryName?.(host)){
      const headers={'Retry-After':'1'};
-     if(order?.api){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
-     if((req.method==='GET'||req.method==='HEAD')&&(order||menuPagePath(path))){
+     if(order?.api||path.startsWith('/_book/api/')){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
+     if((req.method==='GET'||req.method==='HEAD')&&(order||booking||menuPagePath(path))){
       const language=req.headers['accept-language'];
-      const page=order?venueUnreachable(undefined,language):menuUnreachable(language);
+      const page=order||booking?venueUnreachable(undefined,language,bookingCard):menuUnreachable(language);
       reply(503,page.body,page.type,{...page.headers,...headers});return;
      }
     }
     reply(421);return;
    }
+   if(booking&&!order){
+    counters.rejected++;
+    if(path.startsWith('/_book/api/'))reply(404,JSON.stringify({error:{code:'booking.not_offered',params:{}}}),'application/json');
+    else reply(404,undefined,undefined,{},true);
+    return;
+   }
    // A query must never turn a Cloud endpoint into a menu route.
    const kind=order?'order':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
    if(menu&&kind){
-    const lane=order?.send?sendLane:order?orderLane:menuLane;
+    const lane=booking?(order?.send?bookingSendLane:bookingLane):order?.send?sendLane:order?orderLane:menuLane;
     const refuse=(status:number,retryAfter=1)=>{
      lane.counters.rejected++;
      const headers:Record<string,string>=status===503||(order&&status===429)?{'Retry-After':String(retryAfter)}:{};
-     if(order?.api)reply(status,JSON.stringify({error:{code:orderRefusals[status],params:{}}}),'application/json',headers);
+     if(order?.api)reply(status,JSON.stringify({error:{code:booking&&status===404?'booking.not_offered':orderRefusals[status],params:{}}}),'application/json',headers);
      else{
       const contact=status===503?contacts.get(contactKey(route)):undefined;
       if(status===503&&(order||kind==='page')){
@@ -538,17 +557,18 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
        const collection=signalled?(order?!order.path.startsWith('/_order/t/'):collectionPage(path)):path.split('?',1)[0]==='/';
        const details=signalled&&collection?{name:contact.collectionName??null,phone:contact.collectionPhone}:contact;
        const showCall=signalled?contact.collectionPhone:contact?.takesCollection;
-       const page=order||collection&&showCall?venueUnreachable(details,language):menuUnreachable(language);
+       const page=booking?venueUnreachable({name:contact?.bookingName??null,phone:contact?.bookingPhone??null},language,bookingCard):
+        order||collection&&showCall?venueUnreachable(details,language):menuUnreachable(language);
        reply(503,page.body,page.type,{...page.headers,...headers});
       }else reply(status,undefined,undefined,headers,true);
      }
     };
     const busyFor=admissionWait(lane.buckets,source,lane.perMinute);
-    const badMethod=order?.send?req.method!=='POST':req.method!=='GET'&&(req.method!=='HEAD'||order?.api);
+    const badMethod=order?.send?req.method!=='POST':req.method!=='GET'&&(req.method!=='HEAD'||booking||order?.api);
     const length=req.headers['content-length'];
     const badBody=req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0);
     if(busyFor){
-     if(!order?.send&&req.method==='GET'&&!badMethod&&!badBody&&lane.buckets.has(source))options.warn?.(route,order?'ordering':'menus');
+     if(!booking&&!order?.send&&req.method==='GET'&&!badMethod&&!badBody&&lane.buckets.has(source))options.warn?.(route,order?'ordering':'menus');
      refuse(429,Math.ceil(busyFor/1000));return;
     }
     if(badMethod){refuse(405);return;}
@@ -604,5 +624,5 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }catch{if(!res.headersSent)reply(400);else res.destroy();}
  }
  const laneStats=(lane:Lane)=>({...lane.counters,active:lane.active,buckets:lane.buckets.size});
- return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane),send:laneStats(sendLane)}:{})})};
+ return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane),send:laneStats(sendLane),booking:laneStats(bookingLane),bookingSend:laneStats(bookingSendLane)}:{})})};
 }

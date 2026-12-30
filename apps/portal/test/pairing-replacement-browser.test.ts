@@ -33,7 +33,7 @@ const bundle = await build({stdin: {contents: `
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 
-async function inspected(locale: 'en' | 'es', width: number, extra: object, run: (page: Page, api: {approvals: number; refusal?: {status: number; error: string}}) => Promise<void>) {
+async function inspected(locale: 'en' | 'es', width: number, extra: object, run: (page: Page, api: {approvals: number; verify?: boolean; body?: unknown; refusal?: {status: number; error: string}}) => Promise<void>) {
   const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width, height: 844}});
@@ -43,11 +43,12 @@ async function inspected(locale: 'en' | 'es', width: number, extra: object, run:
     await page.route('**/api/account/**', route => {
       const path = new URL(route.request().url()).pathname.replace('/api/account', '');
       if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
-      if (path === '/action-proof') return route.fulfill({json: {methods: ['app', 'recovery'], freshUntil: '2099-01-01T00:00:00Z'}});
+      if (path === '/action-proof') return route.fulfill({json: {methods: ['app', 'recovery'], freshUntil: api.verify ? null : '2099-01-01T00:00:00Z'}});
+      if (path === '/action-proof/factor') {api.verify=false;return route.fulfill({json:{}});}
       if (path === '/pairing/businesses') return route.fulfill({json: {businesses: [business]}});
       if (path === '/pairing/inspect') return route.fulfill({json: {...view, ...extra}});
       if (path === '/pairing/approve') {
-        api.approvals++;
+        api.approvals++;api.body=route.request().postDataJSON();
         return api.refusal ? route.fulfill({status: api.refusal.status, json: {error: api.refusal.error}})
           : route.fulfill({json: {...view, ...extra, ...business, state: 'awaiting_local'}});
       }
@@ -94,9 +95,16 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await fits(page), true);
       await page.evaluate(axe.source);
       assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+      api.verify=true;
       await button.click();
+      const dialog=page.locator('.action-window');
+      await dialog.getByRole('dialog',{name:locale==='en'?'Verify it’s you to replace the box':'Verifica que eres tú para sustituir el servidor'}).waitFor();
+      await dialog.locator('wt-input[name=actionProofCode] input').fill('123456');
+      assert.equal(api.approvals,0);
+      await dialog.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
       await page.getByText(translations[locale].pairApproved, {exact: true}).waitFor();
       assert.equal(api.approvals, 1);
+      assert.deepEqual(api.body,{requestId,code:'12345678',organisationId:business.organisationId,legalBusinessId:business.legalBusinessId,replacingInstallationId:replacing.installationId});
       assert.equal(await page.getByRole('heading', {name: c.connect, exact: true}).count(), 1);
       for (const text of [w.title, w.address, w.box, `${w.loss} ${w.codes}`, w.replace])
         assert.equal(await page.getByText(text, {exact: true}).count(), 0, 'nothing is left to replace after approval');

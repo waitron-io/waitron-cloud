@@ -114,7 +114,7 @@ export function screen(app: PortalApp) {
         case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
-        case 'billing': return html`${billingScreen(app)}${!app.action && app.billing.venue?.backupEnd?.scheduled === false && !app.actionProof.status?.methods.every(method => method === 'email') ? accountActionProofScreen(app, 2) : nothing}`;
+        case 'billing': return billingScreen(app);
       }
     };
     content = state.kind === 'authenticated'

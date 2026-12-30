@@ -162,8 +162,8 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Remaining paid delivery checks
 
-- Have the box request each invoice’s language for English, Spanish, Catalan, Valencian
-  and Galician. Check that the guest receives the translated email with the original PDF.
+- The box asks for each invoice’s language, except Basque, since Waitron
+  [#7569](https://github.com/clintongormley/waitron/pull/7569). Check that the guest receives the translated email with the original PDF.
   Add Basque (`eu-ES`) to the shared invoice template and Cloud’s accepted languages
   before switching Basque invoices from Spanish.
 
@@ -210,4 +210,6 @@ Qualify live invitation delivery, feedback, retry, shared signing and key rotati
 notice checked through real Amazon, processor terms and the
 [paid mail cleanup option enabled in the country render](../history-cleanup.md#paid-venue-mail).
 Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
-The production mail limits are undecided; “order ready” emails share the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
+The production mail limits are undecided; booking and “order ready” emails share the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
+Check all seven booking emails with a paired box on Test Cloud. Settle the shared pause and
+D102 before switching on real delivery. A Mailpit capture only checks local delivery.

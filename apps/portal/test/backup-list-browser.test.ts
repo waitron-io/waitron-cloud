@@ -342,6 +342,7 @@ test('a failed backup warns before downloading and a good one does not', async (
   const failed = point(0, {verification: 'failed'}), good = point(1);
   const {page, row} = await open([failed, good]);
   const download = (p: Point) => row(p).locator('[data-download="download"]').click();
+  await page.route('**/api/account/action-proof', route => route.fulfill({json:{methods:['app'],freshUntil:null}}));
   const warning = page.locator('.action-window');
   await download(failed);
   await warning.getByText('It may not restore.').waitFor();
@@ -350,11 +351,13 @@ test('a failed backup warns before downloading and a good one does not', async (
   assert.equal(await row(failed).locator('.action-proof').count(), 0);
   await download(failed);
   await warning.getByRole('button', {name: 'Download', exact: true}).click();
-  await row(failed).locator('.action-proof').waitFor();
-  await row(failed).locator('.action-proof [slot=cancel]').click();
+  const check = warning.getByText('Verify it’s you to download the backup', {exact:true});
+  await check.waitFor();
+  await warning.locator('[slot=cancel]').click();
   await download(good);
-  await row(good).locator('.action-proof').waitFor();
-  assert.equal(await warning.count(), 0);
+  await check.waitFor();
+  assert.equal(await warning.getByText('It may not restore.').count(), 0);
+  assert.equal(await warning.locator('p').count(),0);
   await page.close();
 });
 
@@ -370,4 +373,70 @@ test('a recent check returns the keyboard to Download after the failed backup wa
     await download.waitFor();
     assert.ok(await download.evaluate(button => button.matches(':focus-within')));
   } finally { await page.close(); }
+});
+
+test('cancelling the failed-file warning keeps another transfer paused', async () => {
+  const failed = point(0, {verification:'failed'}), good = point(1);
+  const {page, row, c} = await open([failed, good]);
+  try {
+    await page.route('**/api/account/action-proof', route => route.fulfill({json:{methods:['app'],freshUntil:late}}));
+    await page.evaluate(() => {
+      (window as any).Worker = class {
+        onmessage!: (event: unknown) => void;
+        postMessage() { this.onmessage({data:{kind:'proof'}}); }
+        terminate() {}
+      };
+    });
+    await row(good).locator('[data-download=download]').click();
+    const resume = row(good).getByRole('button',{name:c.continue,exact:true});
+    await resume.waitFor();
+    assert.equal(await row(good).locator('.snapshot-actions').count(),0);
+    await row(failed).locator('[data-download=download]').click();
+    await page.locator('.action-window [slot=cancel]').click();
+    assert.equal(await resume.isVisible(),true);
+    await page.route('**/api/account/backups/list',route=>route.fulfill({json:{venueId:venue,points:[failed,good],nextCursor:null,defaultPointId:null,continuousRecovery:null,exitRecovery:{expired:true,deadlineAt:now,effectiveEndAt:now}}}));
+    assert.ok(await page.evaluate(()=>(window as any).app.backups.reread()));
+    assert.equal(await resume.count(),0);
+  } finally { await page.close(); }
+});
+
+test('a database download keeps the file in view while the button is disabled', async () => {
+  const {page, row, more} = await open(list(12),{answer:{exitDownloadAvailable:true}});
+  try {
+    await more.click();
+    await page.route('**/api/account/action-proof', route => route.fulfill({json:{methods:['app'],freshUntil:late}}));
+    await page.evaluate(() => {
+      (window as any).Worker = class {
+        constructor() { (window as any).transfer=this; }
+        postMessage() {}
+        terminate() {}
+      };
+    });
+    const file = row(point(6)), save = file.locator('[data-download=download-database]');
+    await save.click();
+    await page.waitForFunction(()=>!!(window as any).transfer && !(window as any).app.action);
+    await file.getByRole('status').waitFor();
+    assert.equal(await file.evaluate(e=>e.getBoundingClientRect().top<innerHeight),true);
+    await page.evaluate(()=> (window as any).transfer.onmessage({data:{ok:false,status:410,retryAfterMs:0}}));
+    await file.getByRole('alert').waitFor();
+    assert.ok(await save.evaluate(e=>e.matches(':focus-within')));
+  } finally { await page.close(); }
+});
+
+test('a failed download check focuses the refusal and a new list closes an open check',async()=>{
+  const {page,row,c}=await open(list(2));
+  try{
+    const download=row(point(0)).locator('[data-download=download]');
+    await page.evaluate(()=>{const app=(window as any).app;app.installations.error='requestFailed';app.draw();});
+    await page.getByRole('alert').getByText(c.requestFailed).first().waitFor();
+    await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
+    await download.click();
+    const error=row(point(0)).getByRole('alert');
+    await error.getByText(c.requestFailed).waitFor();
+    assert.ok(await error.evaluate(e=>e.matches(':focus-within')));
+    await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['app'],freshUntil:null}}));
+    await download.click();await page.getByRole('dialog').waitFor();
+    await page.evaluate(()=>(window as any).app.backups.load());
+    await page.locator('.action-window').waitFor({state:'detached'});
+  }finally{await page.close();}
 });

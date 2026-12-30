@@ -1,3 +1,4 @@
+import {checkBookingLinks} from './relay-messages.ts';
 import {requireTestPlanVenue,type PlanMode} from './organisation-plans.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
@@ -227,6 +228,7 @@ export class RelayWorker {
      if(sender.from)senderIdentityArn=sesSender?.ses_identity_arn??undefined;
     }
    }
+   await checkBookingLinks(c,connection.venueId,content);
    if(shutdown?.stop.aborted){await releaseUnstarted(c,claim);return;}
    // This commit is the handoff boundary. Later revoke/cancel cannot recall SMTP.
    await c.query('SAVEPOINT relay_mail_admission');

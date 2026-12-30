@@ -143,19 +143,19 @@ The box sends the existing signed `configuration` action to
 When the answer is on, the reply includes:
 
 ```json
-{"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true,"signInCode":true}}}
+{"emailRelay":{"version":1,"grant":{"id":"<installation id>","revision":1,"expiresAt":"9999-12-31T23:59:59.999Z","enabled":true,"paid":true,"collectionMail":true,"bookingMail":true,"dailyReportStuckOrders":true,"invoiceBranding":true,"remoteLinks":true,"signInCode":true}}}
 ```
 
 `grant` is an old name: it records no agreement. `id` is the box's own installation ID, and
 `revision` and `expiresAt` never change. Every new email carries that ID and revision 1.
 The flags name what this Cloud accepts: `paid` ([restaurant emails](#paid-venue-notices-in-test-cloud)),
-`collectionMail` ([collection emails](#collection-order-emails)), `dailyReportStuckOrders`
+`collectionMail` ([collection emails](#collection-order-emails)), `bookingMail` ([booking emails](#booking-emails)), `dailyReportStuckOrders`
 and `invoiceBranding` ([reports and invoices](#daily-reports-and-invoices)), `remoteLinks`
 ([remote Dashboard links](#version-1-account-actions)) and `signInCode` (Dashboard login codes).
 
 | Answer | Meaning |
 | --- | --- |
-| `enabled: true` with all six flags | The box is connected and has stated a usable address. |
+| `enabled: true` with all flags | The box is connected and has stated a usable address. |
 | The same `id`, `revision` and `expiresAt` with `enabled: false`, and no flags | The operator has stopped all relay email, or the box has not stated a usable address. |
 | `grant: null` | The box is not connected, the operator has stopped this restaurant's email, the restaurant is a Demo, or this Cloud is not set up to send. |
 
@@ -196,7 +196,7 @@ Unsupported versions and unknown fields fail before queueing.
 
 For `locale`, send `en-GB`, `es-ES`, `ca-ES`, `ca-ES-valencia` or `gl-ES`.
 Cloud also accepts `en` and `es` for every class, `en-US` for all except
-`collection_ready`, and `ca` and `gl` only for `collection_ready`.
+`collection_ready` and booking emails. Only those classes accept `ca` and `gl`.
 For a password reset without `dashboardOrigin`, use only `en`, `en-GB`,
 `en-US`, `es` or `es-ES`. PIN recovery accepts all five languages without an address.
 
@@ -393,7 +393,7 @@ before widening use.
 ### Paid venue notices in Test Cloud
 
 "Paid" is the protocol's old name for a group of emails, not for a price plan: the notices
-below, `invoice`, `daily_report` and `collection_ready`. Every connected box may send them.
+below, `invoice`, `daily_report`, `collection_ready` and [booking emails](#booking-emails). Every connected box may send them.
 The [failure list](#read-paid-delivery-failures-in-test-cloud) and the
 [pause](#handle-a-paid-venue-pause) cover this group alone.
 
@@ -616,10 +616,43 @@ For `collection_ready`, the plain text repeats the subject followed by `displayN
 The HTML highlights the pickup number under the venue name and the ready message.
 
 Once a restaurant has used half of its hourly limit, rounded down, on any
-mail, Cloud refuses new `collection_ready` messages with `429 rate_limited`, so
-invoices can use the rest. Both classes share the hourly limit per recipient, the
+mail, Cloud refuses new booking and `collection_ready` messages with `429 rate_limited`, so
+invoices can use the rest. These messages share the hourly limit per recipient, the
 queue’s size limit and the paid-mail pause, so
 `collection_ready` can still use up an invoice’s place there.
+
+### Booking emails
+
+Upgrade the worker and account service with migration 148 before a box uses
+`emailRelay.grant.bookingMail`. When the flag is true, use signed version 2 and
+the same languages as `collection_ready`. Choose the venue language if the guest
+language is unavailable, or English if neither language is available. Send one of `booking_confirmed`, `booking_changed`,
+`booking_requested`, `booking_declined`, `booking_missed`, `booking_cancelled` or
+`booking_reminder`. Both cancellation sources use the same message.
+
+In `facts`, send `businessDay` (YYYY-MM-DD), `arrival` (UTC), `party` (positive
+whole number), `holdMinutes` (zero or more whole minutes), `guestName`,
+`venueAddress` and `venuePhone`. Include `until` only for a later end time,
+`changeUntil` for the deadline (both UTC), and `area` when known. Only a decline
+accepts `message`, up to 200 Unicode characters of plain text. Keep the guest’s
+phone, email and allergies out of the facts. Limit the name to 100 characters on the
+booking form. Cloud removes control and direction characters, `://` and `www.` from the guest
+name and replaces remaining slashes with spaces. It adds a space after dots between
+letters or digits, except before a final ª or º as in “M.ª José”.
+It shows at most 100 characters to discourage
+automatic links in mail readers. The encrypted message holds the name
+and recipient together. The worker clears the payload on a terminal result.
+
+You can supply `bookingUrl` for the private page (`/_book/b/<key>`) and
+`bookAgainUrl` for the public page (`/_book/<address>`). Each needs HTTPS on a
+current public host of this venue. Cloud refuses malformed links. At submission and
+again before delivery, it drops links to other hosts and keeps the email. Cancellations
+and declines use the public link. A missed request has no link. Other messages
+use the private link. A reminder expires by arrival, even if its signed
+expiry is later. The usual 24-hour limit applies.
+
+Local check in `packages/account-http/test/relay-paid-capture.test.ts`
+(“Booking”). Real sending waits for D102.
 
 ### Upgrade and check paid mail
 
@@ -905,7 +938,7 @@ storage. Supply explicit `bounds` with `version`, `epoch`, `windowSeconds`,
 budgets; no production defaults exist.
 
 Recipient counts combine all message classes across restaurants. `grantLimit` counts by
-restaurant, across its boxes. `collection_ready` is refused once the
+restaurant, across its boxes. Cloud refuses booking and `collection_ready` messages once the
 restaurant's count reaches half of `grantLimit`, rounded down. PostgreSQL serializes reservations within
 fixed windows and pins one recipient key per live window, so changing the active
 key does not replenish a budget. Keep every live pinned key available with its

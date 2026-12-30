@@ -1193,3 +1193,48 @@ test('invoice handoff verifies the inline logo and halves its dimensions', () =>
  assert.deepEqual(rendered.attachments![1]!.content, Buffer.from(logo, 'base64'));
  assert.throws(() => relayTemplate({...mail, detached: {...detached, logo: invoiceLogo(446).logo}}), RelayMessageError);
 });
+
+test('Booking accepts only signed guest facts, including an optional plain decline reason', () => {
+  const facts = {guestName: 'Alex', businessDay: '2026-01-01', arrival: at, party: 1, holdMinutes: 0,
+    venueAddress: '', venuePhone: ''};
+  const parse = (extra: object, kind = 'booking_declined', locale = 'ca') =>
+    relayBody(JSON.stringify({...common, locale, class: kind, facts: {...facts, ...extra}}), true);
+  assert.ok(paidRelayMessage(parse({message: 'x'.repeat(200)})));
+  assert.ok(paidRelayMessage(parse({guestName: ''}, 'booking_confirmed')));
+  for (const extra of [{guestName: 1}, {phone: '123'}, {email: common.recipient}, {allergies: 'nuts'},
+    {party: 0}, {party: 1.5}, {holdMinutes: -1}, {businessDay: '2026-02-29'}, {arrival: 'today'},
+    {until: at}, {changeUntil: 'today'}, {area: 1}, {message: 'x'.repeat(201)}, {message: 42},
+    {bookingUrl: 'https://a.test/_book/cafe'}, {bookAgainUrl: 'https://a.test/_book/b/1234567890123456'},
+    {bookingUrl: 'http://a.test/_book/b/1234567890123456'}, {bookingUrl: 'https://a.test/_book/b/short'},
+    {bookAgainUrl: 'https://a.test/_book/cafe?redirect=1'}, {venueAddress: '🎂'.repeat(1024)}]) {
+    assert.throws(() => parse(extra), RelayMessageError, JSON.stringify(extra));
+  }
+  assert.throws(() => parse({message: 'no'}, 'booking_changed'), RelayMessageError);
+  assert.throws(() => parse({}, 'booking_other'), RelayMessageError);
+  assert.throws(() => parse({}, 'booking_requested', 'eu'), RelayMessageError);
+});
+
+test('Booking cleans the name for both copies without refusing the email', () => {
+  for (const [guestName, shown] of [
+    ['M.ª José', 'M.ª José'],
+    ['D.º Luis', 'D.º Luis'],
+    ['Ana/Luis', 'Ana Luis'],
+    ['J.Smith' + '\u202e\n www.Example.org/a', 'J. Smith Example. org a'],
+    ['casino365.com ana@mail2.com', 'casino365. com ana@mail2. com'],
+    ['wwwwww..365.com', 'www. 365. com'],
+    ['cafe\u0301.test', 'cafe\u0301. test'],
+    ['https://café.test', 'httpscafé. test'],
+    ['😀'.repeat(101), '😀'.repeat(100)],
+    ['\u202e/', ''],
+  ] as const) {
+    const facts = {guestName, businessDay: '2026-01-01', arrival: at, party: 1, holdMinutes: 0,
+      venueAddress: '', venuePhone: ''};
+    const body = relayBody(JSON.stringify({...common, locale: 'en', class: 'booking_confirmed', facts}), true);
+    const mail = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    for (const copy of [mail.html!, mail.text]) {
+      assert.ok(copy.includes(shown), shown);
+      if (shown !== guestName) assert.ok(!copy.includes(guestName));
+      assert.doesNotMatch(copy, /\u202e/);
+    }
+  }
+});

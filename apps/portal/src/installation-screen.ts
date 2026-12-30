@@ -264,7 +264,7 @@ export function installationScreen(app:PortalApp){
  };
  const content=(i:AccountInstallation)=>{
   switch(section){
-   case 'backups':return backupScreen(app,i);
+   case 'backups':return backupScreen(app);
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>${app.remote.view?.revoked||app.remote.error==='remoteRevoked'?nothing:html`<p>${c.remoteRevoked}</p>`}`:nothing}${remoteScreen(app,i)}`;
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>

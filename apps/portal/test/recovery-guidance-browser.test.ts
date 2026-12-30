@@ -70,6 +70,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }else {stage='recovery close';await page.getByRole('button',{name:c.recoveryCancel,exact:true}).click();}
     stage='recovery refusal message';
     const alert=page.getByRole('alert');await alert.waitFor();const text=await alert.innerText();
+    if(scenario.action==='approve'&&await page.getByRole('button',{name:c.recoveryApprove,exact:true}).count()){
+     assert.equal(await page.locator('wt-form-actions').filter({has:alert}).getByRole('button',{name:c.recoveryApprove,exact:true}).count(),1);
+    }
     assert.match(text,locale==='en'?scenario.en:scenario.es);assert.doesNotMatch(text,/temporarily unavailable|temporalmente|support|soporte/i);
     if(!('recoveryExpiresAt'in scenario))assert.equal(text,c[scenario.key as keyof typeof c]);
     assert.equal(await page.evaluate(()=>(window as any).app.recovery.uncertain),false);

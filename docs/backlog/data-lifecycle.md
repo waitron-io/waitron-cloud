@@ -116,6 +116,30 @@ activation.
   bucket; the local file restore used in-memory object storage. The production worker requires a
   [private disk](../backup-verifier-containment.md#prepare-a-customer-worker).
 
+## Weekly and monthly copies (A2330)
+
+Built and checked locally: weekly warnings, the signed file check, the
+[monthly copies and recovery from them](../waitron-integration-contract.md#weekly-backups-a2330-local-only), and a
+[command](../authenticated-captures.md#switch-a-restaurant-between-daily-and-weekly) that switches one restaurant to weekly
+and back. Do not use the command until the owner approves weekly backups. Before switching on either schedule:
+
+- Deploy the worker first, then the server and portal. The replacement box needs a release with
+  [Waitron #7752](https://github.com/clintongormley/waitron/pull/7752).
+- Check the [listing permission](../aws-infrastructure.md#what-the-account-server-may-do-in-storage).
+- Clean up old versions and abandoned uploads and agree the timing.
+- Follow the conditions beside the [command](../authenticated-captures.md#switch-a-restaurant-between-daily-and-weekly).
+
+Known gaps:
+
+- Downloading a month from Paris through Cloud was not tried. The copy to Paris
+  [passed one try at Amazon](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage) with made-up backups.
+- The worker looks a last time seven days after a deletion. A copy that arrives later can escape that check.
+- If clean-up empties Spain but loses the record, and the restaurant goes live before the next pass, Cloud looks in Spain
+  for a practice month that is only in Paris. This affects practice data only.
+- After a 503, the portal can omit the refusal when you first approve with only checked copies or when you approve again
+  (`apps/portal/src/recovery-controller.ts:88`).
+- When daily backups resume with the same key, the operator can get a warning before the next copy arrives.
+
 ## Backups from before a box was replaced (D782)
 
 Nothing to build now (watcher, 26 December 2026).

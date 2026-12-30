@@ -1,4 +1,4 @@
-import {accountActionProofScreen} from './account-action-proof-screen.ts';
+import {enrollmentError} from './page-parts.ts';
 import {formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
@@ -25,23 +25,24 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const sourceDisabled=selectionDisabled||b.pending;
  const ready=available&&b.page?.venueId===r.venueId&&(usingContinuous?!!continuous:r.source==='snapshot'&&(live||months||snapshotAvailable));
  const selectingSnapshot=op?op.source.kind==='snapshot'&&op.pointId===null:!usingContinuous;
- const proofRequested=app.actionProof.loaded||app.actionProof.pending||['pairEnrollment','actionProofUnavailable','recoveryProofRequired'].includes(r.error??'');
  const errorMessage=r.error==='recoveryActive'&&r.recoveryExpiresAt
   ?c.recoveryActiveUntil.replace('{deadline}',formatDateTime(r.recoveryExpiresAt,app.locale))
   :r.error?c[r.error] as string:'';
  // Without a found request, checking the code is the only step left.
  const checkRow=!r.view||r.action==='inspect',checkRefusal=checkRow&&r.error!=='pairCodeError'?errorMessage:'';
+ const approvalVisible=!expired&&(op?op.status==='pending':!!r.view&&ready);
+ const approvalError=approvalVisible&&!checkRow&&r.action==='approve'&&r.error;
  const approvalDisabled=op?disabled:sourceDisabled,approval=html`
       <label class="disclosure"><input type="checkbox" .checked=${r.stopped} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.stopped=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryStopped}</label>
       <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:selectedLive?c.recoveryAcceptLiveLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
-      <wt-form-actions class="in-place" .error=${r.error==='recoveryNotAuthorised'?errorMessage:''}><wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${()=>{void app.approveRecovery();}}>${c.recoveryApprove}</wt-button></wt-form-actions>`;
+      <wt-form-actions class="in-place" .error=${approvalError==='pairEnrollment'?enrollmentError(app):approvalError?errorMessage:''}><wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${(event:Event)=>{void app.approveRecovery(event.currentTarget as HTMLElement);}}>${c.recoveryApprove}</wt-button>
+      </wt-form-actions>`;
  return html`<p>${c.recoveryIntro}</p>
-  ${!checkRow&&r.error&&r.error!=='recoveryNotAuthorised'&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
+  ${!checkRow&&r.error&&!approvalError&&r.error!=='pairCodeError'?html`<p role="alert">${errorMessage}</p>`:nothing}
   <wt-input name="recoveryCode" .label=${c.pairCode} .value=${r.code} .error=${r.error==='pairCodeError'?c.pairCodeError:''} .required=${true} .disabled=${disabled||!!r.view} autocomplete="off" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.code=e.detail.value;if(r.error==='pairCodeError')r.error=undefined;app.draw();}}></wt-input>
   <wt-form-actions class="in-place" .error=${checkRefusal}><wt-button id="submit" .disabled=${disabled} @click=${()=>{void app.inspectRecovery();}}>${r.view?(r.error?c.recoveryCheckRequest:c.retry):c.pairInspect}</wt-button></wt-form-actions>
   ${r.view?html`<p>${c.recoveryExpires} <time datetime=${op?.expiresAt??r.view.expiresAt}>${formatDateTime(op?.expiresAt??r.view.expiresAt,app.locale)}</time></p>`:nothing}
   ${expired?html`<p role="status">${c.recoveryExpired}</p>`:nothing}
-  ${r.view&&(!op||op.status==='pending')&&!expired&&proofRequested?html`${r.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`<a href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
   ${op?html`${!complete?html`<p role="status">${op.status==='closed'?c.recoveryClosed:op.status==='restored'?c.recoveryRestored:op.source.kind==='continuous'&&!selectedLive?c.recoveryApprovedContinuous:c.recoveryApprovedSnapshot}</p>`:nothing}
     <dl>${op.source.kind==='continuous'?html`<dt>${selectedLive?c.recoveryLiveBackup:c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.backupIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.recoveryRestaurantId}</dt><dd>${op.venueId}</dd></dl>
     ${op.liveUnavailable?html`<p role="status">${c.recoveryLiveUnavailable}</p>`:nothing}

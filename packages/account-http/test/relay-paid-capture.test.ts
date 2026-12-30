@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
+import {inspect} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
@@ -579,7 +580,15 @@ async function collection(t: test.TestContext, bounds = {}) {
  };
  const charged = async () => (await f.db.pool.query(
   "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
- return {f, venue, place, receipt, ready, linked, submit, charged, deliver: () => f.deliver(paidPlan.planMode)};
+ function booking(kind = 'booking_confirmed', locale = 'en', changes = {}, fields = {}) {
+  const messageId = randomUUID();
+  const facts = {businessDay: '2031-02-14', arrival: '2031-02-14T20:00:00Z', until: '2031-02-14T21:30:00Z',
+   party: 3, guestName: 'Alex <Guest>', venueAddress: 'Main Street', venuePhone: '+34 123456789',
+   area: 'Patio', holdMinutes: 15, changeUntil: '2031-02-13T17:00:00Z', ...changes};
+  return {messageId, envelope: venue.proof('email-submit',
+   {...common, version: 2, class: kind, locale, messageId, facts, ...fields})};
+ }
+ return {f, venue, place, receipt, ready, booking, linked, submit, charged, deliver: () => f.deliver(paidPlan.planMode)};
 }
 
 test('a receipt links to its collection order in both versions of the email, once', async t => {
@@ -775,4 +784,127 @@ test('a queued email keeps the link it was accepted with', async t => {
   [c.venue.installationId, {staffHostname: 'panel.example.test'}]);
  const mail = await c.deliver();
  for (const {kind, message} of sent) assert.ok(opens((await mail(message)).text, kind, remoteAddress), kind);
+});
+
+function checkGuestLogs(t: test.TestContext) {
+ const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method => t.mock.method(console, method, () => {}));
+ t.after(() => {
+  const entries = logs.flatMap(log => log.mock.calls.map(call => call.arguments));
+  assert.doesNotMatch(inspect(entries, {depth: null, maxArrayLength: null, maxStringLength: null}), /Alex/);
+ });
+}
+
+test('Booking sends the seven notices once in the signed language and drops the guest details', async t => {
+ const c = await collection(t);
+ checkGuestLogs(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
+ const bookAgainUrl = 'https://' + publicName + '/_book/cafe';
+ const messages = [
+  ['booking_confirmed', 'en', 'Your table is booked'],
+  ['booking_changed', 'es', 'Tu reserva ha cambiado'],
+  ['booking_requested', 'ca-ES-valencia', 'Hem rebut la teua sol·licitud'],
+  ['booking_declined', 'en', 'We can’t take your booking'],
+  ['booking_missed', 'ca', 'No hem pogut confirmar la teva taula'],
+  ['booking_cancelled', 'gl', 'A túa reserva cancelouse'],
+  ['booking_reminder', 'en', 'See you tomorrow'],
+ ].map(([kind, locale, subject]) => ({kind, subject, message: c.booking(kind, locale,
+  {bookingUrl, bookAgainUrl, ...(kind === 'booking_declined' && {message: 'Sorry <b>full</b>'})})}));
+ for (const {message, kind} of messages) assert.equal(await c.submit(message), 202, kind);
+ assert.deepEqual(await c.submit(messages[0]!.message), [200, 'queued']);
+ assert.equal(await c.charged(), 7);
+ const delivered = await c.deliver();
+ for (const {kind, subject, message} of messages) {
+  const {html, text, subject: actual} = await delivered(message);
+  assert.equal(actual, subject);
+  if (kind === 'booking_confirmed') {
+   assert.match(html, /Alex &lt;Guest&gt;/);
+   for (const value of ['21:00', '22:30', '18:00', '15', 'Patio', bookingUrl]) assert.ok(text.includes(value), value);
+  }
+  if (kind === 'booking_declined') {
+   assert.match(html, /Sorry &lt;b&gt;full&lt;\/b&gt;/);
+   assert.ok(text.includes(bookAgainUrl));
+  }
+ }
+ assert.equal((await c.f.db.pool.query('SELECT count(*)::int AS n FROM relay_messages WHERE payload IS NOT NULL')).rows[0].n, 0);
+});
+
+test('Booking checks each link on submission and removes a disabled address before delivery', async t => {
+ const c = await collection(t);
+ checkGuestLogs(t);
+ await c.place(c.venue, 'printed.example.test', '10.77.7.2');
+ await c.f.db.pool.query('INSERT INTO venue_names(venue_id,hostname) VALUES($1,$2)', [c.venue.venueId, publicName]);
+ const bookingUrl = 'https://' + publicName + '/_book/b/' + orderKey;
+ const bookAgainUrl = 'https://printed.example.test/_book/cafe';
+ const foreign = c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl.replace(publicName, 'other.example.test')});
+ const staff = c.booking('booking_declined', 'en', {bookAgainUrl: 'https://staff-printed.example.test/_book/cafe'});
+ for (const message of [foreign, staff]) assert.equal(await c.submit(message), 202);
+ assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?extra'})), [400, 'invalid_message']);
+ const privateMail = c.booking('booking_requested', 'en', {bookingUrl, bookAgainUrl});
+ const publicMail = c.booking('booking_cancelled', 'en', {bookingUrl, bookAgainUrl});
+ for (const message of [privateMail, publicMail]) assert.equal(await c.submit(message), 202);
+ await c.f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1", [c.venue.venueId]);
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname='other.example.test' WHERE venue_id=$1 AND kind='public'", [c.venue.venueId]);
+ const delivered = await c.deliver();
+ for (const message of [foreign, staff]) {
+  const {html, text} = await delivered(message);
+  assert.doesNotMatch(html + text, /other\.example|staff-printed/);
+ }
+ const {html, text} = await delivered(privateMail);
+ assert.ok(!html.includes(orderKey) && !text.includes(orderKey));
+ assert.ok((await delivered(publicMail)).text.includes(bookAgainUrl));
+});
+
+test('Booking and collection share half the venue limit and leave room for receipts', async t => {
+ const c = await collection(t, {grantLimit: 4, epoch: new Date(Date.now() - 60000).toISOString()});
+ assert.equal(await c.submit(c.ready('en')), 202);
+ assert.equal(await c.submit(c.booking()), 202);
+ assert.deepEqual(await c.submit(c.booking()), [429, 'rate_limited']);
+ assert.equal(await c.submit(c.receipt('en')), 202);
+ assert.equal(await c.charged(), 3);
+});
+
+test('Booking shares the recipient limit even with a different message class', async t => {
+ const c = await collection(t, {recipientLimit: 1, epoch: new Date(Date.now() - 60000).toISOString()});
+ assert.equal(await c.submit(c.booking()), 202);
+ assert.deepEqual(await c.submit(c.booking('booking_changed')), [429, 'rate_limited']);
+});
+
+test('Booking reminder uses the venue date at delivery after midnight', async t => {
+ const c = await collection(t);
+ const reminder = c.booking('booking_reminder');
+ assert.equal(await c.submit(reminder), 202);
+ t.mock.method(Date, 'now', () => Date.parse('2031-02-13T23:05:00Z'));
+ const {subject, html, text} = await (await c.deliver())(reminder);
+ assert.equal(subject, 'See you today');
+ for (const part of [html, text]) assert.ok(part.includes(subject));
+});
+
+test('Booking reminders expire at arrival and cannot extend the signed day', async t => {
+ const c = await collection(t);
+ const reminder = (minutes: number, lifetime: number) => c.booking('booking_reminder', 'en',
+  {arrival: new Date(Date.now() + minutes * 60000).toISOString(), until: undefined},
+  {expiresAt: new Date(Date.now() + lifetime * 60000).toISOString()});
+ const soon = reminder(10, 30);
+ const result = await c.f.request('submit', soon.envelope);
+ assert.equal(result.status, 202);
+ const expiry = Date.parse(result.body.expiresAt);
+ assert.ok(expiry <= Date.now() + 600000 && expiry > Date.now() + 540000);
+ assert.deepEqual(await c.submit(reminder(-1, 30)), [400, 'invalid_message']);
+ assert.deepEqual(await c.submit(reminder(1500, 1441)), [400, 'invalid_message']);
+});
+
+test('Booking refuses a blocked recipient without logging or retaining the guest name', async t => {
+ const c = await collection(t);
+ const worker = new RelayWorker(c.f.db.pool, {
+  mode: 'local-proof', payloadKeys: c.f.relay.payloadKeys, smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
+  suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
+ }, paidPlan.planMode, paidPlan.allowances);
+ checkGuestLogs(t);
+ await worker.suppress(c.venue.body.recipient);
+ const message = c.booking();
+ assert.equal(await c.submit(message), 202);
+ assert.equal(await worker.runOnce(), true);
+ const {rows} = await c.f.db.pool.query('SELECT state,reason,payload,attempts FROM relay_messages WHERE message_id=$1', [message.messageId]);
+ assert.deepEqual(rows, [{state: 'failed', reason: 'refused', payload: null, attempts: 0}]);
 });
