@@ -133,7 +133,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const working=!!v&&!revokedAt&&!v.revoked&&!v.connectedRequired,behind=!!v&&installation.revision<v.revision;
  const state=working?behind?undefined:c[status]:!v||revokedAt?undefined:v.revoked?c.remoteRevoked:c.remoteConnectedRequired;
  const reason=state&&working&&status==='healthFailed'?troubleReason(installation,v,shown):undefined;
- const confirmation=()=>html`<div class="remote-confirmation" role="group" aria-label=${c.remoteConfirmTitle}><h2>${c.remoteConfirmTitle}</h2>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${staffFixed?nothing:' '+c.remoteInterruptionLan}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
+ const confirmation=()=>html`<div class="remote-confirmation" role="group" aria-label=${c.remoteConfirmTitle}><h2>${c.remoteConfirmTitle}</h2>${kinds.includes(r.confirmation!.kind)?html`<p>${c.remoteInterruption}${r.confirmation!.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>`:nothing}<p><strong>${r.confirmation!.hostname}</strong></p>
      ${r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl><dt>${c.remoteRecord}</dt><dd>CNAME</dd><dt>${c.remoteRecordName}</dt><dd>${record.name}</dd><dt>${c.remoteRecordValue}</dt><dd>${record.value}</dd></dl>`)}`:nothing}
      <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${verificationError(app,'domain')}>
       <wt-button slot="cancel" .disabled=${disabled||app.actionProof.pending} @click=${()=>{

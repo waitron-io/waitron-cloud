@@ -68,6 +68,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),!only);
    await confirm.click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
+   if(!only){
+    await chooser.selectOption('public');await input.fill('menu.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
+    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),false,'the local network help is about the staff address only');
+   }
   }finally{await browser.close();}
  });
 }
