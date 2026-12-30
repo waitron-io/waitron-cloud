@@ -73,9 +73,14 @@ const kept = ['/account/settings', '/account/venues', venue, venue + '/details',
   '/account/billing', '/account/staff-history'];
 for (const address of [...kept, '/account']) test(`${address} opens signed in, and again after signing in`, async t => {
   const {page, state, at, signIn, open, nav} = await portal(t, {signedIn: true});
+  const readHeading = async () => {
+    await nav.waitFor();
+    const name = address === venue ? 'Zest' : address === venue + '/details' ? c.venueDetails : undefined;
+    if (name) await page.getByRole('heading', {level: 1, name, exact: true}).waitFor();
+    return page.locator('h1').textContent();
+  };
   await open(address);
-  await nav.waitFor();
-  const heading = await page.locator('h1').textContent();
+  const heading = await readHeading();
   assert.equal(new URL(page.url()).pathname, address);
 
   state.account = undefined;
@@ -83,8 +88,7 @@ for (const address of [...kept, '/account']) test(`${address} opens signed in, a
   await at('/login');
   await signIn();
   await at(address);
-  await nav.waitFor();
-  assert.equal(await page.locator('h1').textContent(), heading);
+  assert.equal(await readHeading(), heading);
 });
 
 test('a link opened after the session expired keeps its page', async t => {
