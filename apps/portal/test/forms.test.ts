@@ -23,7 +23,7 @@ test('Spanish signup preserves values through switching language and validates b
     await page.getByLabel('New password').fill('🔑'.repeat(15));
     await page.getByLabel('New password').press('Enter');
     await page.getByText('Your account is ready. Sign in to continue.').waitFor();
-    assert.deepEqual(requests, [{token:'a'.repeat(43),password:'🔑'.repeat(15)}]);
+    assert.deepEqual(requests, [{token:'a'.repeat(43),password:'🔑'.repeat(15),locale:'en'}]);
   } finally { await f.close(); }
 });
 

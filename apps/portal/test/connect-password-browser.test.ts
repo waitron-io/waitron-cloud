@@ -98,6 +98,7 @@ for (const locale of ['en', 'es'] as const)
     await page.locator('input[name=password]').fill(chosen);
     await page.keyboard.press('Enter');
     await heading(page, c.connectTitle);
+    assert.deepEqual((await f.db.pool.query("SELECT enabled,locale FROM account_alert_preferences")).rows,[{enabled:true,locale}]);
     await onlyInRecord(page, token, email);
     await press(page, c.passkeyAdd);
     assert.ok((await returned(page)).get('code'));

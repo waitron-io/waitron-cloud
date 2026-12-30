@@ -73,17 +73,17 @@ export class SignupStore {
     });
   }
 
-  async completeAccount(token: string, input: Pick<SignupDetails, 'password'>, admit?: SignupAdmission) {
+  async completeAccount(token: string, input: Pick<SignupDetails, 'password'> & {locale?: AccountLocale}, admit?: SignupAdmission) {
     const {accountId} = await this.#complete(token, input, async () => ({}), admit);
     return {accountId};
   }
 
   /** Makes the account and signs in, for a box's request that still lives. */
-  completeWithCode(token: string, password: string, setup: SetupPairingRequest, admit: SignupAdmission) {
-    return this.#complete(token, {password}, (client, accountId, passwordHash) => firstMethodSession(client, accountId, digest(passwordHash), setup), admit, proofs.code);
+  completeWithCode(token: string, password: string, setup: SetupPairingRequest, admit: SignupAdmission, locale?: AccountLocale) {
+    return this.#complete(token, {password, locale}, (client, accountId, passwordHash) => firstMethodSession(client, accountId, digest(passwordHash), setup), admit, proofs.code);
   }
 
-  async #complete<T extends object>(token:string,input:Pick<SignupDetails,'password'|'rememberBrowser'>,createBusiness:(client:PoolClient,accountId:string,passwordHash:string)=>Promise<T>, admit?: SignupAdmission, {table, live} = proofs.link){
+  async #complete<T extends object>(token:string,input:Pick<SignupDetails,'password'|'rememberBrowser'> & {locale?: AccountLocale | undefined},createBusiness:(client:PoolClient,accountId:string,passwordHash:string)=>Promise<T>, admit?: SignupAdmission, {table, live} = proofs.link){
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new SignupError('verification_unavailable');
     if (!input || !validNewPassword(input.password)) throw new SignupError('signup_invalid');
     const tokenHash = digest(token);
@@ -104,6 +104,7 @@ export class SignupStore {
       const credentials = await client.query(`INSERT INTO cloud_credentials (account_id, email, password_hash, email_verified_at)
         VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO NOTHING`, [accountId, request.email, passwordHash, now]);
       if (!credentials.rowCount) throw new SignupError('verification_unavailable');
+      if (input.locale) await client.query('INSERT INTO account_alert_preferences (account_id, enabled, locale) VALUES ($1, true, $2)', [accountId, input.locale]);
       await attachOwnerTransferRecipients(client, accountId, request.email);
       const business=await createBusiness(client,accountId,passwordHash);
       const browserToken=input.rememberBrowser?await rememberBrowser(client,accountId):undefined;

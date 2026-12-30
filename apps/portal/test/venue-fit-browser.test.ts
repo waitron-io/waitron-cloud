@@ -75,7 +75,8 @@ test('no page below a venue starts with an empty strip in its card', async () =>
   const gaps: Record<string, number> = {};
   for (const name of ['backups', 'backups-none', 'remote', 'remote-blocked', 'remote-stopped', 'details', 'translation', 'reports', 'diagnostics', 'remove'] as const) {
     const {page} = await openScene(browser, name);
-    gaps[name] = await page.locator('.installation > wt-card').evaluate(card => {
+    const selector = name === 'reports' ? '.sent-reports wt-card' : '.installation > wt-card';
+    gaps[name] = await page.locator(selector).evaluate(card => {
       const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = document.createRange();
       while (words.nextNode()) {
         range.selectNodeContents(words.currentNode);

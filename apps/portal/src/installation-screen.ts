@@ -171,8 +171,10 @@ export function translationReadError(app:PortalApp,venues:AccountInstallation[])
 
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
+ const reports=app.place?.section==='reports'?app.sentReports:undefined;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
+       .disabled=${!!controller.waiting||!!reports?.waiting||reports?.pending&&reports.target!=='newest'||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending||!!reports?.pending&&reports.target==='newest'} @click=${()=>{
+         if(reports)void reports.load();
          if(remote){
           const current=app.sameView();
           void app.remote.load().then(async()=>{
@@ -266,7 +268,7 @@ export function installationScreen(app:PortalApp){
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>${app.remote.view?.revoked||app.remote.error==='remoteRevoked'?nothing:html`<p>${c.remoteRevoked}</p>`}`:nothing}${remoteScreen(app,i)}`;
    case 'details':return html`<div class="venue-details">
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
-    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
+    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
       ${i.services.map(s=>{
         if(s.service==='remote_access'&&i.canRevoke&&!i.revokedAt){
           const warning=serviceProblems(i).remote;
@@ -320,7 +322,8 @@ export function installationScreen(app:PortalApp){
    }}>${sectionNames(app,i)[section]}</wt-button>`:nothing;
   }
  };
- const pageError=app.action?.request.name==='remove-venue'?undefined:controller.error;
+ const reportsFailed=section==='reports'&&app.sentReports.error==='unavailable';
+ const pageError=reportsFailed&&controller.error==='unavailable'||app.action?.request.name==='remove-venue'?undefined:controller.error;
  return html`<section aria-label=${venueId&&venues[0]?(section&&section!=='backups'?sectionNames(app,venues[0])[section]:app.venueTitle(venues[0])):c.installations}>
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:app.withoutVenues?html`<wt-card><ol class="steps"><li>${c.connectStepDashboard}</li><li>${c.connectStepServices}</li><li>${c.connectStepPress}</li></ol><p>${c.connectAfter}</p></wt-card>
@@ -329,7 +332,7 @@ export function installationScreen(app:PortalApp){
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
     <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
-    ${section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:summary(i)}
+    ${section&&venueSections(i).includes(section)?section==='reports'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;

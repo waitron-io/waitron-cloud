@@ -73,15 +73,16 @@ async function checkCode(c: Context, {pool, outbox, config}: Options, body: Reco
 
 async function finishWithPassword(c: Context, options: Options, body: Record<string, unknown>, pairing: Pairing): Promise<Response> {
   const {pool, outbox, config, ip, secure, signup, login, limits} = options;
-  requireFields(body, ['token', 'password']);
-  const {token, password} = body;
+  requireFields(body, ['token', 'password', 'locale']);
+  const {token, password, locale} = body;
+  if (locale !== undefined && !validLocale(locale)) throw new AccountHttpError(400, 'invalid_input');
   if (!isToken(token) || typeof password !== 'string' || Buffer.byteLength(password) > 1024) throw new AccountHttpError(400, 'invalid_input');
   await pairing.requireOpen();
   return sameWait(async () => {
     await limits.connection(ip);
     const codes = new EmailCodeStore(pool, outbox, config.rateKey), {email, account} = await codes.check(token, pairing);
     if (!account) {
-      const made = await admitNewAccount(options, admit => signup.completeWithCode(token, password, pairing, admit)).catch((error: unknown) => {
+      const made = await admitNewAccount(options, admit => signup.completeWithCode(token, password, pairing, admit, locale)).catch((error: unknown) => {
         throw error instanceof SignupError && error.code === 'verification_unavailable' ? new EmailCodeError('email_code_ended') : error;
       });
       writeSessionCookies(c, secure, made);

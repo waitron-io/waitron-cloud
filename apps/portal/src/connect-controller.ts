@@ -139,7 +139,7 @@ export class ConnectController {
     if (!session()) await app.session.check();
     if (proof !== this.#proof) return;
     const before = session();
-    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof, password, setupPairing: app.setupPairing});
+    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof, password, locale: app.locale, setupPairing: app.setupPairing});
     if (proof !== this.#proof) return;
     if (reply.ok) { await this.#accepted(reply.value); return; }
     const lost = reply.status === 0 || reply.status >= 500;

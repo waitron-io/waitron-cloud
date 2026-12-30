@@ -330,7 +330,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       return c.json(await readSession(readSessionCookie(c, secure) ?? '', {touch: false}));
     }
     const action = turnstileAction(c.req.path);
-    const optional = ['/login', '/signup/request', '/password-reset/request', '/password-reset/complete'].includes(path) ? ['locale'] : [];
+    const optional = ['/login', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path) ? ['locale'] : [];
     if (action) optional.push('turnstileToken');
     const body = await readAccountBody(c.req.raw, fields!, optional);
     if (body.locale !== undefined && body.locale !== 'en' && body.locale !== 'es') throw new AccountHttpError(400, 'invalid_input');
@@ -373,7 +373,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
           {scope: `${path}-token`, subject: body.token!, limit: 10, windowSeconds: 900}]);
         if (path === '/signup/complete') {
           return c.json(await admitNewAccount({pool, outbox, limiter, ip, operatorAccountId, config},
-            admit => signup.completeAccount(body.token!, {password: body.password!}, admit)), 201);
+            admit => signup.completeAccount(body.token!, {password: body.password!, ...(body.locale ? {locale} : {})}, admit)), 201);
         }
         return c.json(await recovery.complete(body.token!, body.password!, locale));
       }

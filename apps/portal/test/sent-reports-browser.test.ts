@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
@@ -52,35 +53,127 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    : [{locale: 'en', colorScheme: 'light', width: 390} as const];
   const sentReportsRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
    .update(JSON.stringify(['sent-reports-account', box.accountId])).digest('hex');
+  const installationRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
+   .update(JSON.stringify(['installation-account', box.accountId])).digest('hex');
+  const allIpKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
+   .update(JSON.stringify(['all-ip', '127.0.0.1'])).digest('hex');
   for (const {locale, colorScheme, width} of layouts) {
    // Each screenshot layout gets its own request budget.
-   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key=$1', [sentReportsRateKey]);
+   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key IN ($1,$2,$3)', [sentReportsRateKey, allIpKey, installationRateKey]);
    const label = locale === 'en' ? 'Sent reports' : 'Informes enviados';
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
    await page.goto(f.origin + '/account');
-   await page.goto(f.origin + '/account/venues#lang=' + locale);await openVenueSection(page,'reports');
-   const open = page.getByRole('button', {name: label, exact: true});
-   await open.focus();
-   await page.keyboard.press('Enter');
-   const region = page.getByRole('region', {name: label, exact: true});
+   await page.goto(f.origin + '/account/venues#lang=' + locale);
+   const c = translations[locale];
+   const list = '**/api/account/sent-reports/list';
+   let fail!: () => void;
+   const hold = new Promise<void>(resolve => {fail = resolve;});
+   const first = page.waitForRequest(list);
+   await page.route(list, async route => {await hold; await route.fulfill({status: 503});}, {times: 1});
+   await openVenueSection(page,'reports');
+   assert.equal(await page.getByRole("button",{name:label,exact:true}).count(),0);
+   const region = page.getByRole('region', {name: label, exact: true}).and(page.locator('.sent-reports'));
    const heading = page.getByRole('heading', {name: label, exact: true});
    assert.equal(await heading.count(), 1);
    assert.equal(await heading.evaluate(node => node.tagName === 'H1' && node === document.activeElement), true);
+   const refresh = page.locator('.restaurant-title wt-button');
+   await first;
+   assert.equal(await region.innerText(), '');
+   const picture = async (state: string) => {
+    if (screenshots) await page.screenshot({path: `${screenshots}/${state}-${locale}-${colorScheme}-${width}.png`});
+   };
+   if (!statusSaved || screenshots && width === 390) {
+    await region.locator('wt-placeholder').first().waitFor();
+    await region.getByText(c.historyWaiting).waitFor();
+    await picture('waiting');
+   }
+   fail();
+   await region.getByText(locale === 'en' ? 'Sent reports could not be loaded.' : 'No se pudieron cargar los informes enviados.').waitFor();
+   await picture('failed');
+   assert.equal(await region.evaluate(el => !!el.closest('wt-card')), false);
+   await page.route(list, route => route.fulfill({json: {venueId: box.venueId, reports: [], nextCursor: null}}), {times: 1});
+   await region.getByRole('button', {name: c.historyRetry}).click();
+   await region.getByText(c.noSentReports).waitFor();
+   assert.equal(await region.getByRole('button').count(), 0);
+   await picture('empty');
+   const newest = (long = false) => page.route(list, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (long) data.reports = Array.from({length: 50}, (_, i) => ({...data.reports[i % 3], reportId: randomUUID()}));
+    await route.fulfill({response, json: {...data, nextCursor: 'older'}});
+   }, {times: 1});
+   await newest();
+   await refresh.click();
+   await region.getByRole('button', {name: c.olderSentReports, disabled: false}).waitFor();
+   await picture('several');
+   const retry = region.getByRole('button', {name: c.historyRetry});
+   const older = region.getByRole('button', {name: c.olderSentReports, disabled: false});
+   const olderPage = () => page.route(list, route => route.fulfill({json: {
+    venueId: box.venueId, reports: [], nextCursor: null,
+   }}), {times: 1});
+   await page.route(list, route => route.abort(), {times: 1});
+   await older.click();
+   await region.getByText(c.historyOffline).waitFor();
+   assert.equal(await region.locator('wt-card .first-read-notice.inline').getByRole('button', {name: c.historyRetry}).count(), 1);
+   await olderPage();
+   const retried = page.waitForRequest(list);
+   await retry.click();
+   assert.equal((await retried).postDataJSON().cursor, 'older');
+   await region.getByText(c.noSentReports).waitFor();
+   await newest(true);
+   await refresh.click();
+   await older.waitFor();
+   await page.route(list, route => route.fulfill({status: 503}), {times: 1});
+   await older.click();
+   await retry.waitFor();
+   assert.equal(await region.getByText(locale === 'en' ? 'Older reports could not be loaded.' : 'No se pudieron cargar los informes anteriores.').count(), 1);
+   await picture('older-failed');
+   await newest();
+   await refresh.click();
+   await older.waitFor();
+   await olderPage();
+   await older.click();
+   await region.getByText(c.noSentReports).waitFor();
+   await newest();
+   await refresh.click();
+   await older.waitFor();
+   await page.route(list, route => route.fulfill({status: 503}), {times: 1});
+   await page.route('**/api/account/installations', route => route.fulfill({status: 503}), {times: 1});
+   await refresh.click();
+   await region.getByText(c.sentReportsFailed).waitFor();
+   await retry.waitFor();
+   assert.equal(await region.locator('li').count(), 3);
+   await picture('refresh-failed');
+   await retry.click();
+   await retry.waitFor({state: 'hidden'});
+   await region.getByRole('button', {name: /1\.2\.3/, disabled: false}).waitFor();
+   assert.equal(await page.getByText(c.unavailable, {exact: true}).count(), 0);
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
      [box.installationId, reportId]);
-    await region.getByRole('button', {name: 'Refresh', exact: true}).click();
+    await refresh.click();
+    await region.getByRole('button', {name: /Fixed in version/}).waitFor();
+    await page.route('**/api/account/logout', route => route.fulfill({status: 503}), {times: 1});
+    await openAccountMenu(page);
+    await page.getByRole('button', {name: translations.en.signout, exact: true}).click();
+    await page.getByText(translations.en.logoutFailed, {exact: true}).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#account-menu:popover-open").waitFor({state: "detached"});
     statusSaved = true;
    }
-   const item = region.getByRole('button', {name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
+   const item = region.getByRole('button', {disabled: false, name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
    await item.waitFor();
    const reportList = region.getByRole('list');
    assert.equal(await reportList.getByRole('listitem').first().evaluate(row => getComputedStyle(row).listStyleType),
     'none', 'Sent reports should use the same marker-free list as Activity history');
+   await page.route('**/api/account/sent-reports/read', route => route.fulfill({status: 503}), {times: 1});
    await item.focus();
    await page.keyboard.press('Enter');
+   await region.getByText(locale === 'en' ? 'The report could not be loaded.' : 'No se pudo cargar el informe.').waitFor();
+   assert.equal(await retry.evaluate(el => el.matches(':focus-within')), true);
+   await retry.click();
    await region.locator('pre').nth(1).waitFor();
    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
    assert.deepEqual(await region.locator('pre').allTextContents(), [original, later]);
@@ -104,10 +197,11 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    assert.deepEqual(await region.locator('pre').allTextContents(), [automaticBody]);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/automatic-${locale}-${colorScheme}-${width}.png`});
-   await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
-   await page.waitForFunction(name => document.activeElement?.tagName === 'WT-BUTTON' && document.activeElement.textContent?.trim() === name, label);
+   await page.locator('main a.tap-link[href="/account/venues/' + box.venueId + '"]').press('Enter');
+   await page.waitForURL(f.origin + '/account/venues/' + box.venueId);
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H1');
    if (!compared) {
-    await page.goBack();await openVenueSection(page,'requests');
+    await openVenueSection(page,'requests');
     await page.getByRole('button', {name: 'Feature requests', exact: true}).press('Enter');
     const country = page.locator('.country-feature-requests');
     const item = country.getByRole('listitem');
