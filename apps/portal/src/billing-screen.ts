@@ -7,7 +7,7 @@ import {detailListStyles,detailRow} from '@waitron-io/ui-core';
 import type {PortalApp} from './app.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
-import {focusRedLine} from './page-parts.ts';
+import {enrollmentError,focusRedLine} from './page-parts.ts';
 import {formatDate} from './dates.ts';
 
 document.adoptedStyleSheets.push(detailListStyles.styleSheet!);
@@ -145,9 +145,14 @@ function taxCard(app:PortalApp,disabled:boolean){
 function methodCard(app:PortalApp,disabled:boolean){
  const b=app.billing,c=app.copy,methods=b.venue?.paymentMethods;
  if(!methods?.selected||!b.venue?.connectedPrice)return nothing;
+ const verify=async()=>{
+  await b.verifyMethod();
+  const panel=app.root.querySelector<HTMLElement>('.billing-methods');
+  if(panel&&(b.errorAction==='verify'||b.methodState==='failed'))focusRedLine(panel);
+ };
  const card=methods.selected==='card';
  const label=(card?c.billingMethodCard:c.billingMethodDebit)+(methods.lastFour?' ··'+methods.lastFour:'');
- const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
+ const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='pairEnrollment'?enrollmentError(app):b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
   :b.methodState==='failed'?!b.checkedCard&&methods.setup?.kind==='direct_debit'?c.billingFailedDebit:card?c.billingFailedNewCard:c.billingFailedCard:'';
  return html`<wt-card class="billing-methods"><section aria-label=${c.billingMethodsTitle}>
   <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${label}</b></div>
@@ -156,12 +161,12 @@ function methodCard(app:PortalApp,disabled:boolean){
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
    <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
     @widget-ready=${()=>{b.cardReady=true;app.draw();}}
-    @method-result=${()=>b.verifyMethod()}
+    @method-result=${verify}
     @widget-unavailable=${()=>{b.closeMethod();b.error='billingMethodUncertain';b.errorAction='start';app.draw();}}></billing-card>
    <wt-form-actions class="in-place" .error=${error}>
     <wt-button slot="start" .disabled=${b.pending} @click=${()=>b.closeMethod()}>${c.billingBackupCancel}</wt-button>
     <wt-button variant="primary" .disabled=${disabled||!b.cardReady} .loading=${b.pending}
-     @click=${()=>b.checkedCard?b.verifyMethod():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
+     @click=${()=>b.checkedCard?verify():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
      ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
    </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
     <div class="billing-ways"><wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>

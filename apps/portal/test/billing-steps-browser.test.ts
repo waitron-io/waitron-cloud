@@ -1,3 +1,5 @@
+import {openNavigation} from './open-account-menu.ts';
+import {translations} from '../src/locale.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -217,4 +219,126 @@ test('a different signed-in owner does not inherit the Stripe venue or its failu
   assert.equal(await page.locator('#billing-venue').inputValue(),first);
   assert.equal(await page.getByText('Your direct debit was not saved.').count(),0);
  }finally{await browser.close();}
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unchanged method`,async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  const server=await fixture(page),c=translations[locale];await page.goto('https://portal.test/account/billing');
+  const panel=page.getByRole('region',{name:c.billingMethodsTitle,exact:true});
+  for(const code of ['proof_required','enrollment_required']){
+   await panel.getByRole('button',{name:c.billingAddCard,exact:true}).click();await panel.locator('iframe').waitFor();
+   await page.route('**/api/account/billing/method/verify',route=>route.fulfill({status:403,json:{error:code}}));
+   await panel.getByRole('button',{name:c.billingSaveCard,exact:true}).click();
+   await page.evaluate(()=>(window as any).cardReply('success'));
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
+   const refusal=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.billingAddCard,exact:true})}).getByRole('alert');
+   assert.equal(await refusal.count(),1);
+   assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+   if(code==='enrollment_required')await page.evaluate(async()=>(window as any).app.actionProof.load());
+   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await page.waitForLoadState('networkidle');
+   assert.equal(server.starts,['proof_required','enrollment_required'].indexOf(code)+1,'no automatic new setup');
+   assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
+   assert.equal(await panel.locator('iframe').count(),0);
+   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/refused-${locale}-${theme}-${width}-${code}.png`,fullPage:true});}
+   await page.unroute('**/api/account/billing/method/verify');
+  }
+ }finally{await browser.close();}
+});
+
+test('payment limits appear beside the add buttons and take focus',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+  await page.route('**/api/account/billing/method/start',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+  await page.goto('https://portal.test/account/billing');
+  const card=page.getByRole('button',{name:translations.en.billingAddCard,exact:true});
+  await card.click();
+  await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
+  const refusal=page.locator('wt-form-actions').filter({has:card}).getByRole('alert');
+  assert.equal(await refusal.count(),1);
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+ }finally{await browser.close();}
+});
+
+for(const failure of ['proof','after code'])test('Billing focuses the failed action: '+failure,async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(4000);
+ const server=await fixture(page),c=translations.en;
+ await page.goto('https://portal.test/account/billing');
+ const button=page.getByRole('button',{name:c.billingAddCard,exact:true});
+ await button.waitFor();
+ const endpoint=failure==='proof'?'action-proof':'billing/method/start';
+ await page.route('**/api/account/'+endpoint,route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ server.fresh=false;
+ await button.click();
+ if(failure==='after code'){
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog').waitFor();
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  await step.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
+  await step.locator('[data-confirm]').getByRole('button',{name:c.factorVerify,exact:true}).click();
+ }
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.locator('wt-form-actions').filter({has:button}).locator('[data-error]:focus').count(),1);
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: starting a payment setup asks for enrollment and proof before contacting the provider`,async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  const server=await fixture(page),c=translations[locale];server.enrolled=false;server.fresh=false;
+  await page.goto('https://portal.test/account/billing');
+  const panel=page.getByRole('region',{name:c.billingMethodsTitle,exact:true});
+  const start=panel.getByRole('button',{name:c.billingAddCard,exact:true});await start.click();
+  await panel.getByText(c.pairEnrollment,{exact:true}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
+  const capture=async(state:string)=>{
+   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
+  };
+  assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
+  await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
+  assert.equal(new URL(page.url()).pathname,'/account/settings');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
+  server.enrolled=true;
+  await openNavigation(page, c);
+  await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.billing,exact:true}).click();
+  await panel.getByText(c.pairEnrollment,{exact:true}).waitFor({state:'hidden'});await start.click();
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog',{name:c.verifyPaymentMethod}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
+  assert.equal(await page.locator('.action-proof').count(),0);
+  assert.equal(await panel.getByRole('alert').count(),0,'an initial proof prompt is not a verification failure');
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  const field=step.locator('wt-input[name=actionProofCode] input');
+  await field.fill('11111111222222223333333344444444');
+  await capture('prompt');
+  assert.equal(await field.inputValue(),'11111111222222223333333344444444');
+  assert.equal(server.starts,0);
+  await step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+  await panel.locator('iframe').waitFor();assert.equal(server.starts,1);
+  assert.equal(await step.count(),0);await capture('ready');
+ }finally{await browser.close();}
+});
+
+
+test('cancelling direct debit returns to Billing without a separate backup check',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ const server=await fixture(page),c=translations.en;
+ await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['app'],freshUntil:null}}));
+ await page.goto('https://portal.test/account/billing');
+ const backup=page.locator('.action-proof wt-input[name=actionProofCode] input');
+ assert.equal(await backup.count(),0);
+ const debit=page.getByRole('button',{name:c.billingChangeDebit,exact:true});
+ await debit.click();
+ await page.locator('.action-window wt-input[name=actionProofCode] input').waitFor();
+ assert.equal(await page.locator('wt-input[name=actionProofCode]').count(),1);
+ await page.keyboard.press('Escape');
+ assert.equal(await backup.count(),0);
+ assert.ok(await debit.evaluate(button=>button.matches(':focus')));
+ assert.equal(server.starts,0);
 });
