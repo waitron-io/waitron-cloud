@@ -172,10 +172,23 @@ test('a compromised password stays in its field with the refusal until edited',a
   assert.equal(c.newPassword,'');
 });
 
-for(const state of ['live','ended','unknown'] as const)test(`lost password reply when the session is ${state}`,async()=>{
+test('an expired session during password save still follows the session expiry flow',async()=>{
+  const ended:string[]=[];
+  const c=new AccountSecurityController(()=>{},reason=>ended.push(reason??'expired'),async()=>({
+    ok:false,status:401,code:'session_expired',retryAfterMs:0,
+  }));
+  c.account('owner');c.newPassword='A synthetic replacement password';
+  await c.change('password','en');
+  assert.deepEqual(ended,['expired']);
+  assert.equal(c.notice,undefined);
+});
+
+for(const failure of ['network_error','unauthenticated'] as const)
+for(const state of ['live','ended','unknown'] as const)test(`lost password reply (${failure}) when the session is ${state}`,async()=>{
   const paths:string[]=[],ended:string[]=[];
   const c=new AccountSecurityController(()=>{},()=>{ended.push(c.notice??'');},async<T>(path:string):Promise<ApiResult<T>>=>{
     paths.push(path);
+    if(path==='/security/password'&&failure==='unauthenticated')return {ok:false,status:401,code:failure,retryAfterMs:0};
     if(path==='/session'&&state==='live')return {ok:true,value:{accountId:'owner'} as T};
     return {ok:false,status:path==='/session'&&state==='ended'?401:0,code:'network_error',retryAfterMs:0};
   });
