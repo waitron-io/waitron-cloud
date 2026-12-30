@@ -312,7 +312,10 @@ export function installationScreen(app:PortalApp){
     void openAction(app,{
      name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
      heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
-     body:()=>html`<p>${app.copy.removeHelp}</p>${permissionActions(app,controller.error)}`,
+     body:()=>{
+      const charges=(controller.installations.find(row=>row.installationId===id)??i).overview?.charges;
+      return html`<p>${app.copy.removeHelp}</p>${charges?html`<p>${charges==='now'?app.copy.removeChargesNow:app.copy.removeChargesAfterTrial}</p>`:nothing}${permissionActions(app,controller.error)}`;
+     },
      confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
      ready:()=>!controller.pending&&!controller.waiting,
      closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),

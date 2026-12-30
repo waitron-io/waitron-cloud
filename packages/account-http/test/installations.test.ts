@@ -374,6 +374,93 @@ test('only a preparation venue carries the preparation label', async () => {
  assert.equal('preparation' in await overview(), false);
 });
 
+interface ChargeState {
+ level:'registered'|'connected'|'hosted';lapsed?:true;scheduled?:'registered'|'connected';
+ trial?:{level:'connected'|'hosted';state?:'active'|'converted'|'lapsed';past?:true};method?:true;
+}
+async function billingState(state:ChargeState,venueId?:string){
+ const {organisation_id:organisation,legal_business_id:business,id:own}=(await db.pool.query('SELECT v.id,v.organisation_id,v.legal_business_id FROM venues v JOIN installations n ON n.venue_id=v.id WHERE n.id=$1',[id])).rows[0];
+ const venue=venueId??own,event=randomUUID(),method=randomUUID();
+ await transaction(db.pool,async client=>{
+  await client.query('INSERT INTO billing_businesses(organisation_id,legal_business_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[organisation,business]);
+  await client.query("INSERT INTO billing_events(id,organisation_id,legal_business_id,source,event_key,occurred_at,command,result) VALUES($1,$2,$3,'internal',$4,now(),'{}','{}')",[event,organisation,business,event]);
+  await client.query(`INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id,level,lapsed_on,scheduled_level,scheduled_on)
+   VALUES($1,$2,$3,$4,CASE WHEN $5 THEN current_date END,$6::text,CASE WHEN $6::text IS NOT NULL THEN current_date+10 END)`,[organisation,business,venue,state.level,state.lapsed??false,state.scheduled??null]);
+  if(state.trial)await client.query(`INSERT INTO billing_trials(organisation_id,legal_business_id,venue_id,level,started_on,ends_on,state,event_id)
+   VALUES($1,$2,$3,$4,current_date-40,current_date+$5::int,$6,$7)`,[organisation,business,venue,state.trial.level,state.trial.past?-5:5,state.trial.state??'active',event]);
+  if(state.method){
+   await client.query(`INSERT INTO billing_payment_methods(organisation_id,legal_business_id,id,kind,provider,provider_account_id,customer_id,method_id,event_id)
+    VALUES($1,$2,$3,'card','sumup','merchant','customer',$4,$5)`,[organisation,business,method,method,event]);
+   await client.query('UPDATE billing_businesses SET current_method_id=$3 WHERE organisation_id=$1 AND legal_business_id=$2',[organisation,business,method]);
+  }
+ });
+ return {organisation,business};
+}
+const charges=async()=>{
+ const response=await browser('');assert.equal(response.status,200);
+ const {installations}=await response.json();assert.equal(installations.length,1);
+ assert.notEqual(installations[0].overview.charges,null);
+ return installations[0].overview.charges;
+};
+for(const [name,state,expected] of [
+ ['on the free plan',{level:'registered'},undefined],
+ ['on the free plan at a business that pays for another venue',{level:'registered',method:true},undefined],
+ ['paying for Connected',{level:'connected',method:true},'now'],
+ ['paying for Hosted',{level:'hosted',method:true},'now'],
+ ['on a paid plan whose payment method was taken away',{level:'connected'},'now'],
+ ['on a cancelled plan',{level:'connected',scheduled:'registered',method:true},undefined],
+ ['on a cancelled plan with a trial that will become paid',{level:'connected',scheduled:'registered',method:true,trial:{level:'hosted'}},'after_trial'],
+ ['on a lapsed plan',{level:'connected',lapsed:true,method:true},undefined],
+ ['on a trial with a payment method',{level:'registered',method:true,trial:{level:'connected'}},'after_trial'],
+ ['on a trial without a payment method',{level:'registered',trial:{level:'connected'}},undefined],
+ ['paying for Connected while trying Hosted, with a payment method',{level:'connected',method:true,trial:{level:'hosted'}},'now'],
+ ['paying for Connected while trying Hosted, without a payment method',{level:'connected',trial:{level:'hosted'}},'now'],
+ ['on a trial past its last day that nothing has closed yet',{level:'registered',method:true,trial:{level:'connected',past:true}},'after_trial'],
+ ['whose trial ended without becoming paid',{level:'registered',method:true,trial:{level:'connected',state:'lapsed'}},undefined],
+ ['moving down from Hosted to Connected',{level:'hosted',scheduled:'connected',method:true},'now'],
+] as [string,ChargeState,'now'|'after_trial'|undefined][])test(`charges after removal: a venue ${name} is told ${expected??'nothing'}`,async()=>{
+ await billingState(state);
+ assert.equal(await charges(),expected);
+});
+test('charges after removal: a venue with no billing record is told nothing',async()=>{
+ assert.equal(await charges(),undefined);
+});
+test('charges after removal: a venue in preparation is told nothing, whatever its plan or trial',async()=>{
+ await billingState({level:'connected',method:true,trial:{level:'hosted'}});
+ assert.equal(await charges(),'now');
+ await db.pool.query("UPDATE venues SET venue_kind='preparation'");
+ assert.equal(await charges(),undefined);
+ await db.pool.query("UPDATE billing_venues SET level='registered'");
+ assert.equal(await charges(),undefined);
+ await db.pool.query('UPDATE venues SET venue_kind=NULL');
+ assert.equal(await charges(),'after_trial');
+});
+test('charges after removal: only the owner is told',async()=>{
+ await billingState({level:'connected',method:true});
+ const {installations}=await (await browser('')).json(),token=/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!;
+ assert.equal(await charges(),'now');
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ const [member]=await venueOverview(db.pool,token,installations);
+ assert.ok(member);
+ assert.equal('charges' in member.overview,false);
+});
+test('charges after removal: another venue\'s plan and trial do not count',async()=>{
+ const other=randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) SELECT $1,organisation_id,legal_business_id,'test' FROM venues",[other]);
+ await billingState({level:'connected',method:true,trial:{level:'hosted'}},other);
+ assert.equal(await charges(),undefined);
+});
+for(const table of ['billing_venues','billing_businesses','billing_trials'])test(`charges after removal: the venue list fails when ${table} cannot be read`,async()=>{
+ await billingState({level:'connected',method:true});
+ assert.equal(await charges(),'now');
+ await db.pool.query(`ALTER TABLE ${table} RENAME TO unreadable`);
+ try{
+  const response=await browser('');
+  assert.equal(response.status,503);
+  assert.equal('installations' in await response.json(),false);
+ }finally{await db.pool.query(`ALTER TABLE unreadable RENAME TO ${table}`);}
+});
+
 test('overview normalises legacy names and falls back to identifiers for unnamed businesses',async()=>{
  await db.pool.query('UPDATE organisations SET name=$1',[' '+ 'x'.repeat(200)+' ']);
  await db.pool.query('UPDATE legal_businesses SET name=$1',[' Sol SL ']);

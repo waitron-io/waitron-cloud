@@ -16,6 +16,11 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
   const rows=await client.query(`SELECT v.id,v.organisation_id,v.display_name,v.venue_kind,v.environment,${waitronBlockedSql} AS menu_blocked,o.name AS organisation_name,b.name AS business_name,b.country_code,
    n.id AS installation_id,n.revoked_at,n.portal_removed_at,${weeklyServiceSql('n.id')} AS weekly,
    snapshots.*,
+   CASE WHEN v.venue_kind='preparation' THEN NULL
+    WHEN plan.level IN ('connected','hosted') AND plan.lapsed_on IS NULL AND plan.scheduled_level IS DISTINCT FROM 'registered' THEN 'now'
+    WHEN payer.current_method_id IS NOT NULL AND EXISTS(SELECT 1 FROM billing_trials t
+     WHERE (t.organisation_id,t.legal_business_id,t.venue_id)=(v.organisation_id,v.legal_business_id,v.id) AND t.state='active') THEN 'after_trial'
+   END AS charges,
    (SELECT CASE
      WHEN h.hostname<>h.assigned_hostname AND h.record_moved_at IS NOT NULL THEN 'trouble'
      WHEN s.state='provisioning' AND s.configuration->>'publicHostname'=h.hostname
@@ -40,6 +45,8 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
     'staff',(SELECT jsonb_build_object('status',r.status,'checkedAt',r.checked_at,'certificateNotAfter',r.certificate_not_after) FROM remote_probe_observations r JOIN remote_hostnames h ON h.venue_id=r.venue_id AND h.kind=r.service AND h.hostname=r.hostname WHERE r.installation_id=n.id AND r.venue_id=v.id AND r.configuration_revision=n.configuration_revision AND r.service='staff'))
    END AS remote_checks
    FROM venues v JOIN organisations o ON o.id=v.organisation_id JOIN legal_businesses b ON b.id=v.legal_business_id JOIN installations n ON n.venue_id=v.id AND n.superseded_by IS NULL LEFT JOIN venue_monitors mon ON mon.venue_id=v.id AND v.environment='test'
+   LEFT JOIN billing_venues plan ON (plan.organisation_id,plan.legal_business_id,plan.venue_id)=(v.organisation_id,v.legal_business_id,v.id)
+   LEFT JOIN billing_businesses payer ON (payer.organisation_id,payer.legal_business_id)=(v.organisation_id,v.legal_business_id)
    CROSS JOIN LATERAL (
     SELECT max(p.captured_at) AS latest_snapshot_at,
      max(p.captured_at) FILTER (WHERE q.current_verification='verified') AS verified_snapshot_at,
@@ -58,6 +65,7 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
      ...(row.guest_state&&row.installation_id===i.installationId&&!row.revoked_at&&i.services.some(s=>s.service==='remote_access'&&s.state!=='unconfigured')
       ?row.guest_state==='off'?{guestMenuOff:true as const}:{remoteTrouble:true as const}:{}),
      ...(needsPlan?{needsPlan}:{}),
+     ...(row.charges?{charges:row.charges as 'now'|'after_trial'}:{}),
      ...(row.past_check_window&&!row.verified_snapshot_at?{verificationOverdue:true as const}:{})}:{}),
     ...(row.weekly?{weekly:true as const}:{}),
     ...(row.venue_kind==='preparation'?{preparation:true as const}:{}),

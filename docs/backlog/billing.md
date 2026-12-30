@@ -83,6 +83,13 @@ supplier qualification and production billing remain open. When Billing can canc
 **Remove** confirmation gains the instruction to cancel in Billing before
 removing the venue to stop charges.
 
+The **Remove** confirmation tells the owner about charges by a rule in
+`packages/account-http/src/venue-overview.ts`: a paid plan that is neither cancelled nor lapsed,
+or an active trial at a business with a payment method, and never a venue in Preparation.
+Nothing turns a trial into a paid plan yet (`trialOutcome` has no caller outside its tests).
+Whoever builds that keeps this rule in step, or an owner removes a venue and is charged without
+being told.
+
 ## Remote-access traffic limits (D733)
 
 The [decision](../backlog.md#remote-access-traffic-limits-per-level-d733) is in the index.

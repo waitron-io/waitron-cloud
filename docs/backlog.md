@@ -57,9 +57,10 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
   “I'd like the quiet at the end option, but i think it needs to be earlier, at the start of
   setup, because we need access to address completion and emails during setup” (owner,
   20 November 2026 at 13:11). Remote access still needs a trial or paid level.
-- You may remove a venue while its trial or paid period runs. The confirmation says the venue
-  is hidden and its connection stopped, but charges continue and Billing still lists it (owner,
-  19 November 2026 at 19:23, choosing this over refusing removal).
+- You may remove a venue while its trial or paid period runs. The confirmation says what
+  stops (owner, 19 November 2026 at 19:23, choosing this over refusing removal). It says that
+  charges continue only for a venue that is paid for, or will be when its trial ends
+  (owner, 30 December 2026 at 11:35).
 - Live Google address completion serves “Yes, every registered box”, inside each box's existing
   limit (owner, 21 November 2026 at 10:34). The private launcher still serves one approved box;
   [what is left](backlog/free-services.md).

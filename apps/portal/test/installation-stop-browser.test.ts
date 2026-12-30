@@ -9,7 +9,7 @@ import {translations} from '../src/locale.ts';
 const first='20000000-0000-4000-8000-000000000001',second='20000000-0000-4000-8000-000000000002';
 const initial=[first,second].map((id,index)=>({
  installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
- overview:{organisationName:index?'Z second organisation':'A first organisation',businessName:'Fixture SL',venueName:index?'Second venue':'First venue',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
+ overview:{organisationName:index?'Z second organisation':'A first organisation',businessName:'Fixture SL',venueName:index?'Second venue':'First venue',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null,charges:'now' as 'now'|'after_trial'|undefined},
  services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null})),
 }));
 const bundle=await build({stdin:{contents:`
@@ -69,6 +69,37 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await page.evaluate(()=>(window as any).app.installations.confirming),undefined);
    assert.deepEqual(writes,[]);
    assert.ok(await opener.isEnabled());
+  });
+  const words=locale==='en'?{
+   help:'The venue disappears from your venues. Remote access, the online menu, printed QR codes and new Cloud backups stop working. You can keep selling. Backups already in Cloud are kept.',
+   now:'Charges for this venue continue.',after_trial:'This venue will still be charged when its trial ends.',
+  }:{
+   help:'El local desaparece de tus locales. Dejan de funcionar el acceso remoto, la carta en línea, los códigos QR impresos y las nuevas copias en Cloud. Puedes seguir vendiendo. Las copias que ya están en Cloud se conservan.',
+   now:'Los cobros de este local continúan.',after_trial:'Este local se cobrará igualmente cuando termine la prueba.',
+  };
+  const charged=(charges:'now'|'after_trial'|undefined)=>initialRows.map((row,index)=>index?row:{...row,overview:{...row.overview,charges}});
+  const paragraphs=()=>prompt.locator('p').evaluateAll(items=>items.map(item=>item.textContent!.trim()));
+  for(const charges of ['now','after_trial',undefined] as const)await t.test(`charges ${charges??'end'}: the removal window says so`,async()=>{
+   installations=charged(charges);
+   await page.evaluate(()=>(window as any).app.installations.load());
+   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),first);
+   await page.getByRole('button',{name:remove(0),exact:true}).click();
+   assert.deepEqual(await paragraphs(),[words.help,...(charges?[words[charges]]:[])]);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await prompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+   await prompt.waitFor({state:'detached'});
+   assert.deepEqual(writes,[]);
+  });
+  await t.test('an open removal window follows the venue when it starts to be charged',async()=>{
+   installations=charged(undefined);
+   await page.evaluate(()=>(window as any).app.installations.load());
+   await page.getByRole('button',{name:remove(0),exact:true}).click();
+   assert.equal((await paragraphs()).includes(words.now),false);
+   installations=charged('now');
+   await page.evaluate(()=>(window as any).app.installations.load());
+   await prompt.getByText(words.now,{exact:true}).waitFor();
+   await prompt.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+   await prompt.waitFor({state:'detached'});
   });
   for(const change of ['permission','organisation','fallback','unchanged'] as const)await t.test(`${change}: only the still offered confirmation remains`,async()=>{
    installations=initialRows;

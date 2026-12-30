@@ -4,7 +4,7 @@ export interface AccountInstallation {
  installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;revision:number;
  revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;
  countryFeatureRequestsAvailable?:true;menuBlockedByWaitron?:true;
- overview?:{guestMenuOff?:true;remoteTrouble?:true;needsPlan?:true;verificationOverdue?:true;latestSnapshotVerification?:'pending'|'verified'|'failed'|null;
+ overview?:{guestMenuOff?:true;remoteTrouble?:true;needsPlan?:true;charges?:'now'|'after_trial';verificationOverdue?:true;latestSnapshotVerification?:'pending'|'verified'|'failed'|null;
   weekly?:true;preparation?:true;venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
  monitoring?:{enabled:boolean;fresh:boolean;checkedAt:string|null;incidents:{kind:MonitoringIncidentKind;openedAt:string;changedAt:string}[];remoteChecks?:{public:RemoteCheck|null;staff:RemoteCheck|null}|null};
  services:{service:'continuous_backup'|'remote_access'|'retained_snapshots';state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';failure:string|null;observedAt:string|null}[];
@@ -28,7 +28,7 @@ function validOverview(value:unknown):boolean{
  return (v.weekly===undefined||v.weekly===true)&&(v.preparation===undefined||v.preparation===true)
   &&(v.guestMenuOff===undefined||v.guestMenuOff===true)
   &&(v.remoteTrouble===undefined||v.remoteTrouble===true)
-  &&(v.needsPlan===undefined||v.needsPlan===true)&&(v.verificationOverdue===undefined||v.verificationOverdue===true)
+  &&(v.needsPlan===undefined||v.needsPlan===true)&&(v.charges===undefined||v.charges==='now'||v.charges==='after_trial')&&(v.verificationOverdue===undefined||v.verificationOverdue===true)
   &&(check===undefined||check===null||check==='verified'||check==='pending'||check==='failed')
   &&(venueName===undefined||(typeof venueName==='string'&&venueName.trim().length>0&&[...venueName].length<=120))
   &&['organisationName','businessName'].every(k=>typeof v[k]==='string'&&v[k].length>0&&[...v[k]].length<=200)&&(v.countryCode===null||(typeof v.countryCode==='string'&&/^[A-Z]{2}$/.test(v.countryCode)))&&date(v.latestSnapshotAt)&&date(v.verifiedSnapshotAt);
