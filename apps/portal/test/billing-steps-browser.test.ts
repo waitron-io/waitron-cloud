@@ -396,6 +396,9 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.getByRole('heading',{name:'Move to the paid plan'}).waitFor();
  assert.equal(await page.getByText('First payment',{exact:true}).count(),0);
  await page.goBack();await move.click();
+ const stepStyle=()=>page.getByText(/^Step [12] of 2$/).evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight]);
+ const firstStyle=await stepStyle();
+ assert.equal(await page.locator('.billing-answers').evaluate(el=>getComputedStyle(el).rowGap),'8px');
  await button('Card').click();await page.locator('iframe').waitFor();
  await button('Back').click();
  assert.ok(await button('Card').evaluate(el=>el.matches(':focus')));
@@ -404,6 +407,8 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  const address=page.locator('wt-input[name=billingTax-address] input');
  assert.equal(await address.inputValue(),'Venue street');
+ assert.deepEqual(await stepStyle(),firstStyle);
+ assert.equal(await page.locator('dd').first().evaluate(el=>getComputedStyle(el).textAlign),'end');
  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
  await address.fill('Office street');await button('Back').click();
  await page.getByText('Card ··7316',{exact:true}).waitFor();
@@ -414,6 +419,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.getByRole('status').filter({hasText:offer==='trial'?'Your choice has been saved.':'We have taken €12.10.'}).waitFor();
  assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first,dueNowCents:offer==='trial'?'0':'1210'}]);
  assert.equal(server.charges,1);
+ assert.equal(await page.getByRole('status').locator('dashboard-status-dot[tone=success]').count(),1);
  assert.equal(await move.count(),0);
  await page.reload();await page.locator('#billing-venue').selectOption(first);await button('Change card').waitFor();
  assert.equal(await page.getByText('Your choice has been saved.',{exact:true}).count(),offer==='trial'?1:0);
@@ -533,6 +539,7 @@ for(const sibling of [false,true])test('A pending card is not a paid plan until 
  await page.getByText('Payment pending.',{exact:true}).waitFor();
  state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await move.waitFor();await page.getByText(/The payment did not go through/).waitFor();
+ assert.equal(await page.locator('#connected-trial').getByRole('alert').count(),1);
 });
 
 test('Back from payment methods leaves one Billing entry in browser history',async t=>{
@@ -577,4 +584,27 @@ test('Start keeps the amount pressed across tax save and asks again after a pric
  await button('Pay €24.20 and start').click();
  await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
  assert.deepEqual(starts,['1210','2420']);
+});
+
+for(const interrupted of [true,false])test(interrupted?'retry a debit check without starting another setup':'return later to the same pending debit',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,'ended');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ await button('Move to the paid plan').click();await button('Direct debit').click();
+ if(interrupted)await page.route('**/method/verify',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+ await page.getByText('Return').click();
+ if(interrupted){
+  await page.getByText('Your direct debit could not be checked.').waitFor();
+  assert.ok(await button('Direct debit').isVisible());
+  await button('Try again').click();
+ }
+ await button('Check again').waitFor();
+ assert.match(await page.locator('.billing-pending').innerText(),/You can close this page and come back later\./);
+ assert.equal(server.verifies,1);
+ server.state='verified';
+ await page.reload();
+ await page.locator('wt-input[name=billingTax-address] input').waitFor();
+ assert.equal(server.starts,1);assert.equal(server.verifies,2);
 });

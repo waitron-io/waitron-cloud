@@ -235,9 +235,9 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 .billing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 #connected-trial { font-size: .875rem; }
 #connected-trial p { margin: .75rem 0 0; text-wrap: pretty; max-width: 65ch; }
-#connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
-#connected-trial dd { text-align: end; font-weight: 700; }
-#connected-trial wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
+:is(#connected-trial, .billing-summary) dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
+:is(#connected-trial, .billing-summary) dd { text-align: end; font-weight: 700; }
+:is(#connected-trial, .billing-methods, .billing-tax:not(:has(wt-disclosure))) wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
 .billing-tax { margin-block-start: 1rem; }
 .billing-tax wt-disclosure::part(header) { padding-block: .375rem .625rem; border-radius: var(--wt-radius-lg); }
 .billing-tax wt-disclosure::part(heading) { font-weight: 600; }
@@ -423,4 +423,7 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .action-window > p.help { margin: var(--wt-space-3) 0 0; text-align: center; }
 .action-window > wt-input + .verify-other { margin-block-start: var(--wt-space-2); }
 .action-window > .verify-other { display: flex; justify-content: center; }
-.billing-answers { display: grid; gap: .75rem; margin-block: 1rem; }
+.billing-answers { display: grid; gap: .5rem; margin-block-start: .75rem; }
+.billing-step { color: var(--wt-color-text-muted); font-size: .875rem; }
+.billing-done { margin: 0 0 1rem; font-size: .875rem; }
+.billing-methods .first-read-notice { margin-block-start: .75rem; }
