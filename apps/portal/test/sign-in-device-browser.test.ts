@@ -54,6 +54,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const [thisDevice, heading, signOut, iphone, android, mac, unknown, signedIn, lastUsed, expires] = words[locale];
       assert.equal(await page.locator('.sessions summary').innerText(), heading);
       const rows = page.locator('.session-list li');
+      await page.locator('#business-name').waitFor();
       assert.equal(await page.getByText(translations[locale].unavailable, {exact: true}).count(), 0);
       const lines = (await rows.allInnerTexts()).map(row => row.split('\n').map(line => line.trim()).filter(Boolean));
       assert.deepEqual(lines[0]!.slice(0, 2), [thisDevice, mac]);
