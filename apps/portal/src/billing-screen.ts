@@ -64,8 +64,7 @@ export function billingScreen(app:PortalApp){
   const m=venue.paymentMethods!;
   return keptRead(notice,html`<div class="billing-venue"><strong>${venue.venueName}</strong></div>
    <wt-card><div class="billing-head"><h2>${c.billingConnected}</h2><b>${monthlyPriceText(app,venue.connectedPrice)}</b></div>
-    <dl class="details">${detailRow(c.billingFirst,venue.trial?formatDate(new Date(venue.trial.endsOn+'T00:00:00Z'),app.locale,'UTC'):c.billingToday)}
-    ${m.selected?detailRow(c.billingMethodsTitle,(m.selected==='card'?c.billingMethodCard:c.billingMethodDebit)+(m.lastFour?' ··'+m.lastFour:'')):nothing}</dl>
+    ${m.selected?html`<dl class="details">${detailRow(c.billingMethodsTitle,(m.selected==='card'?c.billingMethodCard:c.billingMethodDebit)+(m.lastFour?' ··'+m.lastFour:''))}</dl>`:nothing}
    </wt-card>${controller.planStep==='method'?methodCard(app,disabled||failed):taxCard(app,disabled||failed)}`);
  }
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
@@ -90,7 +89,10 @@ export function billingScreen(app:PortalApp){
    :venue?.venueName?html`<strong>${venue.venueName}</strong>`:nothing}
   </div>`;
  const paid=venue.firstPayment;
- const content=html`${controller.planSaved?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
+ const content=html`${paid?.state==='pending'?html`<p role="status">${c.billingPaymentPending}</p>`
+  :paid?.state==='failed'&&controller.offersPlan?html`<p role="alert">${c.billingNotPaid}</p>`
+  :controller.planSaved&&trial?html`<p role="status">${c.billingChoiceSaved}</p>`
+  :controller.planSaved?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
   <div class=${venue.canStartTrial?'billing-offer':''}>

@@ -368,6 +368,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.waitForURL('**/account/billing/paid-plan');
  await page.reload();
  await page.getByRole('heading',{name:'Move to the paid plan'}).waitFor();
+ assert.equal(await page.getByText('First payment',{exact:true}).count(),0);
  await page.goBack();await move.click();
  await button('Card').click();await page.locator('iframe').waitFor();
  await button('Back').click();await button('Card').click();await button('Save card').click();
@@ -381,12 +382,12 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.deepEqual(server.writes,[]);
  await button(offer==='trial'?'Start paid plan':'Pay €12.10 and start').click();
  await page.waitForURL('**/account/billing');
- await page.getByRole('status').filter({hasText:offer==='trial'?'You are on the paid plan.':'We have taken €12.10.'}).waitFor();
+ await page.getByRole('status').filter({hasText:offer==='trial'?'Your choice has been saved.':'We have taken €12.10.'}).waitFor();
  assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first}]);
  assert.equal(server.charges,1);
  assert.equal(await move.count(),0);
  await page.reload();await page.locator('#billing-venue').selectOption(first);await button('Change card').waitFor();
- assert.equal(await page.getByText(/You are on the paid plan/).count(),0);
+ assert.equal(await page.getByText(/Your choice has been saved|You are on the paid plan/).count(),0);
 });
 
 test('Paid plan from Stripe waits for confirmation and keeps the address on refusal',async t=>{
@@ -428,5 +429,53 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
  await button(c.billingMethodCard).click();await button(c.billingSaveCard).click();
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  await button(c.billingChoose).waitFor();await capture('tax');
- await button(c.billingChoose).click();await page.getByText(c.billingDone,{exact:true}).waitFor();await capture('done');
+ await button(c.billingChoose).click();await page.getByText(c.billingChoiceSaved,{exact:true}).waitFor();await capture('done');
+});
+
+test('A saved paid-plan link cannot switch owners or fall back to a different venue',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page);
+ const venue={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  planChosen:false,paymentMethods:{selected:null,setup:null},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
+ const price={currency:'EUR',netCents:1000,grossCents:1210};
+ let priced=true,enabled=true;
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{...venue,...enabled?{}:{paymentMethods:undefined},...priced?{connectedPrice:price}:{}}]}}));
+ const billing='https://portal.test/account/billing';
+ await page.goto(billing);
+ const move=page.getByRole('button',{name:'Move to the paid plan',exact:true});
+ for(const state of [{billingOwner:'other',billingVenue:first},{billingOwner:'owner',billingVenue:second}]){
+  await move.waitFor();
+  await page.evaluate(value=>history.replaceState(value,'','/account/billing/paid-plan'),state);
+  await page.reload();await page.locator('#connected-trial, .billing-methods').first().waitFor();
+  assert.equal(page.url(),billing);
+ }
+ await move.click();await page.getByRole('button',{name:'Card',exact:true}).waitFor();
+ priced=false;await page.reload();await page.locator('#connected-trial').waitFor();
+ assert.equal(page.url(),billing);assert.equal(await move.count(),0);
+ priced=true;enabled=false;await page.goto(billing+'/paid-plan');await page.locator('#connected-trial').waitFor();
+ assert.equal(page.url(),billing);assert.equal(await move.count(),0);
+});
+
+test('A pending card is not a paid plan and a later refusal offers Start again',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ const row={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null,lastFour:'7316'},
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
+ let state:string|undefined;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  if(route.request().url().endsWith('/start'))state='pending';
+  return route.fulfill({json:{venues:[{...row,planChosen:state==='pending',firstPayment:state?{grossCents:1210,state}:undefined}]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ const move=page.getByRole('button',{name:'Move to the paid plan'});
+ await move.click();await page.getByRole('button',{name:'Pay €12.10 and start'}).click();
+ await page.locator('#connected-trial').waitFor();
+ assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
+ assert.equal(await move.count(),0);
+ await page.getByText('Payment pending.',{exact:true}).waitFor();
+ state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await move.waitFor();await page.getByText(/The payment did not go through/).waitFor();
 });

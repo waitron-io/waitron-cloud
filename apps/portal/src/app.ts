@@ -208,7 +208,10 @@ export class PortalApp {
       const b=this.billing;
       if(this.accountPage==='billing'&&b.loaded&&!b.busy&&!b.readFailure){
         const onSteps=this.path==='/account/billing/paid-plan';
-        if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
+        const saved=history.state;
+        if(onSteps&&saved?.billingOwner&&(this.session.state.kind!=='authenticated'||
+          saved.billingOwner!==this.session.state.accountId||saved.billingVenue!==b.selected))this.closePlan();
+        else if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
         else if(onSteps&&!b.offersPlan)this.closePlan();
         else if(!onSteps&&b.planStep&&b.offersPlan)this.openPlan(false);
       }
