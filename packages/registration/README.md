@@ -49,7 +49,8 @@ parser accepts ASCII dot-atom addresses. International domains must already be
 punycode-encoded; raw Unicode domains, quoted addresses and international local parts
 need later normalisation/provider support.
 
-Complete signup with `completeAccount(token, {password})`. It returns
+Complete signup with `completeAccount(token, {password, locale})`. The optional language
+sets the new account’s email preference. Omit it to leave the preference unset. It returns
 `{accountId}` after creating the account and verified credentials. New passwords
 require at least 15 Unicode characters and at most 1024 UTF-8 bytes.
 Register a business after sign-in through `AccountBusinessStore`, or file a

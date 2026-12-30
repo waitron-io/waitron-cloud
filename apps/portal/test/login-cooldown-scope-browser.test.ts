@@ -86,9 +86,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           }
           await submit.click();
           await page.getByRole('status').filter({hasText: completion ? (flow.path === '/signup' ? c.signupReady : c.resetReady) : c.emailSent}).waitFor();
-          const body = flow.endpoint === '/signup/complete'
-            ? {token, password}
-            : completion ? {token, password, locale} : {email: 'owner@example.test', locale};
+          const body = completion ? {token, password, locale} : {email: 'owner@example.test', locale};
           assert.deepEqual(calls, [{path: '/login', body: {email: 'owner@example.test', password, locale}}, {path: flow.endpoint, body}]);
           if (!completion) {
             assert.equal(await page.getByRole('button', {name: c.resend, exact: true}).isDisabled(), true);

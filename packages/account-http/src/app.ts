@@ -373,7 +373,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
           {scope: `${path}-token`, subject: body.token!, limit: 10, windowSeconds: 900}]);
         if (path === '/signup/complete') {
           return c.json(await admitNewAccount({pool, outbox, limiter, ip, operatorAccountId, config},
-            admit => signup.completeAccount(body.token!, {password: body.password!, locale}, admit)), 201);
+            admit => signup.completeAccount(body.token!, {password: body.password!, ...(body.locale ? {locale} : {})}, admit)), 201);
         }
         return c.json(await recovery.complete(body.token!, body.password!, locale));
       }

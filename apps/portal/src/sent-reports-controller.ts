@@ -41,7 +41,7 @@ export class SentReportsController {
   this.venueId = undefined;
   this.page = undefined;
   this.detail = undefined;
-  this.error = undefined;
+  if (!this.waiting) this.error = undefined;
   this.pending = false;
  }
 

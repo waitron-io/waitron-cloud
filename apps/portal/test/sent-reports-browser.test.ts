@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
@@ -70,6 +71,11 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
      [box.installationId, reportId]);
     await region.getByRole('button', {name: 'Refresh', exact: true}).click();
+    await region.getByRole('button', {name: /Fixed in version/}).waitFor();
+    await page.route('**/api/account/logout', route => route.fulfill({status: 503}), {times: 1});
+    await openAccountMenu(page);
+    await page.getByRole('button', {name: translations.en.signout, exact: true}).click();
+    await page.getByText(translations.en.logoutFailed, {exact: true}).waitFor();
     statusSaved = true;
    }
    const item = region.getByRole('button', {name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});

@@ -499,11 +499,14 @@ const counted = (limits: AccountHttpConfig['signupLimits'], extra?: Parameters<t
   createApp({signupLimits: {requestsPerHour: 1000, ...limits}}, undefined, undefined, extra);
 
 test('for a new address the password makes the account and signs in, and the code covers its first passkey', async () => {
-  const {token, code} = await proved(), reply = await finish({token});
+  const {token, code} = await proved();
+  await refused(await finish({token, locale: 'fr'}), 400, 'invalid_input');
+  const reply = await finish({token});
   assert.equal(reply.status, 201, await reply.clone().text());
   const headers = sessionOf(reply), {rows} = await db.pool.query('SELECT account_id,email,email_verified_at IS NOT NULL AS verified FROM cloud_credentials');
   assert.deepEqual(await reply.json(), {accountId: rows[0].account_id, setupTied: false});
   assert.deepEqual([rows[0].email, rows[0].verified], [email, true]);
+  assert.deepEqual((await db.pool.query('SELECT locale FROM account_alert_preferences')).rows, []);
   await refused(await post('/passkeys/registration/options', {}, {headers}), 403, 'proof_required');
   assert.equal((await post('/passkeys/registration/options', {setupPairing: box}, {headers})).status, 200);
   await refused(await check({token, code}), 400, 'email_code_ended');

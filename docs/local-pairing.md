@@ -38,7 +38,7 @@ again from the updated box.
 
 In Cloud, open **Venue**, or **Venues** if you have several, to see the name your box sent when it paired. When
 Cloud has no name, it shows **Venue** and a short identifier. Open **More**, then
-**Venue details** for the full identifier, connection times, service health and backup status.
+**Venue details** for connection times, service health and backup status.
 To add a venue, start in Cloud services on that venue's Waitron box.
 
 ## Connect an installed test box with Cloud sign-in

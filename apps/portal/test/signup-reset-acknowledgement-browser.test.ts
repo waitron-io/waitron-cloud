@@ -88,9 +88,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await submit.click();
           await page.getByText(completion ? flow.endpoint === '/signup/complete' ? c.signupReady : c.resetReady : c.emailSent, {exact: true}).waitFor();
           assert.equal(calls.length, 9, 'only the deliberate retries send another request');
-          const body = completion ? flow.endpoint === '/signup/complete'
-            ? {token, password}
-            : {token, password, locale} : {email: 'owner@example.test', locale};
+          const body = completion ? {token, password, locale} : {email: 'owner@example.test', locale};
           for (const call of calls) {
             assert.equal(call.path, flow.endpoint);
             assert.deepEqual(call.body, body);

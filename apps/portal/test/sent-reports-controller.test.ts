@@ -61,3 +61,12 @@ test('Sent reports refuses a mismatched detail and clears content when the accou
  assert.equal(controller.error, 'forbidden');
  assert.equal(controller.page, undefined);
 });
+
+test('reopening Sent reports during a rate limit keeps the reason visible', async () => {
+ const controller = new SentReportsController(() => {}, async () => ({ok: false, status: 429, retryAfterMs: 60000, code: 'rate_limited'}));
+ controller.account('owner');
+ await controller.open(first);
+ controller.close();
+ await controller.open(first);
+ assert.equal(controller.error, 'limited');
+});

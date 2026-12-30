@@ -1731,6 +1731,9 @@ export class PortalApp {
     }
     else this.error = (!this.accountPage || this.enrollmentPage) && this.session.logoutCause ? `logoutRequest${this.session.logoutCause}` : 'logoutFailed';
     this.pending = false; this.draw();
-    if (!success) this.#focusRefusal();
+    if (!success) {
+      if (this.place?.section === 'reports') this.#resolveVenue();
+      this.#focusRefusal();
+    }
   }
 }

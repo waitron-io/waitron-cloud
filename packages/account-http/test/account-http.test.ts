@@ -67,6 +67,7 @@ test('signup refuses business details without consuming the verification link', 
   protectedHeaders(response);
   assert.equal(response.headers.has('set-cookie'), false);
   assert.equal((await request('/signup/complete', body)).status, 201);
+  assert.deepEqual((await db.pool.query('SELECT locale FROM account_alert_preferences')).rows, []);
 });
 async function signupTokens(addresses: string[]) {
   const signup = new SignupStore(db.pool, db.outbox);
@@ -597,7 +598,9 @@ test('locale is optional and strictly validated for email and signup', async () 
     assert.equal((await request(path, {email: 'owner@example.test', locale: 'es', extra: ''})).status, 400);
     assert.equal((await request(path, {email: 'owner@example.test', locale: 'es'})).status, 202);
   }
-  assert.equal((await request('/signup/complete', {token: 'a'.repeat(43), password, locale: 'en'})).status, 400);
+  const expired = await request('/signup/complete', {token: 'a'.repeat(43), password, locale: 'en'});
+  assert.equal(expired.status, 400);
+  assert.deepEqual(await expired.json(), {error: 'link_unavailable'});
   const invalid = await request('/signup/complete', {token: 'a'.repeat(43), password, locale: 'fr'});
   assert.deepEqual(await invalid.json(), {error: 'invalid_input'});
   assert.equal((await request('/password-reset/complete', {token: 'a'.repeat(43), password, locale: 'fr'})).status, 400);

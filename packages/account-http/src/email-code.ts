@@ -74,8 +74,8 @@ async function checkCode(c: Context, {pool, outbox, config}: Options, body: Reco
 async function finishWithPassword(c: Context, options: Options, body: Record<string, unknown>, pairing: Pairing): Promise<Response> {
   const {pool, outbox, config, ip, secure, signup, login, limits} = options;
   requireFields(body, ['token', 'password', 'locale']);
-  const {token, password, locale = 'en'} = body;
-  if (!validLocale(locale)) throw new AccountHttpError(400, 'invalid_input');
+  const {token, password, locale} = body;
+  if (locale !== undefined && !validLocale(locale)) throw new AccountHttpError(400, 'invalid_input');
   if (!isToken(token) || typeof password !== 'string' || Buffer.byteLength(password) > 1024) throw new AccountHttpError(400, 'invalid_input');
   await pairing.requireOpen();
   return sameWait(async () => {
