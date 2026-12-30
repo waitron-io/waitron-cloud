@@ -3013,12 +3013,15 @@ test('a full booking counter still admits a new guest after the minute rolls ove
  assert.equal((await send(4096)).status,200);
 });
 
-test('a missing booking page reports only that page in both languages and keeps the page framing rule',async t=>{
+test('a missing booking page gets the plain card in the browser’s language and keeps the page framing rule',async t=>{
  const {f}=await venueBox(t,{respond:(_,res)=>res.writeHead(404).end()});
  for(const path of ['/book','/book/bad-',privatePage]){
+  const spanish=await f.send(path,{accept:'text/html','accept-language':'ca'});
+  assert.equal(spanish.status,404);
+  assert.match(await spanish.text(),/<main><h1>Esta página no está disponible\.<\/h1><\/main>/);
   const reply=await f.send(path,{accept:'text/html'});
   assert.equal(reply.status,404);
-  assert.match(await reply.text(),/This page is unavailable.*Esta página no está disponible/);
+  assert.match(await reply.text(),/<main><h1>This page is unavailable\.<\/h1><\/main>/);
   assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
  }
 });

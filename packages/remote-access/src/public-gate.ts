@@ -500,8 +500,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const mode=req.headers['sec-fetch-mode'];
    const navigation=mode==='navigate'||(mode===undefined&&(req.headers.accept??'').split(',').some(value=>value.trim().split(';')[0]==='text/html'));
    const bookingPage=menu&&isBookingPath(req.url??'');
-   const text=bookingPage&&status===404?['This page is unavailable.','Esta página no está disponible.']:(menu?menuRefusals[status]:undefined)??rejectionText[status];
-   if(!body&&navigation&&(status===421||menu&&!bookingPage&&(status===404||status===429))){
+   const text=(menu?menuRefusals[status]:undefined)??rejectionText[status];
+   if(!body&&navigation&&(status===421||menu&&(status===404||status===429))){
     const language=req.headers['accept-language'];
     const page=status===429?menuUnreachable(language,true):addressUnavailable(language,status===404);
     body=page.body;type=page.type;headers={...page.headers,...headers};
