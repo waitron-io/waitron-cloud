@@ -5137,11 +5137,11 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
 
 When a guest opens one of these as a page, Cloud shows a card in English or Spanish, as the browser asks. Catalan, Galician and Basque get Spanish.
 
-- A request that reaches Cloud's gateway for a name with no current restaurant (421): “This link is unavailable.” The proxy closes most unknown names before this.
-- With guest menus on, a missing or withheld page (404): “This page is unavailable.”
-- With guest menus on, a menu or ordering page refused with a 429: “Too many people are using this right now.” and **Try again**, which reloads the page.
+- A request that reaches Cloud's gateway for a name with no current restaurant (421): “This link is unavailable.” At [a remembered address](#when-the-box-cannot-be-reached), menu and ordering pages get the 503 card instead. The proxy closes most unknown names before this.
+- A missing or withheld page (404): “This page is unavailable.” A production gateway shows this for every such page visit, with guest menus on or off. The test gateway shows it only at menu and ordering addresses, with guest menus on; its other 404 pages keep the older text in both languages.
+- With guest menus on, a menu or ordering page that the gateway refuses with a 429: “Too many people are using this right now.” and **Try again**, which reloads the page. Without scripts, **Try again** drops the part of the address after `#`. The proxy's own 429 is plain English text instead, or JSON under `/_order/api/`.
 
-Requests that are not page visits keep an empty or JSON reply.
+With guest menus on, a known order API address keeps its JSON reply for a 404 or 429, even opened as a page. Other 421, 404 and 429 replies from the gateway to requests that are not page visits stay empty.
 
 ### The paths
 

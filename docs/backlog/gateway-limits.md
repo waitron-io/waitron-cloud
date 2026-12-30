@@ -10,6 +10,8 @@ Return to the [backlog index](../backlog.md#current-state).
 With 240 pages and 60 photos waiting, so was the next photo. In a local [test through the gateway's own proxy](../../packages/remote-access/test/fixtures/left-guest-haproxy.ts), over HTTP/1.1 and without the one-host front proxy, a guest who left while their send waited sent nothing to the box.
 Not tried: the [two known limits](../waitron-integration-contract.md#limits) through the proxy, and a real phone.
 
+**Refusal pages (D827).** The same gateway tests check the missing and busy cards in English and Spanish, and the [guidance tests](../../packages/remote-access/test/public-gate-guidance.test.ts) check the wrong-name card. Not tried in production or on a real phone.
+
 **Online orders (D761, D792).** In the local [gateway tests](../../packages/remote-access/test/public-gate.test.ts),
 the gateway refused the 61st collection attempt in ten minutes without an ID from one address and still passed table orders and valid retries.
 It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).

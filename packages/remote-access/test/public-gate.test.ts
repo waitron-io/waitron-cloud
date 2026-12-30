@@ -1291,6 +1291,10 @@ test('production gate forwards only menu and ordering traffic',async t=>{
     '/setup','/app','/till','/assets','/api/es?guest=1']){
     assert.equal((await f.send(path,{cookie})).status,404,path+' with switch '+enabled);
    }
+   const refused=await f.send('/pos',menuAccept),card=await refused.text();
+   assert.equal(refused.status,404);assert.match(card,/<main><h1>This page is unavailable\.<\/h1><\/main>/);
+   const style=card.match(/<style>(.*?)<\/style>/)?.[1];assert.ok(style);
+   assert.equal(refused.headers.get('content-security-policy'),`default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
    assert.equal((await f.send('/_cloud/solve',{cookie},'POST','{}')).status,404);
    assert.equal(f.count(),0,'no denied request should reach the box');
    if(enabled==='1'){

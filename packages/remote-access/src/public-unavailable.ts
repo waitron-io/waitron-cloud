@@ -47,7 +47,7 @@ export function menuUnreachable(language:string|undefined,busy=false){
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':busy?busyPolicy:policy}};
 }
 
-/** For a name with no venue, or a page its venue does not have. */
+/** For a name with no current venue, or a page that is missing or withheld. */
 export function addressUnavailable(language:string|undefined,knownVenue:boolean){
  const locale=chosenLocale(language);
  const title=knownVenue?(locale==='es'?'Esta página no está disponible.':'This page is unavailable.'):locale==='es'?'Este enlace no está disponible.':'This link is unavailable.';
