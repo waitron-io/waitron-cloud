@@ -70,6 +70,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(()=>(window as any).cardReply('success'));
   await refresh.waitFor();assert.equal(await page.evaluate(()=>(window as any).app.billing.methodState),'pending');
   assert.equal(await panel.locator('iframe').count(),1);assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
+  assert.equal(await panel.getByRole('status').filter({hasText:locale==='en'?'Your card is not confirmed yet.':'Tu tarjeta aún no está confirmada.'}).count(),1);
   if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await panel.screenshot({path:process.env.BILLING_METHOD_RECEIPT_DIR+'/pending-'+locale+'-'+theme+'-'+width+'.png'});}
   server.state='failed';await refresh.click();await page.waitForFunction(()=>(window as any).app.billing.methodState==='failed');assert.equal(await panel.locator('iframe').count(),0);
   assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
@@ -82,6 +83,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await panel.locator('iframe').waitFor();
   await panel.getByRole('button',{name:locale==='en'?'Cancel':'Cancelar'}).click();
   assert.equal(await panel.locator('iframe').count(),0);
+  assert.ok(await panel.getByRole('button',{name:locale==='en'?'Change card':'Cambiar tarjeta'}).evaluate(el=>el.matches(':focus')));
   assert.equal(server.verifies,3);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>(await (window as any).axe.run(document)).violations)).map((v:any)=>({id:v.id,nodes:v.nodes.map((n:any)=>n.target)})),[]);
@@ -213,9 +215,13 @@ test('each venue choice checks a pending method once and only a fresh Stripe ret
   await page.getByRole('button',{name:'Change direct debit'}).click();
   await page.getByRole('link',{name:'Return'}).click();
   await failure.waitFor();assert.equal(server.verifies,3);
-  server.venue=first;server.state='refused';
+  server.state='refused';
+  await page.getByRole('button',{name:'Change direct debit'}).click();
+  await page.getByRole('link',{name:'Return'}).click();
+  await failure.waitFor();
+  server.venue=first;
   await page.reload();await page.waitForLoadState('networkidle');
-  assert.equal(await page.getByText(translations.en.billingMethodRestart,{exact:true}).count(),0);
+  assert.equal(await page.getByText(translations.en.billingFailedDebit,{exact:true}).count(),0);
   assert.ok(await page.getByText('Direct debit ··6094',{exact:true}).isVisible());
  }finally{await browser.close();}
 });
@@ -238,7 +244,7 @@ test('a different signed-in owner does not inherit the Stripe venue or its failu
  }finally{await browser.close();}
 });
 
-for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unchanged method`,async()=>{
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unsaved card`,async()=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
   const server=await fixture(page),c=translations[locale];await page.goto('https://portal.test/account/billing');
@@ -248,12 +254,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.route('**/api/account/billing/method/verify',route=>route.fulfill({status:403,json:{error:code}}));
    await panel.getByRole('button',{name:c.billingSaveCard,exact:true}).click();
    await page.evaluate(()=>(window as any).cardReply('success'));
-   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'Your card was not saved.':'No se ha guardado tu tarjeta.',{exact:true}).waitFor();
    const refusal=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.billingAddCard,exact:true})}).getByRole('alert');
    assert.equal(await refusal.count(),1);
    assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
    if(code==='enrollment_required')await page.evaluate(async()=>(window as any).app.actionProof.load());
-   await panel.getByText(locale==='en'?'This setup can’t continue. Your previous method stays selected.':'Esta configuración no puede continuar. Se mantiene el método anterior.',{exact:true}).waitFor();
+   await panel.getByText(locale==='en'?'Your card was not saved.':'No se ha guardado tu tarjeta.',{exact:true}).waitFor();
    await page.waitForLoadState('networkidle');
    assert.equal(server.starts,['proof_required','enrollment_required'].indexOf(code)+1,'no automatic new setup');
    assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
@@ -391,7 +397,9 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.equal(await page.getByText('First payment',{exact:true}).count(),0);
  await page.goBack();await move.click();
  await button('Card').click();await page.locator('iframe').waitFor();
- await button('Back').click();await button('Card').click();await button('Save card').click();
+ await button('Back').click();
+ assert.ok(await button('Card').evaluate(el=>el.matches(':focus')));
+ await button('Card').click();await button('Save card').click();
  assert.equal(await page.evaluate(()=>(window as any).submitted),true);
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  const address=page.locator('wt-input[name=billingTax-address] input');

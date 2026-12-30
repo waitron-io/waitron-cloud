@@ -51,13 +51,7 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': only p
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
   assert.equal(await name.getAttribute('aria-invalid'),'true');
   assert.equal(await name.evaluate(element=>element.getRootNode() instanceof ShadowRoot&&(element.getRootNode() as ShadowRoot).activeElement===element),true);
-  assert.equal(await name.evaluate(element=>{
-   const root=element.getRootNode() as ShadowRoot;
-   return (element.getAttribute('aria-describedby')??'').split(' ').some(id=>{
-    const description=root.getElementById(id)?.textContent??'';
-    return /one line|una línea/i.test(description)&&description.includes('200');
-   });
-  }),true);
+  assert.equal(await form.getByText(c.billingTaxFieldInvalid.replace("{limit}","200"),{exact:true}).count(),0);
   assert.equal((await fixture.db.pool.query('SELECT name FROM legal_businesses WHERE id=$1',[businessId])).rows[0].name,null);
   if(process.env.BILLING_TAX_RECEIPT_DIR){await mkdir(process.env.BILLING_TAX_RECEIPT_DIR,{recursive:true});await page.screenshot({animations:'disabled',fullPage:true,path:process.env.BILLING_TAX_RECEIPT_DIR+'/refused-'+locale+'-'+theme+'-'+width+'.png'});}
   assert.equal(await number.getAttribute('aria-invalid'),'true');

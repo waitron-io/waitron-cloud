@@ -32,6 +32,10 @@ export class BillingController{
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  checkingMethod=false;
  get busy(){return this.pending||this.checkingMethod;}
+ get failedMethod(){
+  const methods=this.venue?.paymentMethods;
+  return !this.checkedCard&&methods?.setup?.kind==='direct_debit'?'billingFailedDebit':methods?.selected==='card'?'billingFailedNewCard':'billingFailedCard';
+ }
  get pendingDebit(){return this.methodState==='pending'&&!this.methodCheckout&&this.venue?.paymentMethods?.setup?.kind==='direct_debit';}
  planSaved=false;
  get offersPlan(){
@@ -215,8 +219,7 @@ export class BillingController{
     if(generation===this.#generation&&this.planStep==='method'&&!this.readFailure&&this.venue?.venueId===venueId&&this.venue.paymentMethods?.selected)this.planStep='tax';
    }
   }else if(!result.ok){
-   this.#methodFailure(result);
-   if(automatic&&!watched&&this.error==='billingMethodRestart')this.error=undefined;
+   this.#methodFailure(result,false,watched);
   }
   else this.error='billingMethodUncertain';
   if(generation!==this.#generation)return;
@@ -225,10 +228,11 @@ export class BillingController{
  }
  closeMethod(){this.#clearMethod();this.error=undefined;this.#changed();}
  #clearMethod(){this.checkingMethod=false;this.cardReady=false;this.checkedCard=false;this.methodCheckout=undefined;this.methodState=undefined;}
- #methodFailure(result:Extract<ApiResult<unknown>,{ok:false}>,starting=false){
+ #methodFailure(result:Extract<ApiResult<unknown>,{ok:false}>,starting=false,watched=true){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(result.status===403&&(result.code==='enrollment_required'||result.code==='proof_required')){
-   this.#clearMethod();this.error=starting?(result.code==='enrollment_required'?'pairEnrollment':'billingProofRequired'):'billingMethodRestart';
+   this.error=starting?(result.code==='enrollment_required'?'pairEnrollment':'billingProofRequired'):watched?this.failedMethod:undefined;
+   this.#clearMethod();
   }else if(result.status===401||result.status===403){this.#clearMethod();this.#failure(result);}
   else this.error=billingBodyError(result)??(result.status===429?'limited':result.status===409?'billingMethodChanged':'billingMethodUncertain');
  }

@@ -151,7 +151,7 @@ function taxCard(app:PortalApp,disabled:boolean){
    ] as const).map(([field,label,limit,autocomplete])=>html`<wt-input name=${'billingTax-'+field} .label=${label}
     .hint=${field==='taxNumber'?c.billingTaxNumberHint:''} .value=${draft[field]} .required=${true}
     .maxlength=${limit} .autocomplete=${autocomplete} .spellcheck=${field!=='taxNumber'} .disabled=${disabled}
-    .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field?wrongNumber?c.billingTaxWrong:c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
+    .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field&&draft[field].trim()?wrongNumber?c.billingTaxWrong:c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
     @wt-change=${(event:CustomEvent<{value:string}>)=>b.editTax(field,event.detail.value)}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
    ${!step&&b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
@@ -180,9 +180,11 @@ function methodCard(app:PortalApp,disabled:boolean){
  const card=methods.selected==='card';
  const label=(card?c.billingMethodCard:c.billingMethodDebit)+(methods.lastFour?' ··'+methods.lastFour:'');
  const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='pairEnrollment'?enrollmentError(app):b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
-  :b.methodState==='failed'?!b.checkedCard&&methods.setup?.kind==='direct_debit'?c.billingFailedDebit:card?c.billingFailedNewCard:c.billingFailedCard:'';
+  :b.methodState==='failed'?c[b.failedMethod]:'';
  return html`<wt-card class="billing-methods"><section aria-label=${c.billingMethodsTitle}>
   <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${step?c.billingStep.replace('{n}','1'):label}</b></div>
+  ${b.methodCheckout&&b.checkedCard&&b.methodState==='pending'&&!error?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
+   <span>${c.billingPendingCard}</span></p>`:nothing}
   ${b.pendingDebit?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
    <span>${c.billingPendingDebit} ${methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
@@ -191,7 +193,9 @@ function methodCard(app:PortalApp,disabled:boolean){
     @method-result=${verify}
     @widget-unavailable=${()=>{b.closeMethod();b.error='billingMethodUncertain';b.errorAction='start';app.draw();}}></billing-card>
    <wt-form-actions class="in-place" .error=${error}>
-    <wt-button slot="start" .disabled=${b.pending} @click=${()=>b.closeMethod()}>${step?c.connectAppBack:c.billingBackupCancel}</wt-button>
+    <wt-button slot="start" .disabled=${b.pending} @click=${async()=>{
+     b.closeMethod();const opener=app.root.querySelector<LitElement>('.billing-answers wt-button, .billing-ways wt-button');await opener?.updateComplete;opener?.focus();
+    }}>${step?c.connectAppBack:c.billingBackupCancel}</wt-button>
     <wt-button variant="primary" .disabled=${disabled||!b.cardReady} .loading=${b.pending}
      @click=${()=>b.checkedCard?verify():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
      ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
