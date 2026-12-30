@@ -99,6 +99,23 @@ test('Billing stays last in the menu of an account that may see it', async t => 
   assert.deepEqual((await menu()).map(link => link[0]), ['Venues', 'Account', 'Activity history', 'Billing']);
 });
 
+test('a venue link shows its section heading while the list is pending', async t => {
+  const {open, state, main, tab, c} = await portal(t, {owned: two});
+  let release!: () => void;
+  state.list = new Promise<void>(resolve => { release = resolve; });
+  try {
+    for (const [section, title] of [
+      ['backups', c.snapshotHistory], ['remote-access', c.remoteAccess], ['details', c.venueDetails],
+      ['translation', c.translationConsent], ['reports', c.sentReports], ['requests', c.countryFeatureRequests],
+      ['diagnostics', c.diagnostics], ['remove', c.confirmRemove],
+    ] as const) {
+      await Promise.all([tab.waitForRequest('**/api/account/installations'), open(page(alba) + '/' + section)]);
+      assert.equal(await main.locator('h1').innerText(), title, section);
+      assert.equal(await tab.title(), title + ' · Waitron Cloud');
+    }
+  } finally { release(); }
+});
+
 test('the menu and the title say Venue until a slow list arrives', async t => {
   const {open, state, words, tab, main} = await portal(t, {owned: two});
   let release!: () => void;

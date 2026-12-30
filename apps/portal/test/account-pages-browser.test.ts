@@ -1128,7 +1128,9 @@ test('retry a venue link after the first read fails',async t=>{
   await page.goto(url);
   await page.getByRole('alert').waitFor();
   assert.equal(page.url(),url);
+  await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.locator('.venue-details').waitFor();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
   const labels=await page.locator('.venue-details dt').allTextContents();

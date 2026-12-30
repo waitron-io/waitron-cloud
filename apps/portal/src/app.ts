@@ -656,6 +656,7 @@ export class PortalApp {
         return section ? place.section === 'remove' ? section : section + ' · ' + name : name;
       }
     }
+    if (place?.section) return sectionNames(this)[place.section] ?? this.venueWord;
     if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
     if (place) return c[place.page];
     return c.login;

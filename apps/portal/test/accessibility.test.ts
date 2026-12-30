@@ -34,6 +34,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
+          if (route === backups) await page.locator('.backup-list').waitFor();
           await openNavigation(page, c);
           await page.getByRole('navigation', {name: c.accountNav}).locator('a[aria-current="page"]').waitFor();
           await page.evaluate(axe.source);

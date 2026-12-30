@@ -158,10 +158,10 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
  return checks.every(result=>result==='healthy')?'healthHealthy':'remoteUnknown';
 }
 
-export function sectionNames(app:PortalApp,venue:AccountInstallation):Record<string,string>{
+export function sectionNames(app:PortalApp,venue?:AccountInstallation):Record<string,string>{
  const c=app.copy;
  return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
-  requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:c.removeVenue.replace('{venue}',()=>app.venueTitle(venue))};
+  requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:venue?c.removeVenue.replace('{venue}',()=>app.venueTitle(venue)):c.confirmRemove};
 }
 
 /** Why the menu translation choices could not be read, when one of these venues shows that. */
