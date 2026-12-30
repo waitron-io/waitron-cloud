@@ -204,7 +204,16 @@ export class PortalApp {
     this.transfers=new OwnerTransferController(()=>this.draw());
     this.alerts = new AlertController(() => this.draw());
     this.translationConsent = new TranslationConsentController(() => this.draw());
-    this.billing = new BillingController(() => this.draw());
+    this.billing = new BillingController(() => {
+      const b=this.billing;
+      if(this.accountPage==='billing'&&b.loaded&&!b.busy&&!b.readFailure){
+        const onSteps=this.path==='/account/billing/paid-plan';
+        if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
+        else if(onSteps&&!b.offersPlan)this.closePlan();
+        else if(!onSteps&&b.planStep&&b.offersPlan)this.openPlan(false);
+      }
+      this.draw();
+    });
     this.billing.onBilling=()=>this.accountPage==='billing';
     this.diagnostics = new DiagnosticController(() => this.draw());
     this.cloudActions=new CloudActionsController(()=>this.draw());
@@ -392,7 +401,11 @@ export class PortalApp {
     this.diagnostics.account(ordinary ? state.accountId : undefined);
     const billingAccount=ordinary && state.billingTrialAvailable === true ? state.accountId : undefined;
     this.billing.account(billingAccount);
-    if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) void this.billing.load();
+    if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) {
+      if(this.path==='/account/billing/paid-plan'&&history.state?.billingOwner===billingAccount)
+        this.billing.selected=history.state.billingVenue;
+      void this.billing.load();
+    }
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
     this.businesses.account(ordinary ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
@@ -627,7 +640,22 @@ export class PortalApp {
   venueTitle(i: AccountInstallation): string {
     return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
   }
+  openPlan(push=true){
+    const b=this.billing;
+    this.path='/account/billing/paid-plan';
+    const state={billingVenue:b.selected,billingOwner:this.session.state.kind==='authenticated'?this.session.state.accountId:undefined};
+    if(push)history.pushState(state,'',this.path);
+    else history.replaceState(state,'',this.path);
+    b.planStep??=b.venue?.paymentMethods?.selected&&!b.pendingDebit?'tax':'method';
+    if(push){this.draw();this.focusHeading();}
+  }
+  closePlan(){
+    this.path='/account/billing';
+    history.replaceState(null,'',this.path);
+    this.billing.planStep=undefined;
+  }
   title(): string {
+    if(this.accountPage==='billing'&&this.billing.planStep)return this.copy.billingMove;
     const c = this.copy;
     if (this.connect.active) return this.connect.title();
     if (this.enrollmentPage) return c.enrollmentRequiredTitle;

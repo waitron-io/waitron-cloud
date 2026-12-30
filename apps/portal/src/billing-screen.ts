@@ -12,12 +12,15 @@ import {formatDate} from './dates.ts';
 
 document.adoptedStyleSheets.push(detailListStyles.styleSheet!);
 
+function amount(app:PortalApp,cents:number){
+ return new Intl.NumberFormat(app.locale==='en'?'en-GB':'es-ES',{style:'currency',currency:'EUR'}).format(cents/100);
+}
+
 function monthlyPriceText(app:PortalApp,price:import('./billing-types.ts').BillingVenue['connectedPrice']){
  const c=app.copy;
  let monthlyPrice:string|undefined;
  if(price){
-  const euros=new Intl.NumberFormat(app.locale==='en'?'en-GB':'es-ES',{style:'currency',currency:price.currency});
-  monthlyPrice=c.billingMonthlyPrice.replace('{net}',euros.format(price.netCents/100)).replace('{total}',euros.format(price.grossCents/100));
+  monthlyPrice=c.billingMonthlyPrice.replace('{net}',amount(app,price.netCents)).replace('{total}',amount(app,price.grossCents));
  }
  return monthlyPrice;
 }
@@ -33,7 +36,7 @@ function focusBillingError(app:PortalApp){
 
 export function billingRefresh(app:PortalApp){
  const controller=app.billing;
- return controller.loaded?html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
+ return controller.loaded&&!controller.planStep?html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
   .loading=${controller.pending} .disabled=${controller.checkingMethod||!!controller.waiting||app.pending}
   @click=${async()=>{await controller.load();focusBillingError(app);}}></wt-button>`:nothing;
 }
@@ -57,6 +60,14 @@ export function billingScreen(app:PortalApp){
   <p>${c.billingEmpty}</p>
   <a href="/account/venues" @click=${(event:MouseEvent)=>app.follow(event,'/account/venues')}>${c.venues}</a>
  </div></wt-card>`);
+ if(controller.planStep&&controller.offersPlan){
+  const m=venue.paymentMethods!;
+  return keptRead(notice,html`<div class="billing-venue"><strong>${venue.venueName}</strong></div>
+   <wt-card><div class="billing-head"><h2>${c.billingConnected}</h2><b>${monthlyPriceText(app,venue.connectedPrice)}</b></div>
+    <dl class="details">${detailRow(c.billingFirst,venue.trial?formatDate(new Date(venue.trial.endsOn+'T00:00:00Z'),app.locale,'UTC'):c.billingToday)}
+    ${m.selected?detailRow(c.billingMethodsTitle,(m.selected==='card'?c.billingMethodCard:c.billingMethodDebit)+(m.lastFour?' ··'+m.lastFour:'')):nothing}</dl>
+   </wt-card>${controller.planStep==='method'?methodCard(app,disabled||failed):taxCard(app,disabled||failed)}`);
+ }
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
  const trial=venue.level==='connected'?venue.trial:null;
@@ -78,7 +89,9 @@ export function billingScreen(app:PortalApp){
   }}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`
    :venue?.venueName?html`<strong>${venue.venueName}</strong>`:nothing}
   </div>`;
- const content=html`<wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
+ const paid=venue.firstPayment;
+ const content=html`${controller.planSaved?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
+ <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
   <div class=${venue.canStartTrial?'billing-offer':''}>
    ${venue.canStartTrial?html`<p><strong>${c.billingIntro}</strong></p>`:nothing}
@@ -88,10 +101,11 @@ export function billingScreen(app:PortalApp){
     ${monthlyPrice?detailRow(c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
-    :end&&venue.lastTrialWeek?html`<p>${c.billingLastWeek.replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
+    :venue.planChosen?nothing:end&&venue.lastTrialWeek?html`<p>${c.billingLastWeek.replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :venue.level==='registered'?html`<p>${c.billingIneligible}</p>`:nothing}</div>
+  ${controller.offersPlan?html`<wt-form-actions class="in-place"><wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>app.openPlan()}>${c.billingMove}</wt-button></wt-form-actions>`:nothing}
   ${venue.canStartTrial||(!failed&&message)?html`<wt-form-actions class="in-place" .error=${failed?'':message}>
    ${venue?.canStartTrial?html`
     <wt-button id="connected-trial-start" variant="primary" .disabled=${!!controller.waiting||failed} .loading=${controller.pending} @click=${async()=>{
@@ -110,19 +124,20 @@ function taxCard(app:PortalApp,disabled:boolean){
  const missing=!!b.taxInvalid&&Object.values(draft).some(value=>!value.trim());
  const changed=(Object.keys(draft) as (keyof typeof draft)[]).some(key=>draft[key]!== (profile[key]??''));
  const wrongNumber=b.taxInvalid==='taxNumber'&&b.error==='billingTaxInvalid';
- const error=b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
+ const step=b.planStep==='tax';
+ const error=b.errorAction==='plan'?b.error==='billingNotPaid'?c.billingNotPaid:c.requestFailed:b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
  const save=async(form:HTMLFormElement)=>{
-  await b.saveTax();
+  if(step)await b.startPlan();else await b.saveTax();
+  if(b.planSaved){app.focusHeading();return;}
   if(b.taxInvalid){
    const field=form.querySelector<LitElement>('wt-input[name="billingTax-'+b.taxInvalid+'"]');
    await field?.updateComplete;field?.focus();
-  }else if(b.errorAction==='tax')focusRedLine(form);
+  }else if(b.errorAction==='tax'||b.errorAction==='plan')focusRedLine(form);
  };
- return html`<wt-card class="billing-tax"><wt-disclosure heading=${c.billingTaxTitle}
-  .summary=${[profile.legalName,profile.taxNumber].filter(Boolean).join(' · ')} .hasError=${!!b.taxInvalid||!!error}>
-  <form id="billing-tax-form" aria-label=${c.billingTaxTitle} @submit=${(event:SubmitEvent)=>{
-   event.preventDefault();if(changed&&!disabled&&!missing)void save(event.currentTarget as HTMLFormElement);
+ const form=html`  <form id="billing-tax-form" aria-label=${c.billingTaxTitle} @submit=${(event:SubmitEvent)=>{
+   event.preventDefault();if((step||changed)&&!disabled&&!missing)void save(event.currentTarget as HTMLFormElement);
   }}>
+   ${step?html`<div class="billing-head"><h2>${c.billingTaxTitle}</h2><span>${c.billingStep.replace('{n}','2')}</span></div>`:nothing}
    <p>${c.billingTaxIntro}</p>
    ${([
     ['legalName',c.billingTaxName,200,'organization'],
@@ -134,17 +149,23 @@ function taxCard(app:PortalApp,disabled:boolean){
     .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field?wrongNumber?c.billingTaxWrong:c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
     @wt-change=${(event:CustomEvent<{value:string}>)=>b.editTax(field,event.detail.value)}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
-   ${b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
+   ${!step&&b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}
    <wt-form-actions class="in-place" .error=${error}>
-    <wt-button id="billing-tax-save" variant=${changed?'primary':'secondary'} .disabled=${disabled||!changed||missing} .loading=${b.pending}
-     @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${c.billingTaxSave}</wt-button>
+    ${step?html`<wt-button slot="start" .disabled=${disabled} @click=${()=>{b.planStep='method';b.error=undefined;app.draw();app.focusHeading();}}>${c.connectAppBack}</wt-button>`:nothing}
+    <wt-button id="billing-tax-save" variant=${step||changed?'primary':'secondary'} .disabled=${disabled||(!step&&!changed)||missing} .loading=${b.pending}
+     @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${step?b.venue?.trial?c.billingChoose:c.billingPay.replace('{total}',amount(app,b.venue!.connectedPrice!.grossCents)):c.billingTaxSave}</wt-button>
    </wt-form-actions>
-  </form></wt-disclosure></wt-card>`;
+  </form>`;
+ if(step)return html`<wt-card class="billing-tax">${form}</wt-card>`;
+ return html`<wt-card class="billing-tax"><wt-disclosure heading=${c.billingTaxTitle}
+  .summary=${[profile.legalName,profile.taxNumber].filter(Boolean).join(' · ')} .hasError=${!!b.taxInvalid||!!error}>
+  ${form}</wt-disclosure></wt-card>`;
 }
 
 function methodCard(app:PortalApp,disabled:boolean){
  const b=app.billing,c=app.copy,methods=b.venue?.paymentMethods;
- if(!methods?.selected||!b.venue?.connectedPrice)return nothing;
+ const step=b.planStep==='method';
+ if(!methods||(!step&&!methods.selected)||!b.venue?.connectedPrice)return nothing;
  const verify=async()=>{
   await b.verifyMethod();
   const panel=app.root.querySelector<HTMLElement>('.billing-methods');
@@ -155,20 +176,33 @@ function methodCard(app:PortalApp,disabled:boolean){
  const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='pairEnrollment'?enrollmentError(app):b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
   :b.methodState==='failed'?!b.checkedCard&&methods.setup?.kind==='direct_debit'?c.billingFailedDebit:card?c.billingFailedNewCard:c.billingFailedCard:'';
  return html`<wt-card class="billing-methods"><section aria-label=${c.billingMethodsTitle}>
-  <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${label}</b></div>
+  <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${step?c.billingStep.replace('{n}','1'):label}</b></div>
   ${b.pendingDebit?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
-   <span>${c.billingPendingDebit} ${card?c.billingKeepsCard:c.billingKeepsDebit}</span></p>`:nothing}
+   <span>${c.billingPendingDebit} ${methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
    <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
     @widget-ready=${()=>{b.cardReady=true;app.draw();}}
     @method-result=${verify}
     @widget-unavailable=${()=>{b.closeMethod();b.error='billingMethodUncertain';b.errorAction='start';app.draw();}}></billing-card>
    <wt-form-actions class="in-place" .error=${error}>
-    <wt-button slot="start" .disabled=${b.pending} @click=${()=>b.closeMethod()}>${c.billingBackupCancel}</wt-button>
+    <wt-button slot="start" .disabled=${b.pending} @click=${()=>b.closeMethod()}>${step?c.connectAppBack:c.billingBackupCancel}</wt-button>
     <wt-button variant="primary" .disabled=${disabled||!b.cardReady} .loading=${b.pending}
      @click=${()=>b.checkedCard?verify():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
      ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
-   </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
+   </wt-form-actions>`:step&&b.pendingDebit?html`
+    <wt-form-actions class="in-place" .error=${error}>
+     <wt-button slot="start" .disabled=${disabled} @click=${()=>b.closeMethod()}>${c.connectAppBack}</wt-button>
+     <wt-button variant="primary" .disabled=${disabled} @click=${verify}>${c.billingMethodRefresh}</wt-button>
+    </wt-form-actions>`:step?html`
+    ${!methods.selected?html`<p>${c.billingHow}</p><p class="help">${c.billingStripe}</p>`:nothing}
+    <div class="billing-answers">
+     ${(['card','direct_debit'] as const).map(kind=>html`<wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod(kind,event.currentTarget as HTMLElement)}>
+      ${kind==='card'?card?c.billingChangeCard:c.billingMethodCard:methods.selected==='direct_debit'?c.billingChangeDebit:c.billingMethodDebit}</wt-button>`)}
+    </div>
+    <wt-form-actions class="in-place" .error=${error}>
+     <wt-button slot="start" .disabled=${disabled} @click=${()=>{app.closePlan();b.closeMethod();app.focusHeading();}}>${c.connectAppBack}</wt-button>
+     ${methods.selected?html`<wt-button variant="primary" .disabled=${disabled} @click=${()=>{b.planStep='tax';b.error=undefined;app.draw();app.focusHeading();}}>${c.continue}</wt-button>`:nothing}
+    </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
     <div class="billing-ways"><wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>
      ${card?c.billingChangeCard:c.billingAddCard}</wt-button>
     <wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('direct_debit',event.currentTarget as HTMLElement)}>

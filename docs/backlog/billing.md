@@ -70,9 +70,10 @@ services, usage accounting, trials, failed payment and cancellation. Item 3 of
 [the billing design](../superpowers/specs/2026-10-29-cloud-billing-design.md).
 Listed test accounts can start a Connected trial and see its price when published.
 The [test routes](../../packages/account-http/README.md#test-tax-details) still accept
-tax details and payment setup under their respective settings. With a chosen Connected plan and a price, the
-[portal tests](../../apps/portal/test/billing-steps-browser.test.ts) exercise changing the
-payment method with simulated providers. The [tax tests](../../apps/portal/test/billing-tax-details-browser.test.ts)
+tax details and payment setup under their respective settings. The local
+[portal tests](../../apps/portal/test/billing-steps-browser.test.ts) use simulated providers.
+They cover starting a plan during the last free week and after the trial, returning from
+direct debit setup and changing the payment method on a chosen plan. The [tax tests](../../apps/portal/test/billing-tax-details-browser.test.ts)
 cover editing the business’s details. When opening the paid page, update both reminder emails and check that
 signing in from either link opens the right venue for an owner with two venues.
 The [sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)

@@ -11,18 +11,31 @@ const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-82
 const bundle=await build({stdin:{contents:`import {applyTokens} from '@waitron-io/ui-core/tokens';import {PortalApp} from './src/app.ts';applyTokens(document.body);window.app=new PortalApp(document.querySelector('#portal'));`,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
 const sdk=`window.mounts=0;window.unmounts=0;window.SumUpCard={mount(options){window.mounts++;window.cardOptions=options;window.cardReply=options.onResponse;const frame=document.createElement('iframe');frame.title='Synthetic provider card';frame.src='https://gateway.sumup.com/synthetic-frame';document.getElementById(options.id).append(frame);return {submit(){window.submitted=true;},unmount(){window.unmounts++;frame.remove();}};}};`;
-async function fixture(page:Page,ordinary=false,expectedVenue=first){
- let selected:'card'|'direct_debit'|null='direct_debit',setup:unknown=null,verifyState='pending',starts=0,verifies=0,charges=0,enrolled=true,freshUntil:string|null='2099-01-01T00:00:00Z';
+async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'trial'|'ended'){
+ let selected:'card'|'direct_debit'|null=offer?null:'direct_debit',setup:unknown=null,verifyState='pending',starts=0,verifies=0,charges=0,enrolled=true,freshUntil:string|null='2099-01-01T00:00:00Z';
+ const writes:unknown[]=[];
+ let chosen=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
  await page.route('https://portal.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text});
   if(path==='/app.css')return route.fulfill({contentType:'text/css',body:styles});
-  if(path==='/account/billing')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'});
+  if(path==='/account/billing'||path==='/account/billing/paid-plan')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'});
   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:enrolled?['passkey','recovery']:['email'],freshUntil}});
   if(path.endsWith('/action-proof/factor')){freshUntil='2099-01-01T00:00:00Z';return route.fulfill({status:204});}
   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
   if(path.endsWith('/billing/start'))charges++;
+  if(offer&&['read','tax/save','start'].some(action=>path.endsWith('/billing/'+action))){
+   if(!path.endsWith('/read')){
+    const body=route.request().postDataJSON();writes.push(body);
+    if(path.endsWith('/save'))profile={legalName:body.legalName,address:body.address,taxNumber:body.taxNumber};
+    else chosen=!decline;
+   }
+   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,
+    ...offer==='trial'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
+     :{level:chosen?'connected':'registered',trial:null,endedTrialLastDay:'2026-12-01',...chosen||decline&&charges?{firstPayment:{grossCents:1210,state:chosen?'succeeded':'failed'}}:{}},
+    taxProfile:profile,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,...selected?{lastFour:selected==='card'?'7316':'6094'}:{}}}]}});
+  }
   if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{planChosen:true,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,lastFour:selected==='card'?'7316':'6094'}}}))}});
   if(path.endsWith('/method/start')){
    starts++;const body=route.request().postDataJSON();assert.deepEqual(body,{venueId:expectedVenue,kind:body.kind});
@@ -38,7 +51,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first){
  });
  await page.route('https://gateway.sumup.com/**',route=>route.fulfill({contentType:route.request().resourceType()==='script'?'text/javascript':'text/html',body:route.request().resourceType()==='script'?sdk:'<!doctype html><title>Synthetic card fields</title><p>Provider test fields</p>'}));
  await page.route('https://checkout.stripe.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic mandate</title><p>Provider test mandate</p><a href="https://portal.test/account/billing">Return</a>'}));
- return {set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
+ return {writes,set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
 }
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: test payment panel preserves a method through pending and failed card setup`,async()=>{
  const browser=await chromium.launch({headless:true});
@@ -341,4 +354,79 @@ test('cancelling direct debit returns to Billing without a separate backup check
  assert.equal(await backup.count(),0);
  assert.ok(await debit.evaluate(button=>button.matches(':focus')));
  assert.equal(server.starts,0);
+});
+
+for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' saves only on the last press',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,offer);
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');
+ const move=button('Move to the paid plan');
+ await page.locator('#billing-venue').selectOption(first);
+ await move.click();
+ await page.waitForURL('**/account/billing/paid-plan');
+ await page.reload();
+ await page.getByRole('heading',{name:'Move to the paid plan'}).waitFor();
+ await page.goBack();await move.click();
+ await button('Card').click();await page.locator('iframe').waitFor();
+ await button('Back').click();await button('Card').click();await button('Save card').click();
+ assert.equal(await page.evaluate(()=>(window as any).submitted),true);
+ server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
+ const address=page.locator('wt-input[name=billingTax-address] input');
+ assert.equal(await address.inputValue(),'Venue street');
+ await address.fill('Office street');await button('Back').click();
+ await page.getByText('Card ··7316',{exact:true}).waitFor();
+ await button('Continue').click();assert.equal(await address.inputValue(),'Office street');
+ assert.deepEqual(server.writes,[]);
+ await button(offer==='trial'?'Start paid plan':'Pay €12.10 and start').click();
+ await page.waitForURL('**/account/billing');
+ await page.getByRole('status').filter({hasText:offer==='trial'?'You are on the paid plan.':'We have taken €12.10.'}).waitFor();
+ assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first}]);
+ assert.equal(server.charges,1);
+ assert.equal(await move.count(),0);
+ await page.reload();await page.locator('#billing-venue').selectOption(first);await button('Change card').waitFor();
+ assert.equal(await page.getByText(/You are on the paid plan/).count(),0);
+});
+
+test('Paid plan from Stripe waits for confirmation and keeps the address on refusal',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,'ended');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ await button('Move to the paid plan').click();await button('Direct debit').click();
+ await page.getByText('Return').click();
+ await button('Check again').waitFor();assert.equal(server.verifies,1);
+ await button('Back').click();await button('Direct debit').click();
+ await page.getByText('Return').click();await button('Check again').waitFor();
+ server.state='verified';await button('Check again').click();
+ const address=page.locator('wt-input[name=billingTax-address] input');
+ await address.fill('Office street');server.decline=true;
+ await button('Pay €12.10 and start').click();
+ await page.getByRole('alert').filter({hasText:'The payment did not go through'}).waitFor();
+ assert.equal(await address.inputValue(),'Office street');
+ assert.equal(server.charges,1);
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('billing-debit')),null);
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:960}});page.setDefaultTimeout(3000);
+ const server=await fixture(page,false,first,'trial'),c=translations[locale];
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const capture=async (step:string)=>{
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations.map((v:any)=>v.id)),[]);
+  const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+  if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/'+step+'-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
+ };
+ await page.goto('https://portal.test/account/billing');await page.evaluate(axe.source);
+ await page.locator('#billing-venue').selectOption(first);await button(c.billingMove).click();
+ await button(c.billingMethodCard).waitFor();await capture('method');
+ await button(c.billingMethodCard).click();await button(c.billingSaveCard).click();
+ server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
+ await button(c.billingChoose).waitFor();await capture('tax');
+ await button(c.billingChoose).click();await page.getByText(c.billingDone,{exact:true}).waitFor();await capture('done');
 });
