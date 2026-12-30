@@ -392,3 +392,67 @@ test('a venue leaving during collection keeps its cancellation when the debit su
  assert.equal(row.level,'registered');
  assert.equal((await lifecycle.read(f.venueId)).state,'exit preparing');
 });
+
+for(const outcome of ['paid','pending then paid','pending then refused'] as const)
+test('a refused venue chooses again while another venue has '+outcome,async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
+ const lifecycle=new LifecycleStore(db.pool);
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await new BillingStore(db.pool).transition({organisationId,legalBusinessId},
+  {key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+  {type:'start_trial',venueId:second,level:'connected',on:addDays(new Date().toISOString().slice(0,10),-31)});
+ f.p.setDebit('failed');
+ assert.equal((await f.post(choose)).status,200);
+ const stopped=await lifecycle.read(venueId);
+ assert.equal(stopped.state,'exit preparing');
+ f.p.setDebit(outcome==='paid'?'succeeded':'pending');
+ assert.equal((await f.post(choose,{venueId:second})).status,200);
+ assert.deepEqual(await lifecycle.read(venueId),stopped);
+ const retry=await f.post(choose);
+ assert.equal(retry.status,200);
+ assert.equal((await retry.json()).venues.find((v:{venueId:string})=>v.venueId===venueId).planChosen,true);
+ assert.deepEqual(f.p.debits,['collect','collect']);
+ if(outcome!=='paid'){
+  assert.deepEqual(await lifecycle.read(venueId),stopped);
+  f.p.setDebit(outcome==='pending then paid'?'succeeded':'failed');
+  await f.read();
+ }
+ if(outcome==='pending then refused')assert.deepEqual(await lifecycle.read(venueId),stopped);
+ else assert.equal((await lifecycle.read(venueId)).state,'active');
+});
+
+for(const kind of ['card','debit'])test(kind+' creation refused before a payment exists can retry',async()=>{
+ const f=kind==='card'?await expiredCard():await expiredTrial();
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   const url=new URL(String(input));
+   if(init?.method==='POST')return Response.json({error:'invalid_request'},{status:400});
+   if(url.pathname==='/v0.1/checkouts')return Response.json([]);
+   if(url.pathname==='/v1/account')return Response.json({id:'acct_synthetic'});
+   if(url.pathname==='/v1/balance')return Response.json({livemode:false});
+   return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
+  }});
+ const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,choose,{venueId:f.venueId});
+ assert.equal((await response.json()).venues[0].firstPayment.state,'failed');
+ assert.deepEqual((await db.pool.query('SELECT provider_payment_id FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId])).rows,[{provider_payment_id:null}]);
+ f.p.setDebit('succeeded');
+ f.p.setCard('succeeded');
+ assert.equal((await (await f.post(choose)).json()).venues[0].firstPayment.state,'succeeded');
+});
+
+test('Refresh shares one deadline across provider reads and returns the pending view',async()=>{
+ const f=await expiredTrial();
+ assert.equal((await f.post(choose)).status,200);
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   await new Promise<void>((resolve,reject)=>{
+    const timer=setTimeout(resolve,5500);
+    init?.signal?.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error());},{once:true});
+   });
+   return Response.json(String(input).endsWith('/account')?{id:'acct_synthetic'}:String(input).endsWith('/balance')?{livemode:false}:{data:[]});
+  }});
+ const before=Date.now();
+ const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,'/api/account/billing/read',{});
+ assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
+ assert.ok(Date.now()-before<15000);
+});

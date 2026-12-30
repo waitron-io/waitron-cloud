@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ProviderMethod} from '@waitron-cloud/registration';
 import {parseTestBillingProviderAccount} from './config.ts';
 import type {MethodSetup} from './billing-method-binding.ts';
@@ -62,23 +63,34 @@ export function qualifySumupMethod(binding:Binding,value:unknown):MethodVerifica
  return {state:'verified',methodId:token,mandateId:null,...digits(matching[0]!.card,'last_4_digits')};
 }
 
+export const refreshDeadline=new AsyncLocalStorage<AbortSignal>();
+export class CreationRefused extends Error{}
 async function providerRequest(fetcher:typeof fetch,provider:'stripe'|'sumup',key:string,path:string,
 body?:Record<string,unknown>,authorize?:()=>Promise<void>,method=body?'POST':'GET'):Promise<unknown>{
  await authorize?.();
  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
  try{
+  const signal=refreshDeadline.getStore()??AbortSignal.timeout(10000);
+  signal.throwIfAborted();
   const response=await fetcher((provider==='stripe'?'https://api.stripe.com/v1':'https://api.sumup.com/v0.1')+path,{
-   method,redirect:'error',signal:AbortSignal.timeout(10000),
+   method,redirect:'error',signal,
    headers:{Authorization:'Bearer '+key,
     'Content-Type':provider==='stripe'?'application/x-www-form-urlencoded':'application/json'},
    body:body?(provider==='stripe'?new URLSearchParams(body as Record<string,string>).toString():JSON.stringify(body)):undefined,
   });
-  if(!response.ok){void response.body?.cancel().catch(()=>{});throw new Error();}
+  const rejected=response.status===400&&method==='POST'&&
+   (path==='/payment_intents'&&body?.['metadata[attempt]']!==undefined||path==='/checkouts'&&Number(body?.amount)>0);
+  if(!response.ok&&!rejected){void response.body?.cancel().catch(()=>{});throw new Error();}
   reader=response.body?.getReader();if(!reader)throw new Error();
   const chunks:Uint8Array[]=[];let size=0;
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)throw new Error();chunks.push(value);}
-  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
- }catch{throw new Error('billing_methods.provider_unavailable');}
+  const result=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+  if(rejected){
+   if(!result?.id&&!result?.error?.payment_intent&&(result?.error==='invalid_request'||result?.error?.type==='invalid_request_error'||result?.error_code==='INVALID_REQUEST'))throw new CreationRefused();
+   throw new Error();
+  }
+  return result;
+ }catch(error){if(error instanceof CreationRefused)throw error;throw new Error('billing_methods.provider_unavailable');}
  finally{void reader?.cancel().catch(()=>{});}
 }
 

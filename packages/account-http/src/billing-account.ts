@@ -1,3 +1,4 @@
+import {refreshDeadline} from './billing-method-providers.ts';
 import {collectFirstPayment,type FirstBill} from './billing-sandbox-payment.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
 import {createHash,randomUUID} from 'node:crypto';
@@ -95,12 +96,12 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,venue:Ve
  const history=await readVenueHistory({client,scope},venue.id);
  const ended=history.trials.find(t=>t.level==='connected'&&t.state!=='converted'&&t.endsOn<=today);
  if(!ended||current.level!=='registered'||history.paid.length||(!current.lapsedOn&&lifecycleDownloadDeadline(new Date(ended.endsOn+'T00:00:00Z')).toISOString().slice(0,10)<=today))conflict();
- const sibling=await client.query(`SELECT 1 FROM billing_payment_attempts a
+ const sibling=await client.query(`SELECT a.state FROM billing_payment_attempts a
   JOIN billing_charge_lines l ON (l.organisation_id,l.legal_business_id,l.charge_id)=(a.organisation_id,a.legal_business_id,a.charge_id)
   WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3
    AND l.kind='connected_month' AND a.state IN ('pending','succeeded')`,args);
  if(sibling.rowCount){
-  if((await exitState(client,venue.id,true))?.blocked)conflict();
+  await store.checkFirstRefusalOn(client,scope,venue.id,sibling.rows.some(row=>row.state==='succeeded')?today:null,true);
   const saved=await client.query(`UPDATE billing_venues SET plan_chosen=true
    WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3
     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)`,args);
@@ -186,6 +187,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
  return result;
 }
 export async function billingAccountResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;billing?:Readonly<BillingAccountOptions>;methods?:Readonly<BillingMethodsOptions>;backupEndEnabled?:boolean}):Promise<Response>{
+ const deadline=AbortSignal.timeout(11000);
  const {pool,origin,consume,billing}=options;
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
@@ -277,12 +279,13 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    const pending:FirstBill[]=[];
    const view=await read(pending);
    for(const bill of pending){
-    try{await collectFirstPayment(pool,options.methods!,bill,false);}
+    if(deadline.aborted)return c.json(view);
+    try{await refreshDeadline.run(deadline,()=>collectFirstPayment(pool,options.methods!,bill,false));}
     catch(error){
      if(!(error instanceof Error&&error.message==='billing_methods.provider_mismatch'))throw error;
     }
    }
-   return c.json(pending.length?await read():view);
+   return c.json(pending.length&&!deadline.aborted?await read():view);
   }
   const store=new BillingStore(pool);
   return c.json(await transaction(pool,async client=>{

@@ -1143,13 +1143,18 @@ looks up the attempt among the customer's latest 100 payments. If it finds no
 match, the attempt stays pending. Read the amount in cents from
 `firstPayment.grossCents` and the result from `firstPayment.state`.
 A pending attempt can still be waiting for the provider's first reply.
+Refresh shares an 11-second limit across provider calls. If it runs out, the
+reply keeps the original pending view. A definite invalid request refusal
+before payment creation has no payment reference and you can retry it.
 Once the bank is processing the first debit, service starts. A refusal ends
 service. If you retry after a refusal, service resumes on confirmed payment.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
 If another venue of the business has a pending or successful Connected payment,
 Start saves the second venue’s choice without taking another payment. That choice
-alone does not start service. Automatic renewal for that venue is still [open](../../docs/backlog/billing.md).
+alone does not start service. If a refused first bill stopped your venue and you
+press Start again, confirmation for the other venue clears that refusal within
+the download window. Your own cancellation stays in place. Automatic renewal for that venue is still [open](../../docs/backlog/billing.md).
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 

@@ -1,3 +1,4 @@
+import {CreationRefused} from './billing-method-providers.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import {BillingError,BillingStore,readBillingVenue,transaction,type BillingEvent,type BillingScope,type PaymentView,type ProviderMethod} from '@waitron-cloud/registration';
@@ -113,12 +114,12 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
  if(attempt.method.provider==='sumup'){
   if(attempt.method.providerAccountId!==methods.sumupAccount||!methods.client.card)return;
   const checkout=await providerReply(()=>methods.client.card!(input));
-  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe);
+  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe).catch(refused);
   return;
  }
  if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
  const id=attempt.providerPaymentId;
- const reply=await providerReply(()=>methods.client.debit!(input,collect?'collect':id?'read':'find',id??undefined));
+ const reply=await providerReply(()=>methods.client.debit!(input,collect?'collect':id?'read':'find',id??undefined)).catch(refused);
  if(!reply||reply.state==='pending'&&id)return;
  try{await observe(attempt,reply.id,reply.state);}catch(error){
   if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
@@ -127,7 +128,11 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
   if(latest.state==='pending'&&reply.state!=='pending')await observe(latest,reply.id,reply.state);
  }
 
- async function observe(payment:PaymentView,providerPaymentId:string,state:'pending'|'succeeded'|'failed'){
+ async function refused(error:unknown){
+  if(!(error instanceof CreationRefused))throw error;
+  await observe(attempt!,null,'failed');
+ }
+ async function observe(payment:PaymentView,providerPaymentId:string|null,state:'pending'|'succeeded'|'failed'){
   return transaction(pool,async client=>{
    const receipt=await store.executeOn(client,scope,event(),{type:'observe_payment',attemptId,providerPaymentId,
     state,expectedRevision:payment.revision});
@@ -141,7 +146,10 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
     if(active.rowCount)await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
      value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
    }
-   if(state==='failed')await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
+   if(state==='failed'){
+    await client.query('UPDATE billing_venues SET plan_chosen=false WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3',[venueId,scope.organisationId,scope.legalBusinessId]);
+    await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
+   }
    return receipt.value as PaymentView;
   });
  }
