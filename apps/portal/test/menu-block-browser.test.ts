@@ -227,7 +227,7 @@ test("a block found by the owner's own press takes the button away and moves foc
   await p.page.waitForFunction(()=>document.activeElement?.id.startsWith('guest-menu-status-'));
  }finally{await p.context.close();}
 });
-for(const [endpoint,label,lost] of [['guest-menu/takedown','guestMenuBlock',false],['guest-menu/takedown','guestMenuBlock',true],['remote-access/status','refreshStatus',false]] as const){
+for(const [endpoint,label,lost] of [['guest-menu/takedown','guestMenuBlock',false],['guest-menu/takedown','guestMenuBlock',true]] as const){
  test(`a ${lost?'lost':'refused'} remote action focuses the error beside ${label}`,async()=>{
   const p=await portal(undefined);
   try{
@@ -243,3 +243,16 @@ for(const [endpoint,label,lost] of [['guest-menu/takedown','guestMenuBlock',fals
   }finally{await p.context.close();}
  });
 }
+test('a refused Refresh on Remote access puts the keyboard on one error under the title',async()=>{
+ const p=await portal(undefined);
+ try{
+  await p.open();
+  await p.page.route('**/api/account/remote-access/status',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+  await p.page.getByRole('button',{name:translations.en.refreshStatus,exact:true}).click();
+  const line=p.page.getByRole('main').getByRole('alert');
+  await line.filter({hasText:translations.en.limited}).waitFor();
+  assert.equal(await line.count(),1);
+  assert.equal(await p.page.getByRole('button',{name:translations.en.refreshStatus,exact:true}).count(),1);
+  await p.page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='alert',undefined,{timeout:4000});
+ }finally{await p.context.close();}
+});

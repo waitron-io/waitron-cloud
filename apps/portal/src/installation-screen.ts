@@ -1,4 +1,4 @@
-import {focusRedLine} from './page-parts.ts';
+import {focusControl,focusRedLine} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -167,7 +167,13 @@ export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${controller.pending||!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
-         if(remote)void app.remote.load();
+         if(remote){
+          const current=app.sameView();
+          void app.remote.load().then(async()=>{
+           const active=document.activeElement;
+           if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button')))await focusControl(app.root,'#remote-error');
+          });
+         }
          if(app.firstPage&&!app.action)void app.transfers.load();
          if(app.backups.venueId&&[undefined,'backups'].includes(app.place?.section)&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
          void controller.load();

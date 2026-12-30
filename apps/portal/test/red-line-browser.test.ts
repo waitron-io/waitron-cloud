@@ -163,7 +163,7 @@ for (const locale of ['en', 'es'] as const) {
         [endpoint]: {status: 400, json: {error: 'invalid_input'}}};
       const context = await browser.newContext({locale, viewport: {width, height: 844}});
       try {
-        const page = await open('/account', locale, replies, width, context);
+        const page = await open('/account/settings', locale, replies, width, context);
         const section = page.locator('.' + method);
         await press(page, add);
         await section.getByRole('button', {name: check, exact: true}).waitFor();
@@ -185,7 +185,7 @@ for (const locale of ['en', 'es'] as const) {
 
   test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
     const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
-    const page = await open('/account', locale, replies);
+    const page = await open('/account/settings', locale, replies);
     try {
       const section = page.locator('#owner-transfer-section');
       await section.locator('#owner-transfer-create').waitFor();
@@ -570,7 +570,7 @@ test('the password eye resets on a new visit even if the field was empty', async
 
 test('a late alert refusal leaves the keyboard in the transfer address', async () => {
   const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
-  const page = await open('/account', 'en', replies);
+  const page = await open('/account/settings', 'en', replies);
   try {
     const load = page.getByRole('button', {name: translations.en.alertsLoad});
     const row = page.locator('wt-form-actions').filter({has: load});
@@ -588,7 +588,7 @@ test('a late alert refusal leaves the keyboard in the transfer address', async (
 });
 
 test('a credential refusal keeps the sessions retry and focuses its own row', async () => {
-  const page = await open('/account', 'en', {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later})});
+  const page = await open('/account/settings', 'en', {...signedIn(), '/action-proof': ok({methods: ['email'], freshUntil: later})});
   try {
     const retry = page.locator('.sessions').getByRole('button', {name: translations.en.retry});
     await retry.waitFor();
@@ -603,7 +603,7 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
 });
 
 for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
-  const page = await open('/account', 'en', {...signedIn(),
+  const page = await open('/account/settings', 'en', {...signedIn(),
     '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false}),
     '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
   });
@@ -618,7 +618,7 @@ for (const action of ['rename', 'retry']) test('business refusal focuses the sur
 for (const method of ['passkeys', 'authenticator']) test('first enrollment refusal focuses the ' + method + ' action', async () => {
   const c = translations.en, context = await browser.newContext({locale: 'en'});
   try {
-    const page = await open('/account', 'en', {
+    const page = await open('/account/settings', 'en', {
       '/session/activity': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
       '/session': ok({accountId: 'owner', expiresAt: later, enrollmentRequired: true}),
       '/action-proof': ok({methods: ['email'], freshUntil: later}),

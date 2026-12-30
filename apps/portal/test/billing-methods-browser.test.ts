@@ -178,7 +178,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
-  assert.equal(await panel.locator('[data-error] a[href="/account"]').count(),1);
+  assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
   await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
@@ -308,7 +308,7 @@ test('email alone cannot verify a scheduled end to test backups',async t=>{
  await page.goto('https://portal.test/account/billing');
  await page.getByRole('button',{name:c.billingBackupSchedule,exact:true}).click();
  await page.getByRole('alert').filter({hasText:c.billingBackupEnrollment}).waitFor();
- assert.equal(await page.locator('wt-form-actions:has(#billing-backup-open) [data-error]:focus a[href="/account"]').count(),1);
+ assert.equal(await page.locator('wt-form-actions:has(#billing-backup-open) [data-error]:focus a[href="/account/settings"]').count(),1);
  assert.equal(await page.getByRole('button',{name:c.actionProofEmail,exact:true}).count(),0);
  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
 });
