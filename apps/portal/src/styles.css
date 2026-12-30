@@ -132,8 +132,8 @@ button:disabled { cursor: default; opacity: .6; }
 .backup-list > wt-banner { display: block; margin-block: 1rem; }
 .backup-list > :is(wt-banner, wt-banner + wt-selecting-header:not([open])) + .backup-file { border-top: 0; }
 .installation h3 { overflow-wrap: anywhere; }
-.credential-settings { margin-block: 1rem; }
-summary { cursor: pointer; }
+.credential-settings { margin-block: 0 1rem; }
+summary { cursor: pointer; padding-block: .75rem; }
 .installation dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 
 
@@ -155,7 +155,7 @@ summary { cursor: pointer; }
 .feature-comment-form { display: grid; gap: .25rem; }
 .feature-comment-form button { justify-self: start; }
 
-.alert-choice { display: flex; align-items: flex-start; gap: .75rem; margin-block: 1rem; }
+.alert-choice { display: flex; align-items: flex-start; gap: .75rem; margin-block: .25rem; padding-block: .75rem; }
 .alert-choice input { flex: none; width: auto; margin-top: .25rem; }
 
 .remote-setup { overflow-wrap: anywhere; margin-block: 1rem; }
@@ -165,7 +165,7 @@ summary { cursor: pointer; }
 .remote-setup :is(.action-proof, .remote-confirmation) wt-button[slot=cancel] { min-inline-size: max-content; }
 #address-question, #stop-domain, .own-domain::part(heading) { font-size: 1rem; }
 .remote-setup :is(#remote-name-public, #address-question, #stop-domain):focus { outline: none; }
-.remote-setup details { margin-block: 1rem; }
+.remote-setup details { margin-block: .25rem; }
 .venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h3 { font-size: 1rem; margin-block: .5rem; }
 .venue-email-options input[type="email"] {
@@ -300,14 +300,14 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 }
 
 .restaurant-title:has(+ form, + wt-card, + section) { margin-block-end: 1.5rem; }
-.restaurant-title wt-button { --wt-font-size-lg: 1.5rem; }
+.restaurant-title wt-button { --wt-font-size-lg: 1.5rem; --wt-tap-min: max(44px, 2.75rem); }
 .restaurant-header .tap-link, main > .tap-link:has(+ .restaurant-title) {
   gap: .5rem; font-size: .875rem; font-weight: 600; text-decoration: none;
 }
 .tap-link wt-icon { color: inherit; }
 .venue-link wt-icon { --wt-font-size-md: 1.25rem; }
 .tap-link:has(+ .restaurant-title) wt-icon { --wt-font-size-md: 1.25rem; }
-.venue-details > p:first-child { margin-block-start: 0; }
+.installation > wt-card > :is(p, .remote-setup):first-child, .installation > wt-card > :is(section, .venue-details, .remote-setup) > p:first-child { margin-block-start: 0; }
 .installation :is(h2,h3) { font-size: 1rem; }
 .restaurant-cards wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {

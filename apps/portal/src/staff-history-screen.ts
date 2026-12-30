@@ -65,7 +65,7 @@ function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: 
 export function historyRefresh(app: PortalApp) {
  const history = app.staffHistory;
  return history.page ? html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
-  .disabled=${history.pending || !!history.waiting || app.pending} .loading=${history.pending && !history.older}
+  .disabled=${history.pending && history.older || !!history.waiting || app.pending} .loading=${history.pending && !history.older}
   @click=${() => void history.load()}></wt-button>` : nothing;
 }
 

@@ -166,7 +166,7 @@ export function sectionNames(app:PortalApp,venue:AccountInstallation):Record<str
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${controller.pending||!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
+       .disabled=${!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
          if(remote){
           const current=app.sameView();
           void app.remote.load().then(async()=>{

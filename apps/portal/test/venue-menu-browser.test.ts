@@ -46,7 +46,7 @@ async function portal(t: TestContext, {owned = [] as Venue[], offers = [] as typ
       assert.deepEqual(request.postDataJSON(), {id: offered.id});
       state.offers = [{...offered, state: accepted ? 'accepted' : 'cancelled'}];
       if (accepted) state.owned = [...state.owned, venue(luna, 'Bar Luna', other, 'Luna SL')];
-      return route.fulfill({json: {state: accepted ? 'accepted' : 'cancelled'}});
+      return route.fulfill({json: state.offers[0]});
     }
     const data: Record<string, unknown> = {
       '/session': {accountId: 'owner', email, expiresAt: '2099-01-01T00:00:00Z', ...(billing && {billingTrialAvailable: true}), ...(enrol && {enrollmentRequired: true})},
