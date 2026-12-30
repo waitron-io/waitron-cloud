@@ -63,6 +63,6 @@ it runs the two paths for [a waiting order](../waitron-integration-contract.md#a
 own allowance is 1,200 a minute (D746). The load test with 60 phones at one address, run so far only against a stand-in box, and SumUp’s first real notification come before a customer uses it.
 Before a second customer, settle the [known limits](../waitron-integration-contract.md#limits): one outsider can keep a venue’s guests
 from reading their orders, a few can delay new ones, and one with two addresses can close every venue’s menu and
-ordering while they keep it up. The tills are not affected. Settle one more by then: after a box is replaced,
+ordering while they keep it up. The tills are not affected. The same list has two limits of waiting for a place. Settle one more by then: after a box is replaced,
 an order whose answer was lost can be taken twice. After the first venue’s first weeks, look again at a
 [table link kept from an earlier visit](../waitron-integration-contract.md#the-visitors-pass).

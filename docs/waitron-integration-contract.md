@@ -5011,6 +5011,7 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
 | Cloud | Ordering reads and pages being answered at once, shared copies included; and, counted apart, ordering `POST`s | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
+| Cloud | Requests waiting for a place, for one venue; those still waiting for a replaced box, up to 5 seconds, are not counted | 300, and at most 240 of one kind: menu pages; ordering reads and pages; ordering `POST`s; photos and files (watcher, 30 December 2026) | One kind always leaves 60 for the others. A waiting photo or file lets that venue's waiting menu pages go first, so it can be refused after its 5 seconds if pages keep arriving |
 | Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
 | Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address; an IPv6 /64 network counts as one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
 | Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
@@ -5038,6 +5039,13 @@ before a second customer.
   ([test](../packages/remote-access/test/one-address.test.ts)), or more for up to 5 seconds after the proxy reloads, because
   its count starts again. An attacker on a venue's own Wi-Fi can still shut out the guests who share it. Nothing is lost.
 
+**Two known limits of waiting for a place.** Settle them before a second customer.
+- **Two venues with full lines can use more than the gateway's 400 places for guests**, which all venues share. Each can have 300
+  requests waiting and 24 being answered, or 40 once booking pages are added (calculated, not tried).
+  One venue can do it alone for up to 5 seconds after its box is replaced, because the new box's guests start a new line.
+- **One address can fill a venue's line for one kind of request by itself**, because it may have 250 open. For ordering `POST`s it needs two
+  bursts either side of a minute's reset. Other guests' requests of that kind that would have to wait are then refused at once. Not tried through the proxy.
+
 **Accepted for the pilot with one venue** (watcher, 23 December 2026): after a box is replaced, an order whose answer was lost can be
 taken twice, if the new box's copy of the data lacks it. Not tried. Settle it before a second customer.
 
@@ -5062,8 +5070,8 @@ counts towards the 240 too. No setting changes this limit. Its refusals are not 
 
 A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the limit on collection attempts. For waits of 60 seconds or less
 the page must repeat the same request automatically, except [a question about chosen dishes](#paying), an order only [within five minutes](#rules-for-every-ordering-request) of its
-first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
-seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
+first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST`, photo or file waits up to 5
+seconds for its place, a page or read up to 3, and a menu or ordering page's `HEAD` 1. When as many requests wait at a venue as [the table](#limits) allows, the next one that would have to wait is refused at once. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
 page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.
 
@@ -5196,6 +5204,7 @@ unreadable and gets its `400`. It never passes on a cookie or the guest's addres
 meanwhile.** Reads are checked again once Cloud has the whole reply; for a `POST` that would tell a guest "no" about an order the
 kitchen already has. Cloud sends a `POST` to the box once and never again by itself. It gives the box 10 seconds from then, however long
 the `POST` waited for its place, and lets it finish if the phone leaves. A `POST` whose phone leaves before that is not sent.
+Over HTTP/1.1, a client that closes only its sending side before its reply counts as gone. The proxy answers it with its own `400` page, even when the box already has its `POST`. That page is not this contract's JSON, so it [counts as no answer](#rules-for-every-ordering-request).
 A menu blocked by its owner or by Waitron stops sends as it stops reads: `404 ordering.not_offered`.
 Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 404 that is not JSON becomes `ordering.not_offered`, and a
 429 that is not JSON becomes `limit.reached`. Any 5xx, and any other reply that is not a 200, is cut off or is over 2 MiB, becomes

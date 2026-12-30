@@ -171,7 +171,7 @@ moves between workers; the running-backup check and the Test Cloud till sale; re
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
-**Gateway limits, warnings and staff access (D761, D792, A2407).** Built and tried locally, with no production
+**Gateway limits, warnings and staff access (D761, D792, D827, A2407).** Built and tried locally, with no production
 trial. Guests who share an address share its ordering limits across venues, and one address can tie up the free
 collection times with unpaid orders. Keep the production pilot guest-only: finish the
 [till and memory checks](superpowers/plans/2026-12-27-d792-office-limits.md) and check the

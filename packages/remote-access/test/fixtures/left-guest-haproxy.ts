@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {createServer,type ServerResponse} from 'node:http';
+import {createServer as httpsServer,request} from 'node:https';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
+import {renderHaproxy} from '../../src/config.ts';
+import {createPublicGate} from '../../src/public-gate.ts';
+
+test('a guest who leaves while their send waits sends nothing',async t=>{
+ const host='sol.example.test',staffHostname='staff.sol.example.test',root=await mkdtemp(join(tmpdir(),'left-guest-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+host,'-addext',`subjectAltName=DNS:${host},DNS:${staffHostname}`,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ const key=await readFile(join(root,'key.pem')),ca=await readFile(join(root,'cert.pem')),certs=join(root,'certs');
+ await mkdir(certs);await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,key]));
+ const held:ServerResponse[]=[];
+ const box=httpsServer({key,cert:ca},(req,res)=>{req.resume();held.push(res);});
+ const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname,publicHostnames:[host],address:'127.0.0.1',port:443,peerPublicKey:randomBytes(32).toString('base64')};
+ const gate=createPublicGate({key:randomBytes(32),ca,routes:()=>[route],menu:{port:9443,match:()=>undefined,authorize:async()=>true}});
+ let asked=0;
+ const server=createServer((req,res)=>{if(req.url==='/_order/api/orders')asked++;gate.handle(req,res);});
+ t.after(()=>{for(const one of [server,box]){one.closeAllConnections();one.close();}});
+ await new Promise<void>(resolve=>box.listen(9443,'127.0.0.1',resolve));
+ await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy([{...route,address:'10.77.0.2'}],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:true}));
+ const proxy=spawn('haproxy',['-db','-f',join(root,'haproxy.cfg')],{stdio:'ignore'});
+ t.after(()=>{proxy.kill('SIGKILL');});
+ // One HTTP/1.1 connection each: closing it is the only sign that the guest left.
+ const send=(path:string,method='POST')=>{
+  const phone=request({host:'127.0.0.1',port:8443,servername:host,ca,agent:false,path,method,headers:{host,origin:'https://'+host,'content-type':'application/json','content-length':method==='POST'?2:0}});
+  const status=new Promise<number>(resolve=>{phone.once('response',res=>{res.resume();resolve(res.statusCode!);});phone.once('error',()=>resolve(0));});
+  phone.end(method==='POST'?'{}':undefined);
+  return {phone,status};
+ };
+ const until=async(done:()=>boolean|Promise<boolean>)=>{for(const end=Date.now()+4000;!await done();await delay(20))assert.ok(Date.now()<end);};
+ await until(async()=>await send('/none','GET').status>0);
+ const first=[send('/_order/api/orders'),send('/_order/api/orders')];
+ await until(()=>held.length===2);
+ const left=send('/_order/api/orders');
+ await until(()=>asked===3);
+ left.phone.destroy();
+ await delay(500);
+ for(const res of held)res.end('{}');
+ assert.deepEqual(await Promise.all(first.map(({status})=>status)),[200,200]);
+ await delay(300);
+ assert.equal(held.length,2);
+ const next=send('/_order/api/orders');
+ await until(()=>held.length===3);
+ held[2]!.end('{}');
+ assert.equal(await next.status,200);
+});
