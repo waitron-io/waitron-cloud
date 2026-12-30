@@ -521,7 +521,7 @@ for(const sibling of [false,true])test('A pending card is not a paid plan until 
  let state:string|undefined;
  await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
   if(route.request().url().endsWith('/start'))state='pending';
-  return route.fulfill({json:{venues:[{...row,dueNowCents:sibling&&state!=='failed'?0:1210,planChosen:state==='pending'||sibling&&state==='failed',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
+  return route.fulfill({json:{venues:[{...row,paymentPending:sibling&&state==='pending'?true:undefined,dueNowCents:sibling&&state!=='failed'?0:1210,planChosen:state==='pending'||sibling&&state==='failed',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
  });
  await page.goto('https://portal.test/account/billing');
  const move=page.getByRole('button',{name:'Move to the paid plan'});
@@ -607,4 +607,19 @@ for(const interrupted of [true,false])test(interrupted?'retry a debit check with
  await page.reload();
  await page.locator('wt-input[name=billingTax-address] input').waitFor();
  assert.equal(server.starts,1);assert.equal(server.verifies,2);
+});
+
+test('a saved choice after trial can Start when another venue already paid',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ await fixture(page,false,first,'ended');
+ await page.route('**/billing/read',route=>route.fulfill({json:{venues:[{
+  venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null,lastFour:'7316'},
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},planChosen:true,dueNowCents:0
+ }]}}));
+ await page.goto('https://portal.test/account/billing');await page.locator('#connected-trial').waitFor();
+ assert.equal(await page.getByText('Payment pending.',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'Move to the paid plan'}).click();
+ await page.getByRole('button',{name:'Start paid plan'}).waitFor();
 });

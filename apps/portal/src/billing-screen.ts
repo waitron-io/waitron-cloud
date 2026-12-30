@@ -90,7 +90,7 @@ export function billingScreen(app:PortalApp){
   </div>`;
  const ended=venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
- const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.dueNowCents===0;
+ const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const success=venue.planChosen&&trial?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const content=html`${pending?html`<p role="status">${c.billingPaymentPending}</p>`

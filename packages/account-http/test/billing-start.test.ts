@@ -240,7 +240,9 @@ test('Start at a second venue after the first payment is '+state,async()=>{
  assert.equal((await f.post(choose)).status,200);
  const attempts=async()=> (await db.pool.query(`SELECT a.id,c.first_venue_id FROM billing_charges c
   JOIN billing_payment_attempts a ON a.charge_id=c.id WHERE c.organisation_id=$1`,[organisationId])).rows;
- const due=(await f.read()).find((v:{venueId:string})=>v.venueId===second).dueNowCents;
+ const other=(await f.read()).find((v:{venueId:string})=>v.venueId===second);
+ assert.equal(other.paymentPending,state==='pending'?true:undefined);
+ const due=other.dueNowCents;
  assert.equal(due,state==='failed'?1210:0);
  if(!due)assert.equal((await f.post(choose,{venueId:second,dueNowCents:'1210'})).status,409);
  assert.equal((await f.post(choose,{dueNowCents:state==='failed'?'1210':'0',venueId:second})).status,200);
@@ -669,4 +671,26 @@ test('a refused payment shows the frozen price for a retry today',async()=>{
  assert.equal((await f.read())[0].dueNowCents,1210);
  assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'605'})).status,409);
  assert.equal((await f.post(choose)).status,200);
+});
+
+test('a saved choice can start for zero when its trial ends after another venue paid',async()=>{
+ await publish();
+ const f=await setup(),second=randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,f.organisationId,f.legalBusinessId]);
+ for(const venueId of [f.venueId,second])assert.equal((await f.post(trial,{venueId})).status,200);
+ await f.saveTax();await f.saveMethod();
+ const chooseSecond=()=>f.post(choose,{venueId:second,dueNowCents:'0'});
+ assert.equal((await chooseSecond()).status,200);
+ const expire=(id:string)=>db.pool.query("UPDATE billing_trials SET started_on=(now() AT TIME ZONE 'UTC')::date-31,ends_on=(now() AT TIME ZONE 'UTC')::date-1 WHERE venue_id=$1",[id]);
+ await expire(f.venueId);f.p.setDebit('succeeded');
+ const first=(await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
+ assert.ok(first.dueNowCents>0);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:String(first.dueNowCents)})).status,200);
+ await expire(second);
+ const readSecond=async()=> (await f.read()).find((v:{venueId:string})=>v.venueId===second);
+ const row=await readSecond();
+ assert.equal(row.level,'registered');assert.equal(row.planChosen,true);assert.equal(row.dueNowCents,0);
+ assert.equal(row.paymentPending,undefined);
+ assert.equal((await chooseSecond()).status,200);
+ assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
 });

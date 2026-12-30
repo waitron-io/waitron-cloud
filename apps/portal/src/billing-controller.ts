@@ -42,7 +42,7 @@ export class BillingController{
   const v=this.venue;
   return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.dueNowCents!==undefined&&
    (v.lastTrialWeek&&!v.planChosen||v.level==='registered'&&v.endedTrialLastDay&&
-    v.firstPayment?.state!=='pending'&&(!v.planChosen||v.dueNowCents>0)));
+    v.firstPayment?.state!=='pending'&&(!v.planChosen||!v.paymentPending)));
  }
  planStep:'method'|'tax'|undefined;
  cardReady=false;checkedCard=false;

@@ -1200,6 +1200,9 @@ payment period.
 If another venue is still on the plan and has paid for today, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
+When another venue’s pending payment brings the amount due to zero,
+`billing/read` includes `paymentPending: true`. A zero amount alone can also mean
+the business has already paid.
 
 You can press Start even after the 90-day download window closes. If the end
 of an unpaid trial was never recorded, Start then uses the original trial end.
