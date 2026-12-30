@@ -330,7 +330,9 @@ The reminders are unavailable while the Amazon email provider pilot is enabled.
 
 This schedule is final. Check the venue and both dates before you confirm it.
 Use a listed test owner with exit downloads configured. Sign in to Test Cloud
-and verify again with a passkey or authenticator app. Run this in the browser
+and verify again with a passkey or authenticator app. For example, download a
+test backup from **Backups** to get the verification prompt. Run the commands
+within ten minutes of verification, in the same session. Use the browser
 console on that HTTPS portal so the session cookie stays in the browser.
 
 ```js

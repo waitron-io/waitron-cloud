@@ -1045,7 +1045,7 @@ returns that conflict. If a write reply is lost, the portal reads the current pl
 before offering another choice, because the write may have committed.
 
 After a Connected trial reaches its end date without conversion, the read
-returns `trial: null` and `endedTrialLastDay`, the last free day in UTC.
+returns `trial: null` and `endedTrialLastDay`, the last free day in UTC. During the final seven days of an active Connected trial the venue carries `lastTrialWeek: true`.
 For example, a trial with `endsOn` set to `2020-01-31` has a last free day of
 `2020-01-30` (see the expired trial case in `test/billing-account.test.ts`).
 

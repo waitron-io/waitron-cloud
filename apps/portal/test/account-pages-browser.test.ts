@@ -488,15 +488,15 @@ test('Billing offers a retry after the read wait when a different account signs 
     : route.fulfill({json: {venues: []}}));
   await page.goto(origin + '/account/billing');
   await page.getByRole('alert').filter({hasText: /Too many requests/}).waitFor();
-  assert.equal(await page.getByRole('button', {name: 'Try again', exact: true, disabled: true}).count(), 1);
+  assert.equal(await page.getByRole('button', {name: 'Try again', exact: true}).count(), 0);
   switchAccount();
   const activity = page.waitForResponse('**/api/account/session/activity');
   await page.keyboard.press('Tab');
   assert.equal((await activity).status(), 200);
   const retry = page.getByRole('button', {name: 'Try again', exact: true});
-  await retry.waitFor();
-  assert.equal(await retry.isDisabled(), true);
+  assert.equal(await retry.count(), 0);
   await page.clock.runFor(21_000);
+  await retry.waitFor();
   assert.equal(await retry.isEnabled({timeout: 1000}), true);
   assert.equal(reads, 1);
   await retry.click();

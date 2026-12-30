@@ -30,6 +30,7 @@ for(const ordinary of [true,false])test((ordinary?'ordinary billing discovery':'
  await page.goto('https://portal.test/account/billing');
  const section=page.getByRole('region',{name:translations.en.billingTitle,exact:true});
  await section.getByText('Connected',{exact:true}).waitFor();
+ assert.equal(await section.getByText(translations.en.billingIncludes,{exact:true}).count(),1);
  assert.equal(await section.getByRole('region',{name:translations.en.billingMethodsTitle}).count(),0);
  assert.equal(await page.locator('billing-card').count(),0);
  assert.equal(await page.getByRole('button',{name:'Add or switch test card',exact:true}).count(),0);
@@ -95,12 +96,48 @@ test('Billing focuses the failed read',async t=>{
  const alert=page.getByRole('alert');
  assert.equal(await alert.innerText(),'Billing could not be loaded.');
  assert.ok(await alert.evaluate(line=>line.matches(':focus')));
- assert.equal(await page.locator('#billing-venue').isDisabled(),true);
+ const chooser=page.locator('#billing-venue');
+ assert.ok(await chooser.isEnabled());
+ const box=await chooser.boundingBox(),notice=await alert.boundingBox();
+ assert.ok(box&&notice&&box.y+box.height<=notice.y);
+ await chooser.selectOption(second);
+ assert.equal(await chooser.inputValue(),second);
  assert.equal(await page.getByText('Connected',{exact:true}).count(),1);
  await page.unroute('**/api/account/billing/read');
  await page.getByRole('button',{name:'Try again',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector<HTMLSelectElement>('#billing-venue')?.disabled===false);
+ await alert.waitFor({state:'hidden'});
  assert.equal(await alert.count(),0);
+});
+
+test('Refresh leaves the keyboard on the link the person moved to',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+ await page.goto('https://portal.test/account/billing');
+ const refresh=page.getByRole('button',{name:'Refresh',exact:true});await refresh.waitFor();
+ let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});
+ await page.route('**/api/account/billing/read',async route=>{await promise;await route.fulfill({status:503,json:{error:'temporarily_unavailable'}});});
+ await refresh.click();
+ const link=page.getByRole('navigation').getByRole('link',{name:'Account',exact:true}).first();
+ try{await link.focus();}finally{resolve();}
+ await page.getByRole('alert').waitFor();
+ assert.ok(await link.evaluate(el=>el.matches(':focus')));
+});
+
+test('a lost Start reply shows the confirmed trial, then the last week without a paid offer',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+ let reads=0;
+ const trial={level:'connected',startedOn:'2027-01-01',endsOn:'2027-01-31',state:'active',extended:false};
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
+  ...++reads===1?{level:'registered',trial:null,canStartTrial:true}:{level:'connected',trial,canStartTrial:false,...reads===3?{lastTrialWeek:true}:{}}}]}}));
+ await page.route('**/api/account/billing/start-trial',route=>route.abort());
+ await page.goto('https://portal.test/account/billing');
+ await page.locator('#connected-trial-start').click();
+ await page.locator('time').waitFor();
+ assert.equal(await page.getByRole('alert').count(),0);
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByText('All this stops after 30 Jan 2027 and you pay nothing. Your tills keep working.',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/paid plan|VAT/).count(),0);
 });
 
 test('Billing keeps a rate limit visible when refreshing an empty list',async t=>{

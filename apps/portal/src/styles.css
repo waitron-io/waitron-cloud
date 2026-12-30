@@ -229,9 +229,11 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 .billing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 #connected-trial { font-size: .875rem; }
 #connected-trial p { margin: .75rem 0 0; text-wrap: pretty; max-width: 65ch; }
-#connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; margin-block-end: 0; }
+#connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
 #connected-trial dd { text-align: end; font-weight: 700; }
-#connected-trial wt-form-actions { margin-block-start: 1rem; }
+#connected-trial wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
+.billing-empty p { margin: 0; }
+.billing-empty a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 .billing-offer { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: .25rem; }
 #connected-trial .billing-offer p + p { margin-block-start: .25rem; }
 .billing-offer strong { font-weight: 600; }

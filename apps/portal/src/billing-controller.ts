@@ -41,7 +41,7 @@ export class BillingController{
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){this.#endRead();if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async load(){
   if(!this.#account||this.pending||this.waiting)return;
@@ -55,7 +55,7 @@ export class BillingController{
    this.#failure(result,!this.loaded);
    if(result.status===0)this.readFailure='offline';
    else if(result.status===403&&result.code==='permission_denied')this.readFailure='denied';
-   else if(result.status>=500)this.readFailure='failed';
+   else this.readFailure='failed';
   }
   this.#changed();
  }
@@ -69,9 +69,10 @@ export class BillingController{
   if(result.ok)this.#apply(result.value);
   else if(result.code==='conflict'||result.status===0||result.status>=500){
    // A lost write reply may have committed. Read the current choice before offering another action.
-   this.venues=[];this.loaded=false;await this.load();
+   if(this.waiting){this.venues=[];this.loaded=false;}
+   await this.load();
    if(generation!==this.#generation)return;
-   if(!this.error)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
+   if(!this.readFailure&&!this.error&&this.selected===venueId&&this.venue?.canStartTrial)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(this.error&&this.selected===venueId)this.errorAction='trial';
   this.#changed();

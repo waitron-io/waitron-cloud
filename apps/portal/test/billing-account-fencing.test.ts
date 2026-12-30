@@ -233,3 +233,20 @@ test('refreshing an untouched tax form shows current server values',async()=>{
  profile={legalName:'New business name',address:'New street',taxNumber:'NEW-1'};await c.load();
  assert.deepEqual(c.taxDraft,{legalName:'New business name',address:'New street',taxNumber:'NEW-1'});
 });
+
+test('a failed reread after Start keeps the venue and the failed-read notice',async()=>{
+ let reads=0;
+ const c=await controller(async<T>(path:string):Promise<ApiResult<T>>=>{
+  if(path.endsWith('read')&&++reads===1)return {ok:true,value:view as T};
+  return {ok:false,status:503,code:'temporarily_unavailable',retryAfterMs:0};
+ });
+ c.account('owner');await c.load();await c.start();
+ assert.equal(c.readFailure,'failed');assert.equal(c.selected,first);
+});
+
+test('returning to Billing requests a new read even after the last read finished',async()=>{
+ const c=await controller(async<T>():Promise<ApiResult<T>>=>({ok:true,value:view as T}));
+ c.account('owner');await c.load();c.fence();
+ assert.equal(c.loadAttempted,false);
+ assert.equal(c.selected,first);
+});
