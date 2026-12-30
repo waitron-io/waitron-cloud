@@ -139,10 +139,10 @@ test('a venue opened again during a wait shows what is known of the continuous c
   await page.close();
 });
 
-test('once downloads have ended, the continuous copy stays away through a refresh, a failed read and a retry', async () => {
+test('once downloads have ended, the live backup says Stopped, has no value during a read and is not known after a failed one', async () => {
   const exitRecovery = {effectiveEndAt: '2026-01-01T12:00:00.000Z', deadlineAt: '2026-04-01T12:00:00.000Z', expired: true};
   const {page, c, go, live: copy} = await open(list(1), {answer: {exitRecovery}});
-  const away = async () => { await go(''); await page.locator('.venue-fact').first().waitFor(); assert.equal(await copy.count(), 0); await go('/backups'); };
+  const says = async (value: string) => { await go(''); await page.locator('.venue-fact').first().waitFor(); assert.equal(await copy.innerText(), value); await go('/backups'); };
   const wait = page.locator('.backup-list').getByText(c.wait, {exact: true});
   const retry = page.locator('.backup-list').getByRole('button', {name: c.retry, exact: true});
   const hold = async () => {
@@ -151,15 +151,15 @@ test('once downloads have ended, the continuous copy stays away through a refres
     await page.route('**/api/account/backups/list', async route => {await held; await route.fulfill({status: 503, json: {error: 'unavailable'}});}, {times: 1});
     return fail;
   };
-  await away();
+  await says('Stopped');
   for (const press of [page.getByRole('button', {name: c.refreshStatus, exact: true}), retry]) {
     const fail = await hold();
     await press.click();
     await wait.waitFor();
-    await away();
+    await says('');
     fail();
     await retry.waitFor();
-    await away();
+    await says('Not known');
   }
   await page.close();
 });

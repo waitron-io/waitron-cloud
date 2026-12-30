@@ -114,10 +114,10 @@ function connectionRow(app:PortalApp,i:AccountInstallation){
 
 function liveBackupRow(app:PortalApp,i:AccountInstallation){
  const c=app.copy,b=app.backups,stream=b.page?.continuousRecovery;
- if(i.revokedAt||b.downloadsEnded)return nothing;
- const trouble=serviceProblems(i).live,state=i.services.find(s=>s.service==='continuous_backup')?.state;
+ const trouble=!i.revokedAt&&serviceProblems(i).live,state=i.services.find(s=>s.service==='continuous_backup')?.state;
  const upTo=(time:string)=>c.copyUpTo.replace('{time}',minuteInSentence(app,time).replace(/^(today|hoy)\s/,app.locale==='es'?'las ':'').replace(/^las 01/,'la 01'));
- return factRow(app,undefined,c.recoveryLiveBackup,trouble,trouble?c.healthFailed:b.pending?nothing
+ return factRow(app,undefined,c.recoveryLiveBackup,trouble,i.revokedAt?c.copyStopped:trouble?c.healthFailed:b.pending?nothing
+  :stream&&b.downloadsEnded?c.copyStopped
   :stream?html`<time datetime=${stream.recoverableAt}>${upTo(stream.recoverableAt)}</time>`
   :state==='unconfigured'?c.copyUnset:state==='provisioning'?c.copyStarting:c.copyUnknown);
 }

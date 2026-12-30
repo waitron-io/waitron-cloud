@@ -12,8 +12,8 @@ let browser: Browser;
 before(async () => { browser = await chromium.launch({headless: true}); });
 after(async () => { await browser?.close(); });
 
-type Change = {venue?: object; overview?: object; states?: Record<string, object>; stream?: string | null; locale?: 'en' | 'es'; height?: number; price?: number};
-async function open({venue = {}, overview = {}, states = {}, stream = live, locale = 'en', height = 900, price}: Change) {
+type Change = {venue?: object; overview?: object; states?: Record<string, object>; stream?: string | null; ended?: boolean; locale?: 'en' | 'es'; height?: number; price?: number};
+async function open({venue = {}, overview = {}, states = {}, stream = live, ended = false, locale = 'en', height = 900, price}: Change) {
   const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width: 390, height}});
   page.setDefaultTimeout(4000);
   await page.clock.install({time: new Date(now)});
@@ -31,7 +31,8 @@ async function open({venue = {}, overview = {}, states = {}, stream = live, loca
     const data: Record<string, unknown> = {session: {accountId: 'owner', expiresAt: late}, activity: {accountId: 'owner', expiresAt: late},
       installations: {installations: [installation]}, 'owner-transfers': {organisations: [], offers: []},
       list: {venueId: id, points: installation.overview.latestSnapshotAt ? [{id, capturedAt: file, verification: 'verified', retention: 'daily', expiresAt: late, protection: null}] : [],
-        nextCursor: null, defaultPointId: null, exportAvailable: true, continuousRecovery: stream && {recoverableAt: stream, checkedAt: now, sourceNodeId: id}}};
+        nextCursor: null, defaultPointId: null, exportAvailable: true, continuousRecovery: stream && {recoverableAt: stream, checkedAt: now, sourceNodeId: id},
+        ...(ended && {exitRecovery: {effectiveEndAt: '2026-09-01T12:00:00.000Z', deadlineAt: '2026-12-01T12:00:00.000Z', expired: true}})}};
     if (price) {
       data.session = data.activity = {accountId: 'owner', expiresAt: late, billingTrialAvailable: true};
       data.read = {venues: [{venueId: id, level: 'registered', trial: null, canStartTrial: true, connectedPrice: {currency: 'EUR', netCents: price, grossCents: Math.round(price * 1.21)}}]};
@@ -65,6 +66,13 @@ for (const [name, change, expected] of [
     ['Connection: Connected', 'Remote access: Guest menu off', 'Live backup: Setting up', 'Backups: Today 05:10']],
   ['a blocked menu', {venue: {menuBlockedByWaitron: true}}, ['Connection: Connected', '! Remote access: Blocked by Waitron', 'Live backup: Up to 16:24', 'Backups: Today 05:10']],
   ['an unknown live backup and backups switched off', {stream: null, states: {retained_snapshots: off}}, ['Connection: Connected', 'Remote access: Working', 'Live backup: Not known', '! Backups: Backups off']],
+  ['Cloud access stopped', {venue: {revokedAt: '2026-12-26T11:17:00.000Z'}}, ['! Connection: Cloud access stopped', 'Remote access: Stopped', 'Live backup: Stopped', 'Backups: Today 05:10']],
+  ['Cloud access stopped, in Spanish', {locale: 'es', venue: {revokedAt: '2026-12-26T11:17:00.000Z'}}, ['! Conexión: Acceso a Cloud detenido', 'Acceso remoto: Detenido', 'Copia en directo: Detenida', 'Copias de seguridad: Hoy 05:10']],
+  ['Cloud access stopped with a live backup that had failed', {venue: {revokedAt: '2026-12-26T11:17:00.000Z'}, states: {continuous_backup: bad}}, ['! Connection: Cloud access stopped', 'Remote access: Stopped', 'Live backup: Stopped', 'Backups: Today 05:10']],
+  ['downloads ended, with a live backup nobody can fetch', {ended: true}, ['Connection: Connected', 'Remote access: Working', 'Live backup: Stopped', 'Backups: Today 05:10']],
+  ['downloads ended, in Spanish', {ended: true, locale: 'es'}, ['Conexión: Conectado', 'Acceso remoto: Funcionando', 'Copia en directo: Detenida', 'Copias de seguridad: Hoy 05:10']],
+  ['downloads ended without a live backup', {ended: true, stream: null, states: {continuous_backup: off}}, ['Connection: Connected', 'Remote access: Working', 'Live backup: Off', 'Backups: Today 05:10']],
+  ['downloads ended while the live backup fails', {ended: true, states: {continuous_backup: bad}}, ['Connection: Connected', 'Remote access: Working', '! Live backup: Not working', 'Backups: Today 05:10']],
 ] as const) test(`the venue's rows: ${name}`, async () => {
   const {page, said} = await open(change as Change);
   assert.deepEqual(await said(), expected);

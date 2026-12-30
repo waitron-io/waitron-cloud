@@ -1203,7 +1203,7 @@ test('trading restaurants show overdue backups without monitoring and hide healt
   assert.match(await page.locator('.venue-fact').first().locator('time').innerText(),/21 Dec/);
   assert.equal(await page.locator('.venue-fact').last().locator('time').getAttribute('datetime'),old);
   assert.match(await remote.innerText(),/Not known/);
-  assert.match(await page.locator('.venue-step').innerText(),/Selling doesn't need Cloud/);
+  assert.match(await page.locator('.venue-step').innerText(),/Selling doesn’t need Cloud/);
   assert.equal(await page.locator('.venue-fact').last().locator('dashboard-status-dot[tone=warning]').count(),1);
   assert.equal(await page.locator('main wt-banner').count(),0);
 });
