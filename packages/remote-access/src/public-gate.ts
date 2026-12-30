@@ -1,6 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {addressUnavailable,menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {bookingCreate,bookingPlace,isBookingPath,matchBookingPath} from './booking-paths.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
@@ -71,7 +71,6 @@ const script=`(async()=>{
  }catch{fail();}
 })();`;
 const rejectionText:Record<number,[string,string]>={
- 421:['This venue link is unavailable. Check the original venue link and open it again.','Este enlace del local no está disponible. Comprueba el enlace original del local y ábrelo de nuevo.'],
  429:['Too many requests. Wait a minute, then try the venue’s public page again.','Demasiadas solicitudes. Espera un minuto y vuelve a abrir la página pública del local.'],
  413:['This request is too large or uses an unsupported connection. Open the venue’s public page.','Esta solicitud es demasiado grande o usa una conexión no admitida. Abre la página pública del local.'],
  404:['This page was not found. Open the venue’s public page.','Esta página no existe. Abre la página pública del local.'],
@@ -80,8 +79,6 @@ const rejectionText:Record<number,[string,string]>={
  403:['The browser check was not accepted. Open the venue’s public page to start again.','No se aceptó la comprobación del navegador. Abre la página pública del local para empezar de nuevo.'],
 };
 const menuRefusals:Record<number,[string,string]>={
- 404:['This menu is unavailable.','Esta carta no está disponible.'],
- 429:['Too many requests. Wait a moment and try again.','Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.'],
  503:['Try again shortly.','Inténtalo de nuevo en unos instantes.'],
 };
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
@@ -504,9 +501,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const navigation=mode==='navigate'||(mode===undefined&&(req.headers.accept??'').split(',').some(value=>value.trim().split(';')[0]==='text/html'));
    const bookingPage=menu&&isBookingPath(req.url??'');
    const text=bookingPage&&status===404?['This page is unavailable.','Esta página no está disponible.']:(menu?menuRefusals[status]:undefined)??rejectionText[status];
-   if(!body&&navigation&&text){
+   if(!body&&navigation&&(status===421||menu&&!bookingPage&&(status===404||status===429))){
+    const language=req.headers['accept-language'];
+    const page=status===429?menuUnreachable(language,true):addressUnavailable(language,status===404);
+    body=page.body;type=page.type;headers={...page.headers,...headers};
+   }else if(!body&&navigation&&text){
     const [en,es]=text;
-    body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu||status===421?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
+    body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
     type='text/html; charset=utf-8';
    }
    const policy=menu?`default-src 'none'; ${bookingPage||req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:

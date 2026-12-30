@@ -160,7 +160,7 @@ test('the unavailable page stays readable and retryable in both languages, theme
     const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,background:getComputedStyle(document.body).backgroundColor,main:document.querySelector('main').getBoundingClientRect().toJSON()}));
     assert.equal(layout.overflow,false);assert.equal(layout.background,theme==='light'?'rgb(247, 248, 250)':'rgb(17, 24, 39)');assert(layout.main.width<=width);
     if(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS)await page.screenshot({path:join(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS,`${language}-${theme}-${width}.png`),fullPage:true});
-    await Promise.all([page.waitForResponse(response=>response.url()===url+'/public/availability'&&response.status()===503),page.getByRole('link',{name:language==='es'?'Volver a intentar':'Try again',exact:true}).click()]);
+    await Promise.all([page.waitForResponse(response=>response.url()===url+'/public/availability'&&response.status()===503),page.getByRole('link',{name:language==='es'?'Reintentar':'Try again',exact:true}).click()]);
     assert.deepEqual(errors,[]);
    }finally{await context.close();}
   }

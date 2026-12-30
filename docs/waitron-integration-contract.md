@@ -5133,6 +5133,16 @@ language roots and ordering pages, including direct visits. Cloud reads them on 
   machine for the pilot keeps it through a restart, but not when the gateway changes cell or after a database restore
   into a new project.
 
+### When an address is wrong or a page is busy
+
+When a guest opens one of these as a page, Cloud shows a card in English or Spanish, as the browser asks. Catalan, Galician and Basque get Spanish.
+
+- A request that reaches Cloud's gateway for a name with no current restaurant (421): “This link is unavailable.” The proxy closes most unknown names before this.
+- With guest menus on, a missing or withheld page (404): “This page is unavailable.”
+- With guest menus on, a menu or ordering page refused with a 429: “Too many people are using this right now.” and **Try again**, which reloads the page.
+
+Requests that are not page visits keep an empty or JSON reply.
+
 ### The paths
 
 Cloud answers a path that is not here, or not built yet, with today's 404, and ignores a query on any of these. "Visit" and "Key" are the two passes.
