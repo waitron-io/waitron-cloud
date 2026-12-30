@@ -13,7 +13,7 @@ test('the portal accepts a trial choice with a verified card from the Billing AP
  assert.equal((await post(start,{venueId,kind:'card'})).status,200);
  p.setResult({state:'verified',methodId:'token_'+p.calls[0]!.id,mandateId:null,lastFour:'0123'});
  assert.equal((await post(verify)).status,200);
- const result=await post('/api/account/billing/start');
+ const result=await post('/api/account/billing/start',{venueId,dueNowCents:'0'});
  assert.equal(result.status,200);
  const saved=await result.json();
  assert.ok(validBillingView(saved));

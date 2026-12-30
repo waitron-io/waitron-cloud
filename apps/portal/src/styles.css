@@ -235,15 +235,23 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 .billing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 #connected-trial { font-size: .875rem; }
 #connected-trial p { margin: .75rem 0 0; text-wrap: pretty; max-width: 65ch; }
-#connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
-#connected-trial dd { text-align: end; font-weight: 700; }
-#connected-trial wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
+:is(#connected-trial, .billing-summary) dl.details { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; margin-block-end: 0; }
+:is(#connected-trial, .billing-summary) dd { text-align: end; font-weight: 700; }
+:is(#connected-trial, .billing-methods, .billing-tax:not(:has(wt-disclosure))) wt-form-actions { margin-block: 1rem calc(-1 * var(--wt-space-2)); }
+.billing-tax { margin-block-start: 1rem; }
+.billing-tax wt-disclosure::part(header) { padding-block: .375rem .625rem; border-radius: var(--wt-radius-lg); }
+.billing-tax wt-disclosure::part(heading) { font-weight: 600; }
+.billing-tax wt-disclosure form { padding-block-end: .5rem; }
+.billing-tax form > p:first-child { margin-block-start: 0; }
+.billing-tax form > wt-input:first-of-type { margin-block-start: .75rem; }
 .billing-empty p { margin: 0; }
 .billing-empty a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 .billing-offer { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: .25rem; }
 #connected-trial .billing-offer p + p { margin-block-start: .25rem; }
 .billing-offer strong { font-weight: 600; }
-.billing-methods { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
+.billing-ways { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; }
+.billing-pending { display: flex; align-items: baseline; }
+.billing-methods { margin-block-start: 1rem; }
 billing-card { display: block; margin-block: 1rem; }
 billing-card iframe { max-width: 100%; }
 
@@ -314,7 +322,7 @@ section > .venue-link strong { min-width: min(30%, 9rem); }
 .fact-value dashboard-status-dot { vertical-align: middle; }
 .venue-fact wt-icon { flex: none; color: var(--wt-color-text-muted); }
 a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
-.restaurant-cards > wt-card > wt-disclosure {
+.restaurant-cards > wt-card > wt-disclosure, .billing-tax > wt-disclosure {
   margin: calc(-1 * var(--wt-space-4));
 }
 
@@ -329,7 +337,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .installation > wt-card > :is(p, .remote-setup):first-child, .installation > wt-card > :is(section, .venue-details, .remote-setup) > p:first-child,
 .installation > wt-card > .remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
 .installation :is(h2,h3) { font-size: 1rem; }
-.restaurant-cards wt-disclosure::part(section) { padding: 0; }
+:is(.restaurant-cards, .billing-tax) wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {
   grid-template-rows: minmax(calc(4rem - 2px), auto) auto; border-radius: var(--wt-radius-md);
 }
@@ -337,7 +345,7 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
   border-radius: var(--wt-radius-md) var(--wt-radius-md) 0 0;
   border-block-end: 1px solid var(--wt-color-border);
 }
-.restaurant-cards wt-disclosure::part(heading) { font-size: 1rem; }
+:is(.restaurant-cards, .billing-tax) wt-disclosure::part(heading) { font-size: 1rem; }
 .restaurant-cards wt-disclosure .venue-link { min-height: 3.25rem; box-sizing: border-box; }
 .restaurant-cards wt-disclosure strong { font-weight: 500; }
 .restaurant-cards wt-banner { border-radius: var(--wt-radius-md); font-size: .875rem; }
@@ -415,3 +423,7 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .action-window > p.help { margin: var(--wt-space-3) 0 0; text-align: center; }
 .action-window > wt-input + .verify-other { margin-block-start: var(--wt-space-2); }
 .action-window > .verify-other { display: flex; justify-content: center; }
+.billing-answers { display: grid; gap: .5rem; margin-block-start: .75rem; }
+.billing-step { color: var(--wt-color-text-muted); font-size: .875rem; }
+.billing-done { margin: 0 0 1rem; font-size: .875rem; }
+.billing-methods .first-read-notice { margin-block-start: .75rem; }

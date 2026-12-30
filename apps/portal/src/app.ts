@@ -204,7 +204,24 @@ export class PortalApp {
     this.transfers=new OwnerTransferController(()=>this.draw());
     this.alerts = new AlertController(() => this.draw());
     this.translationConsent = new TranslationConsentController(() => this.draw());
-    this.billing = new BillingController(() => this.draw());
+    this.billing = new BillingController(() => {
+      const b=this.billing;
+      if(this.accountPage==='billing'&&b.loaded&&!b.busy&&!b.readFailure){
+        const onSteps=this.path==='/account/billing/paid-plan';
+        const saved=history.state;
+        if(onSteps&&!saved?.billingOwner&&b.venues.length>1)this.closePlan();
+        else if(onSteps&&saved?.billingOwner&&(this.session.state.kind!=='authenticated'||
+          saved.billingOwner!==this.session.state.accountId||saved.billingVenue!==b.selected))this.closePlan();
+        else if(onSteps&&!b.planStep&&b.offersPlan)this.openPlan(false);
+        else if(onSteps&&!b.offersPlan){
+          if(saved?.fromBilling&&b.planSaved)history.back();
+          else this.closePlan();
+        }
+        else if(!onSteps&&b.planStep&&b.offersPlan)this.openPlan(false);
+      }
+      this.draw();
+    });
+    this.billing.onBilling=()=>this.accountPage==='billing';
     this.diagnostics = new DiagnosticController(() => this.draw());
     this.cloudActions=new CloudActionsController(()=>this.draw());
     this.operatorVenues=new OperatorVenuesController(()=>this.draw());
@@ -249,7 +266,12 @@ export class PortalApp {
       if (asked && !this.action) this.#focusTitleIfLost();
     });
     this.session = this.#session();
-    window.addEventListener('popstate', () => this.navigate(location.pathname, false));
+    window.addEventListener('popstate', () => {
+      if(this.path==='/account/billing/paid-plan'&&location.pathname==='/account/billing'&&this.billing.planSaved){
+        this.path=location.pathname;this.draw();this.focusHeading();return;
+      }
+      this.navigate(location.pathname, false);
+    });
     window.addEventListener('pagehide', () => { if (this.action) { dropAction(this); this.draw(); } });
     window.addEventListener('pagehide', () => {
       if(this.path!==operatorVenuesPath)return;
@@ -273,7 +295,7 @@ export class PortalApp {
       this.businesses.account(undefined);
       this.draw();
     });
-    window.addEventListener('pagehide', () => { this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recoveryBackups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
+    window.addEventListener('pagehide', () => { this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined,true); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recoveryBackups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void this.#returnEndedSetup(); });
     // Fires when the browser gives up leaving, for instance on its Stop button. Without it, a reload frees the page.
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
@@ -391,7 +413,11 @@ export class PortalApp {
     this.diagnostics.account(ordinary ? state.accountId : undefined);
     const billingAccount=ordinary && state.billingTrialAvailable === true ? state.accountId : undefined;
     this.billing.account(billingAccount);
-    if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) void this.billing.load();
+    if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) {
+      if(this.path==='/account/billing/paid-plan'&&history.state?.billingOwner===billingAccount)
+        this.billing.selected=history.state.billingVenue;
+      void this.billing.load();
+    }
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
     this.businesses.account(ordinary ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
@@ -626,7 +652,22 @@ export class PortalApp {
   venueTitle(i: AccountInstallation): string {
     return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
   }
+  openPlan(push=true){
+    const b=this.billing;
+    this.path='/account/billing/paid-plan';
+    const state={fromBilling:push||history.state?.fromBilling,billingVenue:b.selected,billingOwner:this.session.state.kind==='authenticated'?this.session.state.accountId:undefined};
+    if(push)history.pushState(state,'',this.path);
+    else history.replaceState(state,'',this.path);
+    b.planStep??=b.venue?.paymentMethods?.selected&&!b.pendingDebit?'tax':'method';
+    if(push){this.draw();this.focusHeading();}
+  }
+  closePlan(){
+    this.path='/account/billing';
+    history.replaceState(null,'',this.path);
+    this.billing.planStep=undefined;
+  }
   title(): string {
+    if(this.accountPage==='billing'&&this.billing.planStep)return this.copy.billingMove;
     const c = this.copy;
     if (this.connect.active) return this.connect.title();
     if (this.enrollmentPage) return c.enrollmentRequiredTitle;

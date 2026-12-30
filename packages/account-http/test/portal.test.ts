@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { request, type ClientRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startAccountServer } from '../src/server.ts';
-import {contactPortalAssets,portalErrorResponse} from '../src/portal.ts';
+import {contactPortalAssets,portalErrorResponse,portalResponse} from '../src/portal.ts';
 import { database } from './fixtures.ts';
 let db: Awaited<ReturnType<typeof database>>;
 before(async () => { db = await database(); });
@@ -35,6 +35,14 @@ function send(port: number, path: string, method = 'GET', host = 'localhost', st
   void result.catch(() => {});
   return {result, abort() { req.destroy(); }};
 }
+test('a paid-plan refresh serves the portal only with test payment methods enabled', async () => {
+  const request = new Request('https://portal.test/account/billing/paid-plan');
+  assert.equal(portalResponse(request, assets).status, 404);
+  const response = portalResponse(request, assets, true);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), assets.get('/index.html')!.body.toString());
+});
+
 test('portal serves only named documents and assets with host, method and security checks', async () => {
   const running = await host();
   try {

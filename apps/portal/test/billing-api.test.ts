@@ -1,3 +1,5 @@
+import {BillingController} from '../src/billing-controller.ts';
+import type {BillingVenue} from '../src/billing-types.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {accountRequest} from '../src/api.ts';
@@ -85,4 +87,45 @@ test('Billing accepts the last free day of an ended trial only as a calendar dat
  const accepts=(endedTrialLastDay:string)=>validBillingView({venues:[{...venue,endedTrialLastDay}]});
  assert.equal(accepts('2028-02-29'),true);
  assert.equal(accepts('2027-02-29'),false);
+});
+
+test('one Start saves the tax details first and reads back a lost plan reply without repeating it',async t=>{
+ const prior=['location','document'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'https:'}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{cookie:'__Host-cloud_csrf=proof'}});
+ t.after(()=>{for(const [key,value] of prior){if(value)Object.defineProperty(globalThis,key,value);else Reflect.deleteProperty(globalThis,key);}});
+ const taxProfile={legalName:'Cafe',address:'Main Street',taxNumber:'12345678Z'};
+ const venue:BillingVenue={venueId,level:'registered',trial:null,canStartTrial:false,taxProfile,dueNowCents:1210,
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null},planChosen:false};
+ const calls:unknown[]=[];
+ let reply='saved';
+ t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
+  const route=url.slice('/api/account'.length);
+  calls.push([route,JSON.parse(String(init.body))]);
+  if(reply==='refused')return Response.json({error:'invalid_input'},{status:400});
+  if(route==='/billing/start'){
+   if(reply==='lost')throw new Error('lost');
+   if(reply==='invalid')return Response.json({venues:[{...venue,planChosen:'yes'}]});
+  }
+  return Response.json({venues:[{...venue,planChosen:route!=='/billing/tax/save'}]});
+ });
+ for(reply of ['saved','lost','invalid','refused']){
+  const controller=new BillingController(()=>{});
+  controller.account('owner');
+  controller.venues=[venue];controller.select(venueId);
+  controller.editTax('address','');
+  await controller.startPlan();
+  assert.equal(controller.taxInvalid,'address');assert.deepEqual(calls,[]);
+  controller.editTax('address',taxProfile.address);
+  await controller.startPlan();
+  if(reply==='refused'){
+   assert.deepEqual(calls.splice(0),[['/billing/tax/save',{venueId,...taxProfile}]]);
+   assert.equal(controller.error,'billingTaxInvalid');
+   assert.equal(controller.venue?.planChosen,false);
+   continue;
+  }
+  assert.deepEqual(calls.splice(0),[['/billing/tax/save',{venueId,...taxProfile}],['/billing/start',{venueId,dueNowCents:'1210'}],...(reply==='saved'?[]:[['/billing/read',{}]])]);
+  assert.equal(controller.venue?.planChosen,true);
+  assert.equal(controller.error,undefined);
+ }
 });

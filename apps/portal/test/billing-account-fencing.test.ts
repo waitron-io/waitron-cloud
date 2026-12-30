@@ -111,6 +111,10 @@ for(const status of [0,400])test('tax draft survives '+(status?'a correction res
   calls.push(path);return path.endsWith('/save')?{ok:false,status,code:status?'invalid_input':'network_error',retryAfterMs:0}:{ok:true,value:taxView as T};
  });c.account('owner');await c.load();c.editTax('address','Unsaved address');await c.saveTax();
  assert.equal(c.taxDraft?.address,'Unsaved address');assert.equal(c.error,status?'billingTaxInvalid':'billingTaxUncertain');
+ if(status){
+  c.editTax('address','Corrected street');assert.equal(c.error,'billingTaxInvalid');
+  c.editTax('taxNumber','12345678Z');assert.equal(c.error,undefined);
+ }
  assert.deepEqual(calls,status?['/billing/read','/billing/tax/save']:['/billing/read','/billing/tax/save','/billing/read']);
 });
 test('tax save keeps the existing guidance for an unrecognised 400 response',async()=>{
@@ -200,4 +204,49 @@ for(const finish of ['leave','reply'])test('a later Billing read starts quietly 
  const retry=c.load();
  assert.equal(c.firstRead,'quiet');
  await retry;
+});
+test('a saved Spanish tax number opens without its country prefix but edits are kept',async()=>{
+ const saved={venues:[{...view.venues[0]!,taxProfile:{...taxProfile,taxNumber:'ESB12345674'}}]};
+ const c=await controller(async<T>():Promise<ApiResult<T>>=>({ok:true,value:saved as T}));
+ c.account('owner');await c.load();
+ assert.equal(c.taxDraft?.taxNumber,'B12345674');
+ c.editTax('taxNumber','ES12345678Z');await c.load();
+ assert.equal(c.taxDraft?.taxNumber,'ES12345678Z');
+});
+
+for(const outcome of ['verified','already verified','pending','different owner','sign out'] as const)test('Stripe resumes only the owner’s paid steps and draft: '+outcome,async t=>{
+ t.after(()=>sessionStorage.removeItem('billing-debit'));
+ let away=false,verified=false;
+ const calls:string[]=[];
+ const request=async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);
+  if(path==='/billing/method/start')return {ok:true,value:{url:'https://checkout.stripe.com/c/pay/synthetic'} as T};
+  if(path==='/billing/method/verify'){
+   verified=outcome==='verified';
+   return {ok:true,value:{state:outcome} as T};
+  }
+  const venues=taxView.venues.map(v=>({...v,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:1210,planChosen:false,
+   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:verified?'direct_debit':'card',
+    setup:away&&v.venueId===second?{kind:'direct_debit',state:verified?'verified':'pending'}:null}}));
+  return {ok:true,value:{venues} as T};
+ };
+ const before=new BillingController(()=>{},request,()=>{away=true;verified=outcome==='already verified';});
+ before.account('owner');await before.load();before.select(second);
+ before.planStep='tax';before.editTax('address','Unsaved address');before.planStep='method';
+ await before.startMethod('direct_debit');assert.ok(away);
+ if(outcome==='sign out'){
+  assert.match(sessionStorage.getItem('billing-debit')!,/Unsaved address/);
+  before.account(undefined);
+  assert.equal(sessionStorage.getItem('billing-debit'),null);
+  return;
+ }
+ const after=new BillingController(()=>{},request);
+ after.onBilling=()=>true;after.account(outcome==='different owner'?'other':'owner');await after.load();
+ const same=outcome!=='different owner';
+ assert.equal(after.selected,same?second:first);
+ assert.equal(after.taxDraft?.address,same?'Unsaved address':taxProfile.address);
+ assert.equal(after.planStep,same?verified?'tax':'method':undefined);
+ assert.equal(sessionStorage.getItem('billing-debit'),null);
+ assert.deepEqual(calls,['/billing/read','/billing/method/start','/billing/read',...same&&outcome!=='already verified'?['/billing/method/verify']:[],...outcome==='verified'?['/billing/read']:[]]);
+ if(!same){after.onBilling=()=>false;after.select(second);assert.equal(after.taxDraft?.address,taxProfile.address);}
 });

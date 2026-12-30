@@ -1,0 +1,648 @@
+import {openNavigation} from './open-account-menu.ts';
+import {translations} from '../src/locale.ts';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFile,mkdir} from 'node:fs/promises';
+import {build} from 'esbuild';
+import {chromium,type Page} from 'playwright';
+import axe from 'axe-core';
+
+const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
+const bundle=await build({stdin:{contents:`import {applyTokens} from '@waitron-io/ui-core/tokens';import {PortalApp} from './src/app.ts';applyTokens(document.body);window.app=new PortalApp(document.querySelector('#portal'));`,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
+const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
+const sdk=`window.mounts=0;window.unmounts=0;window.SumUpCard={mount(options){window.mounts++;window.cardOptions=options;window.cardReply=options.onResponse;const frame=document.createElement('iframe');frame.title='Synthetic provider card';frame.src='https://gateway.sumup.com/synthetic-frame';document.getElementById(options.id).append(frame);return {submit(){window.submitted=true;},unmount(){window.unmounts++;frame.remove();}};}};`;
+async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'trial'|'ended'){
+ let selected:'card'|'direct_debit'|null=offer?null:'direct_debit',setup:unknown=null,verifyState='pending',starts=0,verifies=0,charges=0,enrolled=true,freshUntil:string|null='2099-01-01T00:00:00Z';
+ const writes:unknown[]=[];
+ let chosen=false,lostReply=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
+ await page.route('https://portal.test/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text});
+  if(path==='/app.css')return route.fulfill({contentType:'text/css',body:styles});
+  if(path==='/account/billing'||path==='/account/billing/paid-plan')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'});
+  if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
+  if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:enrolled?['passkey','recovery']:['email'],freshUntil}});
+  if(path.endsWith('/action-proof/factor')){freshUntil='2099-01-01T00:00:00Z';return route.fulfill({status:204});}
+  if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
+  if(path.endsWith('/billing/start'))charges++;
+  if(offer&&['read','tax/save','start'].some(action=>path.endsWith('/billing/'+action))){
+   if(!path.endsWith('/read')){
+    const body=route.request().postDataJSON();writes.push(body);
+    if(path.endsWith('/save'))profile={legalName:body.legalName,address:body.address,taxNumber:body.taxNumber};
+    else {chosen=!decline;if(lostReply)return route.abort();}
+   }
+   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,dueNowCents:offer==='trial'?0:1210,
+    ...offer==='trial'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
+     :{level:chosen?'connected':'registered',trial:null,endedTrialLastDay:'2026-12-01',...chosen||decline&&charges?{firstPayment:{grossCents:1210,state:chosen?'succeeded':'failed'}}:{}},
+    taxProfile:profile,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,...selected?{lastFour:selected==='card'?'7316':'6094'}:{}}}]}});
+  }
+  if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{planChosen:true,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,lastFour:selected==='card'?'7316':'6094'}}}))}});
+  if(path.endsWith('/method/start')){
+   starts++;const body=route.request().postDataJSON();assert.deepEqual(body,{venueId:expectedVenue,kind:body.kind});
+   setup={kind:body.kind,state:'pending'};
+   return route.fulfill({json:body.kind==='card'?{checkoutId:'synthetic-'+starts}:{url:'https://checkout.stripe.com/c/pay/synthetic'}});
+  }
+  if(path.endsWith('/method/verify')){
+   verifies++;assert.deepEqual(route.request().postDataJSON(),{venueId:expectedVenue});
+   if(verifyState==='refused')return route.fulfill({status:403,json:{error:'proof_required'}});
+   if(verifyState==='verified')selected=(setup as {kind:'card'|'direct_debit'}).kind;
+   if(setup&&verifyState==='verified')setup={...(setup as object),state:verifyState};return route.fulfill({json:{state:verifyState}});
+  }
+  return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
+ });
+ await page.route('https://gateway.sumup.com/**',route=>route.fulfill({contentType:route.request().resourceType()==='script'?'text/javascript':'text/html',body:route.request().resourceType()==='script'?sdk:'<!doctype html><title>Synthetic card fields</title><p>Provider test fields</p>'}));
+ await page.route('https://checkout.stripe.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic mandate</title><p>Provider test mandate</p><a href="https://portal.test/account/billing">Return</a>'}));
+ return {writes,set lost(value:boolean){lostReply=value;},set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
+}
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: test payment panel preserves a method through pending and failed card setup`,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(5000);const server=await fixture(page);
+  await page.goto('https://portal.test/account/billing');
+  const panel=page.getByRole('region',{name:locale==='en'?'Payment method':'Método de pago',exact:true});await panel.waitFor();
+  const card=panel.getByRole('button',{name:locale==='en'?'Switch to card':'Usar tarjeta',exact:true});
+  const refresh=panel.getByRole('button',{name:locale==='en'?'Check again':'Comprobar de nuevo',exact:true});
+  await card.focus();await page.keyboard.press('Enter');await panel.locator('iframe').waitFor();
+  assert.equal(await page.evaluate(()=>(window as any).cardOptions.locale),locale==='en'?'en-GB':'es-ES');
+  assert.equal(await page.evaluate(()=>(window as any).cardOptions.showSubmitButton),false);
+  await panel.getByRole('button',{name:locale==='en'?'Save card':'Guardar tarjeta',exact:true}).click();
+  assert.equal(await page.evaluate(()=>(window as any).submitted),true);
+  await page.evaluate(()=>(window as any).cardReply('success'));
+  await refresh.waitFor();assert.equal(await page.evaluate(()=>(window as any).app.billing.methodState),'pending');
+  assert.equal(await panel.locator('iframe').count(),1);assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
+  assert.equal(await panel.getByRole('status').filter({hasText:locale==='en'?'Your card is not confirmed yet.':'Tu tarjeta aún no está confirmada.'}).count(),1);
+  if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await panel.screenshot({path:process.env.BILLING_METHOD_RECEIPT_DIR+'/pending-'+locale+'-'+theme+'-'+width+'.png'});}
+  server.state='failed';await refresh.click();await page.waitForFunction(()=>(window as any).app.billing.methodState==='failed');assert.equal(await panel.locator('iframe').count(),0);
+  assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
+  await card.click();await panel.locator('iframe').waitFor();server.state='verified';await page.evaluate(()=>(window as any).cardReply('success',{token:'untrusted-browser-value'}));
+  await page.waitForFunction(()=>(window as any).app.billing.venue.paymentMethods.selected==='card');assert.equal(await panel.locator('iframe').count(),0);assert.equal(server.starts,2);assert.equal(server.verifies,3);
+  assert.equal(await page.evaluate(()=>(window as any).unmounts),2);
+  assert.equal(server.charges,0);
+  await panel.getByText(locale==='en'?'Card ··7316':'Tarjeta ··7316',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:locale==='en'?'Change card':'Cambiar tarjeta'}).click();
+  await panel.locator('iframe').waitFor();
+  await panel.getByRole('button',{name:locale==='en'?'Cancel':'Cancelar'}).click();
+  assert.equal(await panel.locator('iframe').count(),0);
+  assert.ok(await panel.getByRole('button',{name:locale==='en'?'Change card':'Cambiar tarjeta'}).evaluate(el=>el.matches(':focus')));
+  assert.equal(server.verifies,3);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>(await (window as any).axe.run(document)).violations)).map((v:any)=>({id:v.id,nodes:v.nodes.map((n:any)=>n.target)})),[]);
+  if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await panel.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}
+  server.pending='direct_debit';server.state='pending';
+  await page.reload();
+  await panel.getByRole('status').filter({hasText:locale==='en'?'Until then, we use your card.':'Mientras tanto, usamos tu tarjeta.'}).waitFor();
+  assert.ok(await panel.getByRole('button',{name:locale==='en'?'Switch to direct debit':'Usar domiciliación'}).isVisible());
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if(process.env.BILLING_METHOD_RECEIPT_DIR)await panel.screenshot({path:process.env.BILLING_METHOD_RECEIPT_DIR+'/debit-'+locale+'-'+theme+'-'+width+'.png'});
+ }finally{await browser.close();}
+});
+
+for(const [locale,button,instruction] of [
+ ['en','Switch to card','Turn on “Save for future payments”, so that we can take the payment each month.'],
+ ['es','Usar tarjeta','Activa «Guardar para pagos futuros» para que podamos cobrar el pago de cada mes.'],
+] as const)test(`${locale}: the card consent instruction appears immediately above the open form`,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale,viewport:{width:390,height:1000}});
+  page.setDefaultTimeout(3000);await fixture(page);await page.goto('https://portal.test/account/billing');
+  const start=page.getByRole('button',{name:button,exact:true});
+  await start.waitFor();assert.equal(await page.getByText(instruction,{exact:true}).count(),0);
+  await start.click();await page.locator('billing-card iframe').waitFor();
+  const guidance=page.getByText(instruction,{exact:true});
+  await guidance.waitFor();
+  assert.equal(await guidance.evaluate(element=>element.nextElementSibling?.localName),'billing-card');
+ }finally{await browser.close();}
+});
+
+test('a widget refusal keeps the card form and earlier method without verifying',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(5000);
+  const server=await fixture(page);await page.goto('https://portal.test/account/billing');
+  await page.getByRole('button',{name:'Switch to card',exact:true}).click();
+  const frame=page.locator('billing-card iframe');await frame.waitFor();
+  await page.evaluate(()=>(window as any).cardReply('invalid',{error_code:'INVALID',message:'Submitted invalid data'}));
+  await page.waitForLoadState('networkidle');
+  assert.equal(server.verifies,0);
+  assert.ok(await page.getByText('Direct debit ··6094',{exact:true}).isVisible());
+  assert.ok(await frame.isVisible());
+ }finally{await browser.close();}
+});
+
+for(const boundary of ['venue','account','pagehide'] as const)test(`card widget is removed on ${boundary} and its old callback cannot verify`,async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);const server=await fixture(page);await page.goto('https://portal.test/account/billing');await page.getByRole('button',{name:'Switch to card',exact:true}).click();await page.locator('billing-card iframe').waitFor();
+  await page.evaluate(boundary=>{const app=(window as any).app;if(boundary==='venue')app.billing.select('22222222-2222-4222-8222-222222222222');else if(boundary==='account'){app.billing.account('other');app.draw();}else window.dispatchEvent(new PageTransitionEvent('pagehide'));},boundary);
+  assert.equal(await page.evaluate(()=>(window as any).unmounts),1);await page.evaluate(()=>(window as any).cardReply('success',{}));await page.waitForLoadState('networkidle');assert.equal(server.verifies,0);assert.equal(await page.locator('billing-card iframe').count(),0);
+ }finally{await browser.close();}
+});
+
+test('a late script load cannot mount a card after the account changes',async()=>{
+ const browser=await chromium.launch({headless:true});let release!:()=>void;const delayed=new Promise<void>(resolve=>release=resolve);try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await fixture(page);let requested!:()=>void;const requesting=new Promise<void>(resolve=>requested=resolve);
+  await page.route('https://gateway.sumup.com/**/sdk.js',async route=>{requested();await delayed;await route.fulfill({contentType:'text/javascript',body:sdk});});
+  await page.goto('https://portal.test/account/billing');await page.getByRole('button',{name:'Switch to card',exact:true}).click();await requesting;
+  await page.evaluate(()=>{const app=(window as any).app;app.billing.account('other');app.draw();});release();await page.waitForLoadState('networkidle');assert.equal(await page.evaluate(()=>(window as any).mounts),0);assert.equal(await page.locator('billing-card iframe').count(),0);
+ }finally{release();await browser.close();}
+});
+
+test('a failed provider script can be retried only by starting a fresh setup',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);const server=await fixture(page);let scripts=0;
+  await page.route('https://gateway.sumup.com/**/sdk.js',route=>++scripts===1?route.abort():route.fulfill({contentType:'text/javascript',body:sdk}));
+  await page.goto('https://portal.test/account/billing');const start=page.getByRole('button',{name:'Switch to card',exact:true});await start.click();await page.getByRole('alert').filter({hasText:'Request unsuccessful, please try again.'}).waitFor();
+  await start.click();await page.locator('billing-card iframe').waitFor();assert.equal(server.starts,2);assert.equal(scripts,2);
+ }finally{await browser.close();}
+});
+
+test('a reopened card still tears down on the next pagehide after a history return',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);const server=await fixture(page);await page.goto('https://portal.test/account/billing');
+  await page.getByRole('button',{name:'Switch to card',exact:true}).click();await page.locator('billing-card iframe').waitFor();await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  assert.equal(await page.evaluate(()=>(window as any).unmounts),1);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await page.waitForFunction(()=>{const b=(window as any).app.billing;return b.loaded&&!b.busy;});
+  assert.equal(server.verifies,1);
+  await page.getByRole('button',{name:'Switch to card',exact:true}).click();await page.locator('billing-card iframe').waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));assert.equal(await page.evaluate(()=>(window as any).unmounts),2);assert.equal(await page.locator('billing-card iframe').count(),0);
+  await page.evaluate(()=>(window as any).cardReply('success',{}));await page.waitForLoadState('networkidle');assert.equal(server.verifies,1);
+ }finally{await browser.close();}
+});
+
+test('Stripe return checks the second venue once and keeps the previous debit until confirmed',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+  const server=await fixture(page,false,second);
+  await page.goto('https://portal.test/account/billing');
+  await page.locator('#billing-venue').selectOption(second);
+  await page.getByRole('button',{name:'Change direct debit',exact:true}).click();
+  await page.waitForURL('https://checkout.stripe.com/c/pay/synthetic');
+  await page.getByRole('link',{name:'Return'}).click();
+  await page.getByText('Your direct debit is not confirmed yet. Until then, we use your current direct debit.').waitFor();
+  assert.equal(await page.locator('#billing-venue').inputValue(),second);
+  assert.equal(server.verifies,1);
+  server.venue=first;server.state='verified';
+  await page.reload();
+  await page.getByRole('button',{name:'Change direct debit'}).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByText(/not confirmed yet/).count(),0);
+  assert.equal(server.verifies,2);assert.equal(server.starts,1);assert.equal(server.charges,0);
+ }finally{await browser.close();}
+});
+test('navigation away from Billing discards an in-flight Stripe redirect',async()=>{
+ const browser=await chromium.launch({headless:true});let release!:()=>void;const delayed=new Promise<void>(resolve=>release=resolve);try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await fixture(page);let entered!:()=>void;const waiting=new Promise<void>(resolve=>entered=resolve);
+  await page.route('**/api/account/billing/method/start',async route=>{entered();await delayed;await route.fulfill({json:{url:'https://checkout.stripe.com/c/pay/late'}});});
+  await page.goto('https://portal.test/account/billing');await page.getByRole('button',{name:'Change direct debit',exact:true}).click();await waiting;
+  await page.evaluate(()=>(window as any).app.navigate('/login'));release();await page.waitForLoadState('networkidle');assert.equal(page.url(),'https://portal.test/login');
+ }finally{release();await browser.close();}
+});
+
+test('each venue choice checks a pending method once and only a fresh Stripe return reports failure',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+  const server=await fixture(page);server.pending='direct_debit';server.state='failed';
+  await page.goto('https://portal.test/account/billing');await page.waitForLoadState('networkidle');
+  assert.equal(server.verifies,1);
+  const failure=page.getByText('Your direct debit was not saved.',{exact:true});
+  assert.equal(await failure.count(),0);
+  server.venue=second;
+  const checked=page.waitForResponse('**/billing/method/verify');
+  await page.locator('#billing-venue').selectOption(second);await checked;
+  assert.equal(server.verifies,2);assert.equal(await failure.count(),0);
+  await page.getByRole('button',{name:'Change direct debit'}).click();
+  await page.getByRole('link',{name:'Return'}).click();
+  await failure.waitFor();assert.equal(server.verifies,3);
+  server.state='refused';
+  await page.getByRole('button',{name:'Change direct debit'}).click();
+  await page.getByRole('link',{name:'Return'}).click();
+  await failure.waitFor();
+  server.venue=first;
+  await page.reload();await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByText(translations.en.billingFailedDebit,{exact:true}).count(),0);
+  assert.ok(await page.getByText('Direct debit ··6094',{exact:true}).isVisible());
+ }finally{await browser.close();}
+});
+
+test('a different signed-in owner does not inherit the Stripe venue or its failure message',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+  const server=await fixture(page,false,second);
+  await page.goto('https://portal.test/account/billing');
+  await page.locator('#billing-venue').selectOption(second);
+  await page.getByRole('button',{name:'Change direct debit'}).click();
+  await page.waitForURL('https://checkout.stripe.com/c/pay/synthetic');
+  await page.route('**/api/account/session',route=>route.fulfill({json:{accountId:'other',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}}));
+  server.venue=first;server.state='failed';
+  await page.getByRole('link',{name:'Return'}).click();
+  await page.locator('#billing-venue').waitFor();await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#billing-venue').inputValue(),first);
+  assert.equal(await page.getByText('Your direct debit was not saved.').count(),0);
+ }finally{await browser.close();}
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: saved-setup refusals keep the payment panel and name the unsaved card`,async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  const server=await fixture(page),c=translations[locale];await page.goto('https://portal.test/account/billing');
+  const panel=page.getByRole('region',{name:c.billingMethodsTitle,exact:true});
+  for(const code of ['proof_required','enrollment_required']){
+   await panel.getByRole('button',{name:c.billingAddCard,exact:true}).click();await panel.locator('iframe').waitFor();
+   await page.route('**/api/account/billing/method/verify',route=>route.fulfill({status:403,json:{error:code}}));
+   await panel.getByRole('button',{name:c.billingSaveCard,exact:true}).click();
+   await page.evaluate(()=>(window as any).cardReply('success'));
+   await panel.getByText(locale==='en'?'Your card was not saved.':'No se ha guardado tu tarjeta.',{exact:true}).waitFor();
+   const refusal=panel.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.billingAddCard,exact:true})}).getByRole('alert');
+   assert.equal(await refusal.count(),1);
+   assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+   if(code==='enrollment_required')await page.evaluate(async()=>(window as any).app.actionProof.load());
+   await panel.getByText(locale==='en'?'Your card was not saved.':'No se ha guardado tu tarjeta.',{exact:true}).waitFor();
+   await page.waitForLoadState('networkidle');
+   assert.equal(server.starts,['proof_required','enrollment_required'].indexOf(code)+1,'no automatic new setup');
+   assert.equal(await page.evaluate(()=>(window as any).app.billing.venue.paymentMethods.selected),'direct_debit');
+   assert.equal(await panel.locator('iframe').count(),0);
+   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/refused-${locale}-${theme}-${width}-${code}.png`,fullPage:true});}
+   await page.unroute('**/api/account/billing/method/verify');
+  }
+ }finally{await browser.close();}
+});
+
+test('payment limits appear beside the add buttons and take focus',async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage();page.setDefaultTimeout(3000);await fixture(page);
+  await page.route('**/api/account/billing/method/start',route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+  await page.goto('https://portal.test/account/billing');
+  const card=page.getByRole('button',{name:translations.en.billingAddCard,exact:true});
+  await card.click();
+  await page.getByRole('alert').filter({hasText:translations.en.limited}).waitFor();
+  const refusal=page.locator('wt-form-actions').filter({has:card}).getByRole('alert');
+  assert.equal(await refusal.count(),1);
+  assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+ }finally{await browser.close();}
+});
+
+for(const failure of ['proof','after code'])test('Billing focuses the failed action: '+failure,async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(4000);
+ const server=await fixture(page),c=translations.en;
+ await page.goto('https://portal.test/account/billing');
+ const button=page.getByRole('button',{name:c.billingAddCard,exact:true});
+ await button.waitFor();
+ const endpoint=failure==='proof'?'action-proof':'billing/method/start';
+ await page.route('**/api/account/'+endpoint,route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ server.fresh=false;
+ await button.click();
+ if(failure==='after code'){
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog').waitFor();
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  await step.locator('wt-input[name=actionProofCode] input').fill('11111111222222223333333344444444');
+  await step.locator('[data-confirm]').getByRole('button',{name:c.factorVerify,exact:true}).click();
+ }
+ await page.getByRole('alert').waitFor();
+ assert.equal(await page.locator('wt-form-actions').filter({has:button}).locator('[data-error]:focus').count(),1);
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: starting a payment setup asks for enrollment and proof before contacting the provider`,async()=>{
+ const browser=await chromium.launch({headless:true});try{
+  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
+  const server=await fixture(page),c=translations[locale];server.enrolled=false;server.fresh=false;
+  await page.goto('https://portal.test/account/billing');
+  const panel=page.getByRole('region',{name:c.billingMethodsTitle,exact:true});
+  const start=panel.getByRole('button',{name:c.billingAddCard,exact:true});await start.click();
+  await panel.getByText(c.pairEnrollment,{exact:true}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
+  const capture=async(state:string)=>{
+   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
+  };
+  assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
+  await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
+  assert.equal(new URL(page.url()).pathname,'/account/settings');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
+  server.enrolled=true;
+  await openNavigation(page, c);
+  await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.billing,exact:true}).click();
+  await panel.getByText(c.pairEnrollment,{exact:true}).waitFor({state:'hidden'});await start.click();
+  const step=page.locator('.action-window');
+  await step.getByRole('dialog',{name:c.verifyPaymentMethod}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
+  assert.equal(await page.locator('.action-proof').count(),0);
+  assert.equal(await panel.getByRole('alert').count(),0,'an initial proof prompt is not a verification failure');
+  const useCode=step.getByRole('button',{name:c.useProofCode,exact:true});
+  if(await useCode.isVisible())await useCode.click();
+  const field=step.locator('wt-input[name=actionProofCode] input');
+  await field.fill('11111111222222223333333344444444');
+  await capture('prompt');
+  assert.equal(await field.inputValue(),'11111111222222223333333344444444');
+  assert.equal(server.starts,0);
+  await step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
+  await panel.locator('iframe').waitFor();assert.equal(server.starts,1);
+  assert.equal(await step.count(),0);await capture('ready');
+ }finally{await browser.close();}
+});
+
+
+test('cancelling direct debit returns to Billing without a separate backup check',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ const server=await fixture(page),c=translations.en;
+ await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['app'],freshUntil:null}}));
+ await page.goto('https://portal.test/account/billing');
+ const backup=page.locator('.action-proof wt-input[name=actionProofCode] input');
+ assert.equal(await backup.count(),0);
+ const debit=page.getByRole('button',{name:c.billingChangeDebit,exact:true});
+ await debit.click();
+ await page.locator('.action-window wt-input[name=actionProofCode] input').waitFor();
+ assert.equal(await page.locator('wt-input[name=actionProofCode]').count(),1);
+ await page.keyboard.press('Escape');
+ assert.equal(await backup.count(),0);
+ assert.ok(await debit.evaluate(button=>button.matches(':focus')));
+ assert.equal(server.starts,0);
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test('Billing offer after the trial '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:960}});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ const plan=page.locator('#connected-trial'),c=translations[locale];
+ await plan.getByRole('button',{name:c.billingMove}).waitFor();
+ assert.deepEqual(await plan.locator('.billing-offer strong').allTextContents(),[locale==='en'?'Connected, paid plan':'Connected, plan de pago']);
+ assert.deepEqual(await plan.locator('dt').allTextContents(),[c.billingPrice]);
+ assert.match(await plan.innerText(),/12[.,]10/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/ended-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
+});
+
+for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' saves only on the last press',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,offer);
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');
+ const move=button('Move to the paid plan');
+ await page.locator('#billing-venue').selectOption(first);
+ await move.click();
+ await page.waitForURL('**/account/billing/paid-plan');
+ await page.reload();
+ await page.getByRole('heading',{name:'Move to the paid plan'}).waitFor();
+ assert.equal(await page.getByText('First payment',{exact:true}).count(),0);
+ await page.goBack();
+ await page.evaluate(()=>{history.replaceState(null,'','/account/venues');history.pushState(null,'','/account/billing');});
+ await move.click();
+ const stepStyle=()=>page.getByText(/^Step [12] of 2$/).evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).fontWeight]);
+ const firstStyle=await stepStyle();
+ assert.equal(await page.locator('.billing-answers').evaluate(el=>getComputedStyle(el).rowGap),'8px');
+ await button('Card').click();await page.locator('iframe').waitFor();
+ await button('Back').click();
+ assert.ok(await button('Card').evaluate(el=>el.matches(':focus')));
+ await button('Card').click();await button('Save card').click();
+ assert.equal(await page.evaluate(()=>(window as any).submitted),true);
+ server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
+ const address=page.locator('wt-input[name=billingTax-address] input');
+ assert.equal(await address.inputValue(),'Venue street');
+ assert.deepEqual(await stepStyle(),firstStyle);
+ assert.equal(await page.locator('dd').first().evaluate(el=>getComputedStyle(el).textAlign),'end');
+ assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
+ if(offer==='ended')assert.equal(await page.locator('#billing-tax-form').evaluate(el=>getComputedStyle(el).paddingBottom),'0px');
+ await address.fill('Office street');await button('Back').click();
+ await page.getByText('Card ··7316',{exact:true}).waitFor();
+ assert.ok(await button('Switch to direct debit').isVisible());
+ await button('Continue').click();assert.equal(await address.inputValue(),'Office street');
+ assert.deepEqual(server.writes,[]);
+ await button(offer==='trial'?'Start paid plan':'Pay €12.10 and start').click();
+ await page.waitForURL('**/account/billing');
+ await page.getByRole('status').filter({hasText:offer==='trial'?'Your choice has been saved.':'We have taken €12.10.'}).waitFor();
+ assert.deepEqual(server.writes,[{venueId:first,legalName:'Test business',address:'Office street',taxNumber:'B12345674'},{venueId:first,dueNowCents:offer==='trial'?'0':'1210'}]);
+ assert.equal(server.charges,1);
+ assert.equal(await page.getByRole('status').locator('dashboard-status-dot[tone=success]').count(),1);
+ assert.equal(await move.count(),0);
+ await page.reload();await page.locator('#billing-venue').selectOption(first);await button('Change card').waitFor();
+ assert.equal(await page.getByText('Your choice has been saved.',{exact:true}).count(),offer==='trial'?1:0);
+ assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
+ await page.locator('#connected-trial').getByText('Price',{exact:true}).waitFor();
+ await page.goBack();assert.equal(new URL(page.url()).pathname,'/account/venues');
+});
+
+for(const lost of [false,true])test('Paid plan from Stripe keeps the address on refusal, lost reply '+lost,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,'ended');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ await button('Move to the paid plan').click();await button('Direct debit').click();
+ await page.getByText('Return').click();
+ await button('Check again').waitFor();assert.equal(server.verifies,1);
+ await button('Back').click();
+ assert.ok(await button('Direct debit').evaluate(el=>el.matches(':focus')));
+ await button('Direct debit').click();
+ await page.getByText('Return').click();await button('Check again').waitFor();
+ server.state='verified';await button('Check again').click();
+ const address=page.locator('wt-input[name=billingTax-address] input');
+ await address.fill('Office street');
+ if(lost){
+  await page.route('**/billing/tax/save',route=>route.abort(),{times:1});
+  await button('Pay €12.10 and start').click();
+  const alert=page.locator('#billing-tax-form').getByRole('alert');
+  assert.equal(await alert.innerText(),'Request unsuccessful, please try again.');
+  assert.equal(await address.inputValue(),'Office street');assert.equal(server.charges,0);
+ }
+ server.decline=true;
+ server.lost=lost;
+ await button('Pay €12.10 and start').click();
+ await page.getByRole('alert').filter({hasText:'The payment did not go through'}).waitFor();
+ assert.equal(await address.inputValue(),'Office street');
+ assert.equal(server.charges,1);
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('billing-debit')),null);
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:960}});page.setDefaultTimeout(3000);
+ const server=await fixture(page,false,first,'trial'),c=translations[locale];
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const capture=async (step:string)=>{
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations.map((v:any)=>v.id)),[]);
+  const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+  if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/'+step+'-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
+ };
+ await page.goto('https://portal.test/account/billing');await page.evaluate(axe.source);
+ await page.locator('#billing-venue').selectOption(first);await button(c.billingMove).waitFor();
+ const plan=page.locator('#connected-trial');
+ assert.deepEqual(await plan.locator('dt').allTextContents(),[c.billingLastDay,c.billingAfter]);
+ assert.match(await plan.innerText(),/12[.,]10/);
+ assert.ok((await plan.innerText()).includes(c.billingWithoutPlan.split('{day}')[0]!));
+ assert.ok((await plan.innerText()).includes(locale==='en'?'and you pay nothing':'y no pagas nada'));
+ await capture('last-week');await button(c.billingMove).click();
+ await button(c.billingMethodCard).waitFor();await capture('method');
+ await button(c.billingMethodCard).click();await button(c.billingSaveCard).click();
+ server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
+ await button(c.billingChoose).waitFor();await capture('tax');
+ await button(c.billingChoose).click();await page.getByText(c.billingChoiceSaved,{exact:true}).waitFor();await capture('done');
+ await page.locator('.billing-tax wt-disclosure').getByRole('button').first().click();
+ await page.locator('#billing-tax-save').waitFor();
+ await page.locator('.billing-tax wt-disclosure').evaluate(async el=>{await new Promise(requestAnimationFrame);await Promise.allSettled(el.shadowRoot!.getAnimations().map(a=>a.finished));});
+ const gap=await page.locator('#billing-tax-save').evaluate(el=>el.closest('wt-card')!.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom);
+ assert.ok(gap>=15,'Space below Save: '+gap);
+ await capture('09e');await page.locator('wt-input[name=billingTax-address] input').fill('Market street');await capture('09g');
+});
+
+test('A saved paid-plan link cannot switch owners or fall back to a different venue',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page);
+ const venue={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  planChosen:false,dueNowCents:1210,paymentMethods:{selected:null,setup:null},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
+ const price={currency:'EUR',netCents:1000,grossCents:1210};
+ let priced=true,enabled=true,multiple=false;
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[...multiple?[{...venue,venueId:second,connectedPrice:price}]:[],{...venue,...enabled?{}:{paymentMethods:undefined},...priced?{connectedPrice:price}:{}}]}}));
+ const billing='https://portal.test/account/billing';
+ await page.goto(billing);
+ const move=page.getByRole('button',{name:'Move to the paid plan',exact:true});
+ for(const state of [{billingOwner:'other',billingVenue:first},{billingOwner:'owner',billingVenue:second}]){
+  await move.waitFor();
+  await page.evaluate(value=>history.replaceState(value,'','/account/billing/paid-plan'),state);
+  await page.reload();await page.locator('#connected-trial, .billing-methods').first().waitFor();
+  assert.equal(page.url(),billing);
+ }
+ await move.click();await page.getByRole('button',{name:'Card',exact:true}).waitFor();
+ priced=false;await page.reload();await page.locator('#connected-trial').waitFor();
+ assert.equal(page.url(),billing);assert.equal(await move.count(),0);
+ priced=true;multiple=true;await page.goto(billing+'/paid-plan');
+ await page.locator('#connected-trial, .billing-methods').first().waitFor();
+ assert.equal(page.url(),billing);
+ multiple=false;enabled=false;await page.goto(billing+'/paid-plan');await page.locator('#connected-trial').waitFor();
+ assert.equal(page.url(),billing);assert.equal(await move.count(),0);
+});
+
+for(const sibling of [false,true])test('A pending card is not a paid plan until confirmation for '+(sibling?'another venue':'this venue'),async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ const row={venueId:first,venueName:'River',level:'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null,lastFour:'7316'},
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}};
+ let state:string|undefined;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  if(route.request().url().endsWith('/start'))state='pending';
+  return route.fulfill({json:{venues:[{...row,paymentPending:sibling&&state==='pending'?true:undefined,dueNowCents:sibling&&state!=='failed'?0:1210,planChosen:state==='pending'||sibling&&state==='failed',firstPayment:state&&!sibling?{grossCents:1210,state}:undefined}]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ const move=page.getByRole('button',{name:'Move to the paid plan'});
+ await move.click();await page.getByRole('button',{name:sibling?'Start paid plan':'Pay €12.10 and start'}).click();
+ await page.locator('#connected-trial').waitFor();
+ assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
+ assert.equal(await move.count(),0);
+ if(sibling){
+  const saved=page.getByText('Payment pending.',{exact:true});
+  await saved.waitFor();await page.reload();await saved.waitFor();
+  assert.equal(await page.getByRole('status').locator('dashboard-status-dot[tone=warning]').count(),1);
+  state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await move.click();await page.getByRole('button',{name:'Pay €12.10 and start'}).waitFor();
+  return;
+ }
+ await page.getByText('Payment pending.',{exact:true}).waitFor();
+ state='failed';await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await move.waitFor();await page.getByText(/The payment did not go through/).waitFor();
+ assert.equal(await page.locator('#connected-trial').getByRole('alert').count(),1);
+});
+
+test('Back from payment methods leaves one Billing entry in browser history',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'trial');
+ const billing='https://portal.test/account/billing';
+ await page.goto(billing);
+ await page.locator('#billing-venue').selectOption(first);
+ await page.evaluate(()=>{history.replaceState(null,'','/account/venues');history.pushState(null,'','/account/billing');});
+ await page.getByRole('button',{name:'Move to the paid plan'}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await page.waitForURL(billing);
+ await page.goBack();
+ assert.equal(new URL(page.url()).pathname,'/account/venues');
+});
+
+test('Start keeps the amount pressed across tax save and asks again after a price change',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ const starts:string[]=[];
+ let due=1210;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  const request=route.request();
+  if(request.url().endsWith('/save'))due=2420;
+  if(request.url().endsWith('/start')){
+   starts.push(request.postDataJSON().dueNowCents);
+   if(starts.length===1)return route.fulfill({status:409,json:{error:'conflict'}});
+  }
+  return route.fulfill({json:{venues:[{venueId:first,level:starts.length===2?'connected':'registered',planChosen:true,
+   trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:due,
+   connectedPrice:{currency:'EUR',netCents:due===1210?1000:2000,grossCents:due},paymentMethods:{selected:'card',setup:null},
+   taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'}}]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await button('Move to the paid plan').click();
+ await button('Pay €12.10 and start').click();
+ await page.getByText('The amount due has changed.',{exact:true}).waitFor();
+ assert.deepEqual(starts,['1210']);
+ await button('Pay €24.20 and start').click();
+ await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
+ assert.deepEqual(starts,['1210','2420']);
+});
+
+for(const interrupted of [true,false])test(interrupted?'retry a debit check without starting another setup':'return later to the same pending debit',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ const server=await fixture(page,false,first,'ended');
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ await button('Move to the paid plan').click();await button('Direct debit').click();
+ if(interrupted)await page.route('**/method/verify',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+ await page.getByText('Return').click();
+ if(interrupted){
+  await page.getByText('Your direct debit could not be checked.').waitFor();
+  assert.ok(await button('Direct debit').isVisible());
+  await button('Try again').click();
+ }
+ await button('Check again').waitFor();
+ assert.equal(await page.locator('.billing-pending').innerText(),'Your direct debit is not confirmed yet.');
+ assert.equal(server.verifies,1);
+ server.state='verified';
+ await page.reload();
+ await page.locator('wt-input[name=billingTax-address] input').waitFor();
+ assert.equal(server.starts,1);assert.equal(server.verifies,2);
+});
+
+test('a saved choice after trial can Start when another venue already paid',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
+ await fixture(page,false,first,'ended');
+ let started=false;
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  if(route.request().url().endsWith('/start')){
+   assert.equal(route.request().postDataJSON().dueNowCents,'0');started=true;
+  }
+  return route.fulfill({json:{venues:[{
+  venueId:first,venueName:'River',level:started?'connected':'registered',trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'card',setup:null,lastFour:'7316'},
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},planChosen:true,dueNowCents:0,
+  firstPayment:{state:'succeeded',grossCents:1210}
+ }]}});});
+ await page.goto('https://portal.test/account/billing');await page.locator('#connected-trial').waitFor();
+ assert.equal(await page.getByText('Payment pending.',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'Move to the paid plan'}).click();
+ await page.getByRole('button',{name:'Start paid plan'}).click();
+ await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
+ assert.equal(await page.getByText(/We have taken/).count(),0);
+});

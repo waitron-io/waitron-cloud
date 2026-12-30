@@ -1068,7 +1068,8 @@ To see the price on a throwaway Cloud, publish a price effective today or earlie
 through `BillingPriceStore.publish()`. For example, use 1,000 Connected monthly
 cents and 2,100 VAT basis points (21%). When your venue can start a trial or is
 already on one, Billing lists the four services. It shows **€10.00/month + VAT (€12.10)**
-until the last week, when it explains what stops after the last free day. You can start the trial without a card or a published price.
+until the last week. In that week it explains what stops after the last free day
+and keeps the price visible when you can choose the paid plan or have already chosen it. You can start the trial without a card or a published price.
 See the [trial browser checks](../../apps/portal/test/billing-browser.test.ts).
 
 The browser sends same-origin, CSRF-protected POST requests to
@@ -1123,7 +1124,10 @@ keeps the trimmed number as entered.
 A business sharing any non-test venue has no tax profile and cannot be changed.
 The response and `/billing/read` include optional `taxProfile` with `legalName`,
 `address` and `taxNumber` as strings or null. The business country is unchanged.
-Details apply to the business and every venue sharing it. Billing keeps the tax form hidden while
+With test payment methods enabled, if the business has no billing address,
+`taxProfile.address` suggests this venue’s setup address on one line. Reading
+the suggestion leaves the business record unchanged. When you save the tax
+details, they apply to every venue sharing the business. Billing keeps the tax form hidden while
 payments are off. Spanish tax-number
 validation applies only to this save. Older numbers can still come from account
 business creation or box pairing.
@@ -1147,7 +1151,9 @@ The client requests a zero-value checkout for card setup. The earlier
 [provider test](../../docs/billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge)
 used €1. Zero-value setup still needs a sandbox run.
 Before starting, enroll a passkey or authenticator app and verify it’s you in the
-shared ten-minute window. Billing has no payment controls, even in test mode.
+shared ten-minute window. With test methods enabled and a published price,
+you can choose a payment method in the paid-plan steps and change it in Billing
+after choosing the plan.
 Use the route tests below to check the server with local provider substitutes.
 A pending or failed setup keeps your previous method selected. If a reply is lost,
 check the saved method before starting again.
@@ -1170,7 +1176,10 @@ succeeds. Starting again replaces the pending setup; a late response cannot sele
 the replaced method. An uncertain provider write is never automatically repeated.
 
 To save a plan choice during a Connected trial, POST `/api/account/billing/start`
-with just `venueId` and the same session and CSRF header. You must own the venue.
+with `venueId` and `dueNowCents` and the same session and CSRF header. You must own the venue.
+Show the amount from `billing/read` and send that number of cents as a decimal string,
+including `"0"` when nothing is due. If the amount changes before reservation, Start
+returns 409. Show the updated amount and wait for another press.
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
@@ -1194,6 +1203,9 @@ payment period.
 If another venue is still on the plan and has paid for today, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
+When another venue’s pending payment brings the amount due to zero,
+`billing/read` includes `paymentPending: true`. A zero amount alone can also mean
+the business has already paid.
 
 You can press Start even after the 90-day download window closes. If the end
 of an unpaid trial was never recorded, Start then uses the original trial end.
@@ -1228,8 +1240,9 @@ packages/account-http/test/billing-method-config.test.ts
 packages/account-http/test/billing-methods.test.ts`. These checks do not call either
 provider. Run `node --test apps/portal/test/billing-methods.test.ts
 apps/portal/test/billing-methods-browser.test.ts
+apps/portal/test/billing-steps-browser.test.ts
 packages/account-http/test/billing-method-csp.test.ts` for the portal and security-policy
-checks. The browser checks cover the absence of payment controls.
+checks. The browser checks cover hidden controls, method setup and Start with simulated providers.
 See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.

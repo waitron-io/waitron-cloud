@@ -429,9 +429,11 @@ implementation or production evidence.
 - **Subscriptions and billing.** Listed test accounts can start a Connected trial
   and see its last free day, including after it ends. The [browser checks](../apps/portal/test/billing-browser.test.ts)
   cover trial dates and prices. The [payment checks](../apps/portal/test/billing-methods-browser.test.ts)
-  and [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover the hidden forms.
-  The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover saving a trial venue’s choice without a charge.
-  Renewal and lapse run only in local tests. Paid-plan controls, cancellation, account closure, supplier
+  cover hidden controls without a price. With a paid test venue, the [method checks](../apps/portal/test/billing-steps-browser.test.ts)
+  cover changing cards and returning from direct debit setup with simulated providers.
+  The [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover editing saved details.
+  The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover saving a trial choice for zero and refusing a changed amount before payment.
+  Start and method changes work in local tests. Renewal and lapse also run only locally. Stop and Keep, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not

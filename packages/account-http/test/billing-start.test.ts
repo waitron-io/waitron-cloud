@@ -13,7 +13,7 @@ async function publish(){
 }
 async function setup(){
  const f=await owner(),p=provider(),target=app(f,p),venueId=f.venueId;
- const post=(path:string,body:object={venueId})=>request(target,f.session,path,body);
+ const post=(path:string,body:object=path===choose?{venueId,dueNowCents:'1210'}:{venueId})=>request(target,f.session,path,body);
  const read=async()=> (await (await post('/api/account/billing/read',{})).json()).venues;
  const saveTax=async()=>assert.equal((await post('/api/account/billing/tax/save',{venueId,...tax})).status,200);
  async function saveMethod(){
@@ -24,21 +24,30 @@ async function setup(){
  return {...f,p,post,read,saveTax,saveMethod};
 }
 
+test('Billing suggests the venue address until the business saves its own',async()=>{
+ const f=await setup();
+ await db.pool.query('UPDATE venues SET setup_address=$2 WHERE id=$1',[f.venueId,JSON.stringify(['Market Street 2','','28001','Madrid','Madrid'])]);
+ assert.equal((await f.read())[0].taxProfile.address,'Market Street 2, 28001, Madrid, Madrid');
+ assert.equal((await db.pool.query('SELECT billing_address FROM legal_businesses WHERE id=$1',[f.legalBusinessId])).rows[0].billing_address,null);
+ await f.saveTax();
+ assert.equal((await f.read())[0].taxProfile.address,tax.address);
+});
+
 test('Start requires a published price and a verified method',async()=>{
  const f=await setup();
  assert.equal((await f.post(trial)).status,200);
  await f.saveTax();
  await f.saveMethod();
- assert.equal((await f.post(choose)).status,409);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
  assert.equal((await f.read())[0].planChosen,false);
 
  await publish();
- assert.equal((await f.post(choose)).status,200);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,200);
  const other=await setup();
  assert.equal((await other.post(trial)).status,200);
  await other.saveTax();
  assert.equal((await other.post(start,{venueId:other.venueId,kind:'card'})).status,200);
- assert.equal((await other.post(choose)).status,409);
+ assert.equal((await other.post(choose,{venueId:other.venueId,dueNowCents:'0'})).status,409);
  assert.equal((await other.read())[0].planChosen,false);
 });
 
@@ -50,18 +59,18 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
  for(const id of [venueId,sibling])assert.equal((await post(trial,{venueId:id})).status,200);
  const before=await read();
  await f.saveMethod();
- assert.equal((await post(choose)).status,409);
+ assert.equal((await post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
  await f.saveTax();
  const other=await owner();
- assert.equal((await request(app(other),other.session,choose,{venueId})).status,403);
- assert.equal((await post(choose,{venueId:other.venueId})).status,403);
+ assert.equal((await request(app(other),other.session,choose,{dueNowCents:'0',venueId})).status,403);
+ assert.equal((await post(choose,{dueNowCents:'0',venueId:other.venueId})).status,403);
  for(const row of await read()){
   assert.equal(row.planChosen,false);
   assert.equal(row.paymentMethods.lastFour,'0094');
  }
  const calls=f.p.calls.length;
  for(let i=0;i<2;i++){
-  const result=await post(choose);
+  const result=await post(choose,{venueId:f.venueId,dueNowCents:'0'});
   assert.equal(result.status,200);
   const saved=await result.json();
   assert.deepEqual(saved.venues,await read());
@@ -83,10 +92,10 @@ test('Start refuses a venue outside a trial and a business with a production ven
  const f=await setup();
  await f.saveTax();
  await f.saveMethod();
- assert.equal((await f.post(choose)).status,409);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
  assert.equal((await f.post(trial)).status,200);
  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'production')",[randomUUID(),f.organisationId,f.legalBusinessId]);
- assert.equal((await f.post(choose)).status,403);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,403);
  assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId).planChosen,false);
 });
 
@@ -96,7 +105,7 @@ test('ownership transfer clears the choice and method for both owners but preser
  await from.saveTax();
  await from.saveMethod();
  assert.equal((await from.post(trial)).status,200);
- assert.equal((await from.post(choose)).status,200);
+ assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'0'})).status,200);
  const previous=(await from.read())[0];
  assert.equal(previous.planChosen,true);
  assert.equal(previous.paymentMethods.lastFour,'0094');
@@ -112,12 +121,12 @@ test('ownership transfer clears the choice and method for both owners but preser
  await store.decide(to.session.token,to.session.csrfToken,offer.id,'accept');
  assert.equal(await setups(),0);
  assert.deepEqual(await from.read(),[]);
- assert.equal((await from.post(choose)).status,403);
+ assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'0'})).status,403);
  const received=(await to.read()).find((v:{venueId:string})=>v.venueId===from.venueId);
  assert.equal(received.planChosen,false);
  assert.deepEqual(received.paymentMethods,{selected:null,setup:null});
  assert.deepEqual(received.trial,previous.trial);
- assert.equal((await to.post(choose,{venueId:from.venueId})).status,409);
+ assert.equal((await to.post(choose,{dueNowCents:'0',venueId:from.venueId})).status,409);
  assert.deepEqual(await history(),methods);
 });
 
@@ -128,7 +137,7 @@ for(const reason of ['already paid','leaving','removed','invalid Spanish tax num
   await f.saveTax();
   await f.saveMethod();
   assert.equal((await f.post(trial)).status,200);
-  let choosePlan=()=>f.post(choose);
+  let choosePlan=()=>f.post(choose,{venueId:f.venueId,dueNowCents:'0'});
   switch(reason){
    case 'already paid':
     await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
@@ -143,7 +152,7 @@ for(const reason of ['already paid','leaving','removed','invalid Spanish tax num
     await db.pool.query("UPDATE legal_businesses SET country_code='ES',tax_number='invalid' WHERE id=$1",[f.legalBusinessId]);
     break;
    case 'changed provider account':
-    choosePlan=()=>request(app(f,f.p,true,db.pool,'stripe-test:acct_other'),f.session,choose,{venueId});
+    choosePlan=()=>request(app(f,f.p,true,db.pool,'stripe-test:acct_other'),f.session,choose,{dueNowCents:'0',venueId});
     break;
   }
   assert.equal((await choosePlan()).status,409);
@@ -231,7 +240,12 @@ test('Start at a second venue after the first payment is '+state,async()=>{
  assert.equal((await f.post(choose)).status,200);
  const attempts=async()=> (await db.pool.query(`SELECT a.id,c.first_venue_id FROM billing_charges c
   JOIN billing_payment_attempts a ON a.charge_id=c.id WHERE c.organisation_id=$1`,[organisationId])).rows;
- assert.equal((await f.post(choose,{venueId:second})).status,200);
+ const other=(await f.read()).find((v:{venueId:string})=>v.venueId===second);
+ assert.equal(other.paymentPending,state==='pending'?true:undefined);
+ const due=other.dueNowCents;
+ assert.equal(due,state==='failed'?1210:0);
+ if(!due)assert.equal((await f.post(choose,{venueId:second,dueNowCents:'1210'})).status,409);
+ assert.equal((await f.post(choose,{dueNowCents:state==='failed'?'1210':'0',venueId:second})).status,200);
  const bills=await attempts();
  assert.deepEqual(bills.map(row=>row.first_venue_id).sort(),state==='failed'?[venueId,second].sort():[venueId]);
  if(state!=='failed')assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===second).planChosen,true);
@@ -339,15 +353,6 @@ test('a mismatched debit reply leaves Billing readable and the payment pending',
  assert.deepEqual(f.p.debits,['collect','find']);
 });
 
-test('a refused payment shows the frozen price for a retry today',async()=>{
- const f=await expiredTrial();
- f.p.setDebit('failed');
- assert.equal((await f.post(choose)).status,200);
- await new BillingPriceStore(db.pool).publish({revision:2,effectiveFrom:new Date().toISOString().slice(0,10),currency:'EUR',
-  prices:{connectedMonthlyCents:500,hostedMonthlyCents:2000},vatRateBasisPoints:2100});
- assert.deepEqual((await f.read())[0].connectedPrice,{currency:'EUR',netCents:1000,grossCents:1210});
-});
-
 for(const kind of ['card','debit'])test(kind+' checks the provider before reservation and can retry an outage',async()=>{
  const f=kind==='card'?await expiredCard():await expiredTrial();
  const calls:string[]=[];
@@ -363,7 +368,7 @@ for(const kind of ['card','debit'])test(kind+' checks the provider before reserv
    return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
   }});
  const target=app(f,f.p,true,db.pool,undefined,client);
- const press=()=>request(target,f.session,choose,{venueId:f.venueId});
+ const press=()=>request(target,f.session,choose,{dueNowCents:'1210',venueId:f.venueId});
  const attempts=async()=> (await db.pool.query('SELECT 1 FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId])).rowCount;
  const first=await press();
  assert.equal(await attempts(),0);
@@ -402,9 +407,9 @@ test('a refused venue chooses again while another venue has '+outcome,async()=>{
  const stopped=await lifecycle.read(venueId);
  assert.equal(stopped.state,'exit preparing');
  f.p.setDebit(outcome==='paid'?'succeeded':'pending');
- assert.equal((await f.post(choose,{venueId:second})).status,200);
+ assert.equal((await f.post(choose,{venueId:second,dueNowCents:'1210'})).status,200);
  assert.deepEqual(await lifecycle.read(venueId),stopped);
- const retry=await f.post(choose);
+ const retry=await f.post(choose,{venueId,dueNowCents:'0'});
  assert.equal(retry.status,200);
  assert.equal((await retry.json()).venues.find((v:{venueId:string})=>v.venueId===venueId).planChosen,true);
  assert.deepEqual(f.p.debits,['collect','collect']);
@@ -433,7 +438,7 @@ for(const kind of ['card','debit','existing debit'])test(kind+' creation refused
    if(url.pathname==='/v1/balance')return Response.json({livemode:false});
    return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
   }});
- const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,choose,{venueId:f.venueId});
+ const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,choose,{dueNowCents:'1210',venueId:f.venueId});
  if(kind==='existing debit'){
   assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
   assert.equal((await f.post(choose)).status,200);
@@ -495,7 +500,7 @@ for(const replace of [true,false])test('parallel Starts recheck the selected met
    await ready;return Response.json({livemode:false});
   }});
  const target=app(f,f.p,true,db.pool,undefined,client);
- const replies=await Promise.all([1,2].map(()=>request(target,f.session,choose,{venueId:f.venueId})));
+ const replies=await Promise.all([1,2].map(()=>request(target,f.session,choose,{dueNowCents:'1210',venueId:f.venueId})));
  assert.deepEqual(replies.map(r=>r.status),replace?[409,409]:[200,200]);
  assert.equal(writes,replace?0:1);
 });
@@ -521,7 +526,7 @@ test('Start at a second venue with the other venue '+state,async()=>{
    await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
   }
   const target=app(f,f.p,true,clock??db.pool);
-  const press=()=>request(target,f.session,choose,{venueId:second});
+  const press=()=>request(target,f.session,choose,{dueNowCents:separate?'1210':'0',venueId:second});
   assert.equal((await press()).status,200);
   assert.deepEqual(f.p.debits,separate?['collect','collect']:['collect']);
   if(waiting){
@@ -573,13 +578,13 @@ for(const again of [true,false])test('a winter cancellation needs a fresh Start,
  f.p.setDebit('pending');
  assert.equal((await f.post(choose)).status,200);
  await cancel(1);
- if(again)assert.equal((await f.post(choose)).status,200);
+ if(again)assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,200);
  f.p.setDebit('succeeded');
  const [row]=await f.read();
  assert.equal(row.planChosen,again);
  assert.equal(row.level,again?'connected':'registered');
  assert.equal((await life.read(venueId)).state,again?'active':'exit preparing');
- assert.equal((await f.post(choose)).status,200);
+ assert.equal((await f.post(choose,{venueId,dueNowCents:'0'})).status,200);
  assert.equal((await f.read())[0].level,'connected');
  assert.equal((await life.read(venueId)).state,'active');
  assert.deepEqual(f.p.debits,['collect','read']);
@@ -615,9 +620,9 @@ for(const share of [false,true])test('winter return after a paid month without a
   const second=randomUUID();
   await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
   await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(new Date().toISOString().slice(0,10),-31)});
-  assert.equal((await f.post(choose,{venueId:second})).status,200);
+  assert.equal((await f.post(choose,{venueId:second,dueNowCents:'1210'})).status,200);
  }
- assert.equal((await f.post(choose)).status,200);
+ assert.equal((await f.post(choose,{venueId,dueNowCents:share?'0':'1210'})).status,200);
  assert.equal((await store.venue(scope,venueId)).level,'registered');
  f.p.setDebit('succeeded');
  await f.read();
@@ -631,13 +636,61 @@ for(const again of [true,false])test('Start after cancellation of a connected de
  f.p.setDebit('pending');
  assert.equal((await (await f.post(choose)).json()).venues[0].level,'connected');
  await life.request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'c'.repeat(64)});
- if(again)assert.equal((await f.post(choose)).status,200);
+ if(again)assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,200);
  f.p.setDebit('succeeded');
  assert.equal((await f.read())[0].planChosen,again);
  if(!again){
   assert.equal((await life.read(f.venueId)).state,'exit preparing');
-  assert.equal((await f.post(choose)).status,200);
+  assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,200);
  }
  assert.equal((await life.read(f.venueId)).state,'active');
  assert.deepEqual(f.p.debits,['collect','read']);
+});
+
+test('Start refuses a stale trial choice or price before reserving payment',async()=>{
+ const f=await expiredTrial(),venueId=f.venueId;
+ assert.equal((await f.post(choose,{venueId})).status,400);
+ for(const dueNowCents of ['0','1209']){
+  const stale=await f.post(choose,{venueId,dueNowCents});
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).venues[0].dueNowCents,1210);
+ }
+ assert.deepEqual(f.p.debits,[]);
+ assert.equal((await db.pool.query('SELECT 1 FROM billing_charges WHERE organisation_id=$1',[f.organisationId])).rowCount,0);
+ assert.equal((await f.post(choose,{venueId,dueNowCents:'1210'})).status,200);
+ assert.deepEqual(f.p.debits,['collect']);
+});
+
+test('a refused payment shows the frozen price for a retry today',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('failed');
+ assert.equal((await f.post(choose)).status,200);
+ await new BillingPriceStore(db.pool).publish({revision:2,effectiveFrom:new Date().toISOString().slice(0,10),currency:'EUR',
+  prices:{connectedMonthlyCents:500,hostedMonthlyCents:2000},vatRateBasisPoints:2100});
+ assert.deepEqual((await f.read())[0].connectedPrice,{currency:'EUR',netCents:1000,grossCents:1210});
+ assert.equal((await f.read())[0].dueNowCents,1210);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'605'})).status,409);
+ assert.equal((await f.post(choose)).status,200);
+});
+
+test('a saved choice can start for zero when its trial ends after another venue paid',async()=>{
+ await publish();
+ const f=await setup(),second=randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,f.organisationId,f.legalBusinessId]);
+ for(const venueId of [f.venueId,second])assert.equal((await f.post(trial,{venueId})).status,200);
+ await f.saveTax();await f.saveMethod();
+ const chooseSecond=()=>f.post(choose,{venueId:second,dueNowCents:'0'});
+ assert.equal((await chooseSecond()).status,200);
+ const expire=(id:string)=>db.pool.query("UPDATE billing_trials SET started_on=(now() AT TIME ZONE 'UTC')::date-31,ends_on=(now() AT TIME ZONE 'UTC')::date-1 WHERE venue_id=$1",[id]);
+ await expire(f.venueId);f.p.setDebit('succeeded');
+ const first=(await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
+ assert.ok(first.dueNowCents>0);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:String(first.dueNowCents)})).status,200);
+ await expire(second);
+ const readSecond=async()=> (await f.read()).find((v:{venueId:string})=>v.venueId===second);
+ const row=await readSecond();
+ assert.equal(row.level,'registered');assert.equal(row.planChosen,true);assert.equal(row.dueNowCents,0);
+ assert.equal(row.paymentPending,undefined);
+ assert.equal((await chooseSecond()).status,200);
+ assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
 });
