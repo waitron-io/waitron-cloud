@@ -521,3 +521,86 @@ for(const paid of [true,false])test('a Connected bill with Hosted days after upg
   assert.equal((await f.store.venue(f.scope,venueId)).level,'hosted');
  }finally{await f.close();}
 });
+
+test('same-day first bills cover only their venue and leave hosted days for the business renewal',async()=>{
+ const f=await fixture();try{
+  await day(f,'2026-10-12');
+  for(const venueId of f.venues){
+   const first=await charge(f,{...freeze(),firstVenueId:venueId});
+   assert.deepEqual(first.lines,[{venueId,kind:'connected_month',quantity:1,cents:1000}]);
+   assert.equal(first.totals.grossCents,1210);
+   await noEffect(f,()=>charge(f,{...freeze(),firstVenueId:venueId}),'billing_charge_conflict');
+   const paid=await attempt(f,first.id);
+   await observe(f,paid.command.attemptId,'succeeded',0,randomUUID());
+   await noEffect(f,()=>f.store.execute(f.scope,event(),{...paid.command,attemptId:randomUUID(),requestKey:randomUUID()}),
+    'billing_state_conflict');
+  }
+  assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,null);
+  await noEffect(f,()=>charge(f,freeze()),'billing_charge_conflict');
+  const next=await charge(f,{...freeze(),renewalDate:'2026-12-01',connectedUntil:'2027-01-01'});
+  assert.deepEqual(next.lines.filter((line:{kind:string})=>line.kind==='connected_month'),
+   f.venues.map(venueId=>({venueId,kind:'connected_month',quantity:1,cents:1000})));
+  assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,next.id);
+ }finally{await f.close();}
+});
+
+for(const scenario of ['same day','later','late confirmation','cancel','delete','earlier deletion','removed','expired'])
+test('retry a refused first payment - '+scenario,async()=>{
+ const f=await fixture();try{
+  const [venueId,sibling]=f.venues;
+  await clock(f,'2027-03-01T10:00:00');
+  const bill=await charge(f,{...march,firstVenueId:venueId});
+  const first=await attempt(f,bill.id);
+  const {LifecycleStore}=await import('../src/data-lifecycle.ts');
+  const lifecycle=new LifecycleStore(f.pool);
+  const read=()=>lifecycle.read(venueId!);
+  if(scenario==='earlier deletion')await lifecycle.request({venueId:venueId!,operationId:randomUUID(),
+   kind:'delete',expectedRevision:0,fingerprint:'a'.repeat(64)});
+  await observe(f,first.command.attemptId,'failed',0,'declined',event(randomUUID(),'2027-03-01T09:00:00.000Z'));
+  assert.equal((await apply(f)).status,'lapsed');
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
+  assert.equal((await f.store.venue(f.scope,sibling)).level,'connected');
+  const retry={...first.command,attemptId:randomUUID()};
+  await noEffect(f,()=>f.store.execute(f.scope,event(),retry),'billing_state_conflict');
+  assert.equal((await read()).deadlineAt,'2027-05-30T10:00:00.000Z');
+  if(scenario==='cancel'||scenario==='delete')await lifecycle.request({venueId:venueId!,operationId:randomUUID(),
+   kind:scenario,expectedRevision:1,fingerprint:'a'.repeat(64)});
+  if(scenario==='expired')await clock(f,'2027-05-30T10:00:00');
+  if(scenario==='removed')await f.pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',[randomUUID(),venueId,randomUUID()]);
+  if(scenario!=='same day'&&scenario!=='later'&&scenario!=='late confirmation'){
+   const before=await read();
+   await noEffect(f,()=>f.store.execute(f.scope,event(),{...retry,requestKey:randomUUID()}),'billing_state_conflict');
+   assert.deepEqual(await read(),before);
+   return;
+  }
+  const on=scenario==='later'?'2027-03-16':'2027-03-01';
+  if(scenario==='later'){
+   await clock(f,on+'T10:00:00');
+   retry.chargeId=(await charge(f,{...freeze(),firstVenueId:venueId,renewalDate:on,connectedUntil:'2027-04-16'})).id;
+  }
+  const race=await Promise.allSettled([f.store,f.otherStore].map(store=>store.execute(f.scope,event(),
+   {...retry,attemptId:randomUUID(),requestKey:randomUUID()})));
+  const winners=race.filter(result=>result.status==='fulfilled');
+  assert.equal(winners.length,1);
+  assert.equal(race.find(result=>result.status==='rejected')?.reason.code,'billing_state_conflict');
+  retry.attemptId=winners[0]!.value.value.attemptId;
+  await observe(f,retry.attemptId,'pending',null,'accepted');
+  assert.equal((await read()).state,'exit preparing');
+  assert.equal((await f.store.venue(f.scope,venueId)).level,'registered');
+  if(scenario==='late confirmation')await clock(f,'2027-05-30T10:00:01');
+  await observe(f,retry.attemptId,'succeeded',0,'accepted',event(randomUUID(),on+'T10:00:00.000Z'));
+  const restored=await read();
+  assert.equal(restored.state,'active');
+  assert.equal(restored.deadlineAt,null);
+  assert.equal(restored.effectiveEndAt,null);
+  const venue=await f.store.venue(f.scope,venueId);
+  assert.equal(venue.level,'connected');
+  assert.equal(venue.connectedFrom,on);
+  assert.equal(venue.lapsedOn,null);
+  await observe(f,retry.attemptId,'succeeded',1,'accepted',event(randomUUID(),on+'T10:01:00.000Z'));
+  assert.deepEqual(await read(),restored);
+  assert.deepEqual(await f.store.venue(f.scope,venueId),venue);
+  assert.deepEqual((await f.pool.query('SELECT charge_id,attempt_id FROM billing_paid_periods WHERE venue_id=$1',[venueId])).rows,
+   [{charge_id:retry.chargeId,attempt_id:retry.attemptId}]);
+ }finally{await f.close();}
+});

@@ -29,8 +29,26 @@ async function owner(){
 }
 function provider(){
  const calls:MethodSetup[]=[];
+ const cards:string[]=[];
+ let cardState:'pending'|'failed'|'succeeded'='pending';
+ const debits:string[]=[];
+ let reply:'lost'|'pending'|'failed'|'succeeded'='lost';
  let pause:undefined|(()=>Promise<void>),result:MethodVerification|undefined;
- return {calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+ return {cards,setCard:(state:typeof cardState)=>{cardState=state;},debits,setDebit:(state:typeof reply)=>{reply=state;},calls,setPause:(fn:()=>Promise<void>)=>{pause=fn;},setResult:(value:MethodVerification)=>{result=value;},client:{
+  async card({attemptId,grossCents}:{attemptId:string;grossCents:number}){
+   cards.push('open '+grossCents);
+   return {
+    async create(){cards.push('create');return attemptId;},
+    async process(){cards.push('process');return false;},
+    async read(){cards.push('read');return cardState;},
+    async find(){cards.push('find');return attemptId;},
+   };
+  },
+  async debit(input:{attemptId:string},action:string,id?:string){
+   debits.push(action);await pause?.();
+   if(reply==='lost')throw new Error('billing_methods.provider_unavailable');
+   return {id:id??'pi_'+input.attemptId,state:reply};
+  },
   async start(setup:MethodSetup,authorize?:()=>Promise<void>):Promise<StartedMethod>{
    await authorize?.();calls.push(setup);await pause?.();
    return {customerId:'customer_'+setup.id,providerReference:'checkout_'+setup.id,presentation:setup.kind==='card'?{checkoutId:'checkout_'+setup.id}:{url:'https://checkout.stripe.com/c/pay/test'}};
@@ -40,9 +58,9 @@ function provider(){
   },
  }};
 }
-function app(f:Awaited<ReturnType<typeof owner>>,p=provider(),enabled=true,pool:Pool=db.pool,stripeAccount='stripe-test:acct_synthetic'){
+function app(f:Awaited<ReturnType<typeof owner>>,p=provider(),enabled=true,pool:Pool=db.pool,stripeAccount='stripe-test:acct_synthetic',client:import('../src/billing-methods.ts').BillingMethodsOptions['client']=p.client){
  return createAccountApp({pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
-  planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},...(enabled?{billingMethods:{stripeAccount,sumupAccount:'sumup-sandbox:MSYNTHETIC',client:p.client}}:{})});
+  planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},...(enabled?{billingMethods:{stripeAccount,sumupAccount:'sumup-sandbox:MSYNTHETIC',client}}:{})});
 }
 function request(target:ReturnType<typeof app>,session:SessionCredentials,path:string,body:unknown,headers:Record<string,string>={}){
  return target.request(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},body:JSON.stringify(body)},

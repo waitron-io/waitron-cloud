@@ -1,7 +1,9 @@
+import {Pool} from 'pg';
+import {createTestBillingMethodClient} from '../src/billing-method-providers.ts';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {BillingPriceStore,LifecycleStore,OwnerTransferStore} from '@waitron-cloud/registration';
+import {addDays,BillingStore,BillingPriceStore,LifecycleStore,OwnerTransferStore} from '@waitron-cloud/registration';
 import {db,owner,app,request,start,verify,provider} from './billing-route-fixture.ts';
 
 const choose='/api/account/billing/start',trial='/api/account/billing/start-trial';
@@ -150,3 +152,397 @@ for(const reason of ['ended trial','already paid','leaving','removed','invalid S
   assert.equal((await choosePlan()).status,409);
   assert.deepEqual((await db.pool.query('SELECT plan_chosen FROM billing_venues WHERE venue_id=$1',[venueId])).rows,[{plan_chosen:false}]);
  });
+
+async function expiredTrial(){
+ await publish();
+ const f=await setup();
+ const {venueId,organisationId,legalBusinessId}=f;
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const on=addDays(new Date().toISOString().slice(0,10),-31);
+ const event=()=>({key:randomUUID(),occurredAt:on+'T00:00:00.000Z',source:{kind:'internal' as const}});
+ await store.execute(scope,event(),{type:'ensure_business'});
+ await store.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on});
+ await f.saveTax();
+ await f.saveMethod();
+ return f;
+}
+
+for(const state of ['succeeded','failed'] as const)
+test('Refresh resolves a missing debit reply once - '+state,async()=>{
+ const f=await expiredTrial();
+ const first=(await (await f.post(choose)).json()).venues[0];
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.deepEqual(first.firstPayment,{grossCents:1210,state:'pending'});
+ f.p.setDebit('pending');
+ const sent=(await f.read())[0];
+ assert.equal(sent.level,'connected');
+ assert.equal(sent.planChosen,true);
+ assert.equal(sent.lastPaidDay,undefined);
+ assert.equal((await f.post(choose)).status,200);
+ const off=app(f,f.p,false);
+ assert.equal((await request(off,f.session,'/api/account/billing/read',{})).status,200);
+ assert.equal((await request(off,f.session,choose,{venueId:f.venueId})).status,503);
+ assert.deepEqual(f.p.debits,['collect','find']);
+ f.p.setDebit(state);
+ const final=(await f.read())[0];
+ assert.deepEqual(final.firstPayment,{grossCents:1210,state});
+ assert.equal(final.level,state==='failed'?'registered':'connected');
+ const periods=await db.pool.query('SELECT (until_date-1)::text AS last FROM billing_paid_periods WHERE venue_id=$1',[f.venueId]);
+ assert.equal(periods.rowCount,state==='failed'?0:1);
+ assert.equal(final.lastPaidDay,periods.rows[0]?.last);
+ assert.deepEqual((await f.read())[0],final);
+ assert.deepEqual(f.p.debits,['collect','find','read']);
+ if(state==='failed'){
+  assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+  f.p.setDebit('succeeded');
+  assert.equal((await (await f.post(choose)).json()).venues[0].level,'connected');
+  assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'active');
+ }
+});
+
+test('after trial two simultaneous Starts and a replay reserve one payment for the selected venue',async()=>{
+ const f=await expiredTrial(),{venueId,organisationId}=f;
+ const off=app(f,f.p,false);
+ for(let i=0;i<2;i++)assert.equal((await request(off,f.session,choose,{venueId})).status,503);
+ assert.equal((await db.pool.query('SELECT 1 FROM billing_charges WHERE organisation_id=$1',[organisationId])).rowCount,0);
+ const responses=await Promise.all([f.post(choose),f.post(choose)]);
+ assert.deepEqual(responses.map(response=>response.status),[200,200]);
+ assert.equal((await f.post(choose)).status,200);
+ const bills=await db.pool.query(`SELECT l.venue_id,c.gross_cents,a.request_key FROM billing_charges c
+  JOIN billing_charge_lines l ON l.charge_id=c.id JOIN billing_payment_attempts a ON a.charge_id=c.id
+  WHERE c.organisation_id=$1`,[organisationId]);
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.equal(bills.rowCount,1);
+ assert.equal(bills.rows[0].venue_id,venueId);
+ assert.equal(Number(bills.rows[0].gross_cents),1210);
+});
+
+for(const state of ['failed','succeeded','pending'] as const)
+test('Start at a second venue after the first payment is '+state,async()=>{
+ await publish();
+ const f=await setup(),second=randomUUID();
+ const {venueId,organisationId,legalBusinessId}=f;
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const on=addDays(new Date().toISOString().slice(0,10),-31);
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await store.execute(scope,event(),{type:'ensure_business'});
+ for(const id of [venueId,second])await store.transition(scope,event(),{type:'start_trial',venueId:id,level:'connected',on});
+ await f.saveTax();
+ await f.saveMethod();
+ f.p.setDebit(state);
+ assert.equal((await f.post(choose)).status,200);
+ const attempts=async()=> (await db.pool.query(`SELECT a.id,c.first_venue_id FROM billing_charges c
+  JOIN billing_payment_attempts a ON a.charge_id=c.id WHERE c.organisation_id=$1`,[organisationId])).rows;
+ assert.equal((await f.post(choose,{venueId:second})).status,200);
+ const bills=await attempts();
+ assert.deepEqual(bills.map(row=>row.first_venue_id).sort(),state==='failed'?[venueId,second].sort():[venueId]);
+ if(state!=='failed')assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===second).planChosen,true);
+});
+
+async function expiredCard(){
+ const f=await expiredTrial();
+ assert.equal((await f.post(start,{venueId:f.venueId,kind:'card'})).status,200);
+ f.p.setResult({state:'verified',methodId:randomUUID(),mandateId:null,lastFour:'0095'});
+ assert.equal((await f.post(verify)).status,200);
+ return f;
+}
+
+test('a refused card stops service and a same-day retry pays the same bill once',async()=>{
+ const f=await expiredCard();
+ f.p.setCard('failed');
+ const first=await f.post(choose);
+ assert.equal(first.status,200);
+ const declined=(await first.json()).venues[0];
+ assert.deepEqual(declined.firstPayment,{grossCents:1210,state:'failed'});
+ assert.equal(declined.level,'registered');
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+ f.p.setCard('succeeded');
+ const paid=(await (await f.post(choose)).json()).venues[0];
+ assert.equal(paid.level,'connected');
+ assert.equal(paid.firstPayment.state,'succeeded');
+ assert.ok(paid.lastPaidDay);
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'active');
+ assert.deepEqual(f.p.cards,Array(2).fill(['open 1210','create','process','read']).flat());
+ assert.deepEqual(f.p.debits,[]);
+ const attempts=await db.pool.query('SELECT charge_id,request_key FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId]);
+ assert.equal(attempts.rowCount,2);
+ assert.equal(attempts.rows[0].charge_id,attempts.rows[1].charge_id);
+ assert.notEqual(attempts.rows[0].request_key,attempts.rows[1].request_key);
+});
+
+test('Refresh reads a pending card without processing it again or granting service early',async()=>{
+ const f=await expiredCard();
+ const first=await f.post(choose);
+ assert.equal(first.status,200);
+ const waiting=(await first.json()).venues[0];
+ assert.equal(waiting.firstPayment.state,'pending');
+ assert.equal(waiting.level,'registered');
+ f.p.setCard('succeeded');
+ const paid=(await f.read())[0];
+ assert.equal(paid.level,'connected');
+ assert.equal(paid.firstPayment.state,'succeeded');
+ assert.deepEqual(f.p.cards,['open 1210','create','process','read','open 1210','read']);
+});
+
+test('Refresh can finish a refused debit if cancellation was interrupted',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('pending');
+ assert.equal((await f.post(choose)).status,200);
+ f.p.setDebit('failed');
+ await db.pool.query("ALTER TABLE data_lifecycle_operations ADD CONSTRAINT refuse_cancel CHECK(kind<>'cancel') NOT VALID");
+ try{
+  assert.equal((await f.post('/api/account/billing/read',{})).status,503);
+ }finally{
+  await db.pool.query('ALTER TABLE data_lifecycle_operations DROP CONSTRAINT refuse_cancel');
+ }
+ const final=(await f.read())[0];
+ assert.equal(final.firstPayment.state,'failed');
+ assert.equal(final.level,'registered');
+ assert.equal((await new LifecycleStore(db.pool).read(f.venueId)).state,'exit preparing');
+});
+
+test('with payments off a due card and repeated Start leave the trial, choice and billing records alone',async()=>{
+ const f=await expiredCard(),off=app(f,f.p,false);
+ const snapshot=async()=>Promise.all(['billing_venues','billing_trials','billing_charges','billing_hosted_days',
+  'billing_payment_attempts','billing_paid_periods'].map(async table=>
+  (await db.pool.query('SELECT * FROM '+table+' WHERE organisation_id=$1',[f.organisationId])).rows));
+ const before=await snapshot();
+ for(let i=0;i<2;i++){
+  assert.equal((await request(off,f.session,choose,{venueId:f.venueId})).status,503);
+  assert.equal((await request(off,f.session,'/api/account/billing/read',{})).status,200);
+ }
+ assert.deepEqual(await snapshot(),before);
+ assert.deepEqual(f.p.cards,[]);
+ assert.deepEqual(f.p.debits,[]);
+});
+
+test('overlapping Refresh calls both return the confirmed debit',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('pending');
+ assert.equal((await f.post(choose)).status,200);
+ let release!:()=>void; const both=new Promise<void>(resolve=>{release=resolve;});
+ let reads=0;
+ f.p.setPause(async()=>{if(++reads===2)release();await both;});
+ f.p.setDebit('succeeded');
+ const replies=await Promise.all([1,2].map(()=>f.post('/api/account/billing/read',{})));
+ for(const reply of replies){assert.equal(reply.status,200);assert.equal((await reply.json()).venues[0].firstPayment.state,'succeeded');}
+ assert.deepEqual(f.p.debits,['collect','read','read']);
+});
+
+test('a mismatched debit reply leaves Billing readable and the payment pending',async()=>{
+ const f=await expiredTrial();
+ assert.equal((await f.post(choose)).status,200);
+ f.p.setPause(async()=>{throw new Error('billing_methods.provider_mismatch');});
+ const response=await f.post('/api/account/billing/read',{});
+ assert.equal(response.status,200);
+ const [row]=(await response.json()).venues;
+ assert.equal(row.firstPayment.state,'pending');
+ assert.equal(row.level,'registered');
+ assert.deepEqual(f.p.debits,['collect','find']);
+});
+
+test('a refused payment shows the frozen price for a retry today',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('failed');
+ assert.equal((await f.post(choose)).status,200);
+ await new BillingPriceStore(db.pool).publish({revision:2,effectiveFrom:new Date().toISOString().slice(0,10),currency:'EUR',
+  prices:{connectedMonthlyCents:500,hostedMonthlyCents:2000},vatRateBasisPoints:2100});
+ assert.deepEqual((await f.read())[0].connectedPrice,{currency:'EUR',netCents:1000,grossCents:1210});
+});
+
+for(const kind of ['card','debit'])test(kind+' checks the provider before reservation and can retry an outage',async()=>{
+ const f=kind==='card'?await expiredCard():await expiredTrial();
+ const calls:string[]=[];
+ let down=true;
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   const url=new URL(String(input));
+   calls.push(init?.method+' '+url.pathname);
+   if(down||init?.method==='POST')return new Response(null,{status:503});
+   if(url.pathname==='/v0.1/checkouts')return Response.json([]);
+   if(url.pathname==='/v1/account')return Response.json({id:'acct_synthetic'});
+   if(url.pathname==='/v1/balance')return Response.json({livemode:false});
+   return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
+  }});
+ const target=app(f,f.p,true,db.pool,undefined,client);
+ const press=()=>request(target,f.session,choose,{venueId:f.venueId});
+ const attempts=async()=> (await db.pool.query('SELECT 1 FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId])).rowCount;
+ const first=await press();
+ assert.equal(await attempts(),0);
+ assert.equal(first.status,503);
+ down=false;
+ assert.equal((await press()).status,200);
+ assert.equal(await attempts(),1);
+ assert.deepEqual(calls,kind==='card'?['GET /v0.1/me','GET /v0.1/me','POST /v0.1/checkouts','GET /v0.1/checkouts']
+  :['GET /v1/account','GET /v1/account','GET /v1/balance','POST /v1/payment_intents']);
+});
+
+test('a venue leaving during collection keeps its cancellation when the debit succeeds',async()=>{
+ const f=await expiredTrial(),lifecycle=new LifecycleStore(db.pool);
+ f.p.setDebit('succeeded');
+ f.p.setPause(async()=>{
+  await lifecycle.request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'c'.repeat(64)});
+ });
+ const result=await f.post(choose);
+ assert.equal(result.status,200);
+ const [row]=(await result.json()).venues;
+ assert.equal(row.firstPayment.state,'succeeded');
+ assert.equal(row.level,'registered');
+ assert.equal((await lifecycle.read(f.venueId)).state,'exit preparing');
+});
+
+for(const outcome of ['paid','pending then paid','pending then refused'] as const)
+test('a refused venue chooses again while another venue has '+outcome,async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
+ const lifecycle=new LifecycleStore(db.pool);
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await new BillingStore(db.pool).transition({organisationId,legalBusinessId},
+  {key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+  {type:'start_trial',venueId:second,level:'connected',on:addDays(new Date().toISOString().slice(0,10),-31)});
+ f.p.setDebit('failed');
+ assert.equal((await f.post(choose)).status,200);
+ const stopped=await lifecycle.read(venueId);
+ assert.equal(stopped.state,'exit preparing');
+ f.p.setDebit(outcome==='paid'?'succeeded':'pending');
+ assert.equal((await f.post(choose,{venueId:second})).status,200);
+ assert.deepEqual(await lifecycle.read(venueId),stopped);
+ const retry=await f.post(choose);
+ assert.equal(retry.status,200);
+ assert.equal((await retry.json()).venues.find((v:{venueId:string})=>v.venueId===venueId).planChosen,true);
+ assert.deepEqual(f.p.debits,['collect','collect']);
+ if(outcome!=='paid'){
+  assert.deepEqual(await lifecycle.read(venueId),stopped);
+  f.p.setDebit(outcome==='pending then paid'?'succeeded':'failed');
+  await f.read();
+ }
+ if(outcome==='pending then refused')assert.deepEqual(await lifecycle.read(venueId),stopped);
+ else {
+  assert.equal((await lifecycle.read(venueId)).state,'active');
+  assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===venueId).level,'connected');
+  assert.equal((await f.post(choose)).status,200);
+ }
+});
+
+for(const kind of ['card','debit','existing debit'])test(kind+' creation refused or uncertain',async()=>{
+ const f=kind==='card'?await expiredCard():await expiredTrial();
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   const url=new URL(String(input));
+   if(init?.method==='POST')return Response.json(kind==='card'?{message:'Validation error',error_code:'MISSING',param:'merchant_code'}:
+    {error:{type:'invalid_request_error',...(kind==='existing debit'?{payment_intent:{id:'pi_existing'}}:{})}},{status:400});
+   if(url.pathname==='/v0.1/checkouts')return Response.json([]);
+   if(url.pathname==='/v1/account')return Response.json({id:'acct_synthetic'});
+   if(url.pathname==='/v1/balance')return Response.json({livemode:false});
+   return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
+  }});
+ const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,choose,{venueId:f.venueId});
+ if(kind==='existing debit'){
+  assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
+  assert.equal((await f.post(choose)).status,200);
+  assert.deepEqual(f.p.debits,[]);
+  return;
+ }
+ assert.equal((await response.json()).venues[0].firstPayment.state,'failed');
+ assert.deepEqual((await db.pool.query('SELECT provider_payment_id FROM billing_payment_attempts WHERE organisation_id=$1',[f.organisationId])).rows,[{provider_payment_id:null}]);
+ f.p.setDebit('succeeded');
+ f.p.setCard('succeeded');
+ assert.equal((await (await f.post(choose)).json()).venues[0].firstPayment.state,'succeeded');
+});
+
+test('Refresh shares one deadline across provider reads and returns the pending view',async()=>{
+ const f=await expiredTrial();
+ assert.equal((await f.post(choose)).status,200);
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   await new Promise<void>((resolve,reject)=>{
+    const timer=setTimeout(resolve,5500);
+    init?.signal?.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error());},{once:true});
+   });
+   return Response.json(String(input).endsWith('/account')?{id:'acct_synthetic'}:String(input).endsWith('/balance')?{livemode:false}:{data:[]});
+  }});
+ const before=Date.now();
+ const response=await request(app(f,f.p,true,db.pool,undefined,client),f.session,'/api/account/billing/read',{});
+ assert.equal((await response.json()).venues[0].firstPayment.state,'pending');
+ assert.ok(Date.now()-before<15000);
+});
+
+test('Start finishes a debit after Refresh has already seen it pending',async()=>{
+ const f=await expiredTrial();
+ f.p.setPause(async()=>{
+  f.p.setPause(async()=>{});
+  f.p.setDebit('pending');
+  assert.equal((await f.read())[0].firstPayment.state,'pending');
+  f.p.setDebit('succeeded');
+ });
+ const started=await f.post(choose);
+ assert.equal(started.status,200);
+ assert.equal((await started.json()).venues[0].firstPayment.state,'succeeded');
+ assert.deepEqual(f.p.debits,['collect','find']);
+});
+
+for(const replace of [true,false])test('parallel Starts recheck the selected method, replaced '+replace,async()=>{
+ const f=await expiredTrial(),store=new BillingStore(db.pool),scope={organisationId:f.organisationId,legalBusinessId:f.legalBusinessId};
+ const method=(await store.business(scope)).paymentMethod!;
+ let release!:()=>void,checks=0,writes=0;
+ const ready=new Promise<void>(resolve=>{release=resolve;});
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   if(init?.method==='POST'){writes++;return new Response(null,{status:503});}
+   if(String(input).endsWith('/account'))return Response.json({id:'acct_synthetic'});
+   if(++checks===2){
+    if(replace)await store.execute(scope,{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+     {type:'set_method',method:{...method,id:randomUUID(),methodId:randomUUID()}});
+    release();
+   }
+   await ready;return Response.json({livemode:false});
+  }});
+ const target=app(f,f.p,true,db.pool,undefined,client);
+ const replies=await Promise.all([1,2].map(()=>request(target,f.session,choose,{venueId:f.venueId})));
+ assert.deepEqual(replies.map(r=>r.status),replace?[409,409]:[200,200]);
+ assert.equal(writes,replace?0:1);
+});
+
+for(const state of ['current','pending','stopped','expired','cancelled while pending'] as const)
+test('Start at a second venue with the other venue '+state,async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
+ const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
+ const today=new Date().toISOString().slice(0,10);
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
+ await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(today,-31)});
+ const waiting=state.includes('pending'),separate=state==='stopped'||state==='expired';
+ f.p.setDebit(waiting?'pending':'succeeded');
+ assert.equal((await f.post(choose)).status,200);
+ if(state==='stopped')await store.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:(await store.venue(scope,venueId)).revision,
+  value:{level:'registered',connectedFrom:null,lapsedOn:today,scheduledLevel:null,scheduledOn:null}});
+ const clock=state==='expired'?new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`}):undefined;
+ try{
+  if(clock){
+   await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '32 days'$$`);
+   assert.equal((await clock.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day,addDays(today,32));
+   await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  }
+  const target=app(f,f.p,true,clock??db.pool);
+  const press=()=>request(target,f.session,choose,{venueId:second});
+  assert.equal((await press()).status,200);
+  assert.deepEqual(f.p.debits,separate?['collect','collect']:['collect']);
+  if(waiting){
+   assert.equal((await store.venue(scope,second)).level,'registered');
+   if(state==='cancelled while pending')await new LifecycleStore(db.pool).request({venueId:second,operationId:randomUUID(),
+    expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+   f.p.setDebit('succeeded');
+   await f.read();
+  }
+  const joined=await store.venue(scope,second);
+  if(state==='cancelled while pending'){assert.equal(joined.level,'registered');return;}
+  assert.equal(joined.level,'connected');
+  assert.equal(joined.connectedFrom,state==='expired'?addDays(today,32):today);
+  assert.equal((await press()).status,200);
+  assert.deepEqual(await store.venue(scope,second),joined);
+  assert.equal(f.p.debits.filter(action=>action==='collect').length,separate?2:1);
+ }finally{
+  await clock?.end();
+  if(clock)await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});

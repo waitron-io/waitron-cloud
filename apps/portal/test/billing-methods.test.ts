@@ -131,3 +131,13 @@ test('the trial reader checks the saved choice and optional bank digits',()=>{
  assert.equal(validBillingView({venues:[{...venue,planChosen:'false'}]}),false);
  for(const lastFour of [94,'123','12345','abcd'])assert.equal(validBillingView(view({selected:'card',setup:null,lastFour})),false);
 });
+
+test('Billing accepts first payment totals and paid days but refuses private or malformed values',()=>{
+ const venue=view({selected:'direct_debit',setup:null}).venues[0];
+ const accepts=(firstPayment:unknown,lastPaidDay='2027-01-30')=>validBillingView({venues:[{...venue,firstPayment,lastPaidDay}]});
+ const paid={grossCents:1210,state:'succeeded'};
+ assert.equal(accepts(paid),true);
+ assert.equal(accepts(paid,'2027-02-30'),false);
+ for(const invalid of [{...paid,attemptId:'private'},{...paid,state:['failed']},{...paid,state:'ok'},{...paid,grossCents:1.5}])
+  assert.equal(accepts(invalid),false);
+});

@@ -1,6 +1,7 @@
+import {CreationRefused} from './billing-method-providers.ts';
 import {randomUUID} from 'node:crypto';
-import type {Pool} from 'pg';
-import {BillingError,BillingStore,transaction,type BillingEvent,type BillingScope,type PaymentView,type ProviderMethod} from '@waitron-cloud/registration';
+import type {Pool,PoolClient} from 'pg';
+import {BillingError,BillingStore,readBillingVenue,transaction,type BillingEvent,type BillingScope,type PaymentView,type ProviderMethod} from '@waitron-cloud/registration';
 import type {createSumupSandboxPaymentClient} from './billing-method-providers.ts';
 
 const event=():BillingEvent=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}});
@@ -52,14 +53,20 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
   if(error instanceof Error&&error.message.startsWith('billing_sandbox.'))throw error;
   reservationError=error;
  }
- let attempt=reserved??await existing();
+ const attempt=reserved??await existing();
  if(!attempt)throw reservationError??new BillingError('billing_state_conflict');
  if(attempt.state!=='pending')return attempt;
  const checkout=reserved&&prepared?prepared:await open(attempt.method,attempt.attemptId);
- const observe=async(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>{
+ return runCheckout(store,scope,attempt,checkout,!!reserved,existing,async(payment,id,state)=>{
   const receipt=await store.execute(scope,event(),{type:'observe_payment',attemptId:payment.attemptId,providerPaymentId:id,state,expectedRevision:payment.revision});
   return receipt.value as PaymentView;
- };
+ }).catch(error=>{if(error instanceof CreationRefused)return attempt;throw error;});
+}
+
+type Checkout=Awaited<ReturnType<ReturnType<typeof createSumupSandboxPaymentClient>['open']>>;
+async function runCheckout(store:BillingStore,scope:BillingScope,attempt:PaymentView,checkout:Checkout,reserved:boolean,
+ existing:()=>Promise<PaymentView|undefined>,
+ observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>){
  let id=attempt.providerPaymentId;
  if(reserved){
   const created=await providerReply(()=>checkout.create());
@@ -91,5 +98,82 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
   const latest=await existing();
   if(!latest||latest.providerPaymentId!==id)throw error;
   return latest;
+ }
+}
+
+export type FirstBill={scope:BillingScope;venueId:string;chargeId:string;attemptId:string};
+
+export async function otherPayment(client:PoolClient,scope:BillingScope,venueId:string,today:string){
+ const {rows}=await client.query(`SELECT a.state FROM billing_payment_attempts a
+  JOIN billing_charge_lines l USING(organisation_id,legal_business_id,charge_id)
+  JOIN billing_venues b ON (b.organisation_id,b.legal_business_id,b.venue_id)=(l.organisation_id,l.legal_business_id,l.venue_id)
+  WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3 AND l.kind='connected_month'
+   AND (a.state='pending' OR a.state='succeeded' AND b.level IN ('connected','hosted')
+    AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=b.venue_id AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=b.venue_id AND state<>'active')
+    AND EXISTS(SELECT 1 FROM billing_paid_periods p WHERE p.organisation_id=$1 AND p.legal_business_id=$2
+     AND p.venue_id=l.venue_id AND p.charge_id=a.charge_id AND p.level='connected' AND p.from_date<=$4 AND p.until_date>$4))`,
+  [scope.organisationId,scope.legalBusinessId,venueId,today]);
+ return rows.some(row=>row.state==='succeeded')?'succeeded':rows.length?'pending':null;
+}
+
+export async function collectFirstPayment(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
+ bill:FirstBill,collect:boolean){
+ const {scope,venueId,chargeId,attemptId}=bill,store=new BillingStore(pool);
+ const existing=async()=>(await store.payments(scope,chargeId)).find(p=>p.attemptId===attemptId);
+ const attempt=await existing();
+ if(!attempt||attempt.state!=='pending')return;
+ const charge=await store.charge(scope,chargeId);
+ const input={method:attempt.method,attemptId,grossCents:charge.totals.grossCents,currency:charge.price.currency};
+ if(attempt.method.provider==='sumup'){
+  if(attempt.method.providerAccountId!==methods.sumupAccount||!methods.client.card)return;
+  const checkout=await providerReply(()=>methods.client.card!(input));
+  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe).catch(refused);
+  return;
+ }
+ if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
+ const id=attempt.providerPaymentId;
+ const reply=await providerReply(()=>methods.client.debit!(input,collect?'collect':id?'read':'find',id??undefined)).catch(refused);
+ if(!reply||reply.state==='pending'&&id)return;
+ try{await observe(attempt,reply.id,reply.state);}catch(error){
+  if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
+  const latest=await existing();
+  if(latest?.providerPaymentId!==reply.id)throw error;
+  if(latest.state==='pending'&&reply.state!=='pending')await observe(latest,reply.id,reply.state);
+ }
+
+ async function refused(error:unknown){
+  if(!(error instanceof CreationRefused))throw error;
+  await observe(attempt!,null,'failed');
+ }
+ async function observe(payment:PaymentView,providerPaymentId:string|null,state:'pending'|'succeeded'|'failed'){
+  return transaction(pool,async client=>{
+   const receipt=await store.executeOn(client,scope,event(),{type:'observe_payment',attemptId,providerPaymentId,
+    state,expectedRevision:payment.revision});
+   if(state==='pending'&&payment.method.kind==='card')return receipt.value as PaymentView;
+   const venue=await readBillingVenue({client,scope},venueId);
+   if(venue.level==='registered'&&!venue.lapsedOn){
+    const active=await client.query(`SELECT 1 FROM venues v WHERE v.id=$1 AND v.environment='test'
+     AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$1 AND state<>'active')
+     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
+     FOR UPDATE`,[venueId]);
+    if(active.rowCount)await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
+     value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+   }
+   if(state==='succeeded'){
+    const waiting=await client.query(`SELECT b.venue_id,(clock_timestamp() AT TIME ZONE 'UTC')::date::text AS today
+     FROM billing_venues b JOIN billing_trials t USING(organisation_id,legal_business_id,venue_id)
+     WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND b.venue_id<>$3 AND b.plan_chosen
+      AND b.level='registered' AND t.level='connected' AND t.state<>'converted'
+      AND t.ends_on<=(clock_timestamp() AT TIME ZONE 'UTC')::date`,[scope.organisationId,scope.legalBusinessId,venueId]);
+    for(const row of waiting.rows)if(await otherPayment(client,scope,row.venue_id,row.today)==='succeeded')
+     await store.checkFirstRefusalOn(client,scope,row.venue_id,row.today,'sibling');
+   }
+   if(state==='failed'){
+    await client.query('UPDATE billing_venues SET plan_chosen=false WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3',[venueId,scope.organisationId,scope.legalBusinessId]);
+    await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
+   }
+   return receipt.value as PaymentView;
+  });
  }
 }

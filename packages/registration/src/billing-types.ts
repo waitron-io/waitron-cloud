@@ -27,9 +27,9 @@ export type BillingCommand=
  |{type:'extend_trial';venueId:string;level:'connected';expectedEnd:CivilDate}
  |{type:'end_trial';venueId:string;level:PaidLevel;expectedEnd:CivilDate;outcome:'converted'|'lapsed'}
  |{type:'hosted_day';venueId:string;on:CivilDate;coveredByChargeId:string|null}
- |{type:'freeze_charge';chargeId:string;kind:'renewal'|'hosted_comeback';renewalDate:CivilDate;connectedUntil:CivilDate|null;window:HostedWindow;priceRevision:number}
+ |{type:'freeze_charge';firstVenueId?:string;chargeId:string;kind:'renewal'|'hosted_comeback';renewalDate:CivilDate;connectedUntil:CivilDate|null;window:HostedWindow;priceRevision:number}
  |{type:'begin_attempt';chargeId:string;attemptId:string;methodId:string;requestKey:string}
- |{type:'observe_payment';attemptId:string;providerPaymentId:string;state:PaymentState;expectedRevision:number|null};
+ |{type:'observe_payment';attemptId:string;providerPaymentId:string|null;state:PaymentState;expectedRevision:number|null};
 export type PermissionCommand=Extract<BillingCommand,{type:'set_venue'|'start_trial'|'extend_trial'|'end_trial'}>;
 export type BillingValue=BusinessBillingView|VenueBillingView|TrialView|FrozenCharge|PaymentView|{venueId:string;on:CivilDate;coveredByChargeId:string|null};
 export type BillingReceipt={eventId:string;value:BillingValue};

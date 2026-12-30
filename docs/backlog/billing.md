@@ -16,6 +16,8 @@ Test Cloud inbox in a local rehearsal. Open:
   company changes. Keep the original company’s billing history with it (A2581).
 - Keep live Cloud backups off until Billing applies Connected downgrades at renewal and Hosted lapses after retries (A2330).
 - **Automatic renewals.** Add automatic joining, the one-time trial extension and collection at trial end.
+  Before live charging, test collection at the next renewal for every venue that joined
+  during a paid month, including one whose first bill was refused.
   Include scheduled retries, hosted-day totals, automatic endings, Pay and Keep when payment is due.
   Refuse Pay on a shared bill containing a stopped venue until the bill is corrected.
   [Local renewal tests](../superpowers/plans/2026-12-29-g-d810-renewal.md) call Billing directly.

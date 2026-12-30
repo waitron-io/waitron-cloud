@@ -1140,7 +1140,28 @@ with just `venueId` and the same session and CSRF header. You must own the venue
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
-Start saves only that venue’s choice. It creates no bill or payment schedule.
+During the trial, Start saves only that venue’s choice. It creates no bill or payment
+schedule. After the trial, Start can collect a first test payment by card or direct debit.
+While the payment is pending, pressing Start again keeps the same attempt.
+Use `billing/read` to check either payment. A card starts service on confirmation.
+Cloud looks up a missing card reply by checkout reference. For a missing debit reply, it
+looks up the attempt among the customer's latest 100 payments. If it finds no
+match, the attempt stays pending. Read the amount in cents from
+`firstPayment.grossCents` and the result from `firstPayment.state`.
+A pending attempt can still be waiting for the provider's first reply.
+Refresh shares an 11-second limit across provider calls. If it runs out, the
+reply keeps the original pending view. A definite invalid request refusal
+before payment creation has no payment reference and you can retry it.
+Once the bank is processing the first debit, service starts. A refusal ends
+service. If you retry after a refusal, service resumes on confirmed payment.
+`lastPaidDay` gives the last included day of the latest recorded Connected
+payment period.
+If another venue is still on the plan and has paid for today, Start connects
+your venue for the rest of that period at no extra charge. While the other payment
+is pending, Start saves your choice. Confirmation connects your venue. If a
+refused first payment stopped your venue, choosing again also clears that refusal
+on confirmation within the download window. Your own cancellation stays in place.
+Automatic renewal is still [open](../../docs/backlog/billing.md).
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 
