@@ -30,6 +30,7 @@ export class BillingController{
  errorAction:'plan'|'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
+ cardReady=false;checkedCard=false;
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
@@ -152,6 +153,7 @@ export class BillingController{
   const result=await this.#request<{state:MethodState}>('/billing/method/verify',{venueId});
   if(generation!==this.#generation)return;
   this.pending=false;
+  this.checkedCard=!!this.methodCheckout;
   if(result.ok&&validMethodResult(result.value)){
    this.methodState=result.value.state;
    if(result.value.state!=='pending')this.methodCheckout=undefined;
@@ -162,7 +164,8 @@ export class BillingController{
   if(this.error&&this.venue?.paymentMethods)this.errorAction='verify';
   this.#changed();
  }
- #clearMethod(){this.methodCheckout=undefined;this.methodState=undefined;}
+ closeMethod(){this.#clearMethod();this.error=undefined;this.#changed();}
+ #clearMethod(){this.cardReady=false;this.checkedCard=false;this.methodCheckout=undefined;this.methodState=undefined;}
  #methodFailure(result:Extract<ApiResult<unknown>,{ok:false}>,starting=false){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(result.status===403&&(result.code==='enrollment_required'||result.code==='proof_required')){

@@ -1,3 +1,5 @@
+import './billing-card.ts';
+import type {BillingCard} from './billing-card.ts';
 import {html,nothing,type LitElement} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {firstReadNotice,keptRead,listReadShapes} from '@waitron-io/ui-core/first-read-notice';
@@ -62,7 +64,7 @@ export function billingScreen(app:PortalApp){
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- const error=controller.errorAction==='tax'?undefined:controller.error;
+ const error=['tax','start','verify'].includes(controller.errorAction??'')?undefined:controller.error;
  const message=error==='billingChanged'||error==='billingUncertain'?c.requestFailed:error?c[error]:'';
  const choice=html`
   <div class="billing-venue">
@@ -99,7 +101,7 @@ export function billingScreen(app:PortalApp){
    `:nothing}
   </wt-form-actions>`:nothing}
  </section></wt-card>`;
- return html`${choice}${keptRead(notice,html`${content}${venue.planChosen&&venue.level==='connected'?taxCard(app,disabled||failed):nothing}`)}`;
+ return html`${choice}${keptRead(notice,html`${content}${venue.planChosen&&venue.level==='connected'?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
 }
 
 function taxCard(app:PortalApp,disabled:boolean){
@@ -138,4 +140,30 @@ function taxCard(app:PortalApp,disabled:boolean){
      @click=${()=>app.root.querySelector<HTMLFormElement>('#billing-tax-form')?.requestSubmit()}>${c.billingTaxSave}</wt-button>
    </wt-form-actions>
   </form></wt-disclosure></wt-card>`;
+}
+
+function methodCard(app:PortalApp,disabled:boolean){
+ const b=app.billing,c=app.copy,methods=b.venue?.paymentMethods;
+ if(!methods?.selected||!b.venue?.connectedPrice)return nothing;
+ const card=methods.selected==='card';
+ const label=(card?c.billingMethodCard:c.billingMethodDebit)+(methods.lastFour?' ··'+methods.lastFour:'');
+ const error=b.error&&(b.errorAction==='start'||b.errorAction==='verify')?b.error==='billingMethodUncertain'?c.requestFailed:c[b.error]
+  :b.methodState==='failed'?card?c.billingFailedNewCard:c.billingFailedCard:'';
+ return html`<wt-card class="billing-methods"><section aria-label=${c.billingMethodsTitle}>
+  <div class="billing-head"><h2>${c.billingMethodsTitle}</h2><b>${label}</b></div>
+  ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
+   <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
+    @widget-ready=${()=>{b.cardReady=true;app.draw();}}
+    @method-result=${()=>b.verifyMethod()}
+    @widget-unavailable=${()=>{b.closeMethod();b.error='billingMethodUncertain';b.errorAction='start';app.draw();}}></billing-card>
+   <wt-form-actions class="in-place" .error=${error}>
+    <wt-button slot="start" .disabled=${b.pending} @click=${()=>b.closeMethod()}>${c.billingBackupCancel}</wt-button>
+    <wt-button variant="primary" .disabled=${disabled||!b.cardReady} .loading=${b.pending}
+     @click=${()=>b.checkedCard?b.verifyMethod():app.root.querySelector<BillingCard>('billing-card')?.submit()}>
+     ${b.checkedCard?c.billingMethodRefresh:c.billingSaveCard}</wt-button>
+   </wt-form-actions>`:html`<wt-form-actions class="in-place" .error=${error}>
+    <wt-button .disabled=${disabled} @click=${(event:Event)=>app.startPaymentMethod('card',event.currentTarget as HTMLElement)}>
+     ${card?c.billingChangeCard:c.billingAddCard}</wt-button>
+   </wt-form-actions>`}
+ </section></wt-card>`;
 }
