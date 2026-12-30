@@ -300,6 +300,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Prices and allowance sizes wait for measurement, except [traffic limits](#remote-access-traffic-limits-per-level-d733)
    and the decided [SMS figures](superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). Live
    accounts, collection, invoices, lapse and resubscription, and hosted enrolment are open.
+   The [Billing page](superpowers/plans/2026-12-30-d825-billing.md) stays limited to listed
+   test accounts. The API supplies the last free day after a trial ends
+   (`packages/account-http/test/billing-account.test.ts`, expired trials).
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
    [Detail](backlog/billing.md).
 4. **Terms, the data processing agreement and service promises.** These are needed before
@@ -410,11 +413,10 @@ implementation or production evidence.
   | Operator venues | Switch a venue, enable paid email or hide a request or comment |
   | Enrolment | Add the first passkey or authenticator |
 
-- **Subscriptions and billing.** The Connected trial chooser and test-only saved cards work for configured
-  synthetic accounts. The [payment method browser tests](../apps/portal/test/billing-methods-browser.test.ts)
-  check that verifying once opens the test card form and that cancelling direct debit
-  setup returns you to Billing. The [billing tests](../apps/portal/test/billing-browser.test.ts)
-  check that you confirm the venue and dates before verifying in the same window.
+- **Subscriptions and billing.** Listed test accounts can start a Connected trial
+  and see its last free day, including after it ends. The [browser checks](../apps/portal/test/billing-browser.test.ts)
+  cover trial dates and prices. The [payment checks](../apps/portal/test/billing-methods-browser.test.ts)
+  and [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover the hidden forms.
   Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).

@@ -55,8 +55,13 @@ async function current(f:Awaited<ReturnType<typeof owner>>){return new BillingSt
 
 test('sandbox method routes are off unless explicitly configured',async()=>{
  const f=await owner(),p=provider();
- const response=await request(app(f,p,false),f.session,start,{venueId:f.venueId,kind:'card'});
- assert.equal(response.status,503);assert.equal(p.calls.length,0);
+ const disabled=app(f,p,false),venueId=f.venueId;
+ for(const kind of ['card','direct_debit']){
+  assert.equal((await request(disabled,f.session,start,{venueId,kind})).status,503);
+ }
+ assert.equal((await request(disabled,f.session,verify,{venueId})).status,503);
+ assert.equal(p.calls.length,0);
+ assert.equal((await db.pool.query('SELECT id FROM billing_method_setups WHERE organisation_id=$1',[f.organisationId])).rowCount,0);
 });
 
 test('a test account adds and switches both methods while preserving billing dates and the old method until verified',async()=>{

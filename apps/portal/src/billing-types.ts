@@ -2,9 +2,10 @@ import {validRecoveryDate} from './recovery-types.ts';
 export interface TaxProfile{legalName:string|null;address:string|null;taxNumber:string|null}
 export type BillingLevel='registered'|'connected'|'hosted';
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
-export type BackupEndResult=BackupDates&{venueId:string};
 export interface BillingVenue{
  venueId:string;venueName?:string;level:BillingLevel;canStartTrial:boolean;
+ endedTrialLastDay?:string;
+ lastTrialWeek?:true;
  taxProfile?:TaxProfile;
  backupEnd?:BackupDates&{scheduled:boolean};
  connectedPrice?:{currency:'EUR';netCents:number;grossCents:number};
@@ -29,9 +30,6 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 const exact=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const venueId=(value:unknown)=>typeof value==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 const validDates=(value:Record<string,unknown>)=>validRecoveryDate(value.effectiveEndAt)&&validRecoveryDate(value.deadlineAt)&&value.effectiveEndAt<value.deadlineAt;
-export function validBackupEndResult(value:unknown):value is BackupEndResult{
- return object(value)&&exact(value,['venueId','effectiveEndAt','deadlineAt'])&&venueId(value.venueId)&&validDates(value);
-}
 function validBackupEnd(value:unknown):boolean{
  return object(value)&&exact(value,['effectiveEndAt','deadlineAt','scheduled'])&&typeof value.scheduled==='boolean'&&validDates(value);
 }
@@ -53,9 +51,11 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','paymentMethods','taxProfile','connectedPrice','backupEnd'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
   if(Object.hasOwn(venue,'venueName')&&(typeof venue.venueName!=='string'||!venue.venueName.trim()||[...venue.venueName].length>120))return false;
   if(Object.hasOwn(venue,'connectedPrice')&&!validConnectedPrice(venue.connectedPrice))return false;
+  if(Object.hasOwn(venue,'lastTrialWeek')&&(venue.lastTrialWeek!==true||venue.trial===null))return false;
+  if(Object.hasOwn(venue,'endedTrialLastDay')&&!date(venue.endedTrialLastDay))return false;
   if(Object.hasOwn(venue,'backupEnd')&&!validBackupEnd(venue.backupEnd))return false;
   seen.add(venue.venueId);const trial=venue.trial;
   return trial===null||(object(trial)&&exact(trial,['level','startedOn','endsOn','state','extended'])&&trial.level==='connected'&&trial.state==='active'&&typeof trial.extended==='boolean'&&date(trial.startedOn)&&date(trial.endsOn)&&trial.startedOn<trial.endsOn);

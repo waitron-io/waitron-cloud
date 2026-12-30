@@ -162,7 +162,7 @@ export class PortalApp {
     const entryLocale=this.path===operatorVenuesPath?history.state?.operatorVenueLocale:undefined;
     this.locale = this.link.locale ?? chooseLocale(preferred??(entryLocale==='en'||entryLocale==='es'?entryLocale:null), navigator.languages);
     this.actionProof=new AccountActionProofController(()=>{
-      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&(this.billing?.error==='pairEnrollment'||this.billing?.error==='billingBackupEnrollment'))this.billing.error=undefined;
+      if(!this.actionProof.pending&&this.actionProof.status?.methods.some(m=>m==='app'||m==='passkey')&&this.billing?.error==='pairEnrollment')this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil&&(this.billing?.error==='actionProofUnavailable'||this.billing?.error==='billingProofRequired'))this.billing.error=undefined;
       if(!this.actionProof.pending&&this.actionProof.status?.freshUntil)for(const page of [this.cloudActions,this.operatorVenues])if(page?.error==='actionProofUnavailable')page.error=undefined;
       this.draw();
@@ -910,23 +910,6 @@ export class PortalApp {
       },
       after:()=>{focusFailure();return null;},
       failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
-    });
-  }
-  async scheduleBackupEnd(opener:HTMLElement,body:()=>unknown){
-    const billing=this.billing,venue=billing.venue;
-    if(!venue?.backupEnd||venue.backupEnd.scheduled)return;
-    billing.error=undefined;
-    await openAction(this,{
-      name:'schedule-backup-end',ask:true,proof:'enrolled',opener,body,
-      heading:()=>this.copy.billingBackupSchedule,verifyHeading:()=>this.copy.billingBackupProof,
-      confirm:()=>this.copy.billingBackupConfirm,valid:billing.backupChoice(venue),
-      run:async()=>{
-        await billing.confirmBackupEnd(venue);
-        if(billing.error==='billingBackupProof'){billing.error=undefined;return 'proof';}
-        return 'done';
-      },
-      after:()=>billing.error?redLineTarget(this.root.querySelector('#billing-backup-open')?.closest('wt-form-actions'))??redLineTarget(this.root.querySelector('#connected-trial wt-form-actions'))??null:
-        this.root.querySelector<HTMLElement>('#billing-backup-confirm'),
     });
   }
   #focusRemoteLink() {

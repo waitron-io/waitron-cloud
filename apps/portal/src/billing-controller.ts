@@ -1,7 +1,8 @@
+import {watchFirstRead,type FirstReadView} from '@waitron-io/ui-core/first-read';
 import {accountRequest,type ApiResult} from './api.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import type {Copy} from './locale.ts';
-import {validMethodPresentation,validMethodResult,type BackupEndResult,type TaxProfile,type BillingVenue,type BillingView,type MethodPresentation,type MethodState} from './billing-types.ts';
+import {validMethodPresentation,validMethodResult,type TaxProfile,type BillingVenue,type BillingView,type MethodPresentation,type MethodState} from './billing-types.ts';
 
 type TaxDraft={[K in keyof TaxProfile]:string};
 function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof Copy|undefined{
@@ -13,30 +14,49 @@ function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof C
 export class BillingController{
  taxInvalid:keyof TaxDraft|undefined;taxSaved=false;readonly #taxDrafts=new Map<string,TaxDraft>();
  venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;
+ readFailure:'offline'|'denied'|'failed'|undefined;
+ #stage:FirstReadView='quiet';
+ #stopRead:(()=>void)|undefined;
+ get firstRead(){
+  this.#stopRead??=watchFirstRead(stage=>{this.#stage=stage;this.#changed();});
+  return this.#stage;
+ }
+ #endRead(){
+  this.#stopRead?.();
+  this.#stopRead=undefined;
+  this.#stage='quiet';
+ }
  #error:keyof Copy|undefined;
- errorAction:'trial'|'backup'|'tax'|'start'|'verify'|undefined;
+ errorAction:'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
- set error(value:keyof Copy|undefined){this.#error=value;this.errorAction=undefined;}
+ set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  methodCheckout:string|undefined;methodState:MethodState|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  readonly #redirect:(url:string)=>void;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
- account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
+ account(id:string|undefined){if(id!==this.#account){this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async load(){
   if(!this.#account||this.pending||this.waiting)return;
   const generation=this.#generation;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
   const result=await this.#request<BillingView>('/billing/read',{});
   if(generation!==this.#generation)return;
+  this.#endRead();
   this.pending=false;
-  if(result.ok)this.#apply(result.value);else this.#failure(result,!this.loaded);
+  if(result.ok)this.#apply(result.value);
+  else{
+   this.#failure(result,!this.loaded);
+   if(result.status===0)this.readFailure='offline';
+   else if(result.status===403&&result.code==='permission_denied')this.readFailure='denied';
+   else this.readFailure='failed';
+  }
   this.#changed();
  }
  async start(){
@@ -49,36 +69,17 @@ export class BillingController{
   if(result.ok)this.#apply(result.value);
   else if(result.code==='conflict'||result.status===0||result.status>=500){
    // A lost write reply may have committed. Read the current choice before offering another action.
-   this.venues=[];this.loaded=false;await this.load();
-   if(generation!==this.#generation)return;
-   if(!this.error)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
-  }else this.#failure(result);
-  if(this.error&&this.selected===venueId)this.errorAction='trial';
-  this.#changed();
- }
- backupChoice(venue:BillingVenue){
-  const generation=this.#generation;
-  return ()=>generation===this.#generation&&this.venue===venue&&venue.backupEnd?.scheduled===false&&!this.pending&&!this.waiting;
- }
- async confirmBackupEnd(venue:BillingVenue){
-  const backupEnd=venue.backupEnd,generation=this.#generation,venueId=venue.venueId;
-  if(this.venue!==venue||!backupEnd||backupEnd.scheduled||this.pending||this.waiting)return;
-  this.pending=true;this.loadAttempted=false;this.error=undefined;this.#changed();
-  const result=await this.#request<BackupEndResult>('/billing/schedule-test-backup-end',{venueId,trialEndsOn:backupEnd.effectiveEndAt.slice(0,10)});
-  if(generation!==this.#generation)return;
-  this.pending=false;this.loadAttempted=true;
-  if(result.ok&&result.value.venueId===venueId&&result.value.effectiveEndAt===backupEnd.effectiveEndAt&&result.value.deadlineAt===backupEnd.deadlineAt){
-   this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:{...backupEnd,scheduled:true}}:item);
-  }else if(!result.ok&&(result.code==='proof_required'||result.code==='enrollment_required')){
-   this.error=result.code==='proof_required'?'billingBackupProof':'billingBackupEnrollment';
-  }else if(result.ok||result.status===0||result.status===409||result.status>=500){
-   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-   this.venues=this.venues.map(item=>item===venue?{...venue,backupEnd:undefined}:item);
+   if(this.waiting){
+    this.pending=true;this.#changed();
+    await new Promise(resolve=>setTimeout(resolve,Math.ceil(result.retryAfterMs)));
+    if(generation!==this.#generation)return;
+    this.pending=false;
+   }
    await this.load();
    if(generation!==this.#generation)return;
-   if(!this.error&&!this.venue?.backupEnd?.scheduled)this.error=!result.ok&&result.status===409?'billingBackupChanged':'billingBackupUncertain';
+   if(!this.readFailure&&!this.error&&this.selected===venueId&&this.venue?.canStartTrial)this.error=result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
-  if(this.error&&this.selected===venueId)this.errorAction='backup';
+  if(this.error&&this.selected===venueId)this.errorAction='trial';
   this.#changed();
  }
  get taxDraft():TaxDraft|undefined{

@@ -323,41 +323,57 @@ With Amazon Test Cloud’s captured email, check the private Mailpit inbox for
 the Connected trial reminder a week before expiry and again on the last trial
 day. A new trial reaches these dates on days 23 and 29 after it starts. For a
 local rehearsal, seed disposable test trials that already fall on those dates.
-Each message gives the last day in UTC and links to **Billing**. Saving a test
-payment method leaves the trial end and any scheduled backup cutoff in place.
+Each message gives the last day in UTC and links to **Billing**.
 The reminders are unavailable while the Amazon email provider pilot is enabled.
 
-During a Connected trial with exit downloads configured, open **Billing** and
-choose **Schedule end of test backups**. Check the venue and both UTC dates,
-then choose **Confirm schedule**. If asked, verify it’s you in the same window
-with a passkey, your authenticator app or a recovery code. New snapshots stop at midnight UTC after the
-last trial day. The verified archive, key and manifest remain available until the
-download deadline 90 days later. Reopen **Billing** to see the saved dates. The
-schedule is final, even if you add a payment method later. Schedule and check
-the dates before removing the venue.
+### Schedule the end of test backups
 
-To rehearse payment setup on **Billing**, put these settings in the same
-private `test.env`, with access limited to the deployment operator:
+This schedule is final. Check the venue and both dates before you confirm it.
+Use a listed test owner with exit downloads configured. Sign in to Test Cloud
+and verify again with a passkey or authenticator app. For example, download a
+test backup from **Backups** to get the verification prompt. Run the commands
+within ten minutes of verification, in the same session. Use the browser
+console on that HTTPS portal so the session cookie stays in the browser.
 
-```dotenv
-CLOUD_BILLING_METHODS_MODE=test
-CLOUD_BILLING_STRIPE_TEST_ACCOUNT=<test-account>
-CLOUD_BILLING_STRIPE_TEST_KEY=<test-key>
-CLOUD_BILLING_SUMUP_SANDBOX_MERCHANT=<sandbox-merchant>
-CLOUD_BILLING_SUMUP_SANDBOX_KEY=<sandbox-key>
+```js
+const billingPost = async (action, body) => {
+  const csrf = document.cookie.split('; ').find(c => c.startsWith('__Host-cloud_csrf='))
+  if (!csrf) throw new Error('Missing Test Cloud session')
+  const response = await fetch('/api/account/billing/' + action, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf.slice('__Host-cloud_csrf='.length)},
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Billing request failed with HTTP ' + response.status)
+  return response.json()
+}
+const {venues} = await billingPost('read', {})
+console.table(venues.map(({venueName, venueId, trial, backupEnd}) => ({
+  venueName, venueId, trialEndsOn: trial?.endsOn, ...backupEnd
+})))
 ```
 
-Use a restricted Stripe test key when available. Use `config --quiet` to
-check the Compose configuration without printing the provider values. Apply
-the settings with the Amazon deployment driver's `up` command below and the
-currently deployed image. Allowlisted owners of test venues can then open the
-payment controls.
+Choose the row with your venue and `scheduled` set to `false`. New snapshots
+stop at `effectiveEndAt`, midnight UTC after the last free day. The download
+deadline is 90 days later. Use the preview's `trialEndsOn`, the first day
+after the trial. Replace both sample values before running the final command.
+It sends `POST /api/account/billing/schedule-test-backup-end`.
 
-Invalid payment settings stop the account service from starting. If the logs
-say it refused the test payment configuration, check the mode and provider
-settings and confirm the allowlist contains an account. To bring the service
-back with payment setup off, set the
-mode to `off`, remove the four provider settings and run `up` again.
+```js
+await billingPost('schedule-test-backup-end', {
+  venueId: '11111111-1111-4111-8111-111111111111',
+  trialEndsOn: '2027-01-31'
+})
+```
+
+Check the returned venue and both timestamps against the preview before
+removing the venue.
+
+### Payment setup on Test Cloud
+
+Keep `CLOUD_BILLING_METHODS_MODE=off` and leave the Stripe and SumUp settings
+unset. **Billing** lets listed owners start a free trial. It has no payment
+or tax form. For local checks, use the [test payment routes](../packages/account-http/README.md#test-payment-method-routes).
 
 On an authorised machine, use Certbot to obtain and renew the public certificate.
 Its HTTP-01 challenge proves the name by serving a temporary response on port 80.

@@ -33,7 +33,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations}});
    if(path.endsWith('/billing/read')&&checkBilling)return route.fulfill({json:{venues:installations.filter(row=>!row.portalRemovedAt).map(row=>({
-    venueId:row.venueId,level:'registered',trial:null,canStartTrial:true,
+    venueId:row.venueId,venueName:row.overview.venueName,level:'registered',trial:null,canStartTrial:true,
    }))}});
    if(path.endsWith('/installations/remove')){
     const body=route.request().postDataJSON();
@@ -77,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.getByRole('button',{name:remove(0),exact:true}).click();
    assert.equal(await prompt.count(),1);
    assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue\b/:/Los cobros de este local continúan\b/);
-   assert.match(await prompt.innerText(),locale==='en'?/Schedule any test backup dates in Billing first/:/Programa primero las fechas de las copias de prueba en Facturación/);
+   assert.doesNotMatch(await prompt.innerText(),locale==='en'?/Schedule any test backup dates in Billing first/:/Programa primero las fechas de las copias de prueba en Facturación/);
    assert.equal(await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).isEnabled(),true);
    if(process.env.INSTALLATION_STOP_RECEIPT_DIR&&change==='permission'){
     await mkdir(process.env.INSTALLATION_STOP_RECEIPT_DIR,{recursive:true});
@@ -103,7 +103,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   if(checkBilling){
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
-   await page.getByText(second,{exact:true}).waitFor();
+   await page.getByRole('main').getByText('Second venue',{exact:true}).waitFor();
+   assert.equal(await page.getByText(second,{exact:true}).count(),0);
    assert.equal(await billingChoice.count(),0);
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venueTitle,exact:true}).click();

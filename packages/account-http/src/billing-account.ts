@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,validateSpanishNif,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
+import {trialReminderDates,addDays,BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,validateSpanishNif,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -20,7 +20,7 @@ type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;canStartTrial:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -95,6 +95,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   const scope={organisationId:row.organisation_id,legalBusinessId:row.legal_business_id},context={client,scope};
   const venue=await readBillingVenue(context,row.id),history=await readVenueHistory(context,row.id);
   const trial=history.trials.find(trial=>trial.level==='connected'&&trial.state==='active'&&trial.startedOn<=today&&today<trial.endsOn)??null;
+  const ended=history.trials.find(item=>item.level==='connected'&&item.state!=='converted'&&item.endsOn<=today);
   let backupEnd:BackupDates&{scheduled:boolean}|undefined;
   if(backupEndEnabled&&row.environment==='test'){
    const state=await exitState(client,row.id),saved=savedBackupEnd(state);
@@ -124,6 +125,8 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   result.venues.push({...(row.environment==='test'&&connectedPrice?{connectedPrice}:{}),
    ...(paymentMethods?{paymentMethods}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
    ...(backupEnd?{backupEnd}:{}),trial,
+   ...(trial&&today>=trialReminderDates(trial.endsOn)[0]?{lastTrialWeek:true as const}:{}),
+   ...(ended?{endedTrialLastDay:addDays(ended.endsOn,-1)}:{}),
    canStartTrial:row.environment==='test'&&mayStartTrial('connected',{trialled:history.trials.map(trial=>trial.level),paid:history.paid.map(period=>period.level)})});
  }
  return result;

@@ -63,8 +63,11 @@ Service catalogue, checkout, invoicing, permitted
 services, usage accounting, trials, failed payment and cancellation. Item 3 of
 [launch platform work](../backlog.md#launch-platform-work-in-priority-order); designed in
 [the billing design](../superpowers/specs/2026-10-29-cloud-billing-design.md).
-The Connected trial chooser, its price, tax details and test-only saved methods work for
-configured synthetic accounts ([sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)).
+Listed test accounts can start a Connected trial and see its price when published.
+The [test routes](../../packages/account-http/README.md#test-tax-details) still accept
+tax details and payment setup under their respective settings. Billing keeps both
+forms hidden. The [sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)
+describes the earlier page.
 The [supplier inventory](../cloud-data-processing-register.md#trace-the-current-payment-test-paths)
 records SumUp card and Stripe SEPA test paths; both suppliers and their live country
 flows remain unqualified. The test tax-details save checks Spanish tax numbers.

@@ -63,6 +63,20 @@ function backupClockPool(){
  return new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`,application_name:db.schema});
 }
 
+test('Billing marks the last seven free days from the server clock',async t=>{
+ const pool=backupClockPool();t.after(()=>pool.end());
+ const f=await backupTrial(pool);
+ for(const days of [8,7]){
+  await pool.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT '${f.endsOn}T00:00:00Z'::timestamptz - interval '${days} days'$$`);
+  try{
+   const session=await transaction(pool,client=>createSession(client,f.accountId));
+   await pool.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+   const venue=(await (await request(f.target,session)).json()).venues[0];
+   assert.equal(venue.lastTrialWeek,days===7?true:undefined);
+  }finally{await pool.query(`DROP FUNCTION ${db.schema}.clock_timestamp()`);}
+ }
+});
+
 test('backup trial schedule fixes the deadline once, even after the trial ends',async t=>{
  const pool=backupClockPool();t.after(()=>pool.end());
  const f=await backupTrial(pool),end=new Date(`${f.endsOn}T00:00:00.000Z`),deadline=new Date(end);
@@ -82,6 +96,8 @@ test('backup trial schedule fixes the deadline once, even after the trial ends',
   await openProofWindow(pool,session.token);
   const repeat=await f.confirm(f.endsOn,session);assert.equal(repeat.status,200);assert.deepEqual(await repeat.json(),{venueId:f.venueId,...dates});
   const venue=(await (await request(f.target,session)).json()).venues[0];
+  const lastDay=new Date(end);lastDay.setUTCDate(lastDay.getUTCDate()-1);
+  assert.equal(venue.endedTrialLastDay,lastDay.toISOString().slice(0,10));
   assert.equal(venue.trial,null);assert.deepEqual(venue.backupEnd,{...dates,scheduled:true});
  }finally{await db.pool.query(`DROP FUNCTION ${db.schema}.clock_timestamp()`);}
 });
@@ -285,8 +301,11 @@ test('billing chooser reads multiple businesses and expired trials without creat
  await store.execute(scope,event(),{type:'ensure_business'});
  await store.transition(scope,event(),{type:'start_trial',venueId:f.venueId,level:'connected',on:'2020-01-01'});
  const before=await billingRows(f.organisationId),response=await request(target,f.session);assert.equal(response.status,200);
- assert.deepEqual(await response.json(),{venues:[{venueId:f.venueId,level:'registered',trial:null,canStartTrial:false,taxProfile:{legalName:null,address:null,taxNumber:null}},{venueId:other.venueId,level:'registered',trial:null,canStartTrial:true,taxProfile:{legalName:null,address:null,taxNumber:null}}].sort((a,b)=>a.venueId.localeCompare(b.venueId))});
+ assert.deepEqual(await response.json(),{venues:[{venueId:f.venueId,level:'registered',trial:null,endedTrialLastDay:'2020-01-30',canStartTrial:false,taxProfile:{legalName:null,address:null,taxNumber:null}},{venueId:other.venueId,level:'registered',trial:null,canStartTrial:true,taxProfile:{legalName:null,address:null,taxNumber:null}}].sort((a,b)=>a.venueId.localeCompare(b.venueId))});
  assert.deepEqual(await billingRows(f.organisationId),before);
+ await store.transition(scope,event(),{type:'end_trial',venueId:f.venueId,level:'connected',expectedEnd:'2020-01-31',outcome:'converted'});
+ const converted=(await (await request(target,f.session)).json()).venues.find((v:{venueId:string})=>v.venueId===f.venueId);
+ assert.equal(converted.endedTrialLastDay,undefined);
 });
 
 test('billing trial refuses credentials withdrawn during their row lock wait',async()=>{

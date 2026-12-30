@@ -229,8 +229,6 @@ export function installationScreen(app:PortalApp){
  const refresh=()=>void controller.load();
  const venueLink=({venue:i,status:[rank,key]}:VenueRow)=>
   venueRow(app,'/account/venues/'+i.venueId,app.venueTitle(i),html`${rank<=8?dot:nothing}${key==='notSince'?notConnectedSince(app,i.lastContactAt!):c[key]}`);
- const session=app.session.state;
- const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
  const translationError=translationReadError(app,venues);
  const date=(v:string|null)=>v?html`<time datetime=${v}>${formatDateTime(v,app.locale)}</time>`:c.neverContacted;
  const labels={remote_access:c.remoteAccess,continuous_backup:c.recoveryLiveBackup,retained_snapshots:c.retainedSnapshots};
@@ -305,7 +303,7 @@ export function installationScreen(app:PortalApp){
     void openAction(app,{
      name:'remove-venue',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
      heading:()=>app.copy.removeQuestion.replace('{venue}',()=>app.venueTitle(i)),
-     body:()=>html`<p>${app.copy.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${app.copy.removeBackupDates}</p>`:nothing}${permissionActions(app,controller.error)}`,
+     body:()=>html`<p>${app.copy.removeHelp}</p>${permissionActions(app,controller.error)}`,
      confirm:()=>app.copy.confirmRemove,valid:()=>controller.confirming===id,
      ready:()=>!controller.pending&&!controller.waiting,
      closed:()=>controller.leaveRemoval(),after:()=>app.root.querySelector<HTMLElement>('h1'),

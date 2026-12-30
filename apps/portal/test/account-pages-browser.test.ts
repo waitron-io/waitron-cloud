@@ -60,7 +60,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   await current.waitFor();
   assert.equal(await current.textContent(), 'Account');
   assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
-  assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('heading', {name: 'Billing', exact: true}).count(), 0);
   assert.equal(calls.filter(call => call === '/installations').length, 1);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
 
@@ -81,7 +81,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   await page.waitForURL(origin + '/account/staff-history');
   await page.getByRole('heading', {level: 1, name: 'Activity history', exact: true}).waitFor();
   assert.equal(await current.textContent(), 'Activity history');
-  assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('heading', {name: 'Billing', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account');
   assert.equal(await current.textContent(), 'Venue');
@@ -91,7 +91,7 @@ test('the account navigation opens distinct pages and restores the selection on 
 
   await nav.getByRole('link', {name: 'Billing', exact: true}).click();
   await page.waitForURL(origin + '/account/billing');
-  await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+  await page.getByText('You have no venues.', {exact: true}).waitFor();
   assert.equal(await current.textContent(), 'Billing');
 });
 
@@ -440,8 +440,42 @@ test('a person can sign out from Venues', async t => {
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
 });
 
+test('Billing shows loading progress during the session check before the first read',async t=>{
+  const {page,calls}=await account(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now()+60_000));
+  await page.goto(origin+'/account/settings');
+  const link=page.getByRole('navigation',{name:'Cloud account'}).getByRole('link',{name:'Billing',exact:true});
+  await link.waitFor();
+  let release!:()=>void;
+  const reply=new Promise<void>(done=>{release=done;});
+  await page.route('**/api/account/session',async route=>{await reply;await route.fallback();});
+  await page.route('**/api/account/session/activity',async route=>{await reply;await route.fallback();});
+  const check=page.waitForRequest('**/api/account/session');
+  try{
+    await link.click();await check;
+    await page.getByRole('heading',{name:'Billing',exact:true}).waitFor();
+    assert.equal(calls.includes('/billing/read'),false);
+    assert.equal(await page.locator('main .first-read-notice').count(),0);
+    assert.equal(await page.getByRole('main').getByRole('alert').count(),0);
+    const shapes=page.locator('main .read-list-shapes');
+    const waiting=page.getByText('Still waiting for Waitron Cloud…',{exact:true});
+    assert.equal(await shapes.count(),0);
+    await page.clock.fastForward(300);
+    assert.equal(await shapes.isVisible(),true);
+    assert.equal(await waiting.count(),0);
+    await page.clock.fastForward(4700);
+    assert.equal(await waiting.isVisible(),true);
+    assert.equal(await page.getByText('Billing could not be loaded.',{exact:true}).count(),0);
+    assert.equal(calls.includes('/billing/read'),false);
+  }finally{release();await page.clock.resume();}
+  await page.getByText('You have no venues.',{exact:true}).waitFor();
+});
+
 test('opening Billing again retries a read interrupted by leaving the page', async t => {
   const {page} = await account(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now()+60_000));
   let release!: () => void;
   const firstReply = new Promise<void>(resolve => { release = resolve; });
   let reads = 0;
@@ -453,13 +487,25 @@ test('opening Billing again retries a read interrupted by leaving the page', asy
     const firstRead = page.waitForRequest('**/api/account/billing/read');
     await page.goto(origin + '/account/billing');
     await firstRead;
+    const shapes = page.locator('main .read-list-shapes');
+    const waiting = page.getByText('Still waiting for Waitron Cloud…', {exact: true});
+    assert.equal(await page.locator('main wt-spinner').count(), 0);
+    assert.equal(await shapes.count(), 0);
+    await page.clock.fastForward(300);
+    assert.equal(await shapes.isVisible(), true);
+    assert.equal(await waiting.count(), 0);
+    await page.clock.fastForward(4700);
+    assert.equal(await waiting.isVisible(), true);
+    await page.clock.resume();
     const nav = page.getByRole('navigation', {name: 'Cloud account'});
     await nav.getByRole('link', {name: 'Account', exact: true}).click();
     const secondRead = page.waitForResponse('**/api/account/billing/read');
     await nav.getByRole('link', {name: 'Billing', exact: true}).click();
     assert.equal((await secondRead).status(), 200);
-    await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+    await page.getByText('You have no venues.', {exact: true}).waitFor();
     assert.equal(reads, 2);
+    assert.equal(await waiting.count(), 0);
+    assert.equal(await shapes.count(), 0);
   } finally {
     release();
   }
@@ -474,18 +520,19 @@ test('Billing offers a retry after the read wait when a different account signs 
     : route.fulfill({json: {venues: []}}));
   await page.goto(origin + '/account/billing');
   await page.getByRole('alert').filter({hasText: /Too many requests/}).waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Try again', exact: true}).count(), 0);
   switchAccount();
   const activity = page.waitForResponse('**/api/account/session/activity');
   await page.keyboard.press('Tab');
   assert.equal((await activity).status(), 200);
   const retry = page.getByRole('button', {name: 'Try again', exact: true});
-  await retry.waitFor();
-  assert.equal(await retry.isDisabled(), true);
+  assert.equal(await retry.count(), 0);
   await page.clock.runFor(21_000);
+  await retry.waitFor();
   assert.equal(await retry.isEnabled({timeout: 1000}), true);
   assert.equal(reads, 1);
   await retry.click();
-  await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
+  await page.getByText('You have no venues.', {exact: true}).waitFor();
   assert.equal(reads, 2);
 });
 
