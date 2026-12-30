@@ -842,8 +842,8 @@ require the remaining Waitron contract.
 
 `GET /api/account/alerts` returns your current `{enabled, locale}` preference (enabled
 by default). New accounts start with the language the portal sends when you set your password.
-Without a saved preference, service alerts use Spanish. Trial reminders and operator notices
-read the same preference and default to English. `POST` accepts exactly `{enabled: "on" | "off", locale: "en" |
+Without a saved preference, service alerts use Spanish. Other messages that use this
+preference, including trial reminders and backup notices, default to English. `POST` accepts exactly `{enabled: "on" | "off", locale: "en" |
 "es"}` with the current session, exact Origin and CSRF proof. Both share a 30-request
 per-account, per-minute allowance and do not renew passive sessions. Venue overview
 responses include bounded monitoring evidence for your current organisation memberships.
