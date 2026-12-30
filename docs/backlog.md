@@ -413,11 +413,10 @@ implementation or production evidence.
   | Operator venues | Switch a venue, enable paid email or hide a request or comment |
   | Enrolment | Add the first passkey or authenticator |
 
-- **Subscriptions and billing.** The Connected trial chooser and test-only saved cards work for configured
-  synthetic accounts. The [payment method browser tests](../apps/portal/test/billing-methods-browser.test.ts)
-  check that verifying once opens the test card form and that cancelling direct debit
-  setup returns you to Billing. The [billing tests](../apps/portal/test/billing-browser.test.ts)
-  check that you confirm the venue and dates before verifying in the same window.
+- **Subscriptions and billing.** Listed test accounts can start a Connected trial
+  and see its last free day, including after it ends. The [browser checks](../apps/portal/test/billing-browser.test.ts)
+  cover trial dates and prices. The [payment checks](../apps/portal/test/billing-methods-browser.test.ts)
+  and [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover the hidden forms.
   Renewal and lapse run only in local tests. Paid-plan choices and tax details, cancellation, account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).

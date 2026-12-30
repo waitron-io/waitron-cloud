@@ -1,5 +1,9 @@
 # Find a way forward after a refusal
 
+> 30 December 2026 · The tax form and its draft behaviour below describe the
+> earlier page. [Billing](superpowers/plans/2026-12-30-d825-billing.md) now hides
+> the form. The browser check below covers that change.
+>
 > 29 December 2026 · D812 part 4 supersedes the diagnostic wording in the read failure row below and the reload instructions for request verification in R5. The [English and Spanish messages](../apps/portal/src/locale.ts) now say only that the diagnostic report is temporarily unavailable or that the request could not be verified.
 >
 > The request and Remote access sections below also describe earlier wording.

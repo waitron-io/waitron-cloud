@@ -1025,11 +1025,9 @@ trial, and production venues cannot start one here.
 To see the price on a throwaway Cloud, publish a price effective today or earlier
 through `BillingPriceStore.publish()`. For example, use 1,000 Connected monthly
 cents and 2,100 VAT basis points (21%). When your venue can start a trial or is
-already on one, the panel shows **€10.00/month + VAT (€12.10)** and explains
-when live billing would start. The free trial remains
-available before you save a test card and when there is no effective price. For
-a browser rehearsal, use the [sandbox account-panel setup](../../docs/billing-provider-test.md#local-account-panel-78-november-2026)
-and close its browser, account server and throwaway database when finished.
+already on one, Billing shows **€10.00/month + VAT (€12.10)** and lists the
+four services. You can start the trial without a card or a published price.
+See the [trial browser checks](../../apps/portal/test/billing-browser.test.ts).
 
 The browser sends same-origin, CSRF-protected POST requests to
 `/api/account/billing/read` with `{}` and `/api/account/billing/start-trial` with
@@ -1082,10 +1080,8 @@ keeps the trimmed number as entered.
 A business sharing any non-test venue has no tax profile and cannot be changed.
 The response and `/billing/read` include optional `taxProfile` with `legalName`,
 `address` and `taxNumber` as strings or null. The business country is unchanged.
-Details apply to the business and every venue sharing it. The form keeps your
-edits per venue during reads and uncertain saves, and clears them when account
-authority ends or the page is hidden. If a save reply is lost, the form reads
-back the saved details. You submit any further save yourself. Spanish tax-number
+Details apply to the business and every venue sharing it. Billing keeps the tax form hidden while
+payments are off. Spanish tax-number
 validation applies only to this save. Older numbers can still come from account
 business creation or box pairing.
 
@@ -1107,9 +1103,8 @@ chooser. Cards return a `checkoutId` for SumUp's widget; direct debit returns a
 The SumUp setup is a €1 sandbox checkout, as recorded in the
 [provider test](../../docs/billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge).
 Before starting, enroll a passkey or authenticator app and verify it’s you in the
-shared ten-minute window. On `/account/billing`, choose **Add or switch test card** or **Add or switch test direct debit**.
-Card details stay in SumUp’s widget; your bank details stay on Stripe’s page.
-After returning from Stripe, choose **Check saved method** to verify the saved setup.
+shared ten-minute window. Billing has no payment controls, even in test mode.
+Use the route tests below to check the server with local provider substitutes.
 A pending or failed setup keeps your previous method selected. If a reply is lost,
 check the saved method before starting again.
 
@@ -1118,8 +1113,8 @@ after the ten-minute window does not require another proof. During accepted work
 browser idle expiry does not cancel that authority. A new browser request still
 needs a currently signed-in session; sign-out, absolute expiry,
 changed credentials or security, removed enrollment and lost ownership still
-refuse it. An unfinished setup without its saved session needs a new start; the portal keeps
-the controls visible and tells you to start again. A completed result stays readable
+refuse it. An unfinished setup without its saved session needs a new start.
+A completed result stays readable
 by the current owner without re-authorising the old setup. These
 checks use the same shared helper as box connection and remote setup.
 
@@ -1150,7 +1145,8 @@ packages/account-http/test/billing-methods.test.ts`. These checks do not call ei
 provider. Run `node --test apps/portal/test/billing-methods.test.ts
 apps/portal/test/billing-methods-browser.test.ts
 packages/account-http/test/billing-method-csp.test.ts` for the portal and security-policy
-checks. The browser checks use fake providers. See the [provider
+checks. The browser checks cover the absence of payment controls.
+See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.
 

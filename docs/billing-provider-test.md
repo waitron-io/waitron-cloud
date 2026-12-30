@@ -162,9 +162,9 @@ Before you send live data, use the [billing-provider inventory](cloud-data-proce
 
 ## Local SumUp save-card switch, 20 November 2026
 
-To save a card for monthly payments, turn on **Save for future payments**
-(**Guardar para pagos futuros** in Spanish). Billing gives that instruction directly
-above the form. If you submit with the switch off, SumUp marks it as required.
+The November form asked you to turn on **Save for future payments**
+(**Guardar para pagos futuros** in Spanish). The [current Billing page](superpowers/plans/2026-12-30-d825-billing.md)
+keeps this form hidden while payments are off.
 
 The local Billing probe used a throwaway PostgreSQL database, a synthetic account
 with direct debit already selected, and a fresh SumUp sandbox checkout for each

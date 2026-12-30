@@ -52,6 +52,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await services.count(),1);
   assert.equal(await price.count(),0);
   assert.equal(await timing.count(),0);
+  assert.equal(await section.getByText('Juniper Café',{exact:true}).count(),0);
   const venueChoice=section.getByRole('combobox',{name:c.billingVenue,exact:true});
   assert.deepEqual(await venueChoice.locator('option').allTextContents(),[
    'Juniper Café · 11111111','Juniper Café · 22222222',
@@ -60,7 +61,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 
   for(const venueId of [hosted,usedTrial]){
    await venueChoice.selectOption(venueId);
-   await section.getByText(venueId,{exact:true}).waitFor();
+   assert.equal(await venueChoice.inputValue(),venueId);
+   assert.equal(await section.getByText(venueId,{exact:true}).count(),0);
    assert.equal(await offer.count(),0);
    assert.equal(await services.count(),0);
    if(venueId===hosted)await section.getByText(c.billingIneligible,{exact:true}).waitFor();
