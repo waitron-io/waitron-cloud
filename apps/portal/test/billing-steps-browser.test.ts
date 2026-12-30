@@ -360,6 +360,22 @@ test('cancelling direct debit returns to Billing without a separate backup check
  assert.equal(server.starts,0);
 });
 
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test('Billing offer after the trial '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:960}});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ const plan=page.locator('#connected-trial'),c=translations[locale];
+ await plan.getByRole('button',{name:c.billingMove}).waitFor();
+ assert.deepEqual(await plan.locator('.billing-offer strong').allTextContents(),[locale==='en'?'Connected, paid plan':'Connected, plan de pago']);
+ assert.deepEqual(await plan.locator('dt').allTextContents(),[c.billingPrice]);
+ assert.match(await plan.innerText(),/12[.,]10/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/ended-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
+});
+
 for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' saves only on the last press',async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
@@ -410,7 +426,15 @@ for(const lost of [false,true])test('Paid plan from Stripe keeps the address on 
  await page.getByText('Return').click();await button('Check again').waitFor();
  server.state='verified';await button('Check again').click();
  const address=page.locator('wt-input[name=billingTax-address] input');
- await address.fill('Office street');server.decline=true;
+ await address.fill('Office street');
+ if(lost){
+  await page.route('**/billing/tax/save',route=>route.abort(),{times:1});
+  await button('Pay €12.10 and start').click();
+  const alert=page.locator('#billing-tax-form').getByRole('alert');
+  assert.equal(await alert.innerText(),'Request unsuccessful, please try again.');
+  assert.equal(await address.inputValue(),'Office street');assert.equal(server.charges,0);
+ }
+ server.decline=true;
  server.lost=lost;
  await button('Pay €12.10 and start').click();
  await page.getByRole('alert').filter({hasText:'The payment did not go through'}).waitFor();
@@ -432,7 +456,12 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
   if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/'+step+'-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
  };
  await page.goto('https://portal.test/account/billing');await page.evaluate(axe.source);
- await page.locator('#billing-venue').selectOption(first);await button(c.billingMove).click();
+ await page.locator('#billing-venue').selectOption(first);await button(c.billingMove).waitFor();
+ const plan=page.locator('#connected-trial');
+ assert.deepEqual(await plan.locator('dt').allTextContents(),[c.billingLastDay,c.billingAfter]);
+ assert.match(await plan.innerText(),/12[.,]10/);
+ assert.ok((await plan.innerText()).includes(c.billingWithoutPlan.split('{day}')[0]!));
+ await capture('last-week');await button(c.billingMove).click();
  await button(c.billingMethodCard).waitFor();await capture('method');
  await button(c.billingMethodCard).click();await button(c.billingSaveCard).click();
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));

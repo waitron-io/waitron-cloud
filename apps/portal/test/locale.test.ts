@@ -81,7 +81,7 @@ test('the plain wording the owner approved for D815', () => {
     remoteStaffUnreachable: ['Waitron Cloud could not open the staff address.', 'Waitron Cloud no ha podido abrir la dirección del personal.'],
     countryUnavailable: ['This country is not available.', 'Este país no está disponible.'],
     businessTaxNumber: ['Tax ID', 'NIF'],
-    billingTaxNumber: ['Tax ID', 'NIF'],
+    billingTaxNumber: ['Tax number', 'Número fiscal'],
     businessAdded: ['Business added.', 'Negocio añadido.'],
     pairTest: ['Test venue', 'Local de pruebas'],
     snapshotPractice: ['Preparation', 'Preparación'],

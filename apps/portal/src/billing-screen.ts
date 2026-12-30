@@ -88,6 +88,7 @@ export function billingScreen(app:PortalApp){
   }}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`
    :venue?.venueName?html`<strong>${venue.venueName}</strong>`:nothing}
   </div>`;
+ const ended=venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.dueNowCents===0;
  const content=html`${pending?html`<p role="status">${c.billingPaymentPending}</p>`
@@ -96,7 +97,9 @@ export function billingScreen(app:PortalApp){
   :controller.planSaved&&venue.level==='connected'?html`<p role="status">${paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':''}${c.billingDone}</p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
-  <div class=${venue.canStartTrial?'billing-offer':''}>
+  ${ended}
+  <div class=${venue.canStartTrial||controller.offersPlan&&!trial?'billing-offer':''}>
+   ${controller.offersPlan&&!trial?html`<p><strong>${c.billingPaidOffer}</strong></p>`:nothing}
    ${venue.canStartTrial?html`<p><strong>${c.billingIntro}</strong></p>`:nothing}
    ${venue.canStartTrial||venue.level==='connected'||controller.offersPlan?html`<p>${c.billingIncludes}</p>`:nothing}
    ${end||monthlyPrice?html`<dl class="details">
@@ -106,8 +109,7 @@ export function billingScreen(app:PortalApp){
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
     :venue.planChosen&&!controller.offersPlan?nothing:end&&venue.lastTrialWeek?html`<p>${(controller.offersPlan?c.billingWithoutPlan:c.billingLastWeek).replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :trial?html`<p>${c.billingNoCharge}</p>`
-    :venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
-    :venue.level==='registered'?html`<p>${c.billingIneligible}</p>`:nothing}</div>
+    :venue.level==='registered'&&!venue.endedTrialLastDay?html`<p>${c.billingIneligible}</p>`:nothing}</div>
   ${controller.offersPlan?html`<wt-form-actions class="in-place"><wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>app.openPlan()}>${c.billingMove}</wt-button></wt-form-actions>`:nothing}
   ${venue.canStartTrial||(!failed&&message)?html`<wt-form-actions class="in-place" .error=${failed?'':message}>
    ${venue?.canStartTrial?html`
