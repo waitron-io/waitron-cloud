@@ -110,7 +110,7 @@ challenge record is absent. Pebble images are pinned by digest in
 
 ## Set up your venue in the account portal
 
-Choose **Remote access** in the navigation bar, then open your venue’s panel. You must be an
+Open your venue in Cloud and choose **Remote access**. You must be an
 owner. Start with the assigned staff and public addresses. If your
 server is still waiting for an address, the panel shows that status.
 

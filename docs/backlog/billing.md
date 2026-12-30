@@ -70,7 +70,7 @@ records SumUp card and Stripe SEPA test paths; both suppliers and their live cou
 flows remain unqualified. The test tax-details save checks Spanish tax numbers.
 Paid-plan tax collection, paid-plan choices, cancellation, account closure, hosting enrolment,
 supplier qualification and production billing remain open. When Billing can cancel, the
-**Remove venue** confirmation gains the instruction to cancel in Billing before
+**Remove** confirmation gains the instruction to cancel in Billing before
 removing the venue to stop charges.
 
 ## Remote-access traffic limits (D733)

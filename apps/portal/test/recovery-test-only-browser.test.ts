@@ -34,7 +34,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('button',{name:c.recoveryCancel,exact:true}).click();
   const alert=page.getByRole('alert');await alert.waitFor();
   const text=await alert.innerText();
-  assert.equal(text,locale==='en'?'This trial can only restore test restaurants.':'Esta prueba solo permite restaurar restaurantes de prueba.');
+  assert.equal(text,locale==='en'?'This trial can only restore test venues.':'Esta prueba solo permite restaurar locales de prueba.');
   assert.doesNotMatch(text,/reload|recarga|support|soporte/i);
   assert.equal(await page.getByRole('button',{name:c.recoveryCancel,exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).count(),0);

@@ -597,7 +597,7 @@ missing tax number. Names and a tax number already on file take precedence. The 
 usage with the same business.
 
 If the request expires or you sign out during setup, start again from Waitron.
-Use the same Cloud account and box key to resume a placeholder. **Remove venue** hides an abandoned placeholder
+Use the same Cloud account and box key to resume a placeholder. **Remove**, on the venue's page under **More**, hides an abandoned placeholder
 from the account and revokes its installation. The venue record and the box key
 stay in Cloud. A later setup with a new key files on save. If no business matches
 the new venue’s tax number, Cloud creates another business for it. If Cloud
@@ -891,7 +891,7 @@ the page then shows its warning. `venueName` is then the name Cloud holds, and i
 Anybody else gets the reply without `replacing`. The box's own replies never carry it.
 Completing the replacement keeps Cloud's name for the venue.
 
-If the old installation is already revoked, for example after **Remove venue**, there is
+If the old installation is already revoked, for example after an owner removed the venue in Cloud, there is
 no box to replace and no `replacing`. If the venue still has a public menu host name, the
 asking box takes it over when it sets up its tunnel. An owner's inspection and approval
 replies then add `keptAddress`, that host name without `https://`. `venueName` is again the
@@ -1956,7 +1956,7 @@ Automatic expiry keeps the last verified snapshot while the backup subscription 
 active. Cleanup must recheck protection when deleting and tolerate concurrent new
 snapshots or verification failures. Key deletion must respect the same retained
 dependencies. An owner's deletion of chosen backups is
-[built on Cloud's server](authenticated-captures.md#delete-the-copies-an-owner-orders) and on the restaurant's page,
+[built on Cloud's server](authenticated-captures.md#delete-the-copies-an-owner-orders) and on the venue's Backups page,
 which offers it only once [deletion is switched on](authenticated-captures.md#switch-deletion-on-in-a-running-cloud), or with stand-in storage.
 Cancellation policies remain open.
 
@@ -2489,8 +2489,8 @@ these local cases do not authorise going live.
 
 ### Consent
 
-The account owner agrees, or withdraws, on the portal's account page, `<Cloud origin>/account`,
-in the venue's entry (owners only). Waitron's dialog links there when submit is refused with
+The account owner agrees, or withdraws, in the portal, `<Cloud origin>/account`, on the venue's page
+under **More** and **Menu translation** (owners only). Waitron's dialog links to that address when submit is refused with
 `translation_consent_required`. The portal provides the owner consent control; keep translation off until the release gates pass.
 
 The account API is `GET|POST /api/account/translation-consent`. Reads need your live

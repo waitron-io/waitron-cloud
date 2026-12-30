@@ -96,8 +96,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await openVenues();
       await page.getByRole('link',{name:/Live Café/}).click();
       assert.equal(await page.getByRole("button",{name:(locale==='en'?'View backups':'Ver copias de seguridad'),exact:true}).count(),0);
+      await page.locator('main a[href$="/backups"]').click();
       await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page.venueId),production);
+      await page.goBack();
       await page.goBack();
       await page.getByRole('link',{name:/Live Café/}).waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page),undefined);

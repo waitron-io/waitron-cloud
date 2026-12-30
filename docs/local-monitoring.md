@@ -98,7 +98,7 @@ The local monitor checks configured services for preparation venues and engineer
   Check the box's backups. A successful verification of an old archive
   does not make its captured data newer. A copy that
   [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check
-  would. The restaurant's page does not count it, so it can show an overdue backup when no email is sent.
+  would. The venue's page does not count it, so it can show an overdue backup when no email is sent.
 - **Failed verification:** the latest retained snapshot remains failed for five minutes.
   The grace resets when that snapshot changes or its verification stops failing, but not when the
   owner deletes that snapshot and the latest one left has failed too. A deleted snapshot whose passed check
@@ -113,16 +113,16 @@ The first three checks use received control contact and the retained snapshot ca
 The route checks use only the external probe evidence. None of them establishes
 continuous-server recoverability or permission to trade.
 
-Open **More** and choose **Venue details** for individual checks and dates.
+On the venue's page, open **More** and choose **Venue details** for individual checks and dates.
 When monitoring is enabled and its report is missing or over five minutes old, this view shows
 monitoring as unknown and keeps the last incident evidence visible.
 
 You see backup age warnings only while scheduled backups are configured, even if
-monitoring is off. Stopping Cloud access hides the Backups banner. Venue details
+monitoring is off. Stopping Cloud access hides the warning on the venue's page. Venue details
 still shows the age warning for a verified file if the schedule remains configured.
-Backups and Venue details warn after 48 hours on a daily schedule or eight days
-on a weekly schedule. Backups uses the verified file in the list when available.
-If no backup has passed verification, Backups warns once the newest file passes
+The venue's page and Venue details warn after 48 hours on a daily schedule or eight days
+on a weekly schedule. The venue's page uses the verified file in the list when available.
+If no backup has passed verification, it warns once the newest file passes
 that age or while the monitoring alert is open. Venue details shows only that
 alert, under Monitoring. See the [weekly checks](../apps/portal/test/backup-list-browser.test.ts),
 [Backups checks](../apps/portal/test/account-pages-browser.test.ts) and
@@ -497,8 +497,8 @@ reporting remains disabled in deployments.
 
 ### Inspect the last recorded attempt in Remote access
 
-If a venue page is unavailable, choose **Remote access** in the navigation bar
-and open the affected venue. **Last recorded forwarding attempt** shows the latest accepted gateway
+If guests cannot open a venue's website, open that venue in Cloud and choose
+**Remote access**. **Last recorded forwarding attempt** shows the latest accepted gateway
 result, its observation time and its expiry. In Spanish these labels are
 **Acceso remoto** and **Último intento de conexión registrado**.
 Only the current owner can read it.

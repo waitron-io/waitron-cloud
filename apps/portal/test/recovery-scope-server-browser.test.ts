@@ -72,7 +72,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
     const offered = await chooser.locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
     assert.equal(offered.includes(venue.venueId), source==='snapshot'||journey==='test-venue');
     if (customer || journey==='trial') {
-      const fallback=locale==='en'?'Restaurant':'Restaurante';
+      const fallback=locale==='en'?'Venue':'Local';
       assert.equal(await page.getByLabel(c.recoveryVenue,{exact:true}).locator(`option[value="${venue.venueId}"]`).textContent(),customer?'Café Sol':fallback+' · '+venue.venueId.slice(0,8));
       if (!customer) assert.doesNotMatch(await page.locator('main').innerText(),/continuous recovery|recuperación continua|live backup|copia en directo/i);
       const check=page.waitForResponse(r=>r.url().endsWith('/api/account/recovery/inspect'));
@@ -108,7 +108,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await capturePage();
       await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
       await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
-      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Restaurant identifier':'Identificador del restaurante');
+      assert.equal(await page.locator('main dt').first().innerText(),locale==='en'?'Venue identifier':'Identificador del local');
       await capturePage('approved');
       const recovery=new BackupRecovery(f.db.pool,vault,f.origin,undefined,'existing',true);
       await recovery.select(target.id,target.envelope('select',point.id,Date.now(),f.origin));
@@ -152,6 +152,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await page.getByRole('link', {name: c.account, exact: true}).click();
       await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venueTitle, exact: true}).click();
+      await page.locator('main a[href$="/backups"]').click();
       await page.locator(`[data-point="${point.id}"]`).waitFor();
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
       if (journey === 'account-api') {
@@ -160,6 +161,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         approvals.push({sent, status: response.status()});
         assert.equal(response.status(), 403); assert.deepEqual(await response.json(), {error: 'local_integration_only'});
       } else {
+        await page.goBack(); await page.waitForURL(f.origin + '/account/venues/' + venue.venueId);
         await page.goBack(); await page.waitForURL(f.origin + '/account/settings');
         await page.goBack(); await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       }

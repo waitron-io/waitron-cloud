@@ -327,6 +327,7 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     page.setDefaultTimeout(10_000);
     const response = await page.goto(origin + '/account/venues');
     assert.equal(response.status(), 200, 'integration.exit_portal');
+    await page.locator('main a[href$="/backups"]').click();
     const file = page.locator(`[data-point="${pointId}"]`);
     await file.waitFor({state: 'visible'});
     const requests = new Map();

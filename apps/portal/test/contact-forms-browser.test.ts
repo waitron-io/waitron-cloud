@@ -116,13 +116,13 @@ test('a report without a link starts empty in the browser’s language', async (
 
 const words = {
   en: {
-    '/report': ['Report illegal content', 'Your report goes to Waitron, not to the restaurant.', 'Web address', 'What is illegal, and why?', 'It involves sexual abuse of children', 'Name and email are then optional.',
+    '/report': ['Report illegal content', 'Your report goes to Waitron, not to the venue.', 'Web address', 'What is illegal, and why?', 'It involves sexual abuse of children', 'Name and email are then optional.',
       'Name', 'Email', 'I believe in good faith that this report is accurate and complete', 'We use these details only to handle your report.', 'Send', 'Contact Waitron'],
     '/contact': ['Contact Waitron', 'For authorities, customers and anyone else.', contactEmail, 'We read English and Spanish.', 'Send a message', 'Message', 'Email', 'We use these details only to answer you.', 'Send',
       'Company details', '[Company name]', '[Address]', '[Tax number]', '[Company register entry]', 'Report illegal content'],
   },
   es: {
-    '/report': ['Denunciar contenido ilegal', 'Tu denuncia llega a Waitron, no al restaurante.', 'Dirección web', '¿Qué es ilegal y por qué?', 'Se trata de abuso sexual de menores', 'En ese caso, el nombre y el correo son opcionales.',
+    '/report': ['Denunciar contenido ilegal', 'Tu denuncia llega a Waitron, no al local.', 'Dirección web', '¿Qué es ilegal y por qué?', 'Se trata de abuso sexual de menores', 'En ese caso, el nombre y el correo son opcionales.',
       'Nombre', 'Correo electrónico', 'Creo de buena fe que esta denuncia es exacta y completa', 'Usamos estos datos solo para tramitar tu denuncia.', 'Enviar', 'Contactar con Waitron'],
     '/contact': ['Contactar con Waitron', 'Para autoridades, clientes y cualquier otra persona.', contactEmail, 'Leemos español e inglés.', 'Enviar un mensaje', 'Mensaje', 'Correo electrónico', 'Usamos estos datos solo para responderte.', 'Enviar',
       'Datos de la empresa', '[Nombre de la empresa]', '[Dirección]', '[NIF]', '[Datos del Registro Mercantil]', 'Denunciar contenido ilegal'],

@@ -135,15 +135,15 @@ and its side of the integration. Start with the [product discussion](product-and
 exposure still needs.
 
 **Account portal (D813, D820).** The local [wording check](../apps/portal/test/locale.test.ts)
-checks English and Spanish portal text for the retired term “organisation”.
+checks English and Spanish portal text for the retired terms “organisation” and “restaurant”.
 The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
 checks that you can rename the group separately from each legal business.
 The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
-checks the restaurant or shared name and who acted in each entry. The local
-[restaurant list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
+checks the venue or shared name and who acted in each entry. The local
+[venue list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
 [guest address check](../packages/account-http/test/installations.test.ts)
-distinguishes a timeout after opening from a switched-off menu. The restaurant
+distinguishes a timeout after opening from a switched-off menu. The venue
 page shows **Guest menu off** for a front-page 404 at the current address.
 Venue details show **Configured** once a scheduled backup exists during setup.
 The local
@@ -152,17 +152,19 @@ English and Spanish and says when the recovery time is unknown. Live backup is s
 off for real venues (D779). Check its failure warning there when the service
 becomes available.
 
-**Account portal addresses (D814).** The local
-[sign-in return test](../apps/portal/test/return-after-sign-in-browser.test.ts) opens the account
-pages, a venue and its details from a link while signed out, signs in and ends on the same page. It
-repeats this for a venue after the session expired; the [address list](../apps/portal/test/links.test.ts)
-covers the other venue sections. A session that ends in use, or **Sign out**, leads to Account. It also
-checks that Back leaves Cloud from the sign-in page, and returns to the page before the logo. The
-Account page answers at `/account/settings` as well as `/account`. Open: reloading the sign-in page, or
-leaving it for sign-up or a password reset, gives the page up and ends on Account; signing in from another tab leaves the first tab on the
-sign-in page; and Back after signing in shows the sign-in page once. The venue's own pages, the new menu
-and opening on the venue come next
-([design](superpowers/specs/2026-12-28-portal-layout-design.md)).
+**Account portal pages (D814).** The account opens on your venue, or on the list when you have several.
+A venue shows its connection, remote access, live backup and backups in one card, and Backups and
+Remote access have their own addresses. The local [venue checks](../apps/portal/test/venue-rows-browser.test.ts)
+cover each state in English and Spanish and the rows at double text size, and the
+[first page checks](../apps/portal/test/venue-menu-browser.test.ts) cover the menu, the list and a
+business offered to you. Open, from the [design](superpowers/specs/2026-12-28-portal-layout-design.md):
+
+- Remote access still has its old look. Its new layout, with windows to choose the name and use your
+  own domain, and a page for Venue email come next.
+- After that come the account window with its two tabs, and a Business page in place of Account in the menu.
+- Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
+  and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
+  Back after signing in shows the sign-in page once.
 
 **Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,
 online bookings and orders, and table-QR ordering through Cloud come soon after go-live, not at go-live. The production design is approved, and the hosted

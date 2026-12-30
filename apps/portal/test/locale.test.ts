@@ -25,6 +25,13 @@ for(const locale of ['en','es'] as const)test(`${locale}: size and format messag
     for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],`${c[`requestBody${cause}`]} ${c[action]}.`);
 });
 
+test('the portal says venue, never restaurant, and the recovery page names the way to Remove', () => {
+  for (const locale of ['en', 'es'] as const)
+    assert.deepEqual(Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text)).filter(text => /restaurant/i.test(text)), []);
+  assert.equal(translations.en.recoveryReplacementStopAccess, 'Closing recovery access only stops new recovery requests. To stop this installation’s Cloud access, open the venue’s page, then More, and choose Remove.');
+  assert.equal(translations.es.recoveryReplacementStopAccess, 'Cerrar el acceso de recuperación solo impide nuevas solicitudes. Para detener el acceso Cloud de esta instalación, abre la página del local, luego Más, y elige Quitar.');
+});
+
 test('Spanish calls the menu a carta, because a menú is a set meal', () => {
   assert.deepEqual(Object.values(translations.es).flatMap(text=>typeof text==='string'?text:Object.values(text)).filter(text=>/men[uú]s?\b/i.test(text)),[]);
   assert.equal(translations.es.guestMenuTitle,'Carta para clientes');

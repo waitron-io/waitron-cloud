@@ -31,7 +31,9 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByLabel(c.email).fill(email);
     await page.locator('input[name=password]').fill(password);
     assert.equal(await page.locator('input[name=password]').getAttribute('autocomplete'),'current-password');
-    await page.locator('input[name=password]').press('Enter');await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
+    await page.locator('input[name=password]').press('Enter');await completeBrowserEmail(f,page,email,locale);
+    // The click counts as activity, which has to be recorded before the reload below is judged.
+    await Promise.all([page.waitForResponse('**/session/activity'),openAccountSettings(page, c)]);
     const session=(await context.cookies()).find(cookie=>cookie.name==='cloud_session');assert.ok(session?.httpOnly);
     assert.equal((await context.cookies()).find(cookie=>cookie.name==='cloud_csrf')?.httpOnly,false);
     const before=(await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString();

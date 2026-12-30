@@ -123,7 +123,7 @@ may use the same operation UUID safely.
 ## Read or export a page
 
 Open **Activity history** in your Cloud account. If you own several
-organisations, choose one above the list. Each entry names the restaurant
+organisations, choose one above the list. Each entry names the venue
 as it is called today, or the organisation when the action covers the group.
 Underneath you see when it happened and who acted — you, a previous owner,
 Waitron or the box. You can see when someone viewed the owner’s email address

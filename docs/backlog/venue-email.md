@@ -36,7 +36,7 @@ judges Cloud's sending account by every bounce (see *Abuse limits* below).
 
 ## Set up the sending domain
 
-In the Connected and Hosted test setup, open **Remote access** for your venue.
+In the Connected and Hosted test setup, open your venue and choose **Remote access**.
 Set `CLOUD_VENUE_MAIL_DNS_SUFFIX` to a test DNS suffix in the account server to
 enable **Your domain**. You can save your sending address and copy each DNS
 value or download the same email and remote-access records as a PDF to forward.
