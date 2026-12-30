@@ -61,7 +61,32 @@ Use the same file for every command, including `down`. An explicit `--profile` r
 
 ### Check quiet box warnings
 
-The email profile also starts the monitor. **Before the first start on an existing machine**,
+**Use a matching image.** Set `CLOUD_IMAGE` to an image built from the same revision
+as this Compose file. Earlier images can send weekly and Preparation warnings even
+when the readiness check succeeds. Before any general `up` with the email profile,
+set `CLOUD_SILENT_BOX_ALERTS=0` until you have completed these checks.
+
+Define this function for the commands below. On an existing machine, run the query privately against the current database.
+Keep the results on the machine. A blank contact time means Cloud has no recorded contact.
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+compose exec -T postgres psql -U cloud -d cloud <<'SQL'
+SELECT v.id, v.display_name, i.last_contact_at, c.email,
+       c.email_verified_at IS NOT NULL AS verified,
+       a.disabled_at IS NULL AS enabled, p.enabled IS NOT FALSE AS alerts
+FROM venues v
+JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL AND i.revoked_at IS NULL
+LEFT JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.is_owner
+LEFT JOIN cloud_accounts a ON a.id=m.account_id
+LEFT JOIN cloud_credentials c ON c.account_id=a.id
+LEFT JOIN account_alert_preferences p ON p.account_id=a.id
+WHERE v.environment='production'
+ORDER BY i.last_contact_at, v.id;
+SQL
+```
+
+The email profile also starts the monitor. **Before enabling warnings on an existing machine**,
 check who owns every Live venue against the [pilot permission](../../docs/production-email-implementation.md#what-the-owner-allowed).
 The signup address does not restrict service alerts. Verified owners without a saved preference
 qualify too. Stop if anyone outside the permission could receive mail. Check the last contact
@@ -73,7 +98,6 @@ Start the account and proxy with the sender first. Check public readiness from t
 network before starting its loop. Expect `ready`. Keep weekly backup warnings off.
 
 ```sh
-compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 compose up -d --wait --wait-timeout 90 account proxy email-worker
 compose run --rm --no-deps -T monitor-worker node --input-type=module -e '
   import {CountryReadiness} from "./packages/registration/src/countries.ts";
@@ -82,10 +106,12 @@ compose run --rm --no-deps -T monitor-worker node --input-type=module -e '
   if (check.status !== "ready") process.exitCode = 1;'
 ```
 
-Once those checks pass, start the monitor and check it twice a minute apart.
+Once those checks pass and you have permission to send, remove `CLOUD_SILENT_BOX_ALERTS=0`
+from the settings file. Recreate the sender first, then start the monitor and check it twice a minute apart.
 Expect `checked_at` to advance. The counts include old Preparation rows even though the monitor skips them. The status command reads counts. Avoid `--once` here because it can queue mail.
 
 ```sh
+compose up -d --wait --wait-timeout 90 email-worker
 compose up -d --wait --wait-timeout 90 monitor-worker
 compose exec -T monitor-worker node packages/registration/src/monitor-cli.ts --status
 compose exec -T postgres psql -U cloud -d cloud -c 'SELECT checked_at FROM cloud_listening'
@@ -541,7 +567,7 @@ Save `worker/production.json` in the private folder.
 }
 ```
 
-If you also run the email worker, set `COMPOSE_PROFILES=menu,email` and [drop `--profile email`](#invite-one-owner) from its commands.
+If you also run the email worker, set `COMPOSE_PROFILES=menu,email` and keep any other active profiles. Before the first `up`, [check quiet box warnings](#check-quiet-box-warnings) or keep `CLOUD_SILENT_BOX_ALERTS=0` with the matching image.
 
 Then create the cell and start. The gateway cannot become healthy until its cell exists.
 
@@ -619,6 +645,10 @@ with feedback enabled, recreate all three services with
 `compose up -d account email-worker feedback`.
 
 Before a release that brings migration 135 (`135_connection_sends_email.sql`), 138 (`138_venue_mail_choice_gone.sql`), 144 (`144_release_removed_address.sql`) or 148 (`148_booking_mail.sql`), stop the monitor, account server and sender with `compose stop monitor-worker account email-worker` (include `feedback` when enabled), then [save a database backup](../../docs/database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). The preceding release cannot run after each of these migrations, and going back needs that backup. After the command below, start the account server too: `compose up -d account`. If the guest menu is on, also run `compose up -d gateway menu-worker`.
+
+Before going back to an older release, run `compose stop monitor-worker email-worker`
+using the current Compose file. Restore the matching Compose file and settings for the
+older image before starting any program. Older monitors can send weekly and Preparation warnings.
 
 Set `CLOUD_IMAGE` to the new image. With the reader on, run
 

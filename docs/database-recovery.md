@@ -372,6 +372,11 @@ sudo test -d "${REMOTE_DIR:?}/out" &&
 
 Stop if this fails.
 
+If the source used email, use an image matching the Compose file and set
+`CLOUD_SILENT_BOX_ALERTS=0` in `TARGET_ENV` before starting the restored services.
+Complete the [quiet box checks](../deploy/one-host/README.md#check-quiet-box-warnings)
+on the target before enabling warnings. Use `target_cloud` in place of `compose`.
+
 Then set `COMPOSE_PROFILES` in `TARGET_ENV` to the source's value, such as `menu,email`, and run
 `target_cloud up -d --wait --wait-timeout 90`. If the backup is less than five minutes old, this
 command can fail, because the gateway waits for those five minutes to pass and the menu worker to write a

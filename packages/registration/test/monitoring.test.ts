@@ -1011,3 +1011,21 @@ test('Cancel queued alerts before the next scan when weekly warnings are off',as
  await sendBoxMail();
  assert.equal((await alerts())[0].status,'cancelled');
 });
+
+for(const live of [true,false])test('one-host sender '+(live?'sends a silent box warning':'cancels a Preparation warning'),async()=>{
+ await deliver();
+ if(live)await liveBox(7201);
+ else{
+  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
+  await contact(901);await monitor.schedule();
+ }
+ await scan();
+ assert.deepEqual((await alerts()).map(row=>row.status),['pending']);
+ await promisify(execFile)(process.execPath,['src/email-worker-cli.ts','--once'],{
+  cwd:new URL('../',import.meta.url),timeout:10000,env:{
+   PATH:process.env.PATH,DATABASE_URL:process.env.TEST_DATABASE_URL,PGOPTIONS:'-c search_path='+db.schema,
+   CLOUD_EMAIL_KEYS:JSON.stringify(db.keys),CLOUD_EMAIL_ACTIVE_KEY_ID:'test',MAILPIT_SMTP_PORT:process.env.MAILPIT_TEST_SMTP_PORT,
+   CLOUD_SKIP_TEST_ALERTS:'1',CLOUD_SILENT_BOX_ALERTS:'1',
+  }});
+ assert.deepEqual((await alerts()).map(row=>row.status),[live?'sent':'cancelled']);
+});
