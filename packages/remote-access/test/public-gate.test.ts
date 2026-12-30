@@ -2919,7 +2919,7 @@ test('booking outages show only the booking contact and refuse API requests as J
   assert.equal(response.status,503);
   const html=await response.text();
   assert.match(html,/Book &#38; Eat/);
-  assert.match(html,/reservas/);
+  assert.ok(html.includes('<h2>Reservar mesa</h2><p>Ahora no se aceptan reservas en línea.</p>'));
   assert.match(html,/tel:922000111/);
   assert.doesNotMatch(html,/922123456/);
  }
@@ -2995,12 +2995,12 @@ test('a full booking counter still admits a new guest after the minute rolls ove
  assert.equal((await send(4096)).status,200);
 });
 
-test('a closed booking page refers to bookings in both languages and keeps the page framing rule',async t=>{
+test('a missing booking page reports only that page in both languages and keeps the page framing rule',async t=>{
  const {f}=await venueBox(t,{respond:(_,res)=>res.writeHead(404).end()});
- for(const path of ['/book','/book/bad-']){
+ for(const path of ['/book','/book/bad-',privatePage]){
   const reply=await f.send(path,{accept:'text/html'});
   assert.equal(reply.status,404);
-  assert.match(await reply.text(),/No online bookings right now.*reservas en línea/);
+  assert.match(await reply.text(),/This page is unavailable.*Esta página no está disponible/);
   assert.match(reply.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
  }
 });

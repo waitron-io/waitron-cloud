@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {type GatewayRoute} from './manifest.ts';
 import {createHash} from 'node:crypto';
 
-const style=`:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:#111827;background:#f7f8fa}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#f7f8fa;display:grid;place-items:center;padding:24px}main{width:100%;max-width:480px;padding:32px;border:1px solid #d1d5db;border-radius:16px;background:#fff}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;margin:0 0 16px;overflow-wrap:anywhere}p{line-height:1.6;margin:0 0 24px;color:#4b5563}main>:last-child{margin-bottom:0}a{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;line-height:1.25;text-wrap:balance}h1+a{margin-top:8px}a:hover{background:#1e40af}a:focus-visible{outline:3px solid #111827;outline-offset:4px}@media(prefers-color-scheme:dark){:root{color:#f9fafb;background:#111827}body{background:#111827}main{background:#1f2937;border-color:#4b5563}p{color:#d1d5db}a{background:#93c5fd;color:#111827}a:hover{background:#bfdbfe}a:focus-visible{outline-color:#f9fafb}}`;
+const style=`:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:#111827;background:#f7f8fa}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#f7f8fa;display:grid;place-items:center;padding:24px}main{width:100%;max-width:480px;padding:32px;border:1px solid #d1d5db;border-radius:16px;background:#fff}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;margin:0 0 16px;overflow-wrap:anywhere}h2{font-size:1.25rem;font-weight:600;margin:0 0 8px}p{line-height:1.6;margin:0 0 24px;color:#4b5563}main>:last-child{margin-bottom:0}a{display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;line-height:1.25;text-wrap:balance}h1+a{margin-top:8px}a:hover{background:#1e40af}a:focus-visible{outline:3px solid #111827;outline-offset:4px}@media(prefers-color-scheme:dark){:root{color:#f9fafb;background:#111827}body{background:#111827}main{background:#1f2937;border-color:#4b5563}p{color:#d1d5db}a{background:#93c5fd;color:#111827}a:hover{background:#bfdbfe}a:focus-visible{outline-color:#f9fafb}}`;
 const policy=`default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 
 function preferences(header:string|undefined){
@@ -23,14 +23,14 @@ function card(locale:string,title:string,content:string){
 }
 const escaped=(text:string)=>text.replace(/[&<>"']/g,character=>`&#${character.charCodeAt(0)};`);
 
-export const bookingUnavailable={en:'No online bookings right now.',es:'Ahora mismo no hay reservas en línea.'};
+const bookingUnavailable={en:'No online bookings right now.',es:'Ahora no se aceptan reservas en línea.'};
 export function venueUnreachable(contact:{name:string|null;phone:string|null}|undefined,language:string|undefined,booking=false){
  const locale=chosenLocale(language),{name=null,phone=null}=contact??{};
- const heading=locale==='es'?'Reservar una mesa':'Book a table';
+ const heading=locale==='es'?'Reservar mesa':'Book a table';
  const text=booking?(locale==='es'?{message:bookingUnavailable.es,call:'Llamar al'}:
   {message:bookingUnavailable.en,call:'Call'}):locale==='es'?{message:'Ahora mismo no podemos aceptar pedidos en línea.',call:'Llamar al'}:{message:'We can’t take online orders right now.',call:'Call'};
  const button=phone?`<a href="tel:${phone.replace(/[^+\d]/g,'')}">${text.call} ${escaped(phone)}</a>`:'';
- return {body:card(locale,name?escaped(name):booking?heading:text.message,(booking&&name?`<p>${heading}</p>`:'')+(name||booking?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
+ return {body:card(locale,name?escaped(name):booking?heading:text.message,(booking&&name?`<h2>${heading}</h2>`:'')+(name||booking?`<p>${text.message}</p>`:'')+button),type:'text/html; charset=utf-8',
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 

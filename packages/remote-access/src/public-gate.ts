@@ -1,6 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {bookingUnavailable,menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {bookingCreate,bookingPlace,isBookingPath,matchBookingPath} from './booking-paths.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
@@ -503,7 +503,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const mode=req.headers['sec-fetch-mode'];
    const navigation=mode==='navigate'||(mode===undefined&&(req.headers.accept??'').split(',').some(value=>value.trim().split(';')[0]==='text/html'));
    const bookingPage=menu&&isBookingPath(req.url??'');
-   const text=bookingPage&&status===404?[bookingUnavailable.en,bookingUnavailable.es]:(menu?menuRefusals[status]:undefined)??rejectionText[status];
+   const text=bookingPage&&status===404?['This page is unavailable.','Esta página no está disponible.']:(menu?menuRefusals[status]:undefined)??rejectionText[status];
    if(!body&&navigation&&text){
     const [en,es]=text;
     body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu||status===421?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
