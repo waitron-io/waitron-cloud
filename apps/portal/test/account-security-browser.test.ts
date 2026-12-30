@@ -92,14 +92,18 @@ test('password and verified email changes work in both languages, themes and wid
       const checkCode=locale==='en'&&colorScheme==='light'&&width===390;
       if(!checkCode)await prepareBrowserActionWindow(f,page);
       const lost=locale==='es'&&colorScheme==='dark'&&width===390;
-      if(lost)await page.route('**/api/account/security/password',async route=>{
+      const replay=locale==='en'&&colorScheme==='dark'&&width===390;
+      // Keep interception active through the session read that follows the lost reply.
+      if(lost||replay)await page.route('**/api/account/security/password',async route=>{
         assert.ok((await route.fetch()).ok());
-        await route.abort();
-      },{times:1});
+        // A browser can repeat the POST on a new connection after losing the first response.
+        if(replay)await route.continue();
+        else await route.abort();
+      });
       await page.locator('.credential-settings > summary').click();
       await page.getByLabel(c.newPassword,{exact:true}).fill('A changed synthetic password');
       await page.getByLabel(c.newPassword,{exact:true}).press('Enter');
-      if(lost)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
+      if(lost||replay)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
       if(checkCode){
         await windowButton(page,c.actionProofEmail).click();
         const codeField=page.locator('.action-window input[name=actionProofCode]');

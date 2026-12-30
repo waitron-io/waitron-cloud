@@ -109,7 +109,8 @@ export class AccountSecurityController {
     this.credentialFeedback=kind;this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
     const result=await this.#request<void>(`/security/${kind==='verify'?'email/verify':kind}`,body);
     if(generation!==this.#generation)return;
-    if(kind==='password'&&!result.ok&&(result.status===0||result.status>=500&&result.code==='unexpected_response')){
+    // A browser retry can get 401 because the first password change ended the session.
+    if(kind==='password'&&!result.ok&&(result.status===0||result.status===401||result.status>=500&&result.code==='unexpected_response')){
       const session=await this.#request<{accountId:string}>('/session');
       if(generation!==this.#generation)return;
       this.pending=false;
