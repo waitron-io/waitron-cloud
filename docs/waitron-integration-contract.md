@@ -270,7 +270,8 @@ owner confirmation still controls activation. Customer snapshot recovery admits
 preparation and real venues in their own environments. Creating or changing a proposal
 requires a restored recovery that has yet to expire. Reissue uses
 30 requests per minute per authenticated recovery ID as well as the existing IP
-limit. The matching Waitron button and file handling remain separate work.
+limit. In a [local check](superpowers/plans/2026-12-30-d832-reconnect.md),
+Waitron set aside the unreadable file and saved fresh keys before sending the request.
 
 This is local evidence. Live provider storage and DNS, production deployment and secret
 custody, automatic tunnel/certificate installation, management-database recovery and
