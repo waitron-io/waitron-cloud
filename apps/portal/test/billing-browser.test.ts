@@ -58,7 +58,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await price.count(),0);
   assert.equal(await timing.count(),0);
   assert.equal(await section.getByText('Juniper Café',{exact:true}).count(),0);
-  const venueChoice=section.getByRole('combobox',{name:c.billingVenue,exact:true});
+  assert.equal(await section.getByRole('heading',{name:'Plan',exact:true}).count(),1);
+  assert.equal(await section.getByText(locale==='en'?'Registered, free':'Registered, gratis',{exact:true}).count(),1);
+  assert.equal(await section.getByRole('combobox').count(),0);
+  const venueChoice=page.getByRole('combobox',{name:c.billingVenue,exact:true});
   assert.deepEqual(await venueChoice.locator('option').allTextContents(),[
    'Juniper Café · 11111111','Juniper Café · 22222222',
    `${c.venueTitle} · 33333333`,`${c.venueTitle} · 44444444`,'Café Roble',
@@ -102,6 +105,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await offer.count(),0);
   assert.equal(await services.count(),1);
   assert.equal(await section.getByText(locale==='en'?'You pay nothing unless you move to the paid plan.':'No pagas nada si no pasas al plan de pago.',{exact:true}).count(),1);
+  assert.equal(await section.getByText(locale==='en'?'Connected, free trial':'Connected, periodo gratuito',{exact:true}).count(),1);
+  assert.deepEqual(await section.locator('dt').allTextContents(),locale==='en'?['Last trial day','After the trial']:['Último día gratuito','Después']);
+  assert.deepEqual(await section.locator('dd').allTextContents(),[locale==='en'?'6 Dec 2026':'6 dic 2026',await price.textContent()]);
   assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   assert.equal(await section.locator('time').textContent(),locale==='en'?'6 Dec 2026':'6 dic 2026');
   assert.equal(await section.getByRole('button',{name:locale==='en'?'Start free trial':'Iniciar periodo gratuito',exact:true}).count(),0);

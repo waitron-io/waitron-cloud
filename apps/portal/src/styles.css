@@ -224,6 +224,17 @@ form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margi
 .factor-secret { display: block; }
 .factor-codes { padding-inline-start: 1.25rem; }
 .factor-codes li { margin-block: .5rem; }
+.billing-venue:has(> *) { margin-block: -.75rem 1rem; font-size: .875rem; }
+.billing-venue strong, .billing-head h2 { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; margin: 0; }
+.billing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+#connected-trial { font-size: .875rem; }
+#connected-trial p { margin: .75rem 0 0; text-wrap: pretty; max-width: 65ch; }
+#connected-trial dl.details { grid-template-columns: minmax(0, 1fr) auto; margin-block-end: 0; }
+#connected-trial dd { text-align: end; font-weight: 700; }
+#connected-trial wt-form-actions { margin-block-start: 1rem; }
+.billing-offer { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: .25rem; }
+#connected-trial .billing-offer p + p { margin-block-start: .25rem; }
+.billing-offer strong { font-weight: 600; }
 .billing-methods { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
 billing-card { display: block; margin-block: 1rem; }
 billing-card iframe { max-width: 100%; }
@@ -363,8 +374,8 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
 .picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
 .action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
-.backup-list dl, .action-window dl, #connected-trial dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
-.backup-list dd, .action-window dd, #connected-trial dd { margin: 0; text-align: end; font-weight: 700; }
+.backup-list dl, .action-window dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
+.backup-list dd, .action-window dd { margin: 0; text-align: end; font-weight: 700; }
 .public-addresses dt { color: var(--wt-color-text-muted); margin-block-start: .75rem; }
 .public-addresses dd { margin-block-end: .25rem; }
 .own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }

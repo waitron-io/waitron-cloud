@@ -52,6 +52,21 @@ test('trial feedback stays beside Start without payment controls',async()=>{
  }finally{await browser.close();}
 });
 
+test('a failed trial start keeps the offer and focuses the refusal after reloading',async t=>{
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'es'});page.setDefaultTimeout(3000);await fixture(page);
+ await page.route('**/api/account/billing/read',route=>route.fulfill({json:{venues:[{venueId:first,level:'registered',trial:null,canStartTrial:true}]}}));
+ await page.route('**/api/account/billing/start-trial',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
+ await page.goto('https://portal.test/account/billing');
+ const start=page.locator('#connected-trial-start');
+ await start.click();
+ const refusal=page.locator('wt-form-actions:has(#connected-trial-start)').getByRole('alert');
+ await refusal.waitFor();
+ assert.equal(await refusal.innerText(),translations.es.requestFailed);
+ assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+ assert.ok(await start.isEnabled());
+});
+
 for(const scheduled of [false,true])test('Billing hides operator backup dates and controls, scheduled='+scheduled,async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
@@ -62,6 +77,7 @@ for(const scheduled of [false,true])test('Billing hides operator backup dates an
  await page.getByText(c.billingConnected,{exact:true}).waitFor();
  assert.equal(await page.getByText(first,{exact:true}).count(),0);
  assert.equal(await page.getByText('Juniper Café',{exact:true}).count(),scheduled?1:0);
+ assert.equal(await page.getByRole('region',{name:c.billingTitle}).getByText('Juniper Café',{exact:true}).count(),0);
  assert.equal(await page.getByText(/test backups/i).count(),0);
  assert.equal(await page.locator('time[datetime="'+backupEnd.deadlineAt+'"]').count(),0);
 });
