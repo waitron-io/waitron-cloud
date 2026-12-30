@@ -165,3 +165,12 @@ test('collection survives restart separately and a missing or invalid number cle
  restored.learn(sol,true,Buffer.from(JSON.stringify({venue:{name:'Legacy',phone:'922 333 444'}})));
  assert.deepEqual(restored.get(sol),contact('Legacy','922 333 444'));
 });
+
+test('booking contact survives restart without storing private fields or trusting a malformed number',()=>{
+ const contacts=new VenueContacts();
+ contacts.load(JSON.stringify({[sol]:{...contact('Order','922 000 111'),bookingName:'Book',bookingPhone:'922 000 222',key:'private'},
+  [luna]:{...contact(null,null),bookingName:'x'.repeat(201),bookingPhone:'javascript:123456'}}));
+ assert.deepEqual(contacts.get(sol),{...contact('Order','922 000 111'),bookingName:'Book',bookingPhone:'922 000 222'});
+ assert.deepEqual(contacts.get(luna),{...contact(null,null),bookingPhone:null,bookingName:null});
+ assert.doesNotMatch(contacts.text,/private/);
+});

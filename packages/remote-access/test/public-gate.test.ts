@@ -2816,3 +2816,140 @@ test('a disputed name loses access without erasing the Call button on the printe
  venueBlocked=false;
  assert.doesNotMatch(await without('/_order/collect',headers(printed)),/tel:/);
 });
+
+const bookingPage='/_book/sol',privatePage='/_book/b/'+'a'.repeat(32);
+const placePath='/_book/api/place/sol',bookingPath='/_book/api/booking';
+const daysPath='/_book/api/days/sol?party=2&from=2027-01-01&to=2027-01-31';
+const timesPath='/_book/api/times/sol?day=2027-01-05&party=3&zone='+orderId;
+const bookBody=JSON.stringify({submissionId:orderId});
+test('booking reads and readable links reach the box each time, with a key only for the private read',async t=>{
+ const seen:unknown[]=[];
+ const {f}=await venueBox(t,{respond:(req,res)=>{
+  seen.push([req.url,req.headers.authorization,req.headers.cookie]);
+  res.writeHead(200,{'cache-control':'public, max-age=60'}).end('fresh');
+ }});
+ for(const path of [bookingPage,privatePage,'/book/sol','/es/reservar/sol',placePath,daysPath,timesPath,bookingPath]){
+  for(let i=0;i<2;i++){
+   const response=await f.send(path,{authorization:'Bearer secret',cookie:'staff=session'});
+   assert.equal(response.status,200,path);
+   assert.equal(response.headers.get('cache-control'),'no-store',path);
+   assert.deepEqual(seen.splice(0),[[path,path===bookingPath?'Bearer secret':undefined,undefined]]);
+  }
+ }
+ await f.send(bookingPath,{authorization:'Basic secret'});
+ assert.deepEqual(seen,[[bookingPath,undefined,undefined]]);
+});
+
+test('booking writes preserve the submission, creation and refusal, with a key only for change and cancel',async t=>{
+ let result=201;
+ const seen:unknown[]=[];
+ const {f}=await venueBox(t,{respond:async(req,res)=>{
+  seen.push([req.url,req.method,req.headers.authorization,await readBody(req)]);
+  res.writeHead(result,json).end(result===409?'{"error":{"code":"booking.full"}}':'{"ok":true}');
+ }});
+ for(const suffix of ['s','s','/change','/cancel']){
+  const path=bookingPath+suffix;
+  const response=await post(f,{authorization:'Bearer secret'},bookBody,path);
+  assert.equal(response.status,result);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),result===409?{error:{code:'booking.full'}}:{ok:true});
+  assert.deepEqual(seen.splice(0),[[path,'POST',suffix==='s'?undefined:'Bearer secret',bookBody]]);
+  result=result===201?409:200;
+ }
+});
+
+test('booking only admits the listed paths, methods, queries and same-origin JSON',async t=>{
+ const {f}=await venueBox(t);
+ for(const path of [placePath+'?key=x',daysPath+'&party=3',timesPath+'&extra=x',daysPath.split('?')[0]!,
+  '/_book/api/booking/other','/_book/api/place/a/b','/_book/b/x',privatePage+'?other',bookingPath+'/cancel/']){
+  assert.equal((await f.send(path)).status,404,path);
+ }
+ await assertOrderRefusal(await f.send(bookingPath+'s'),405,'request.method');
+ await assertOrderRefusal(await post(f,{},bookBody,placePath),405,'request.method');
+ assert.equal((await f.send('/es/reservar/sol',{},'HEAD')).status,405);
+ for(const path of [bookingPath+'s',bookingPath+'/change',bookingPath+'/cancel']){
+  await assertOrderRefusal(await post(f,{origin:'https://other.example.test'},bookBody,path),403,'request.foreign');
+  await assertOrderRefusal(await post(f,{'content-type':'text/plain'},bookBody,path),400,'request.invalid');
+  await assertOrderRefusal(await post(f,{},'x'.repeat(65537),path),413,'request.too_large');
+ }
+ assert.equal(f.count(),0);
+});
+
+test('booking refuses a venue that no longer shares without contacting the box',async t=>{
+ const {f}=await venueBox(t,{authorize:async()=>false});
+ await assertOrderRefusal(await f.send(placePath),404,'booking.not_offered');
+ await assertOrderRefusal(await post(f,{},bookBody,bookingPath+'s'),404,'booking.not_offered');
+ assert.equal(f.count(),0);
+});
+
+test('booking counts new submissions separately from orders and lets a phone repeat one',async t=>{
+ const {f}=await venueBox(t);
+ const send=(n:number)=>post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+String(n).padStart(2,'0')}),bookingPath+'s');
+ for(let i=0;i<60;i++)assert.equal((await send(i)).status,200);
+ await assertOrderRefusal(await send(60),429,'limit.reached');
+ assert.equal((await send(0)).status,200);
+ assert.equal((await post(f,{},bookBody)).status,200);
+ f.advance(600000);
+ assert.equal((await send(60)).status,200);
+});
+
+test('booking outages show only the booking contact and refuse API requests as JSON',async t=>{
+ let offline=false;
+ const {f}=await venueBox(t,{respond:(req,res)=>{
+  if(offline){res.destroy();return;}
+  res.writeHead(200,json).end(req.url===placePath?venueSays('Book & Eat','922 000 111'):venueSays('Collection','922 123 456'));
+ }});
+ assert.equal((await f.send(placePath)).status,200);
+ assert.equal((await f.send(orderLive)).status,200);
+ offline=true;
+ for(const path of [bookingPage,privatePage,'/es/reservar/sol']){
+  const response=await f.send(path,{'accept-language':'es'});
+  assert.equal(response.status,503);
+  const html=await response.text();
+  assert.match(html,/Book &#38; Eat/);
+  assert.match(html,/reservas/);
+  assert.match(html,/tel:922000111/);
+  assert.doesNotMatch(html,/922123456/);
+ }
+ assert.match(await (await f.send('/_order/collect')).text(),/tel:922123456/);
+ await assertOrderRefusal(await f.send(bookingPath),503,'venue.unavailable');
+});
+
+test('booking counts readable pages with booking reads and keeps writes, menus and ordering independent',{timeout:30000},async t=>{
+ const warnings:string[]=[];
+ const {f}=await venueBox(t,{warn:(_,limit)=>warnings.push(limit)});
+ for(let i=0;i<1200;i++)assert.equal((await f.send('/es/reservar/sol')).status,200);
+ await assertOrderRefusal(await f.send(timesPath),429,'limit.reached');
+ assert.equal((await f.send(menuPath)).status,200);
+ assert.equal((await f.send(orderLive)).status,200);
+ const change=()=>post(f,{authorization:'Bearer secret'},bookBody,bookingPath+'/change');
+ for(let i=0;i<240;i++)assert.equal((await change()).status,200);
+ await assertOrderRefusal(await change(),429,'limit.reached');
+ assert.equal((await post(f)).status,200);
+ assert.deepEqual(warnings,[]);
+ f.advance(60000);
+ assert.equal((await change()).status,200);
+ assert.equal((await f.send(timesPath)).status,200);
+});
+
+test('booking gives the box two places for reads and two more for sends',async t=>{
+ const held:ServerResponse[]=[];
+ const {f}=await venueBox(t,{respond:async(req,res)=>{
+  await readBody(req);
+  if(req.url===placePath||req.url===bookingPath+'/change')held.push(res);
+  else answer(res);
+ }});
+ const read=()=>f.send(placePath);
+ const change=()=>post(f,{authorization:'Bearer secret'},bookBody,bookingPath+'/change');
+ const first=[read(),read(),change(),change()];
+ await until(()=>held.length===4);
+ const third=[read(),change()];
+ assert.equal((await f.send(orderLive)).status,200);
+ assert.equal((await post(f)).status,200);
+ await assertOrderRefusal(await third[0]!,429,'limit.reached');
+ assert.equal(held.length,4);
+ for(const res of held)answer(res);
+ await until(()=>held.length===5);
+ answer(held[4]!);
+ for(const response of await Promise.all([...first,third[1]!]))assert.equal(response.status,200);
+});
