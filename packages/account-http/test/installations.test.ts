@@ -376,7 +376,7 @@ test('only a preparation venue carries the preparation label', async () => {
 
 interface ChargeState {
  level:'registered'|'connected'|'hosted';lapsed?:true;scheduled?:'registered'|'connected';
- trial?:{level:'connected'|'hosted';state?:'active'|'converted'|'lapsed';past?:true};method?:true;
+ trial?:{level:'connected'|'hosted';state?:'active'|'converted'|'lapsed';past?:true};method?:true;chosen?:true;
 }
 async function billingState(state:ChargeState,venueId?:string){
  const {organisation_id:organisation,legal_business_id:business,id:own}=(await db.pool.query('SELECT v.id,v.organisation_id,v.legal_business_id FROM venues v JOIN installations n ON n.venue_id=v.id WHERE n.id=$1',[id])).rows[0];
@@ -384,8 +384,8 @@ async function billingState(state:ChargeState,venueId?:string){
  await transaction(db.pool,async client=>{
   await client.query('INSERT INTO billing_businesses(organisation_id,legal_business_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[organisation,business]);
   await client.query("INSERT INTO billing_events(id,organisation_id,legal_business_id,source,event_key,occurred_at,command,result) VALUES($1,$2,$3,'internal',$4,now(),'{}','{}')",[event,organisation,business,event]);
-  await client.query(`INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id,level,lapsed_on,scheduled_level,scheduled_on)
-   VALUES($1,$2,$3,$4,CASE WHEN $5 THEN current_date END,$6::text,CASE WHEN $6::text IS NOT NULL THEN current_date+10 END)`,[organisation,business,venue,state.level,state.lapsed??false,state.scheduled??null]);
+  await client.query(`INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id,level,lapsed_on,scheduled_level,scheduled_on,plan_chosen)
+   VALUES($1,$2,$3,$4,CASE WHEN $5 THEN current_date END,$6::text,CASE WHEN $6::text IS NOT NULL THEN current_date+10 END,$7)`,[organisation,business,venue,state.level,state.lapsed??false,state.scheduled??null,state.chosen??false]);
   if(state.trial)await client.query(`INSERT INTO billing_trials(organisation_id,legal_business_id,venue_id,level,started_on,ends_on,state,event_id)
    VALUES($1,$2,$3,$4,current_date-40,current_date+$5::int,$6,$7)`,[organisation,business,venue,state.trial.level,state.trial.past?-5:5,state.trial.state??'active',event]);
   if(state.method){
@@ -409,14 +409,16 @@ for(const [name,state,expected] of [
  ['paying for Hosted',{level:'hosted',method:true},'now'],
  ['on a paid plan whose payment method was taken away',{level:'connected'},'now'],
  ['on a cancelled plan',{level:'connected',scheduled:'registered',method:true},undefined],
- ['on a cancelled plan with a trial that will become paid',{level:'connected',scheduled:'registered',method:true,trial:{level:'hosted'}},'after_trial'],
+ ['on a cancelled plan with a trial that will become paid',{level:'connected',scheduled:'registered',method:true,chosen:true,trial:{level:'hosted'}},'after_trial'],
  ['on a lapsed plan',{level:'connected',lapsed:true,method:true},undefined],
- ['on a trial with a payment method',{level:'registered',method:true,trial:{level:'connected'}},'after_trial'],
+ ['on a trial whose plan was chosen, with a payment method',{level:'registered',method:true,chosen:true,trial:{level:'connected'}},'after_trial'],
+ ['on a trial whose plan was chosen, without a payment method',{level:'registered',chosen:true,trial:{level:'connected'}},undefined],
+ ['on a trial with a payment method, but no plan chosen',{level:'registered',method:true,trial:{level:'connected'}},undefined],
  ['on a trial without a payment method',{level:'registered',trial:{level:'connected'}},undefined],
  ['paying for Connected while trying Hosted, with a payment method',{level:'connected',method:true,trial:{level:'hosted'}},'now'],
  ['paying for Connected while trying Hosted, without a payment method',{level:'connected',trial:{level:'hosted'}},'now'],
- ['on a trial past its last day that nothing has closed yet',{level:'registered',method:true,trial:{level:'connected',past:true}},'after_trial'],
- ['whose trial ended without becoming paid',{level:'registered',method:true,trial:{level:'connected',state:'lapsed'}},undefined],
+ ['on a trial past its last day that nothing has closed yet',{level:'registered',method:true,chosen:true,trial:{level:'connected',past:true}},'after_trial'],
+ ['whose trial ended without becoming paid',{level:'registered',method:true,chosen:true,trial:{level:'connected',state:'lapsed'}},undefined],
  ['moving down from Hosted to Connected',{level:'hosted',scheduled:'connected',method:true},'now'],
 ] as [string,ChargeState,'now'|'after_trial'|undefined][])test(`charges after removal: a venue ${name} is told ${expected??'nothing'}`,async()=>{
  await billingState(state);
@@ -426,7 +428,7 @@ test('charges after removal: a venue with no billing record is told nothing',asy
  assert.equal(await charges(),undefined);
 });
 test('charges after removal: a venue in preparation is told nothing, whatever its plan or trial',async()=>{
- await billingState({level:'connected',method:true,trial:{level:'hosted'}});
+ await billingState({level:'connected',method:true,chosen:true,trial:{level:'hosted'}});
  assert.equal(await charges(),'now');
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
  assert.equal(await charges(),undefined);
@@ -443,6 +445,18 @@ test('charges after removal: only the owner is told',async()=>{
  const [member]=await venueOverview(db.pool,token,installations);
  assert.ok(member);
  assert.equal('charges' in member.overview,false);
+});
+for(const [name,state,expected] of [
+ ['pays',{level:'connected'},'after_trial'],
+ ['has cancelled',{level:'connected',scheduled:'registered'},undefined],
+ ['has lapsed',{level:'connected',lapsed:true},undefined],
+ ['is on the free plan',{level:'registered'},undefined],
+] as [string,ChargeState,'after_trial'|undefined][])test(`charges after removal: a venue on a trial, at a business whose other venue ${name}, is told ${expected??'nothing'}`,async()=>{
+ const other=randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) SELECT $1,organisation_id,legal_business_id,'test' FROM venues",[other]);
+ await billingState(state,other);
+ await billingState({level:'registered',method:true,trial:{level:'connected'}});
+ assert.equal(await charges(),expected);
 });
 test('charges after removal: another venue\'s plan and trial do not count',async()=>{
  const other=randomUUID();

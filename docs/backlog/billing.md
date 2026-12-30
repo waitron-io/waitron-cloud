@@ -85,7 +85,8 @@ removing the venue to stop charges.
 
 The **Remove** confirmation tells the owner about charges by a rule in
 `packages/account-http/src/venue-overview.ts`: a paid plan that is neither cancelled nor lapsed,
-or an active trial at a business with a payment method, and never a venue in Preparation.
+or an active trial at a business with a payment method when the owner chose the plan for that venue
+or the business pays for another venue. It never counts a venue in Preparation.
 Nothing turns a trial into a paid plan yet (`trialOutcome` has no caller outside its tests).
 Whoever builds that keeps this rule in step, or an owner removes a venue and is charged without
 being told.

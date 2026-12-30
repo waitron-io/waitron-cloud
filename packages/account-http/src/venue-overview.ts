@@ -18,7 +18,9 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
    snapshots.*,
    CASE WHEN v.venue_kind='preparation' THEN NULL
     WHEN plan.level IN ('connected','hosted') AND plan.lapsed_on IS NULL AND plan.scheduled_level IS DISTINCT FROM 'registered' THEN 'now'
-    WHEN payer.current_method_id IS NOT NULL AND EXISTS(SELECT 1 FROM billing_trials t
+    WHEN payer.current_method_id IS NOT NULL AND (plan.plan_chosen OR EXISTS(SELECT 1 FROM billing_venues other
+     WHERE (other.organisation_id,other.legal_business_id)=(v.organisation_id,v.legal_business_id) AND other.venue_id<>v.id
+      AND other.level IN ('connected','hosted') AND other.lapsed_on IS NULL AND other.scheduled_level IS DISTINCT FROM 'registered')) AND EXISTS(SELECT 1 FROM billing_trials t
      WHERE (t.organisation_id,t.legal_business_id,t.venue_id)=(v.organisation_id,v.legal_business_id,v.id) AND t.state='active') THEN 'after_trial'
    END AS charges,
    (SELECT CASE

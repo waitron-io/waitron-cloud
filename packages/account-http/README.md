@@ -861,8 +861,10 @@ returned 404, as it does when you switch off the last menu. For that response
 at the current address, the owner sees `guestMenuOff` during setup. A moved
 domain still takes precedence. `charges` tells the owner whether removing the venue
 leaves something to pay: `now` for a paid plan that is neither cancelled nor lapsed, or
-`after_trial` for an active trial at a business with a payment method. It is left out
-otherwise, and always for a venue in preparation. The other flags appear only when true. See the [installation tests](test/installations.test.ts).
+`after_trial` for an active trial at a business with a payment method, when the plan was
+chosen for that venue or the business pays for another venue. It is left out otherwise,
+and always for a venue in preparation. The other flags appear only when true. See the
+[installation tests](test/installations.test.ts).
 See [local monitoring](../../docs/local-monitoring.md) for thresholds and delivery rules.
 
 ## Translation consent
