@@ -105,7 +105,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('link', {name: 'Waitron Cloud', exact: true}).click();
       await (await navigationCheck).finished();
       await openNavigation(page, c);
-      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venues, exact: true}).click();
+      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venueTitle, exact: true}).click();
       await showTranslation(page);
       await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       await page.waitForFunction(() => !(window as unknown as {translationActivityApp: {translationConsent: {pending: boolean}}}).translationActivityApp.translationConsent.pending);

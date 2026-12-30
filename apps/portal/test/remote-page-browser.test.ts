@@ -86,7 +86,7 @@ test('Remote access opens by itself under its title, with one way back and one R
   assert.equal(await refresh.count(), 1);
   assert.equal(await opener.count(), 0);
   assert.equal(await page.getByRole('button', {name: 'Close details', exact: true}).count(), 0);
-  assert.equal(await page.locator('#account-nav a[aria-current=page]').getAttribute('href'), '/account/venues');
+  assert.equal(await page.locator('#account-nav a[aria-current=page]').getAttribute('href'), '/account');
   const levels = await page.locator('main :is(h1,h2,h3,h4,h5,h6)').evaluateAll(headings => headings.map(heading => Number(heading.tagName[1])));
   assert.equal(levels[0], 1);
   assert.equal(levels.filter(level => level === 1).length, 1);
@@ -141,7 +141,7 @@ test('settings and typed text stay inside the venue and are dropped on leaving i
   assert.equal(await hostname.inputValue(), 'typed.example');
   assert.deepEqual(reads, [alba]);
   await page.locator('#account-nav').getByRole('link', {name: c.venues, exact: true}).click();
-  await at('/account/venues');
+  await at('/account');
   await page.goBack();
   await at(remote(alba));
   await settings(alba).waitFor();

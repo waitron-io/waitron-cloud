@@ -239,6 +239,7 @@ export class PortalApp {
       // Settings read before the venue stopped are out of date. #resolveVenue reads them again.
       if (installationId && (!shown || shown.revokedAt && view && !view.revoked)) this.remote.close();
       this.#resolveVenue();
+      this.#loadTransfers();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
       if(this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke))this.backups.close();
@@ -396,7 +397,7 @@ export class PortalApp {
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
     this.businesses.account(ordinary && (page === 'account' || page === 'staffHistory' || this.path === '/connect') ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
-    if(page === 'account' && ordinary&&!this.transfers.loadAttempted)void this.transfers.load();
+    this.#loadTransfers();
     this.security.account(ordinary ? state.accountId : undefined);
     if (page === 'account' && ordinary && !this.security.loadAttempted) void this.security.load();
     this.passkeys.account(state.kind === 'authenticated' ? state.accountId : undefined);
@@ -412,7 +413,7 @@ export class PortalApp {
     this.sentReports.account(ordinary ? state.accountId : undefined);
     this.countryFeatureRequests.account(ordinary && page === 'venues' ? state.accountId : undefined);
     this.installations.account(ordinary ? state.accountId : undefined);
-    if ((page === 'venues' || page === 'remoteAccess' || this.path === '/recover') && ordinary && !this.installations.loaded) void this.installations.load();
+    if ((page || this.path === '/recover') && ordinary && !this.installations.loaded) void this.installations.load();
     if (state.kind === 'unavailable') this.pairing.suspend();
     else this.pairing.account(state.kind === 'authenticated' ? state.accountId : undefined, !restricted);
     if (this.path === '/connect' && ordinary && !this.pairing.loaded) void this.pairing.load();
@@ -443,6 +444,11 @@ export class PortalApp {
       || state.enrollmentRequired || this.connect.enrolling || this.connect.tied || this.#setupResumeAttempted) return;
     this.#setupResumeAttempted = true;
     this.#setupResume = this.returnToSetup(false, true);
+  }
+  /** The first page shows the businesses offered to this person, and the Account page every transfer. */
+  #loadTransfers() {
+    const state = this.session.state;
+    if (state.kind === 'authenticated' && !state.enrollmentRequired && (this.accountPage === 'account' || this.firstPage) && !this.transfers.loadAttempted) void this.transfers.load();
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
@@ -524,7 +530,7 @@ export class PortalApp {
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
       case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
-      case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
+      case 'venues': return Math.max(this.session.waiting, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
       case 'staffHistory': return Math.max(this.session.waiting, this.businesses.waiting, this.staffHistory.waiting);
@@ -534,10 +540,27 @@ export class PortalApp {
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
+  /** Every venue that was not removed, in any business. */
+  get #venues() { return this.installations.installations.filter(i=>!i.portalRemovedAt); }
   get #soleVenue() {
-    const controller=this.installations;
-    const available=controller.installations.filter(i=>!i.portalRemovedAt);
-    return available.length===1&&!controller.error ? available[0] : undefined;
+    const available=this.#venues;
+    return available.length===1&&!this.installations.error ? available[0] : undefined;
+  }
+  get venueWord() { return this.#venues.length > 1 ? this.copy.venues : this.copy.venueTitle; }
+  get venueLink() { return this.#soleVenue ? '/account/venues/' + this.#soleVenue.venueId : '/account'; }
+  /** Cloud has said that this account has no venue. An unread or failed list says nothing. */
+  get withoutVenues() { return this.installations.known && !this.installations.error && !this.#venues.length; }
+  /** The list, the steps, or the page of the only venue. */
+  get firstPage() {
+    const {page, venueId, section} = this.place ?? {}, venues = this.#venues;
+    return page === 'venues' && !section && (!venueId || venues.length === 1 && venues[0]!.venueId === venueId);
+  }
+  /** The business of the venue that is open, or the only one this account is known to have. */
+  get businessName() {
+    const venueId = this.place?.venueId, names = new Map<string, string | null | undefined>();
+    for (const i of this.#venues) if (!venueId || i.venueId === venueId) names.set(i.legalBusinessId, i.overview?.businessName);
+    if (!venueId) for (const b of this.businesses.data?.businesses ?? []) names.set(b.id, names.get(b.id) ?? b.legalName);
+    return names.size === 1 ? [...names.values()][0] ?? undefined : undefined;
   }
   #openRestaurantBackups(venue: AccountInstallation) {
     if (!venue.canRevoke || ![undefined, 'backups'].includes(this.place?.section)) return;
@@ -620,12 +643,13 @@ export class PortalApp {
     if (this.path === '/signup') return c[this.link.token ? 'completeSignup' : 'signup'];
     if (this.path === '/forgot-password') return c.forgot;
     if (this.path === '/reset-password') return this.ownerRecovery.stage==='idle'?c.reset:c.ownerRecoveryTitle;
-    const place = this.place;
-    if (place?.venueId && this.session.state.kind === 'authenticated') {
+    const place = this.place, state = this.session.state;
+    if (place?.venueId && state.kind === 'authenticated') {
       const venue = this.installations.visible.find(i => i.venueId === place.venueId);
       if (venue) return place.section?sectionNames(this)[place.section]+' · '+this.venueTitle(venue):this.venueTitle(venue);
     }
-    if (this.accountPage) return c[this.accountPage];
+    if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
+    if (place) return c[place.page];
     return c.login;
   }
   #carryEmailRequest(path: string) {
@@ -693,7 +717,7 @@ export class PortalApp {
     const session = this.session;
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
-    const waitForSession = accountPage === 'venues' ? !this.installations.loaded
+    const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.firstPage
       : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = []; this.connect.reset();
@@ -736,10 +760,11 @@ export class PortalApp {
     event.preventDefault();
     const venue=this.#soleVenue;
     const soleVenue=!!venue&&this.path==='/account/venues/'+venue.venueId&&['/','/account','/account/venues'].includes(path);
+    const shown=path===this.path||soleVenue||path==='/account'&&this.path==='/account/venues';
     if (path === '/' && (soleVenue || ['/account', '/login'].includes(this.path))) this.#replace(path);
-    else if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path, true, hash);
+    else if (!skipCurrent || !shown) this.navigate(path, true, hash);
     else {
-      this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
+      this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
       this.focusHeading();
     }
   }
@@ -1643,7 +1668,7 @@ export class PortalApp {
       confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
       cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
       valid:()=>this.transfers.data.offers.some(o=>o.id===offer.id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()),
-      after:()=>this.root.querySelector<HTMLElement>('#owner-transfer-heading'),
+      after:()=>this.root.querySelector<HTMLElement>(this.accountPage==='account'?'#owner-transfer-heading':'h1'),
       run:()=>this.#finishTransfer(action,offer.id)});
   }
   async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{

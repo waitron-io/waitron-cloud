@@ -60,18 +60,19 @@ test('the account navigation opens distinct pages and restores the selection on 
   assert.equal(await current.textContent(), 'Account');
   assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
-  assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'), calls.join(', '));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
+  assert.ok(!calls.includes('/billing/read'), calls.join(', '));
 
-  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
-  await page.waitForURL(origin + '/account/venues');
-  const heading = page.getByRole('heading', {level: 1, name: 'Restaurants', exact: true});
+  await nav.getByRole('link', {name: 'Venue', exact: true}).click();
+  await page.waitForURL(origin + '/account');
+  const heading = page.getByRole('heading', {level: 1, name: 'Connect your venue', exact: true});
   assert.equal(await heading.evaluate(element => document.activeElement === element), true);
   await page.getByRole('region', {name: 'Your venues', exact: true}).waitFor();
-  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Restaurants']);
+  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Connect your venue']);
   assert.equal(await page.getByRole('heading', {name: 'Account security', exact: true}).count(), 0);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
   const historyLength = await page.evaluate(() => history.length);
-  await nav.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await nav.getByRole('link', {name: 'Venue', exact: true}).click();
   assert.equal(await page.evaluate(() => history.length), historyLength);
   assert.ok(await heading.evaluate(el => document.activeElement === el));
 
@@ -81,11 +82,11 @@ test('the account navigation opens distinct pages and restores the selection on 
   assert.equal(await current.textContent(), 'Activity history');
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account/venues');
-  assert.equal(await current.textContent(), 'Restaurants');
+  await page.waitForURL(origin + '/account');
+  assert.equal(await current.textContent(), 'Venue');
   await page.reload();
   await heading.waitFor();
-  assert.equal(await current.textContent(), 'Restaurants');
+  assert.equal(await current.textContent(), 'Venue');
 
   await nav.getByRole('link', {name: 'Billing', exact: true}).click();
   await page.waitForURL(origin + '/account/billing');
@@ -167,7 +168,7 @@ test('restaurant and remote links open only the requested venue in the second bu
       if (reload) await page.reload();
       await page.getByRole('heading', {level: 1, name: section ? 'Remote access' : 'Zest Café', exact: true}).waitFor();
       if (section) assert.equal(await page.locator('main').getByRole('link', {name: 'Zest Café', exact: true}).count(), 1);
-      assert.equal(await page.locator('header .business').textContent(), 'Zest Group');
+      assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
       assert.doesNotMatch(await page.locator('main').innerText(), /Alba|Other Café/);
       assert.equal(await page.locator('#venue-organisation').count(), 0);
     }
@@ -222,7 +223,7 @@ test('a preparation restaurant links back to all businesses even when alone in i
   await main.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
   assert.ok(await main.locator('wt-lozenge').filter({hasText:/^Preparation$/}).isVisible());
   assert.equal(await main.locator('a[href="/account/venues"] wt-icon[name="chevron-left"]').count(),1);
-  await main.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await main.getByRole('link', {name: 'Venues', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
   assert.equal(await main.locator('select').count(),0);
   assert.equal(await page.locator("header .business").textContent(),"");
@@ -251,12 +252,12 @@ test('one venue replaces the list address so Back returns to Account', async t =
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
   await page.goto(origin + '/account/settings');
-  await page.getByRole('link', {name: 'Restaurants', exact: true}).click();
+  await page.getByRole('link', {name: 'Venue', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.equal(await page.evaluate(()=>history.length),length);
-  assert.equal(await page.locator('main').getByRole('link', {name: 'Restaurants', exact: true}).count(), 0);
+  assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account/settings');
 });
@@ -344,7 +345,7 @@ test('venue links rank problems before names and open the selected box', async t
   const links=page.locator('main a[href^="/account/venues/"]');
   await page.getByText('Alba Bakery',{exact:true}).waitFor();
   assert.equal(await page.locator('main wt-card h1,main wt-card wt-button').count(),0);
-  assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
+  assert.equal(await page.locator("header .business").textContent(), "Cloud Company SL");
   assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
     'Bay Cloud access stopped','Venue · 33333333 Not connected yet','Zest Café Not connected since '+await links.nth(2).locator('time').innerText(),
@@ -396,7 +397,7 @@ test('venue links rank problems before names and open the selected box', async t
   await page.getByRole('group',{name:'Menu translation'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Menu translation',exact:true}).count(),1);
   await page.getByRole('link', {name: 'Account', exact: true}).click();
-  assert.equal(await page.locator('header .business').textContent(), '');
+  assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
 });
 
 test('direct Billing hides the link and returns to Account when Billing is unavailable', async t => {
@@ -703,7 +704,7 @@ test('activity history names the venue and actor without depending on billing or
   const installationId = '98765432-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: organisationId, name: 'Café Group', canRegister: false}],
-    businesses: [], canStartOrganisation: false,
+    businesses: [{id: organisationId, organisationId, legalName: 'Café Group SL', taxNumber: null, countryCode: 'ES'}], canStartOrganisation: false,
   }}));
   await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
     version: 1, nextCursor: null,
@@ -721,7 +722,7 @@ test('activity history names the venue and actor without depending on billing or
   const activity = page.getByRole('listitem').filter({has: page.locator('time')});
   await activity.first().getByText('Olive’s box connected to Waitron Cloud', {exact: true}).waitFor();
   assert.equal(await activity.first().locator('strong').innerText(), 'Olive');
-  assert.equal(await page.locator('header').getByText('Café Group').count(), 1);
+  assert.equal(await page.locator('header .business').textContent(), 'Café Group SL');
   assert.equal(await page.locator('h1 + wt-button[aria-label="Refresh"]').count(), 1);
   const [venue, organisation] = await activity.allTextContents();
   assert.match(await activity.first().locator('time').innerText(),/^Today /);
@@ -730,7 +731,8 @@ test('activity history names the venue and actor without depending on billing or
   assert.match(organisation!, /A box of Café Group was allowed to connect to Waitron Cloud/);
   assert.match(organisation!, /You/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
-  assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
+  assert.ok(!calls.includes('/billing/read'));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
 });
 
 for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
@@ -851,14 +853,15 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await menu.click();
   await page.mouse.click(380, 600);
   await nav.waitFor({state: 'hidden'});
-  assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'));
+  assert.equal(calls.filter(call => call === '/installations').length, 1);
+  assert.ok(!calls.includes('/billing/read'));
   await menu.click();
-  await nav.getByRole('link', {name: 'Restaurants'}).click();
+  await nav.getByRole('link', {name: 'Venue'}).click();
   await nav.waitFor({state: 'hidden'});
-  assert.equal(await page.locator('h1:focus').textContent(), 'Restaurants');
+  assert.equal(await page.locator('h1:focus').textContent(), 'Connect your venue');
   await page.setViewportSize({width: 1280, height: 844});
   await nav.waitFor();
-  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Restaurants');
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Venue');
 });
 
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
@@ -893,7 +896,7 @@ for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' befo
   await page.setViewportSize({width: 390, height: 812});
   await page.goto(origin + '/account/settings');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
-  await page.getByRole('link', {name: 'Restaurants'}).click();
+  await page.getByRole('link', {name: 'Venue'}).click();
   await page.getByRole('button', {name, exact: true}).click();
   await page.locator(':popover-open').waitFor();
   await page.goBack();
@@ -1088,7 +1091,7 @@ test('the sole restaurant takes focus from the loading heading',async t=>{
     await route.fallback();
   });
   await page.goto(origin+'/account/settings');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
@@ -1176,8 +1179,8 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('alert').waitFor();
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
-  assert.equal(page.url(),origin+'/account/venues');
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
+  assert.equal(page.url(),origin+'/account');
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });
@@ -1308,7 +1311,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   assert.ok(await dialog.getByRole('button',{name:'Send transfer',exact:true}).isDisabled());
   assert.ok(await dialog.getByRole('button',{name:'Try again'}).isVisible());
   await page.keyboard.press('Escape');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByRole('heading',{name:'Market Square',exact:true}).waitFor();
   await page.goBack();
   await page.locator('#account-businesses').getByText('Cloud Company SL',{exact:false}).first().waitFor();
@@ -1459,7 +1462,7 @@ test('a removal permission refusal keeps Account and Sign out inside the questio
   await page.waitForURL(origin+'/account/settings');
 });
 
-test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
+test('a venue list retry delay leaves Refresh visible on the first page',async t=>{
   const {page,dialog}=await transferQuestion(t);
   await dialog.getByText('Market SL',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
@@ -1469,7 +1472,7 @@ test('a venue list retry delay leaves Refresh visible on Restaurants',async t=>{
   await page.locator('#owner-transfer-create').click();
   await dialog.getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('link',{name:'Restaurants',exact:true}).click();
+  await page.getByRole('link',{name:'Venue',exact:true}).click();
   assert.ok(await page.getByRole('button',{name:'Refresh status'}).isDisabled());
 });
 

@@ -41,6 +41,8 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   background: var(--wt-color-surface); color: inherit;
 }
 #account-menu .language { margin-bottom: 16px; font-size: 14px; }
+#account-menu > strong { display: block; overflow-wrap: anywhere; }
+#account-menu > .tap-link { margin-block-end: 8px; color: inherit; text-decoration: none; }
 .account-bar select { min-height: 44px; }
 .phone-menu { display: none; }
 .account-bar ~ :is(main, footer) { grid-column: 2; min-width: 0; margin: 24px 32px; }
@@ -379,6 +381,16 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 
 .venue-step > :first-child { margin-block-start: 0; font-size: 1rem; font-weight: 600; }
 .venue-step > :last-child { margin-block-end: 0; }
+wt-card.offered { display: block; margin-block-end: 1.5rem; }
+.offered h2 { font-size: 1rem; margin-block: 0; }
+.offered > section > ul { list-style: none; margin: 0; padding: 0; }
+.offered .installation:first-child { border: 0; margin-block-start: 0; }
+.offered .installation:last-child { margin-block-end: 0; padding-block-end: 0; }
+.offered .installation:last-child > .snapshot-actions { margin-block-end: 0; }
+.steps { margin: 0; padding-inline-start: 1.5rem; }
+.steps li + li { margin-block-start: .75rem; }
+.steps li::marker { color: var(--wt-color-primary); font-weight: 600; }
+.steps + p { margin-block-end: 0; }
 .business-name { font-size: .875rem; font-weight: 600; margin-block: 1.5rem .5rem; }
 .venue-group .venue-link { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .25rem .5rem; padding-block: .75rem; min-height: 0; }
 .venue-group .venue-link span { grid-column: 1; text-align: start; }

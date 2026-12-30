@@ -40,7 +40,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading','the account link focuses security');await capture('security-focus');
   enrolled=true;
   await openNavigation(page, c);
-  await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venues,exact:true}).click();
+  await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();
   assert.equal(await section.locator('wt-input[name=remoteHostname] input').inputValue(),'staff.venue.example','leaving the venue drops what was typed');
   assert.equal(await confirm.count(),0);

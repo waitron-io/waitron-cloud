@@ -55,10 +55,10 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
 
 /** The pages of the menu, in its order. */
 export const accountPages = {
-  '/account/settings': 'account',
   '/account/venues': 'venues',
-  '/account/billing': 'billing',
+  '/account/settings': 'account',
   '/account/staff-history': 'staffHistory',
+  '/account/billing': 'billing',
 } as const;
 export interface AccountPlace {
   path: string;

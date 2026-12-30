@@ -104,7 +104,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await t.test('the named remote access and refresh controls expose current evidence without changing setup', async () => {
         const nav = page.getByRole('navigation', {name: c.accountNav});
         await openNavigation(page, c);
-        await nav.getByRole('link', {name: c.venues, exact: true}).click();
+        await nav.getByRole('link', {name: c.venueTitle, exact: true}).click();
         await page.locator('main a[href$="/remote-access"]').click();
         const remote = venue.locator('.remote-setup');
         await remote.getByText(c.remotePending, {exact: true}).waitFor();
@@ -121,7 +121,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) await remote.screenshot({path: `${process.env.MONITORING_ACTION_RECEIPT_DIR}/${locale}-${theme}-${width}-setup.png`});
         condition = 'healthy';
         await openNavigation(page, c);
-        await nav.getByRole('link', {name: c.venues, exact: true}).click();
+        await nav.getByRole('link', {name: c.venueTitle, exact: true}).click();
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).last().click();
         await page.locator('wt-disclosure').getByRole('button').click();
         await page.locator('a[href$="/details"]').click();

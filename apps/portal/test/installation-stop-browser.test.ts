@@ -106,7 +106,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.getByText(second,{exact:true}).waitFor();
    assert.equal(await billingChoice.count(),0);
    await openNavigation(page, c);
-   await nav.getByRole('link',{name:c.venues,exact:true}).click();
+   await nav.getByRole('link',{name:c.venueTitle,exact:true}).click();
    loseRemovalReply=true;
    await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),second);
    await page.getByRole('button',{name:remove,exact:true}).click();
@@ -121,8 +121,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.getByText(c.billingEmpty,{exact:true}).waitFor();
    assert.equal(await billingChoice.count(),0);
    await openNavigation(page, c);
-   await nav.getByRole('link',{name:c.venues,exact:true}).click();
-   assert.equal(await page.getByText('Removed restaurants are still available in Recovery.',{exact:true}).count(),1);
+   await nav.getByRole('link',{name:c.venueTitle,exact:true}).click();
+   assert.equal(await page.getByText('Removed venues are still available in Recovery.',{exact:true}).count(),1);
   }
  }finally{await browser.close();}
 });

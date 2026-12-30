@@ -265,9 +265,9 @@ for (const address of ['/account/settings', venue]) test(`Back after the logo re
 });
 
 test('the logo adds nothing to Back when Account is already open', async t => {
-  const {page, at, open, nav} = await portal(t, {signedIn: true});
+  const {page, at, open} = await portal(t, {signedIn: true});
   await open(venue);
-  await nav.getByRole('link', {name: c.venues, exact: true}).click();
+  await page.locator('main').getByRole('link', {name: c.venues, exact: true}).click();
   await at('/account/venues');
   await page.locator('header .brand').click();
   await at('/account');
@@ -324,7 +324,7 @@ test('Back goes one page further each time after a session ended in use', async 
   await comeFrom(page);
   await open('/account/settings');
   await nav.getByRole('link', {name: c.venues, exact: true}).click();
-  await at('/account/venues');
+  await at('/account');
   state.account = undefined;
   await nav.getByRole('link', {name: c.billing, exact: true}).click();
   // The pages in between are Venues and Account settings.

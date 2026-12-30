@@ -6,7 +6,7 @@ import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
 import type {Copy, Locale} from './locale.ts';
 
-export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; checking: boolean; business?: string; actions: ReturnType<typeof html>; refresh(): void}) {
+export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; checking: boolean; business?: string | undefined; person: ReturnType<typeof html>; actions: ReturnType<typeof html>; refresh(): void}) {
   const c = page.copy;
   const language = html`<label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
       @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`;
@@ -15,7 +15,7 @@ export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: 
       <span class="business">${account.business}</span>` : nothing}
     ${account?.checking ? nothing : !account?.signedIn ? language : html`
       <button class="account-toggle" popovertarget="account-menu" aria-label=${c.accountMenu}><wt-icon name="account-person" size="lg"></wt-icon></button>
-      <div id="account-menu" popover="auto" @toggle=${account.refresh}>${language}${account.actions}</div>`}
+      <div id="account-menu" popover="auto" @toggle=${account.refresh}>${account.person}${language}${account.actions}</div>`}
   </header>`;
 
 }

@@ -175,8 +175,8 @@ test('the logo opens the sole venue from another page, and Back returns there', 
 test('without a venue the first page stays at its address', async t => {
   const {tab, at, open} = await portal(t, {owned: []});
   await open('/account/remote-access');
-  await at('/account', c.venues);
-  await tab.getByText(c.noInstallations, {exact: true}).waitFor();
+  await at('/account', c.connect);
+  await tab.getByText(c.connectStepDashboard, {exact: true}).waitFor();
 });
 
 test('the Backups page reads the list of its venue once and keeps it on the way to the venue', async t => {

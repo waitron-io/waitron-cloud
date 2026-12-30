@@ -55,7 +55,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);
       await page.locator('a.brand').click();
-      await page.getByRole('heading', {name: c.venues, exact: true}).waitFor();
+      await page.getByRole('heading', {name: c.connect, exact: true}).waitFor();
       await page.evaluate(() => (window as unknown as {removalApp: {navigate(path: string): void}}).removalApp.navigate('/recover'));
       await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);

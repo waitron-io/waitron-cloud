@@ -64,7 +64,7 @@ test('password and verified email changes work in both languages, themes and wid
       try {
         if(holdReads){
           // From the open first page the link changes only the part after #, so the page stays signed in while it reads again.
-          await page.goto(f.origin+'/account');await page.getByRole('heading',{level:1,name:c.venues,exact:true}).waitFor();
+          await page.goto(f.origin+'/account');await page.getByRole('heading',{level:1,name:c.connect,exact:true}).waitFor();
           await page.route('**/api/account/session',async route=>{await heldSession;await route.continue();},{times:1});
           await page.route('**/api/account/sessions',async route=>{await heldList;await route.continue();},{times:1});
         }

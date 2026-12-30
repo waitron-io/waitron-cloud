@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import {translations} from '../src/locale.ts';
+import {openAccountSettings} from './open-account-menu.ts';
 
 const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
@@ -99,6 +100,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationList = page.waitForResponse('**/api/account/sessions');
       await page.getByRole('link', {name: 'Waitron Cloud', exact: true}).click();
+      await openAccountSettings(page, c);
       await (await navigationList).finished();
       await page.waitForFunction(() => {const security = (window as unknown as {sessionListApp: {security: {loaded: boolean; pending: boolean}}}).sessionListApp.security; return security.loaded && !security.pending;});
       await section.locator('details:not([open]) > summary').click();

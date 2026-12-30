@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
 import {translations} from '../src/locale.ts';
+import {openAccountSettings} from './open-account-menu.ts';
 
 const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
@@ -81,6 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       await page.getByRole('link', {name: 'Waitron Cloud', exact: true}).click();
+      await openAccountSettings(page, c);
       await section.getByText(c.factorOff, {exact: true}).waitFor();
       assert.equal(reads, 3, 'returning to Account still refreshes authenticator status');
       assert.deepEqual(writes, ['/session/activity'], 'status retry never changes the authenticator');

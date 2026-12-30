@@ -123,6 +123,7 @@ export function restaurantRefresh(app:PortalApp){
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${controller.pending||!!controller.waiting||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending} @click=${()=>{
          if(remote)void app.remote.load();
+         if(app.firstPage&&!app.action)void app.transfers.load();
          if(app.backups.venueId&&[undefined,'backups'].includes(app.place?.section)&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
          void controller.load();
        }}></wt-button>`;
@@ -276,7 +277,9 @@ export function installationScreen(app:PortalApp){
  const pageError=app.action?.request.name==='remove-venue'?undefined:controller.error;
  return html`<section aria-label=${venueId&&venues[0]?(section&&section!=='backups'?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>
   ${pageError==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:pageError?html`<wt-form-actions class="in-place" .error=${c[pageError]}></wt-form-actions>`:nothing}${permissionActions(app,pageError)}
-  ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
+  ${!controller.loaded?html`<p role="status">${c.wait}</p>`:app.withoutVenues?html`<wt-card><ol class="steps"><li>${c.connectStepDashboard}</li><li>${c.connectStepServices}</li><li>${c.connectStepPress}</li></ol><p>${c.connectAfter}</p></wt-card>
+   ${controller.installations.length?html`<p>${c.removedVenuesElsewhere}</p>`:nothing}
+   ${app.transfers.error&&!app.action?html`<p role="alert">${c[app.transfers.error]}</p>`:nothing}`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}

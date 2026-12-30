@@ -83,9 +83,10 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           return ended ? anonymous() : route.fulfill({json: {sessions: revoked ? [current] : [current, other]}});
         }
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
-        if (path === '/installations') {
+        if (path === '/installations') return route.fulfill({json: {installations: []}});
+        if (path === '/owner-transfers') {
           if (holdEntry && readiness === 'venues sign-out') await entryList;
-          return route.fulfill({json: {installations: []}});
+          return route.fulfill({json: {organisations: [], offers: []}});
         }
         if (path === '/authenticator') return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: false}});
         if (path === '/alerts') return route.fulfill({json: {enabled: false, locale}});
@@ -100,13 +101,12 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
       await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).waitFor();
       if (readiness) {
         await activity;
-        const venues = page.getByRole('link', {name: c.venues, exact: true});
+        const venues = page.getByRole('link', {name: c.venueTitle, exact: true});
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         if (!onVenues) {
-          const installations = page.waitForResponse('**/api/account/installations');
           await openNavigation(page, c);
           await venues.click();
-          await installations;
+          await page.getByRole('heading', {level: 1, name: c.connect, exact: true}).waitFor();
           await openAccountMenu(page);
           await signOut.click({trial: true});
           await page.keyboard.press('Escape');
@@ -133,7 +133,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         assert.ok(point.reachesButton, 'the pointer reaches the intended control');
         await page.mouse.move(point.x, point.y);
         await page.mouse.down();
-        const followUp = onVenues ? 'installations' : 'sessions';
+        const followUp = onVenues ? 'owner-transfers' : 'sessions';
         const list = page.waitForRequest(`**/api/account/${followUp}`);
         releaseEntryCheck();
         await list;
