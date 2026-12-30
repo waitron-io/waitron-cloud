@@ -122,14 +122,14 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   check(url!.origin==='https://checkout.stripe.com'&&!url!.username&&!url!.password);
   return value;
  }
- return {
-  card:createSumupSandboxPaymentClient({sumupKey:options.sumupKey,fetcher}).open,
+ function collection(checkedAccount?:string){return {
+  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount).open,
   async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
    action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
    check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
    const customer=reference(method.customerId),token=reference(method.methodId),mandate=reference(method.mandateId);
    reference(attemptId);
-   await preflight(method);
+   if(checkedAccount!==method.providerAccountId)await preflight(method);
    const path='/payment_intents';
    let value:unknown;
    if(action==='collect'){
@@ -155,6 +155,13 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
    if(!failed&&payment.status!=='processing'&&payment.status!=='succeeded')return null;
    if(payment.status==='succeeded')check(payment.amount_received===grossCents);
    return {id:paymentId,state:failed?'failed':payment.status==='succeeded'?'succeeded':'pending'};
+  },
+ };}
+ return {
+  ...collection(),
+  async prepare(method:Pick<MethodSetup,'kind'|'providerAccountId'>){
+   await preflight(method);
+   return collection(method.providerAccountId);
   },
   async start(setup:MethodSetup,authorize?:()=>Promise<void>):Promise<StartedMethod>{
    check(setup.customerId===null&&setup.providerReference===null);
@@ -208,6 +215,9 @@ type SandboxPayment={
 };
 
 export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupKey:string;fetcher?:typeof fetch}){
+ return sumupPaymentClient(sumupKey,fetcher);
+}
+function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string){
  if(!sumupKeyValid(sumupKey))throw new Error('billing_methods.invalid_config');
  const request=(path:string,body?:Record<string,unknown>,method?:'PUT')=>
   providerRequest(fetcher,'sumup',sumupKey,path,body,undefined,method);
@@ -219,7 +229,7 @@ export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupK
    check(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(attemptId));
    check(currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
    const amount=grossCents/100;
-   sandboxMerchant(await request('/me'),merchantCode);
+   if(checkedAccount!==method.providerAccountId)sandboxMerchant(await request('/me'),merchantCode);
    function checkoutId(value:unknown){
     const id=reference(value);
     check(/^[A-Za-z0-9_-]+$/.test(id));

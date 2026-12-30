@@ -119,7 +119,13 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
  if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
  const id=attempt.providerPaymentId;
  const reply=await providerReply(()=>methods.client.debit!(input,collect?'collect':id?'read':'find',id??undefined));
- if(reply&&(reply.state!=='pending'||!id))await observe(attempt,reply.id,reply.state);
+ if(!reply||reply.state==='pending'&&id)return;
+ try{await observe(attempt,reply.id,reply.state);}catch(error){
+  if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
+  const latest=await existing();
+  if(latest?.providerPaymentId!==reply.id)throw error;
+  if(latest.state==='pending'&&reply.state!=='pending')await observe(latest,reply.id,reply.state);
+ }
 
  async function observe(payment:PaymentView,providerPaymentId:string,state:'pending'|'succeeded'|'failed'){
   return transaction(pool,async client=>{

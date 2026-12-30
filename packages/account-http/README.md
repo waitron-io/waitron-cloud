@@ -1148,7 +1148,8 @@ service. If you retry after a refusal, service resumes on confirmed payment.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
 If another venue of the business has a pending or successful Connected payment,
-Start saves the second venue’s choice without taking another payment.
+Start saves the second venue’s choice without taking another payment. That choice
+alone does not start service. Automatic renewal for that venue is still [open](../../docs/backlog/billing.md).
 When you hand the business over, acceptance clears its selected method, pending
 setup and venue choices. The method history stays with the business.
 

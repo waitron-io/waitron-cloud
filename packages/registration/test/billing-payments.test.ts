@@ -532,8 +532,11 @@ test('same-day first bills cover only their venue and leave hosted days for the 
    await noEffect(f,()=>charge(f,{...freeze(),firstVenueId:venueId}),'billing_charge_conflict');
    const paid=await attempt(f,first.id);
    await observe(f,paid.command.attemptId,'succeeded',0,randomUUID());
+   await noEffect(f,()=>f.store.execute(f.scope,event(),{...paid.command,attemptId:randomUUID(),requestKey:randomUUID()}),
+    'billing_state_conflict');
   }
   assert.equal((await f.pool.query('SELECT consumed_by_charge_id FROM billing_hosted_days')).rows[0].consumed_by_charge_id,null);
+  await noEffect(f,()=>charge(f,freeze()),'billing_charge_conflict');
   const next=await charge(f,{...freeze(),renewalDate:'2026-12-01',connectedUntil:'2027-01-01'});
   assert.deepEqual(next.lines.filter((line:{kind:string})=>line.kind==='connected_month'),
    f.venues.map(venueId=>({venueId,kind:'connected_month',quantity:1,cents:1000})));

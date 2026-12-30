@@ -13,7 +13,7 @@ import {readAccountBody} from './request.ts';
 import type {RateRule} from './rate-limit.ts';
 
 type MethodClient=ReturnType<typeof createTestBillingMethodClient>;
-export type BillingMethodsOptions={stripeAccount:string;sumupAccount:string;client:Pick<MethodClient,'start'|'verify'>&Partial<Pick<MethodClient,'debit'|'card'>>};
+export type BillingMethodsOptions={stripeAccount:string;sumupAccount:string;client:Pick<MethodClient,'start'|'verify'>&Partial<Pick<MethodClient,'debit'|'card'|'prepare'>>};
 export function validateBillingMethodsOptions(value:BillingMethodsOptions|undefined,mode:PlanMode,billing:Readonly<BillingAccountOptions>|undefined):Readonly<BillingMethodsOptions>|undefined{
  if(value===undefined)return undefined;
  if(mode!=='test-venue-levels'||!billing)throw new Error('billing_methods.test_mode_required');
@@ -22,7 +22,7 @@ export function validateBillingMethodsOptions(value:BillingMethodsOptions|undefi
    ||typeof value.client.start!=='function'||typeof value.client.verify!=='function')throw new Error();
  }catch{throw new Error('billing_methods.invalid_config');}
  return Object.freeze({stripeAccount:value.stripeAccount,sumupAccount:value.sumupAccount,
-  client:Object.freeze({card:value.client.card?.bind(value.client),debit:value.client.debit?.bind(value.client),start:value.client.start.bind(value.client),verify:value.client.verify.bind(value.client)})});
+  client:Object.freeze({prepare:value.client.prepare?.bind(value.client),card:value.client.card?.bind(value.client),debit:value.client.debit?.bind(value.client),start:value.client.start.bind(value.client),verify:value.client.verify.bind(value.client)})});
 }
 export function billingMethodsOptionsFromEnv(env:NodeJS.ProcessEnv,mode:PlanMode,billing:Readonly<BillingAccountOptions>|undefined,portalOrigin:string):Readonly<BillingMethodsOptions>|undefined{
  const selected=env.CLOUD_BILLING_METHODS_MODE??'off';

@@ -54,6 +54,14 @@ async function freeze(context:BillingContext,command:Extract<PaymentCommand,{typ
   if(!Number.isSafeInteger(hosted-covered+15))throw new BillingError('invalid_billing_input');
  }
  const lines=renewalLines(command.renewalDate,price.prices,command.kind==='renewal'?views:views.map(v=>({...v,connectedFrom:null})));
+ if(command.kind==='renewal'){
+  const connected=lines.filter(line=>line.kind==='connected_month').map(line=>line.venueId);
+  const overlap=await client.query(`SELECT 1 FROM billing_charges c JOIN billing_charge_lines l
+   ON (l.organisation_id,l.legal_business_id,l.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
+   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.renewal_date=$3 AND c.kind='renewal'
+    AND l.kind='connected_month' AND l.venue_id=ANY($4::uuid[])`,[...scope,command.renewalDate,connected]);
+  if(overlap.rowCount)throw new BillingError('billing_charge_conflict');
+ }
  const net=billingWhole(lines.reduce((sum,l)=>billingWhole(sum+l.cents),0));
  billingWhole(net*price.vatRateBasisPoints+5000);
  const totals=chargeTotals(lines,price.vatRateBasisPoints);billingWhole(totals.grossCents);
