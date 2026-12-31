@@ -101,7 +101,11 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    await reply.waitFor();
    assert.deepEqual(await page.getByRole('alert').allTextContents(),[],'opening email should not show a failure');
    const domainPending=sender.getByText(c.domainPending,{exact:true});
-   assert.equal(await sender.getByText(c.help,{exact:true}).isVisible(),true);
+   assert.equal(await sender.getByRole('heading',{name:c.title,exact:true}).count(),0);
+   assert.equal(await sender.getByText(c.help,{exact:true}).count(),0);
+   assert.equal(await sender.locator('.venue-email-options').getByRole('heading').count(),2,'only the two editable choices have headings');
+   assert.equal(await sender.locator('wt-input').getByRole('textbox').count(),2);
+   assert.equal(await sender.locator('form wt-button[variant=primary]').count(),2);
    assert.equal(await domainPending.isVisible(),true,'no signing status is shown yet');
    assert.equal(await sender.getByRole('checkbox').count(),0,'the email form has no tick box');
    registered=true;
@@ -117,7 +121,7 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    await confirmation.waitFor();
    assert.deepEqual(requests,[{installationId:id,replyTo:'office@example.test'}]);
    assert.deepEqual(tokens,[csrf]);
-   assert.equal(await reply.evaluate(element=>element===document.activeElement),true);
+   assert.equal(await reply.evaluate(element=>element.matches(':focus')),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(receipts){
     await sender.evaluate(element=>element.scrollIntoView({block:'center'}));
@@ -143,7 +147,7 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    await from.fill('bookings@cafe.example.test');
    await page.route('**/venue-email/save-domain',route=>route.fulfill({status:400,json:{error:'invalid'}}),{times:1});
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
-   assert.equal(await sender.locator('#venue-domain-refusal').innerText(),locale==='en'?'This address is not valid.':'Esta dirección no es válida.');
+   assert.equal(await sender.getByRole('alert').innerText(),locale==='en'?'This address is not valid.':'Esta dirección no es válida.');
    await page.route('**/venue-email/save-domain',route=>route.fulfill({status:429,json:{error:'rate_limited'}}),{times:1});
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
    await sender.getByRole('alert').waitFor();

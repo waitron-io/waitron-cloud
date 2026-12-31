@@ -218,12 +218,10 @@ summary { cursor: pointer; padding-block: .75rem; }
 .remote-actions { width: 100%; }
 .remote-actions wt-button[slot=cancel], #remote-review { min-inline-size: max-content; }
 .remote-setup #remote-name-public:focus { outline: none; }
-.venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
+.venue-email-options { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h3 { font-size: 1rem; margin-block: .5rem; }
-.venue-email-options input[type="email"] {
-  box-sizing: border-box; width: 100%; min-width: 0; padding: .5rem; font: inherit;
-  color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem;
-}
+.venue-email-options :is(wt-input, .help, p[role="status"]) { margin: 0; }
+.venue-email-options p:empty { display: none; }
 
 .separator { align-items: center; display: flex; gap: .75rem; margin: 1.25rem 0; }
 .separator::before, .separator::after { background: var(--wt-color-border); content: ""; flex: 1; height: 1px; }

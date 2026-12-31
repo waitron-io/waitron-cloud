@@ -110,7 +110,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       history.pushState(null,'',next);
       window.dispatchEvent(new PopStateEvent('popstate'));
     },path);
-    const reply=page.locator('#venue-email-reply');
+    const reply=page.locator('#venue-email-reply input');
     const fromEmail=entry.startsWith('limited')||entry==='slow mail';
     const checkingMail=entry==='slow mail'?page.waitForRequest('**/venue-email/check-dns'):undefined;
     await page.goto('https://portal.test'+(fromEmail?emailPage:remote+(entry==='ordinary link'?'':'#public-address')));
