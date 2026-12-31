@@ -1,7 +1,7 @@
 import {SignupStore} from '@waitron-cloud/registration';
 import {signupVerification} from '../../../packages/account-http/test/fixtures.ts';
 import assert from 'node:assert/strict';
-import {createHmac} from 'node:crypto';
+import {createHmac, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
@@ -22,8 +22,16 @@ test('Account owners can register a business without a shared name', async t => 
     await signup.request(email);
     const {token} = await signupVerification(f.db, email);
     const owner = await signup.complete(token, {password, organisationName: 'Café Group', legalBusinessName: 'First SL', countryCode: 'ES'});
+    const second = randomUUID();
+    await f.db.pool.query('INSERT INTO organisations(id,name) VALUES($1,$2)', [second,'Second SL']);
+    await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)', [owner.accountId,second]);
     await f.db.pool.query('INSERT INTO legal_businesses (id,organisation_id,name,country_code,tax_number) VALUES (gen_random_uuid(),$1,$2,$3,$4)',
-      [owner.organisationId, 'Second SL', 'ES', 'ES-0123']);
+      [second, 'Second SL', 'ES', 'ES-0123']);
+    // An abandoned setup leaves an unnamed group alongside the business being transferred.
+    const blank = randomUUID();
+    await f.db.pool.query('INSERT INTO organisations(id) VALUES($1)', [blank]);
+    await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)', [owner.accountId,blank]);
+    await f.db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES(gen_random_uuid(),$1)', [blank]);
     const allIpKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex')).update(JSON.stringify(['all-ip', '127.0.0.1'])).digest('hex');
     for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
       // Eight visits share one minute of the fixture’s request limit; the limit itself is unchanged.
@@ -99,16 +107,18 @@ test('Account owners can register a business without a shared name', async t => 
             assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
             await panel.getByRole('dialog').screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
             assert.equal(writes, 3);
-            assert.equal(await registration.locator('input[name="organisationId"]').inputValue(), owner.organisationId);
+            assert.equal(await registration.locator('[name="organisationId"]').count(), 0);
             await page.keyboard.press('Escape');
-            await page.getByRole('button', {name: 'Transfer all businesses'}).click();
+            await page.getByRole('button', {name: 'Transfer business'}).click();
             await page.getByLabel('Recipient email*', {exact: true}).fill('recipient@example.test');
             await page.getByRole('button', {name: 'Continue', exact: true}).click();
             const names = page.locator('.action-window li strong');
-            await names.filter({hasText: 'Third SL'}).waitFor();
-            assert.deepEqual(await names.allTextContents(), ['First SL', 'Second SL', 'Third SL']);
+            await names.filter({hasText: 'Second SL'}).waitFor();
+            assert.deepEqual(await names.allTextContents(), ['Second SL']);
             await page.keyboard.press('Escape');
           }
+          if (await registration.count()) await page.keyboard.press('Escape');
+          await panel.getByRole('dialog').waitFor({state:'hidden'});
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           await panel.screenshot({path: new URL(`../dist/account-businesses-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           if (locale === 'es' && colorScheme === 'dark' && width === 1280) {

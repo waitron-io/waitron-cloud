@@ -146,7 +146,7 @@ checks English and Spanish portal text for the retired terms “organisation” 
 The [Business browser test](../apps/portal/test/account-businesses-browser.test.ts)
 checks the business name and tax ID, the country in **Add business** and the entries
 you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
-cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
+cover skipping the menu and adding a business with Enter without choosing a group.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
@@ -155,13 +155,12 @@ a transfer. The sender keeps the new business when the recipient accepts.
 The [transfer](../packages/registration/test/owner-transfer.test.ts),
 [billing](../packages/account-http/test/billing-account.test.ts) and pairing checks
 cover duplicate tax IDs at acceptance, on billing edits and during provisional setup.
-D846 still needs the single-business forms in the portal.
 [Box recovery](../packages/registration/test/owner-recovery.test.ts) restores your
 current memberships across businesses once you enrol again.
 The [upgrade check](../packages/registration/test/owner-transfer.test.ts) covers
 refusing shared groups before enforcing one business per group.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
-the businesses that transfer together. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
+the business in the offer. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or business name and who acted in each entry. The local
 [venue list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
@@ -187,9 +186,8 @@ Choose **Business** or **Businesses** in the menu. Open **Account settings** fro
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 The same test checks that closing **Add business** discards your entries and Enter saves them.
-Open a business to transfer it. If several businesses go together, the button shows how many
-or says **Transfer all businesses** when you hand over every business you own.
-You see their names and venues before you confirm. Both transfer windows explain that
+Open the business you want to hand over and choose **Transfer business**.
+You see its name and venues before you confirm. Your other businesses stay with you. Both transfer windows explain that
 acceptance clears venue email settings and removes the payment method and the choice of paid plan.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.

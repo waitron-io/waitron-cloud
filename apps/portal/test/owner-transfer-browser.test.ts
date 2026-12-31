@@ -22,26 +22,24 @@ test('existing-account handover completes in both languages, themes and widths',
    actors.push({...await signup.complete(mail.token,{password,organisationName:role==='sender'?'Café Sol':'Café Luna',legalBusinessName:'Sol SL',countryCode:'ES'}),email});
   }
   const [sender,recipient]=actors;assert.ok(sender&&recipient);
-  await f.db.pool.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES(gen_random_uuid(),$1,$2,$3)', [sender.organisationId, 'Ana SL', 'ES']);
   const c=locale==='en'?{email:'Recipient email',send:'Send transfer',accept:'Accept',pending:'Pending',accepted:'Accepted'}:{email:'Correo de quien recibe',send:'Enviar traspaso',accept:'Aceptar',pending:'Pendiente',accepted:'Aceptado'};
   const contexts=await Promise.all([f.browser.newContext({locale,colorScheme,viewport:{width,height:900}}),f.browser.newContext({locale,colorScheme,viewport:{width,height:900}})]);
   try{
    for(const [index,actor] of actors.entries()){assert.equal((await contextSignIn(f,contexts[index]!,actor.email,password)).status(),200);await prepareBrowserActionWindow(f,contexts[index]!,actor.accountId);}
-   const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account/business#lang=${locale}`);
+   const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account/business/${sender.legalBusinessId}#lang=${locale}`);
    const address=page.getByLabel(c.email+"*",{exact:true}),question=page.locator('.action-window');
    const sent:string[]=[];
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
    const copy=translations[locale];
-   await page.getByRole('link').filter({has:page.getByText('Ana SL',{exact:true})}).click();
-   const transfer=page.getByRole('button',{name:copy.transferAll,exact:true});
+   const transfer=page.getByRole('button',{name:copy.transferOne,exact:true});
    await transfer.click();
    await address.waitFor();
    assert.equal(await page.locator('select[name=ownerTransferOrganisation]').count(),0);
+   await page.getByRole('dialog').screenshot({path:new URL(`../dist/transfer-email-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await address.fill(recipient.email);
    await address.press('Enter');
    await page.locator('.action-window [slot=cancel], #owner-transfer-section li').first().waitFor();
    assert.deepEqual(sent,[],'Enter asks before sending');
-   await question.getByText('Ana SL',{exact:true}).waitFor();
    await question.getByText('Sol SL',{exact:true}).waitFor();
    await page.getByRole('dialog',{name:translations[locale].transferQuestion.replace('{email}',recipient.email),exact:true}).waitFor();
    await page.keyboard.press('Enter');
@@ -50,6 +48,7 @@ test('existing-account handover completes in both languages, themes and widths',
    assert.deepEqual(sent,[]);
    await question.getByRole('button',{name:copy.continue,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
+   await page.getByRole('dialog').screenshot({path:new URL(`../dist/transfer-confirm-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await question.getByRole("button",{name:c.send,exact:true}).click();
    await question.waitFor({state:'detached'});
    assert.equal(sent.length,1);
@@ -75,13 +74,13 @@ test('existing-account handover completes in both languages, themes and widths',
    await accountLink.click();
    const incoming=receiving.getByRole('region',{name:copy.receiveBusinessTitle});
    await incoming.getByRole('button',{name:c.accept,exact:true}).waitFor();
-   const names=locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL';
+   const names='Sol SL';
    await incoming.getByText(copy.transferOffer.replace('{email}',sender.email).replace('{businesses}',names),{exact:true}).waitFor();
    assert.ok(await receiving.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await incoming.screenshot({path:new URL(`../dist/handover-recipient-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await incoming.getByRole('button',{name:c.accept,exact:true}).click();
    const decision=receiving.locator('.action-window');
-   await receiving.getByRole('dialog',{name:/Ana SL.*Sol SL|Sol SL.*Ana SL/}).waitFor();
+   await receiving.getByRole('dialog',{name:/Sol SL/}).waitFor();
    await receiving.getByRole('dialog',{name:new RegExp(sender.email)}).waitFor();
    await decision.getByRole('button',{name:c.accept,exact:true}).click();await checkAccepted(receiving,copy,c.accepted);
    assert.deepEqual((await f.db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[sender.organisationId])).rows,[{account_id:recipient.accountId}]);

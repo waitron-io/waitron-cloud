@@ -193,7 +193,7 @@ test('remote addresses have room to tap', async () => {
   await page.close();
 });
 
-test('Enter registers in the chosen group when several qualify', async () => {
+test('Enter adds a business without choosing a group when several qualify', async () => {
   const {page, c} = await openScene(browser, 'account');
   const organisations = ['First', 'Second'].map((name, index) => ({
     name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
@@ -208,11 +208,9 @@ test('Enter registers in the chosen group when several qualify', async () => {
   const panel = page.locator('#account-businesses');
   await panel.getByRole('button', {name: c.businessRegister}).click();
   const add = panel.getByRole('form', {name: c.businessRegister});
-  await add.locator('select:focus').waitFor();
   assert.equal(await panel.locator('form').count(), 1);
-  const choice = add.getByRole('combobox');
-  assert.deepEqual(await choice.locator('option:not([disabled])').allTextContents(),
-    ['No businesses yet · 1', 'No businesses yet · 2']);
+  assert.equal(await add.locator('[name=organisationId]').count(), 0);
+  await add.locator('#business-name input:focus').waitFor();
   const name = add.getByRole('textbox', {name: c.legalName});
   await name.fill('   ');
   await name.press('Enter');
@@ -222,16 +220,11 @@ test('Enter registers in the chosen group when several qualify', async () => {
   await name.fill('New SL');
   const tax = add.getByRole('textbox', {name: c.businessTaxNumber});
   await tax.fill('ES-9999');
-  await tax.press('Enter');
-  assert.ok(await choice.evaluate(el => el.matches(':focus:invalid')));
-  assert.equal(await choice.getAttribute('aria-invalid'), 'true');
   assert.deepEqual(writes, []);
-  await choice.selectOption(organisations[1]!.id);
-  assert.equal(await choice.getAttribute('aria-invalid'), 'false');
   await tax.press('Enter');
   await panel.getByRole('status').waitFor();
   assert.equal(await add.count(), 0);
-  assert.deepEqual(writes, [{organisationId: organisations[1]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
+  assert.deepEqual(writes, [{legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
   await page.close();
 });
 

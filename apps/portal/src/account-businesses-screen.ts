@@ -12,7 +12,7 @@ import type {PortalApp} from './app.ts';
 async function focusRegistration(form?: Element) {
   if (!(form instanceof HTMLElement)) return;
   await form.querySelector('wt-modal')?.updateComplete;
-  await focusControl(form, 'select, #business-name');
+  await focusControl(form, '#business-name');
 }
 
 function focusReadError(app: PortalApp) {
@@ -45,8 +45,6 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const names = businessLabels(data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? []);
   const places = selected ? venues(selected.id) : [];
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
-  const labels = businessLabels(groups.map(group => data!.businesses.some(b => b.organisationId === group.id)
-    ? controller.names(group.id, app.locale, c.unnamedBusiness) : c.businessEmpty));
   const error = controller.error && (!data || !controller.readError) ? c[controller.error] : '';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
@@ -55,14 +53,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const update = (form: HTMLFormElement, pressed = false) => {
     const fields = [...form.querySelectorAll<WtInput>('wt-input')];
     const empty = fields.filter(field => !field.value.trim());
-    const group = form.querySelector('select');
     if (pressed) form.dataset.attempted = 'true';
-    const blocked = !!form.dataset.attempted && (!!empty.length || group?.value === '');
-    if (group) group.ariaInvalid = String(blocked && !group.value);
+    const blocked = !!form.dataset.attempted && !!empty.length;
     for (const field of fields) field.invalid = blocked && empty.includes(field);
     const button = form.querySelector('wt-button')!;
     button.disabled = busy || blocked;
-    if (pressed && blocked) (empty[0] ?? group)?.focus();
+    if (pressed && blocked) empty[0]?.focus();
     return button;
   };
   const sync = (button?: Element) => {
@@ -108,16 +104,10 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   };
 
   const registration = () => html`<form ${ref(focusRegistration)} novalidate aria-label=${c.businessRegister}
-      @wt-change=${edit} @change=${edit} @keydown=${enter} @submit=${submit}>
+      @wt-change=${edit} @keydown=${enter} @submit=${submit}>
     <wt-modal class="action-window" size="compact" open .heading=${c.businessRegister}
       .dismissible=${!controller.pending} @wt-close=${close}>
       <div class="business-choice">
-      ${groups.length > 1 ? html`<label class="business-choice"><span>${c.businessJoin}<span class="star">*</span></span>
-        <select name="organisationId" required ?disabled=${busy}>
-          <option value="" disabled selected>${c.businessChoose}</option>
-          ${groups.map((group, i) => html`<option value=${group.id}>${labels[i]}</option>`)}
-        </select></label>` : groups[0] ? html`
-          <input type="hidden" name="organisationId" value=${groups[0].id}>` : nothing}
       <wt-input id="business-name" name="legalName" .label=${c.legalName} .maxlength=${200}
         autocomplete="organization" required .disabled=${busy}></wt-input>
       <wt-input id="business-tax-number" name="taxNumber" .label=${c.businessTaxNumber} .maxlength=${32}

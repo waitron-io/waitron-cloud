@@ -65,9 +65,6 @@ export function transferBusiness(app:PortalApp,selectedId?:string){
  const t=app.transfers,c=app.copy;
  const id=selectedId??(app.enteringRecipient?t.organisationId:undefined);
  if(!id||!app.businesses.data||!t.data.organisations.some(o=>o.id===id))return nothing;
- const businesses=app.businesses.data.businesses;
- const count=businesses.filter(b=>b.organisationId===id).length;
- const heading=count===1?c.transferOne:count===businesses.length?c.transferAll:c.transferSeveral.replace('{count}',String(count));
  const sent=t.data.offers.some(o=>!o.incoming&&o.organisationId===id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now());
  const busy=t.pending||!!t.waiting;
  const close=()=>{
@@ -81,9 +78,9 @@ export function transferBusiness(app:PortalApp,selectedId?:string){
   app.enteringRecipient=true;
   app.draw();
   void focusControl(app.root,'wt-input[name=ownerTransferEmail]');
- }}>${heading}</wt-button>`}
+ }}>${c.transferOne}</wt-button>`}
  ${app.enteringRecipient&&t.organisationId===id?html`
-  <wt-modal class="action-window" size="compact" open .heading=${heading} @wt-close=${close}>
+  <wt-modal class="action-window" size="compact" open .heading=${c.transferOne} @wt-close=${close}>
    ${recipient(app)}
    <wt-form-actions slot="footer">
     <wt-button slot="cancel" @click=${close}>${c.billingBackupCancel}</wt-button>

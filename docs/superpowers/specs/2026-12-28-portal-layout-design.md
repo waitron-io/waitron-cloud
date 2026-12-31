@@ -189,6 +189,10 @@ Venue details loses "Cloud access expires": the box renews it, and it reads like
 
 ### Business
 
+> 31 December 2026. [D846](../plans/2026-12-31-d846-one-business.md) supersedes
+> the group choices below. **Add business** asks for no group. **Transfer business**
+> covers only the business you opened and its venues.
+
 - Tax number, then its venues, each a link. With one business the menu opens it directly.
 - The "organisation" name disappears from every screen, with its rename button. Stored names stay.
 - **Add business** opens a window with legal name and NIF. Spain is shown as text, because it is the only
