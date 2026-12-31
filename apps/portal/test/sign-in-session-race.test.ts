@@ -262,6 +262,36 @@ for (const action of ['activate', 'regenerate'] as const) for (const heard of ['
     assert.equal(await page.locator(codeList).count(), 10);
     assert.equal((await f.db.pool.query('SELECT 1 FROM cloud_factor_recovery_codes JOIN cloud_credentials USING(account_id) WHERE email=$1 AND consumed_at IS NULL', [email])).rowCount, 10);
   });
+for (const kind of ['password', 'email'] as const) for (const outcome of ['delayed', 'missing'] as const)
+  test(`${kind} confirmation stays open until a ${outcome} reply is resolved`, async t => {
+    const {f, email, open} = await setup(t), {context, page} = await open(), c = translations.en;
+    assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+    const passwordChange = kind === 'password';
+    await page.goto(f.origin + (passwordChange ? '/account/settings' : '/account#change=' + 'A'.repeat(43)));
+    if (passwordChange) {
+      await prepareBrowserActionWindow(f, page);
+      await page.locator('#edit-password').click();
+      await page.getByLabel(c.newPassword, {exact: true}).fill('A changed synthetic password');
+    }
+    const endpoint = '**/api/account/security/' + (passwordChange ? 'password' : 'email/verify');
+    const reply = latch();
+    t.after(async () => reply.resolve());
+    await page.route(endpoint, async route => {
+      await reply.promise;
+      await route.fulfill({status: 403, json: {error: 'forbidden'}});
+    });
+    const window = page.locator('#' + kind + '-fields');
+    const cancel = window.getByRole('button', {name: c.billingBackupCancel, exact: true});
+    await Promise.all([page.waitForRequest(endpoint), window.getByRole('button', {name: passwordChange ? c.savePassword : c.emailChangeVerify, exact: true}).click()]);
+    await page.keyboard.press('Escape');
+    assert.equal(await cancel.isVisible(), true);
+    assert.equal(await cancel.isDisabled(), true);
+    if (outcome === 'delayed') reply.resolve();
+    await window.getByText(outcome === 'delayed' ? c.staffHistoryUnverified : c.requestFailed, {exact: true}).waitFor({timeout: 22000});
+    await cancel.click();
+    await window.waitFor({state: 'detached'});
+    await page.locator('#edit-' + kind).waitFor();
+  });
 test('settings stays open for the activation reply carrying recovery codes', async t => {
   const {page, c, sent, committed, answered, press} = await factorChange(t, 'activate');
   sent.resolve();
