@@ -25,7 +25,7 @@ type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;sharedLastDay?:string;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -228,14 +228,16 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   const shownPrice=first?.state==='failed'&&first.renewal_date===today
    ?{currency:'EUR' as const,netCents:Number(first.net_cents),grossCents:Number(first.gross_cents)}:connectedPrice;
   const until=history.paid.filter(p=>p.level==='connected').map(p=>p.until).sort().at(-1);
-  let dueNowCents:number|undefined,paymentPending=false;
+  let dueNowCents:number|undefined,sharedLastDay:string|undefined,paymentPending=false;
   if(paymentMethods&&taxProfile&&shownPrice){
    const covered=trial||first?.state==='pending'||await alreadyPaid(client,scope,today,history.paid);
    const other=covered?null:await otherPayment(client,scope,row.id,today);
    paymentPending=other?.state==='pending';
+   if(venue.level==='connected'&&other?.until)sharedLastDay=addDays(other.until,-1);
    dueNowCents=covered||other?0:shownPrice.grossCents;
   }
   result.venues.push({...(first?.debit_sent_on?{debitSentOn:first.debit_sent_on,debitLastDay:addDays(first.connected_until,-1)}:{}),
+   ...(sharedLastDay?{sharedLastDay}:{}),
    ...(paymentMethods&&venue.scheduledLevel==='registered'&&venue.scheduledOn?{stoppingOn:addDays(venue.scheduledOn,-1)}:{}),
    ...(first?.plan_ended&&venue.level==='registered'?{planEnded:true as const}:{}),...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state},
    ...(until?{lastPaidDay:addDays(until,-1)}:{})}:{}),...(row.environment==='test'&&shownPrice?{connectedPrice:shownPrice}:{}),

@@ -1209,8 +1209,8 @@ Read `stoppingOn` for the last included day of a scheduled stop. While the bank
 processes the first debit, `debitLastDay` is the last day the payment would cover
 if successful. A refusal still ends service. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
-If a second venue joins the business’s paid month for free, stopping it uses the
-last day of that month. The second venue has no paid day of its own. Stop and Keep
+If a second venue joins the business’s paid month for free, use `sharedLastDay`
+for the last day in the Stop question. The second venue has no paid day of its own. Stop and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
 `lastPaidDay` gives the last included day of the latest recorded Connected

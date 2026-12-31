@@ -695,11 +695,14 @@ test('a saved choice can start for zero when its trial ends after another venue 
  const row=await readSecond();
  assert.equal(row.level,'registered');assert.equal(row.planChosen,true);assert.equal(row.dueNowCents,0);
  assert.equal(row.paymentPending,undefined);
+ assert.equal(row.sharedLastDay,undefined);
  assert.equal((await chooseSecond()).status,200);
  assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
  const payingVenue=async()=> (await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
  const paid=await payingVenue();
  assert.ok(paid.lastPaidDay);
+ assert.equal(paid.sharedLastDay,undefined);
+ assert.equal((await readSecond()).sharedLastDay,paid.lastPaidDay);
  for(const action of [stop,keep]){
   assert.equal((await f.post(action,{venueId:second})).status,200);
   const joined=await readSecond();

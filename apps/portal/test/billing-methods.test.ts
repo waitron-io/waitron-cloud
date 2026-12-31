@@ -151,3 +151,10 @@ test('Billing accepts the conditional debit end and a scheduled stop, rejecting 
  for(const key of ['debitLastDay','stoppingOn'])
   assert.equal(validBillingView({venues:[{...plan,[key]:'bad'}]}),false);
 });
+
+test('a venue sharing a paid month has an end date without a payment of its own',()=>{
+ const venue={...view({selected:'card',setup:null}).venues[0],level:'connected',planChosen:true};
+ const accepts=(sharedLastDay:string)=>validBillingView({venues:[{...venue,sharedLastDay}]});
+ assert.equal(accepts('2027-01-31'),true);
+ assert.equal(accepts('2027-02-30'),false);
+});
