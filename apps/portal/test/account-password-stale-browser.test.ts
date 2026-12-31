@@ -1,4 +1,3 @@
-import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -10,7 +9,7 @@ import {translations} from '../src/locale.ts';
 const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
  import {PortalApp} from './src/app.ts';
- applyTokens(document.body); new PortalApp(document.querySelector('#portal'));
+ applyTokens(document.body); window.app = new PortalApp(document.querySelector('#portal'));
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const password = ' current password ', token = 'A'.repeat(43);
@@ -47,6 +46,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const fieldName = flow === 'passkey' ? 'passkeyPassword' : flow === 'password' ? 'factorPassword' : flow === 'proof' ? 'factorProof' : 'factorConfirmation';
           if (flow === 'confirmation') {
 
+            await page.locator('#edit-authenticator').click();
             await section.getByRole('button', {name: c.factorReplace, exact: true}).click();
             await page.locator('input[name=factorConfirmation]').waitFor();
           }
@@ -83,9 +83,15 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             await page.screenshot({path: `${process.env.ACCOUNT_REQUIRED_RECEIPT_DIR}/${locale}-${theme}-${width}-${flow}.png`});
           }
           const alternate = locale === 'en' ? 'es' : 'en';
-          await openAccountMenu(page);await page.getByRole('combobox', {name: c.language, exact: true}).selectOption(alternate); await settled();
+          const changeLanguage = async (language: 'en' | 'es') => {
+            await page.evaluate(lang => (window as any).app.setLocale(lang), language);
+            await settled();
+            assert.equal(await page.locator('html').getAttribute('lang'), language);
+            await section.getByRole('heading', {name: translations[language].factorTitle, exact: true}).waitFor();
+          };
+          await changeLanguage(alternate);
           assert.equal(await input.inputValue(), value, 'language changes keep the typed input');
-          await page.getByRole('combobox', {name: translations[alternate].language, exact: true}).selectOption(locale); await settled();
+          await changeLanguage(locale);
           assert.equal(await input.inputValue(), value);
           if (flow === 'proof' || flow === 'confirmation') {
             await input.fill('12345'); await submit.click();

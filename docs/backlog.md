@@ -231,7 +231,10 @@ Open, from the
   **Forgot your password?** The [account settings test](../apps/portal/test/account-pages-browser.test.ts)
   checks that opening **Email** leaves the password field and reset link hidden.
   On **Email alerts**, you can turn alerts on or off and change their language.
-  Choose **Save alert preferences** to keep your changes. The authenticator step is still open.
+  Choose **Save alert preferences** to keep your changes.
+  On **Sign-in**, choose **Change** beside an active **Authenticator** to replace or remove it.
+  The [account settings test](../apps/portal/test/account-pages-browser.test.ts) checks that cancelling
+  removal returns keyboard focus to **Remove authenticator**.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

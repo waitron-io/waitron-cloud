@@ -48,6 +48,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await context.addCookies([{name:'cloud_session',value:actor.token,url:f.origin,httpOnly:true},{name:'cloud_csrf',value:actor.csrfToken,url:f.origin}]);
   await page.goto(f.origin+`/account/settings#lang=${locale}`);
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
+  await page.locator('#edit-authenticator').click();
   const replace=async(code:string)=>{
    await page.getByRole('button',{name:c.factorReplace,exact:true}).click();
    await windowButton(page,c.useProofCode).click();

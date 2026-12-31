@@ -1589,7 +1589,7 @@ export class PortalApp {
     this.draw();
     const section = failedSection && this.root.querySelector<HTMLElement>(failedSection);
     if (section) focusRedLine(section, true);
-    else this.focusHeading();
+    else (this.root.querySelector<HTMLElement>('#account-security-heading') ?? this.root.querySelector<HTMLElement>('h1'))?.focus();
   }
   get enrollmentCancelsTransfer(){
     return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||

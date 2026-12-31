@@ -46,6 +46,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      }
      await page.getByRole('button',{name:reason==='cancel'?c.factorCancel:c.factorActivate,exact:true}).click();
     }else if(reason==='factor_not_active'){
+     await page.locator('#edit-authenticator').click();
 await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();
     }else await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
     const message=reason==='408'||interrupted?c.factorRequestInterrupted:reason==='413'?c.factorRequestSize:reason==='415'?c.factorRequestFormat:reason==='setup_unavailable'?(locale==='en'?'This setup is no longer available.':'Esta configuración ya no está disponible.')

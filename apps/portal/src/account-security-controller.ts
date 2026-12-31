@@ -7,7 +7,7 @@ import type {AccountSessionSummary} from './account-security-types.ts';
 type Request = <T>(path: string, body?: Record<string, unknown>) => Promise<ApiResult<T>>;
 
 export class AccountSecurityController {
-  editing = {email: false, password: false};
+  editing = {email: false, password: false, authenticator: false};
   newPassword='';newEmail='';
   credentialFeedback:'password'|'email'|'verify'|undefined;
   fieldError: {password?:keyof Copy;email?:keyof Copy}={};
@@ -35,7 +35,7 @@ export class AccountSecurityController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
 
-  fence() { this.editing = {email: false, password: false}; this.#generation++; this.fieldError={}; this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
+  fence() { this.editing = {email: false, password: false, authenticator: false}; this.#generation++; this.fieldError={}; this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
 
   account(id: string | undefined) {
     if (id === this.#account) return;

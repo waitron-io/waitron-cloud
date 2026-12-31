@@ -181,6 +181,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
+  if (app) await page.locator('#edit-authenticator').click();
   return {page, c, cloud, writes, dialog, removeKey, removeApp: page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}),
     newCodes: page.getByRole('button', {name: c.factorRegenerate, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
     /** What the window says once it has read everything again. */
@@ -414,6 +415,7 @@ test('a passkey removed in another browser is not counted as one of the others',
 
 test('an app removed elsewhere is not offered as the way in, and the loss of the codes is said', () => realOwner(async ({f, id, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
   await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText(`${translations.en.factorRemaining} 10`, {exact: true}).waitFor();
+  await page.locator('#edit-authenticator').click();
   // The app's own removal ends every session; its row alone leaves this page open.
   await f.db.pool.query('UPDATE cloud_authenticator_factors SET version=version+1,secret_envelope=NULL,secret_generation=NULL WHERE account_id=$1', [id]);
   assert.deepEqual(await ask(1), [`${signIn.en.neither} ${signIn.en.codesEnd}`]); await confirm();
@@ -423,6 +425,7 @@ test('an app removed elsewhere is not offered as the way in, and the loss of the
 
 test('removing a passkey drops the app set-up that the server has cancelled, and rereads the codes left', () => realOwner(async ({f, c, id, context, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
   await passkeys(2); await app(); await recoveryCodes(); await go();
+  await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click(); await page.locator('.factor-secret').waitFor();
   assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 1); await prepareBrowserActionWindow(f, context);
   await ask(1);
@@ -434,6 +437,7 @@ test('removing a passkey drops the app set-up that the server has cancelled, and
 
 test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go, ask}) => {
   await passkeys(2); await app(); await go();
+  await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click();
   await page.locator('.factor-secret').waitFor();
   await prepareBrowserActionWindow(f, context);

@@ -35,6 +35,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
     const factor=page.locator('.authenticator'),password=page.locator('input[name=factorPassword]');await factor.locator('h3').waitFor();
 
+    if(flow.active)await page.locator('#edit-authenticator').click();
     if(flow.action==='activate'){
      await factor.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').waitFor();
      await page.locator('input[name=factorConfirmation]').fill('654321');
@@ -50,9 +51,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(receipt){await mkdir(receipt,{recursive:true});await factor.scrollIntoViewIfNeeded();await factor.screenshot({path:`${receipt}/${locale}-${theme}-${width}-${flow.name.replaceAll(' ','-')}-refused.png`});}
     await factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar autenticador',exact:true}).click();
     await factor.getByText(flow.nowActive?c.factorOn:c.factorOff,{exact:true}).waitFor();
-    assert.equal(await page.locator('h1').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
+    assert.equal(await page.locator('#account-security-heading').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
     assert.equal(reads,2+windowReads);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
     assert.equal(await page.locator('input[name=factorProof]').count(),0);
+    if(!flow.active&&flow.nowActive)await page.locator('#edit-authenticator').click();
     const begin=factor.getByRole('button',{name:flow.nowActive?c.factorReplace:c.factorEnable,exact:true});
     await begin.click();await page.locator('input[name=factorConfirmation]').waitFor();
     assert.deepEqual(writes.at(-1),{path:'/authenticator/begin',body:{}});

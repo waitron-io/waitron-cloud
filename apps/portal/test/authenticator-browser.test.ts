@@ -64,6 +64,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     stage('recovery sign-in');
     await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await look('active');
     stage('replace authenticator');
+    await page.locator('#edit-authenticator').click();
     await authority(codes[1]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorReplace,exact:true}).click();const replacement=await page.locator('.factor-secret').textContent();assert.ok(replacement);
     await authority(codes[2]);await page.locator('input[name=factorConfirmation]').fill(totp(replacement));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.getByText(c.factorChanged,{exact:true}).waitFor();assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('regenerate recovery codes');
@@ -108,6 +109,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
       }
     }
     stage('remove authenticator');
+    await page.locator('#edit-authenticator').click();
     await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();await page.getByText(c.factorRemoved,{exact:true}).waitFor();await login(newPassword);
     await page.getByText(c.emailOrRecoveryHelp,{exact:true}).waitFor();assert.equal((await context.cookies()).some(cookie=>cookie.name==='cloud_session'),false);
     stage('verify email after removal');
@@ -183,6 +185,7 @@ for(const locale of ['en','es'] as const){
    await f.db.pool.query(`INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)
     ON CONFLICT(account_id) DO UPDATE SET version=1,secret_generation=excluded.secret_generation,secret_envelope=excluded.secret_envelope`,[id,randomUUID(),encryptFactorSecret('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',keys,{accountId:id,version:1,purpose:'active'})]);
    await prepareBrowserActionWindow(f,page);await page.reload();await page.getByText(c.factorOn,{exact:true}).waitFor();
+   await page.locator('#edit-authenticator').click();
    page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/authenticator/'))posts.push(new URL(r.url()).pathname);});
    await run({page,posts,active:async()=>(await f.db.pool.query('SELECT secret_envelope IS NOT NULL AS active FROM cloud_authenticator_factors WHERE account_id=$1',[id])).rows[0].active});
   }finally{await context.close();await f.close();}

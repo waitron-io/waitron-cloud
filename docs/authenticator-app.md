@@ -3,8 +3,8 @@
 For a password-only account, a new browser needs an emailed code. If you choose
 **Remember this browser (30 days)**, that browser can then use your password alone.
 Keep the choice off on a shared browser. Password reset forgets every recognised browser. You can add an optional
-authenticator app from **Account**, then use its six-digit code or a saved recovery
-code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey, you can also create recovery codes under **Passkeys** after verifying your security changes. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this. While you connect a Waitron box, a recovery code does not replace the emailed code: if you have unused codes and no app, Cloud asks for one after it.
+authenticator app from **Account settings** → **Sign-in**, then use its six-digit code or a saved recovery
+code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey, you can also create recovery codes beside **Unused recovery codes** after verifying your security changes. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this. While you connect a Waitron box, a recovery code does not replace the emailed code: if you have unused codes and no app, Cloud asks for one after it.
 
 If your country service requires sign-in protection, you see **Set up sign-in
 protection** after signing in. Add a passkey or activate an authenticator app before
@@ -31,7 +31,8 @@ App activation, replacement, removal and code regeneration end every Cloud sessi
 except that a first app that connects a box keeps the session that added it.
 Sign in again afterwards.
 
-On **Account**, you confirm before you remove a passkey or an authenticator app or
+In **Sign-in**, choose **Change** beside **Authenticator** to replace or remove your app.
+You confirm before you remove a passkey or an authenticator app or
 request new recovery codes. When you add a passkey, set up an app or save a
 password or email, you start the change directly from the page.
 

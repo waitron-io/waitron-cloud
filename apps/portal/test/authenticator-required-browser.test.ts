@@ -48,6 +48,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(flow.action==='activate'){
 
       if(login)await page.locator('input[name=factorProof]').fill('123456');
+      if(flow.active)await page.locator('#edit-authenticator').click();
       await page.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();
       await page.locator('input[name=factorConfirmation]').waitFor();
      }
