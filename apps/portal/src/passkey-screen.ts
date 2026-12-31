@@ -59,8 +59,15 @@ export function passkeyAccountScreen(app: PortalApp) {
   const addError = app.passkeys.addFailed && app.passkeys.error && app.passkeys.supported !== false
     ? app.passkeys.error === 'forbidden' ? c.staffHistoryUnverified : c[app.passkeys.error] : '';
   const retry = app.passkeys.loaded && !app.passkeys.listLoaded && !check;
+  const add = app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place" .error=${retry ? '' : addError}>
+      <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
+        @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
+    </wt-form-actions>`;
+  const warning = app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing;
+  const heading = html`<h3 id="passkeys-heading">${c.passkeys}</h3>`;
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
-    <h3 id="passkeys-heading">${c.passkeys}</h3>
+    ${app.enrollmentPage ? nothing : warning}
+    ${app.enrollmentPage ? heading : html`<div class="passkey-title">${heading}${add}</div>`}
     <p>${c.passkeyIntro}</p>
     ${message && !check && (!retry || !app.passkeys.error) && !addError ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
     ${check ? html`<wt-form-actions class="in-place" .error=${message && !addError ? c[message] : ''}>
@@ -82,10 +89,7 @@ export function passkeyAccountScreen(app: PortalApp) {
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
         @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
-    ${app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing}
-    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place" .error=${retry ? '' : addError}>
-      <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
-        @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
-    </wt-form-actions>`}
+    ${app.enrollmentPage ? warning : nothing}
+    ${app.enrollmentPage ? add : nothing}
   </section>`;
 }

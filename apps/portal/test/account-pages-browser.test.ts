@@ -2106,3 +2106,13 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   await page.getByRole('tabpanel', {name: 'Email alerts'}).waitFor();
   assert.equal(await page.getByRole('tabpanel', {name: 'Sign-in'}).count(), 0);
 });
+
+test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/settings');
+  const heading = await page.getByRole('heading', {name: 'Passkeys', exact: true}).boundingBox();
+  const add = await page.getByRole('button', {name: 'Add a passkey', exact: true}).boundingBox();
+  assert.ok(heading && add);
+  assert.ok(add.y <= heading.y + heading.height && add.y + add.height >= heading.y);
+  assert.ok(add.x >= heading.x + heading.width);
+});

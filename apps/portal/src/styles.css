@@ -155,6 +155,10 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings [aria-selected=true] { color: var(--wt-color-text); border-color: var(--wt-color-primary); }
 .account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
+.passkey-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wt-space-2); }
+.passkey-title .in-place { flex: 1 1 0%; min-width: 0; }
+.passkey-title h3 { min-width: 0; }
+.account-settings .passkey-title h3, .passkey-title .in-place { margin: 0; }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
 #owner-transfer-section { overflow-wrap: anywhere; margin-block-start: 1.5rem; }
 #account-businesses h2, #owner-transfer-heading { margin-block: 0 .75rem; font-size: 1rem; }
