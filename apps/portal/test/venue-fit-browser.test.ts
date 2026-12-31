@@ -181,8 +181,9 @@ test('Enter registers in the chosen group when several qualify', async () => {
     if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
     return route.fulfill({json: data});
   });
-  await page.reload();
+  await page.goto(new URL('/account/business', page.url()).href);
   const panel = page.locator('#account-businesses');
+  await panel.getByRole('button', {name: c.businessRegister}).click();
   const add = panel.getByRole('form', {name: c.businessRegister});
   await add.waitFor();
   assert.equal(await panel.locator('form').count(), 1);
@@ -202,7 +203,8 @@ test('Enter registers in the chosen group when several qualify', async () => {
   assert.ok(await choice.evaluate(el => el.matches(':focus:invalid')));
   await choice.selectOption(organisations[1]!.id);
   await tax.press('Enter');
-  await add.getByRole('status').waitFor();
+  await panel.getByRole('status').waitFor();
+  assert.equal(await add.count(), 0);
   assert.deepEqual(writes, [{organisationId: organisations[1]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
   await page.close();
 });
