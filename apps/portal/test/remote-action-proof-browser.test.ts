@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {closeAccountSettings, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -42,6 +42,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading','the account link focuses security');await capture('security-focus');
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
   enrolled=true;
+  await closeAccountSettings(page, c);
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();

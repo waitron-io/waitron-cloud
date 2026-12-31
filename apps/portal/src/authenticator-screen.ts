@@ -72,15 +72,15 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
   const heading = html`<h3 id="authenticator-heading">${c.factorTitle}</h3>`;
   const actions=html`<div class="factor-actions">${button(c.factorReplace,'begin')}${app.enrollmentPage?button(c.factorRegenerate,'regenerate'):nothing}${button(c.factorRemove,'remove')}</div>`;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading">
-    ${editable ? html`<div class="passkey-title">${heading}
+    ${editable ? factRow(app, undefined, heading, false, c.factorOn, undefined, html`
       <wt-button id="edit-authenticator" aria-expanded=${String(open)} aria-controls="authenticator-actions"
         aria-label=${`${c.changeSetting} · ${c.factorTitle}`}
-        @click=${() => { app.security.editing.authenticator = !open; app.draw(); }}>${c.changeSetting}</wt-button></div>` : heading}
+        @click=${() => { app.security.editing.authenticator = !open; app.draw(); }}>${c.changeSetting}</wt-button>`) : heading}
     ${open ? html`<p>${c.factorIntro}</p>` : nothing}
     ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>
       <wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>
     </wt-form-actions>`:reason?html`<p role="alert" tabindex="-1">${reason}</p>`:nothing}
-    ${f.status?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
+    ${f.status&&!editable?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
     ${!f.loaded?retrySecurityRead(c,f):nothing}
     ${f.status?.available?html`${open?html`<p class="help">${c.factorSessions}</p><p class="help">${c.factorRecoveryHelp}</p>`:nothing}
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}

@@ -121,6 +121,7 @@ test('secondary account controls start collapsed and remain available', async t 
     ['Passkeys', 'Authenticator', 'Signed-in devices']);
   const rows = security.locator('.credential-settings .venue-fact');
   assert.deepEqual(await rows.locator('.fact-label').allTextContents(), ['Email', 'Password']);
+  assert.equal(await rows.last().locator('.fact-value').innerText(), 'Set');
   await rows.first().getByRole('button').click();
   await security.getByLabel('New email', {exact: true}).waitFor();
   assert.equal(await credentials.isVisible(), false);
@@ -129,7 +130,9 @@ test('secondary account controls start collapsed and remain available', async t 
   await rows.last().getByRole('button').click();
   await security.getByRole('link', {name: 'Forgot your password?'}).waitFor();
   await credentials.waitFor();
-  await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
+  const devices = security.locator('summary').filter({hasText: 'Signed-in devices'});
+  assert.match(await devices.innerText(), /1 device\b/);
+  await devices.getByText('View', {exact: true}).click();
   await sessions.waitFor();
   await page.getByRole('button', {name: 'Close', exact: true}).click();
   await openAccountMenu(page);
@@ -148,6 +151,7 @@ test('an active authenticator and a passkey share one recovery count and replace
   await page.locator('.passkey-list li').waitFor();
   const factor = page.locator('.authenticator');
   await factor.getByText('Authenticator is on.', {exact: true}).waitFor();
+  assert.equal(await factor.locator('.venue-fact').filter({hasText: 'Authenticator is on.'}).getByRole('button').count(), 1);
   const change = factor.getByRole('button', {name: 'Change · Authenticator', exact: true});
   const remove = factor.getByRole('button', {name: 'Remove authenticator', exact: true});
   assert.equal(await remove.count(), 0);
@@ -2176,6 +2180,8 @@ test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
   assert.ok(heading && add);
   assert.ok(add.y <= heading.y + heading.height && add.y + add.height >= heading.y);
   assert.ok(add.x >= heading.x + heading.width);
+  await page.getByText('You have no passkeys.', {exact: true}).waitFor();
+  assert.ok((await page.getByText('You have no passkeys.', {exact: true}).boundingBox())!.y < add.y + add.height);
 });
 
 for (const exit of ['Close', 'Escape']) for (const tab of ['Sign-in', 'Email alerts']) test(exit + ' from ' + tab + ' returns focus to the person menu', async t => {

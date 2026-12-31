@@ -33,6 +33,8 @@ export function accountSecurityScreen(app: PortalApp) {
         aria-label=${`${c.changeSetting} · ${c[kind]}`} .disabled=${kind === 'email' && !!app.link.emailChangeToken}
         @click=${() => { editing[kind] = !open; app.draw(); }}>${c.changeSetting}</wt-button>`);
   };
+  const count = app.security.sessions.length;
+  const deviceCount = count === 1 ? c.oneDevice : c.devices.replace('{count}', String(count));
   const spokenNames = app.security.sessions.map(session => session.current ? c.currentSession : signInDeviceName(c, session.device));
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
@@ -54,7 +56,7 @@ export function accountSecurityScreen(app: PortalApp) {
       <wt-form-actions class="in-place" .error=${refusal('email')}><wt-button id="change-email" .loading=${saving==='change-email'} .disabled=${busy||!app.security.newEmail}
         @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
       </div>
-      ${row('password', '••••••••')}
+      ${row('password', c.passwordSet)}
       <div id="password-fields" ?hidden=${!editing.password}>
       <wt-input name="newAccountPassword" .type=${'password'} .autocomplete=${'new-password'} .label=${c.newPassword}
         .error=${fieldError.password?c[fieldError.password]:''} .value=${app.security.newPassword} .disabled=${busy}
@@ -73,7 +75,11 @@ export function accountSecurityScreen(app: PortalApp) {
       ${app.security.loadAttempted && !app.security.loaded && !app.security.pending ? html`<wt-form-actions class="in-place" .error=${sessionError}>
         <wt-button .disabled=${app.security.pending || !!app.security.waiting}
         @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
-      <details><summary id="sessions-heading">${c.activeSessions}</summary>
+      <details><summary class="venue-fact">
+        <span class="fact-words"><span class="fact-label" id="sessions-heading">${c.activeSessions}</span>
+          ${app.security.loaded ? html`<span class="fact-value">${deviceCount}</span>` : nothing}</span>
+        <span class="view-devices">${c.viewDevices}</span><span class="hide-devices">${c.hideDevices}</span>
+      </summary>
       <ul class="session-list">${app.security.sessions.map((session, index) => {
         const name = signInDeviceName(c, session.device), spokenName = spokenNames[index]!, signedIn = formatRecentMinute(session.createdAt, app.locale);
         const spoken = spokenNames.indexOf(spokenName) === spokenNames.lastIndexOf(spokenName) ? spokenName : `${spokenName} · ${c.sessionSignedIn} ${signedIn}`;

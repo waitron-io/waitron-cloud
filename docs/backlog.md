@@ -235,6 +235,9 @@ Open, from the
   On **Sign-in**, choose **Change** beside an active **Authenticator** to replace or remove it.
   The [account settings test](../apps/portal/test/account-pages-browser.test.ts) checks that cancelling
   removal returns keyboard focus to **Remove authenticator**.
+  Choose **View** beside **Signed-in devices** to see your active sign-ins. The
+  [device count](../packages/identity/src/sessions.ts#L152) includes each sign-in separately,
+  even when you use two browsers on the same device.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.
