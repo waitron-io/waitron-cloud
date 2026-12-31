@@ -1,5 +1,5 @@
 import {detailRow} from '@waitron-io/ui-core';
-import {focusControl,focusRedLine} from './page-parts.ts';
+import {focusControl} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
@@ -93,19 +93,18 @@ export function transferBusiness(app:PortalApp,selectedId?:string){
   </wt-modal>`:nothing}`;
 }
 
+export function transferOutcome(app:PortalApp){
+ const error=app.transfers.error;
+ return error==='transferAlreadyAccepted'||error==='transferAlreadyCancelled'?app.copy[error]:undefined;
+}
+
 export function ownerTransferScreen(app:PortalApp){
- const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const selected=app.businesses.data?.businesses.find(b=>b.id===app.place?.businessId);
- const error=t.error??(app.businesses.data?app.businesses.readError:undefined);
  const sentAndPast=sentAndPastTransfers(app,selected?.organisationId);
- if(!error&&sentAndPast===nothing)return nothing;
- return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><div class="transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
-  <wt-form-actions class="in-place" .error=${error?c[error]:''}>
-   <wt-button shape="round" icon="menu-retry" aria-label=${c.transferRefresh} .disabled=${busy||!!app.businesses.waiting} @click=${async(event:Event)=>{
-    const section=(event.currentTarget as HTMLElement).closest('section');
-    await Promise.all([t.load(),app.businesses.request()]);
-    if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
-   }}></wt-button>
-  </wt-form-actions></div>
+ const outcome=transferOutcome(app);
+ if(!outcome&&sentAndPast===nothing)return nothing;
+ return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading">
+  <h2 id="owner-transfer-heading" tabindex="-1">${app.copy.transferTitle}</h2>
+  ${outcome?html`<p role="alert">${outcome}</p>`:nothing}
   ${sentAndPast}</section>`;
 }

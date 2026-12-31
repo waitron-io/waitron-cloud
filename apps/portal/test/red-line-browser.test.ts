@@ -190,7 +190,7 @@ for (const locale of ['en', 'es'] as const) {
       } finally { await context.close(); }
     });
 
-  for (const endpoint of ['/owner-transfers', '/businesses']) test(`${locale}: a failed transfer refresh (${endpoint}) focuses the error beside Refresh transfers`, async () => {
+  for (const endpoint of ['/owner-transfers', '/businesses']) test(`${locale}: a failed transfer refresh (${endpoint}) focuses the error below the Business title`, async () => {
     const replies: Replies = transferAccount();
     replies['/owner-transfers'] = ok({organisations: [{id, name: 'Luna'}], offers: [{
       id, organisationId: id, organisationName: 'Luna', businessNames: ['Luna SL'], incoming: false,
@@ -198,13 +198,12 @@ for (const locale of ['en', 'es'] as const) {
     }]});
     const page = await open('/account/business', locale, replies);
     try {
-      const section = page.locator('#owner-transfer-section');
+      const section = page.locator('#account-businesses');
       await page.locator('#transfer-business').waitFor();
       replies[endpoint] = unavailable;
-      await press(page, c.transferRefresh);
+      await press(page, c.refreshSentReports);
       await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
-      const row = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: c.transferRefresh})});
-      assert.equal(await row.locator('[data-error]:focus').count(), 1);
+      assert.equal(await section.locator('[role=alert]:focus').count(), 1);
     } finally { await page.close(); }
   });
 
@@ -630,7 +629,7 @@ for (const action of ['registration', 'retry']) test('business refusal focuses t
       await page.route('**/api/account/businesses', route => route.fulfill({status:403,json:{error:'forbidden'}}), {times: 1});
       await panel.getByRole('form').getByRole('button', {name: 'Add business'}).click();
     } else await retry.click();
-    await panel.locator('[data-error]:focus').waitFor();
+    await panel.locator('[role=alert]:focus').waitFor();
     assert.equal(await retry.count(), 1);
     if (action === 'registration') {
       await retry.click();

@@ -1,5 +1,5 @@
 import {browserCheck, cooldown, footLinks, pageHeader, retryBrowserCheck} from './page-parts.ts';
-import {accountBusinessesScreen} from './account-businesses-screen.ts';
+import {accountBusinessesScreen, businessRefresh} from './account-businesses-screen.ts';
 import {ownerRecoveryScreen} from './owner-recovery-screen.ts';
 import {offeredBusinesses,ownerTransferScreen} from './owner-transfer-screen.ts';
 import {cloudActionsScreen} from './cloud-actions-screen.ts';
@@ -157,7 +157,7 @@ export function screen(app: PortalApp) {
       ${signedIn && accountPage === 'business' ? html`<div class="restaurant-header">
         ${app.selectedBusiness && app.businesses.data!.businesses.length > 1 ? html`<a class="tap-link" href="/account/business"
           @click=${(e:MouseEvent)=>app.follow(e,'/account/business')}><wt-icon name="chevron-left"></wt-icon>${c.recoveryOrganisation}</a>` : nothing}
-        <div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1></div>
+        <div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${businessRefresh(app)}</div>
       </div>${form}` : restaurant ? html`${offers}${form}` : signedIn && (accountPage === 'billing' || accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'billing' ? billingRefresh(app) : accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${offers}${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.seeOffer)}</nav>`

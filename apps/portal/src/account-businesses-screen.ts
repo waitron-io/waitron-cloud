@@ -1,9 +1,10 @@
+import {firstReadNotice, listReadShapes} from '@waitron-io/ui-core/first-read-notice';
 import {html, nothing} from 'lit';
 import {ref} from 'lit/directives/ref.js';
 import {detailRow} from '@waitron-io/ui-core';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
-import {transferBusiness} from './owner-transfer-screen.ts';
+import {transferBusiness, transferOutcome} from './owner-transfer-screen.ts';
 import {businessLabels} from './business-labels.ts';
 import {factRow, focusControl, focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -14,12 +15,31 @@ async function focusRegistration(form?: Element) {
   await focusControl(form, 'select, #business-name');
 }
 
+function focusReadError(app: PortalApp) {
+  const notice = app.root.querySelector<HTMLElement>('#account-businesses .first-read-notice [role=alert]');
+  if (notice) { notice.tabIndex = -1; notice.focus(); }
+}
+
+function readBusy(app: PortalApp) {
+  return [app.businesses, app.installations, app.transfers].some(source => source.pending || source.waiting);
+}
+
+async function refreshBusinesses(app: PortalApp) {
+  await Promise.all([app.businesses.request(), app.installations.load(), app.transfers.load()]);
+  focusReadError(app);
+}
+
+export function businessRefresh(app: PortalApp) {
+  return html`<wt-button shape="round" icon="menu-retry" aria-label=${app.copy.refreshSentReports}
+    .disabled=${readBusy(app)} @click=${() => refreshBusinesses(app)}></wt-button>`;
+}
+
 export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.DisplayNames) {
   const c = app.copy, controller = app.businesses;
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   const selected = app.selectedBusiness, list = app.installations;
   const venues = (id: string) => list.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === id);
-  const empty = list.loaded && !list.error ? c.businessNoVenues : nothing;
+  const empty = list.known && !list.error ? c.businessNoVenues : nothing;
   const names = businessLabels(data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? []);
   const places = selected ? venues(selected.id) : [];
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
@@ -77,8 +97,8 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const inputs = form.querySelectorAll<WtInput>('wt-input');
     for (const input of inputs) body[input.name] = input.value;
     if (!await controller.request(body)) {
-      if (!controller.data) app.addingBusiness = false;
-      focusError();
+      if (!controller.data) { app.addingBusiness = false; app.draw(); focusReadError(app); }
+      else focusError();
       return;
     }
     void app.transfers.load();
@@ -109,11 +129,15 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       </wt-form-actions></div>
     </wt-modal></form>`;
 
-  if (data && !data.organisations.length && !data.canStartOrganisation) return html`<p>${c.historyNoOrganisations}</p>`;
+  const failure = (data ? controller.readError : controller.error) ?? list.error
+    ?? (transferOutcome(app) ? undefined : app.transfers.error);
+  const message = failure && c[failure];
+  const notice = message ? firstReadNotice({failed: typeof message === 'string' ? message : c.unavailable},
+    {waiting: c.historyWaiting, retry: c.historyRetry, unreachable: c.historyOffline},
+    !data && !readBusy(app) ? () => refreshBusinesses(app) : undefined, true) : nothing;
   return html`<section id="account-businesses" class="restaurant-cards" aria-label=${c.businessesTitle}>
-    ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
-      <wt-button .disabled=${busy} @click=${async () => {await controller.request(); focusError();}}>${c.retry}</wt-button>
-    </wt-form-actions>` : nothing}
+    ${notice}
+    ${!data && !failure ? html`<div class="first-content-read">${listReadShapes()}</div>` : nothing}
     ${selected ? html`<wt-card><dl class="details">${detailRow(c.businessTaxNumber, selected.taxNumber ?? '—')}</dl></wt-card>
       <wt-card><h2>${places.length === 1 ? c.venueTitle : c.venues}</h2>
         ${places.length ? places.map(v => factRow(app, '/account/venues/' + v.venueId, '', false, app.venueTitle(v))) : empty}

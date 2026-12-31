@@ -254,7 +254,14 @@ test('Business transfers only the selected group and Enter cannot send it', asyn
   await single.click();
   assert.equal(await address.inputValue(), '');
   await page.keyboard.press('Escape');
-  await page.goto(origin + '/account/business/' + bar.venueId);
+  await page.locator('a.tap-link[href="/account/business"]').click();
+  await page.getByRole('link',{name:/Olive SL/}).click();
+  await page.locator('#transfer-business').click();
+  await page.goBack();
+  await page.getByRole('link',{name:/Olive SL/}).waitFor();
+  await page.goForward();
+  await page.locator('#transfer-business').waitFor();
+  assert.equal(await address.count(),0);
   await page.getByRole('button', {name: 'Transfer 2 businesses', exact: true}).click();
   await page.getByRole('dialog', {name: 'Transfer 2 businesses'}).waitFor();
   assert.equal(await address.inputValue(), '');
@@ -1592,6 +1599,28 @@ test('Business distinguishes pending recipients and shortens deadlines within th
   assert.doesNotMatch(await sent.innerText(), /2027/);
 });
 
+test('Business refresh retries all three reads even without any transfers', async t => {
+  const {page}=await account(t);
+  const business={id:first,organisationId:first,legalName:'Luna SL',countryCode:'ES',taxNumber:null};
+  await page.route('**/api/account/businesses',r=>r.fulfill({json:{businesses:[business],organisations:[{id:first,name:null,canRegister:true}],countryCode:'ES',canStartOrganisation:false}}));
+  await page.route('**/api/account/installations',r=>r.abort(),{times:1});
+  await page.goto(origin+'/account/business/'+first);
+  await page.locator('h1').filter({hasText:'Luna SL'}).waitFor();
+  await page.locator('main [data-first-read-failed]').waitFor();
+  const venues=page.locator('#account-businesses wt-card').last();
+  assert.doesNotMatch(await venues.innerText(),/No venues/);
+  let release!: () => void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/api/account/installations',async r=>{await pending;await r.fallback();});
+  const refresh=page.locator('h1 + wt-button[aria-label="Refresh"]');
+  const reads=['businesses','installations','owner-transfers'].map(name=>page.waitForRequest('**/api/account/'+name));
+  await Promise.all([...reads,refresh.click()]);
+  try { assert.doesNotMatch(await venues.innerText(),/No venues/); }
+  finally { release(); }
+  await venues.filter({hasText:'No venues'}).waitFor();
+  assert.equal(await page.locator('main [data-first-read-failed]').count(),0);
+});
+
 test('Refresh transfers reads names again and offers only the sets with businesses', async t => {
   const {page} = await account(t);
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
@@ -1610,15 +1639,15 @@ test('Refresh transfers reads names again and offers only the sets with business
   await links.last().waitFor();
   assert.deepEqual(await links.locator('.fact-label').allTextContents(),['Sol SL · 1','Sol SL · 2']);
   assert.equal(await page.locator('wt-input[name=ownerTransferEmail]').count(),0);
-  const refresh=section.getByRole('button',{name:'Refresh transfers'});
-  const refusal=section.locator('[role=alert]');
+  const refresh=page.getByRole('button',{name:'Refresh',exact:true});
+  const refusal=add.locator('[role=alert]');
   const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
   assert.equal(await refresh.evaluate(right),await section.evaluate(right));
   await page.setViewportSize({width:390,height:844});
   await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await refresh.click();
-  await section.locator('[role=alert]:focus').waitFor();
-  const title=await section.locator('h2').boundingBox();
+  await add.locator('[role=alert]:focus').waitFor();
+  const title=await page.locator('h1').boundingBox();
   const message=await refusal.boundingBox();
   assert.ok(title && message && message.y >= title.y + title.height, 'the refusal has room below the phone heading');
   businesses[1]!.legalName='Olive SL';
@@ -1628,7 +1657,7 @@ test('Refresh transfers reads names again and offers only the sets with business
   assert.equal(await refusal.count(),0);
   await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await refresh.click();
-  await section.locator('[role=alert]:focus').waitFor();
+  await add.locator('[role=alert]:focus').waitFor();
   await add.locator('#add-business').click();
   assert.equal(await add.locator('form [role=alert]').count(),0);
   const destination=add.getByRole('combobox');
@@ -1697,7 +1726,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
 
-  const refresh=page.locator('#owner-transfer-section .transfer-heading wt-button');
+  const refresh=page.locator('h1 + wt-button[aria-label="Refresh"]');
   const askAgain=async()=>{
     businesses.splice(1);
     await refresh.click();
@@ -1762,8 +1791,8 @@ test('Home shows only live invitations and Business history names the other part
   assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.doesNotMatch(await section.innerText(), /Hidden|Old Co/);
   assert.deepEqual(await section.locator('li.installation span').allTextContents(),['Accepted','Cancelled','Expired']);
-  assert.equal(await section.locator('wt-button[aria-label="Refresh transfers"]').getAttribute('shape'),'round');
-  assert.ok(await section.evaluate(el=>el.querySelector('h2')!.getBoundingClientRect().bottom>=el.querySelector('button,wt-button')!.getBoundingClientRect().top));
+  assert.equal(await page.locator('h1 + wt-button[aria-label="Refresh"]').getAttribute('shape'),'round');
+  assert.ok(await page.locator('.restaurant-title').evaluate(el=>el.querySelector('h1')!.getBoundingClientRect().bottom>=el.querySelector('wt-button')!.getBoundingClientRect().top));
 });
 
 test('a recipient without a business sees no warning about losing access', async t => {
