@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openBusiness} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
@@ -11,7 +11,8 @@ const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
  import {PortalApp} from './src/app.ts';
  applyTokens(document.body);
- new PortalApp(document.querySelector('#portal'));
+ const app = new PortalApp(document.querySelector('#portal'));
+ window.alertsSettled = () => !app.alerts.pending && !!app.alerts.error;
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const token = 'a'.repeat(43);
@@ -588,11 +589,13 @@ test('a late alert refusal leaves the keyboard in the transfer address', async (
     await row.locator('[data-error]').waitFor();
     const wait = held();
     replies['/alerts'] = wait.reply;
-    await load.click();
+    await Promise.all([page.waitForRequest('**/api/account/alerts'), load.click()]);
+    await openBusiness(page, translations.en);
+    await page.locator('#transfer-business').click();
     const field = page.locator('input[name=ownerTransferEmail]');
     await field.fill('new.owner@e');
     wait.release(unavailable);
-    await row.locator('[data-error]').waitFor();
+    await page.waitForFunction('window.alertsSettled()');
     await page.keyboard.type('xample.test');
     assert.equal(await field.inputValue(), 'new.owner@example.test');
   } finally { await page.close(); }
