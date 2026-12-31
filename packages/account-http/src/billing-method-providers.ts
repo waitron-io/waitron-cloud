@@ -137,7 +137,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   return value;
  }
  function collection(checkedAccount?:string){return {
-  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount).open,
+  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount,returnUrl).open,
   async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
    action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
    check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
@@ -231,7 +231,7 @@ type SandboxPayment={
 export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupKey:string;fetcher?:typeof fetch}){
  return sumupPaymentClient(sumupKey,fetcher);
 }
-function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string){
+function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string,customerReturnUrl?:string){
  if(!sumupKeyValid(sumupKey))throw new Error('billing_methods.invalid_config');
  const request=(path:string,body?:Record<string,unknown>,method?:'PUT')=>
   providerRequest(fetcher,'sumup',sumupKey,path,body,undefined,method);
@@ -258,12 +258,13 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
    return {
     async create(){
      const checkout=match(await request('/checkouts',{checkout_reference:attemptId,amount,currency,merchant_code:merchantCode,
-      description:'Synthetic Cloud billing',customer_id:customerId}));
+      description:'Synthetic Cloud billing',customer_id:customerId,redirect_url:customerReturnUrl}));
      check(checkout.status==='PENDING');
      return checkoutId(checkout.id);
     },
     async process(id:string){
-     const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId},'PUT'));
+     const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId,
+      credentials_on_file:customerReturnUrl?{initiator:'customer'}:undefined},'PUT'));
      return result.next_step!=null;
     },
     async find(){

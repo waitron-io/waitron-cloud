@@ -185,6 +185,18 @@ test('SumUp payment creates a frozen EUR checkout, processes the saved token and
  assert.deepEqual(f.requests[2]!.body,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer'});
 });
 
+test('Start sends the customer charge back to Billing after bank confirmation',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'||path===paymentPath?pendingCheckout:value);
+ const client=await f.make().prepare(savedPayment.method);
+ const checkout=await client.card(savedPayment);
+ await checkout.process(await checkout.create());
+ assert.deepEqual(f.requests.slice(1).map(r=>[r.method,r.path,r.body]),[
+  ['POST','/v0.1/checkouts',{checkout_reference:intent.id,amount:12.10,currency:'EUR',merchant_code:'MSYNTHETIC',
+   description:'Synthetic Cloud billing',customer_id:'cloud-test-customer',redirect_url:'http://localhost:3000/account/billing'}],
+  ['PUT',paymentPath,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer',credentials_on_file:{initiator:'customer'}}],
+ ]);
+});
+
 test('a SumUp credential for a live merchant cannot create or process a payment',async t=>{
  const f=await fixture(t,(path,value)=>path==='/v0.1/me'?{merchant_profile:{merchant_code:'MSYNTHETIC',extdev:false}}:value);
  await assert.rejects(async()=>paymentClient(f).open(savedPayment),/billing_methods.provider_mismatch/);
