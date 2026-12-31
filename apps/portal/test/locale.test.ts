@@ -54,6 +54,8 @@ test('the plain wording the owner approved for D815', () => {
     remoteAssigned: ['Waitron address', 'Dirección de Waitron'],
     remoteHostname: ['Address on your domain', 'Dirección en tu dominio'],
     remoteHostnameExample: ['For example menu.your-cafe.es, not your-cafe.es.', 'Por ejemplo carta.tu-cafe.es, no tu-cafe.es.'],
+    venueDnsPdfFailed: ['The PDF could not be downloaded.', 'No se pudo descargar el PDF.'],
+    venueEmailInvalid: ['This reply address is not valid.', 'Esta dirección de respuesta no es válida.'],
     remoteInvalid: ['This address is not valid.', 'Esta dirección no es válida.'],
     remoteReview: ['Continue', 'Continuar'],
     remoteDnsHelp: ['Add this record where you manage your domain, and keep it while you use this address. It can take a while to work.', 'Añade este registro donde gestionas tu dominio y consérvalo mientras uses esta dirección. Puede tardar en funcionar.'],

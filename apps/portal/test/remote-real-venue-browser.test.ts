@@ -298,7 +298,7 @@ test('both addresses require a confirmed return to Waitron before entering anoth
    const domain=kind+'.cafe.example',assigned=view.names[kind].assigned;
    await field.fill(domain);await action(c.remoteReview).click();await dialog.locator('.remote-confirmation').waitFor();
    assert.equal(await dialog.getByRole('button',{name:c.addressStopConfirm,exact:true}).count(),0);
-   await action(c.addressBack).click();
+   await action(c.connectAppBack).click();
    assert.ok(await focused(field));
    await action(c.remoteReview).click();await action(c.remoteConfirm).click();
    await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
@@ -405,6 +405,14 @@ for(const locale of ['en','es'] as const)for(const kind of ['preparation','produ
   assert.equal(await question.locator('strong').innerText(),'staff.venue.example');
   await question.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   assert.ok(await focused(stop));
+  assert.deepEqual(applies,[]);
+  await stop.click();
+  await button(c.remoteCustom).click();
+  const guest=page.locator('wt-modal.action-window');
+  await guest.getByRole('dialog',{name:c.remoteCustom,exact:true}).waitFor();
+  assert.equal(await guest.locator('wt-input[name=remoteHostname] input').count(),1,'the guest window cannot confirm staff removal');
+  await page.keyboard.press('Escape');
+  await guest.waitFor({state:'detached'});
   assert.deepEqual(applies,[]);
   await stop.click();
   await question.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();

@@ -21,6 +21,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const path=new URL(route.request().url()).pathname.replace('/api/account','');
    if(path==='/session'||path==='/session/activity')return route.fulfill({json:{accountId:'owner',expiresAt:'2099-01-01T00:00:00Z'}});
    if(path==='/action-proof')return route.fulfill({json:{methods:enrolled?['passkey','recovery']:['email'],freshUntil}});
+   if(path==='/action-proof/passkey/options')return route.fulfill({json:{ceremonyId:id,options:{challenge:'YWJj',rpId:'portal.test',userVerification:'required'}}});
    if(path==='/action-proof/factor'){freshUntil='2099-01-01T00:00:00Z';return route.fulfill({status:204});}
    if(path==='/installations')return route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:1,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
    if(path==='/remote-access/status')return route.fulfill({json:view});
@@ -39,6 +40,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await capture('enroll');await section.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading','the account link focuses security');await capture('security-focus');
+  await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
   enrolled=true;
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();

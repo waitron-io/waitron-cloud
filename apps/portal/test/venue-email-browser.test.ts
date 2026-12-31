@@ -141,6 +141,9 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    const from=sender.getByRole('textbox',{name:c.address,exact:true});
    assert.equal(await from.count(),1,'the owner can enter a sending address');
    await from.fill('bookings@cafe.example.test');
+   await page.route('**/venue-email/save-domain',route=>route.fulfill({status:400,json:{error:'invalid'}}),{times:1});
+   await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
+   assert.equal(await sender.locator('#venue-domain-refusal').innerText(),locale==='en'?'This address is not valid.':'Esta dirección no es válida.');
    await page.route('**/venue-email/save-domain',route=>route.fulfill({status:429,json:{error:'rate_limited'}}),{times:1});
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
    await sender.getByRole('alert').waitFor();
@@ -213,7 +216,7 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    assert.equal(await domainPending.isVisible(),true,'signing failed');
    await list.getByText(signing.aliasStatus,{exact:true}).waitFor();
    await fromStatus.waitFor();
-   await sender.getByText(signing.resetHelp,{exact:false}).waitFor();
+   await sender.getByText(signing.resetHelp,{exact:true}).waitFor();
    if(receipts)await page.screenshot({path:`${receipts}/failed-${locale}-${colorScheme}-${width}.png`,fullPage:true});
    await sender.getByRole('button',{name:c.reset,exact:true}).click();
    await sender.getByRole('status').filter({hasText:c.cleared}).waitFor();

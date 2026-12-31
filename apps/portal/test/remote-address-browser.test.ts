@@ -265,9 +265,10 @@ for(const entry of ['ineligible during claim','late verification','domain confli
         [...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),...(entry==='open'?[]:[assigned])].map(a=>'https://'+a));
       if(entry==='open'){
         await page.context().grantPermissions(['clipboard-read','clipboard-write']);
-        const buttons=list.getByRole('button',{name:'Copy',exact:true});
-        for(const [index,address] of [chosen,assigned].entries()){
-          await buttons.nth(index).click();
+        for(const address of [chosen,assigned]){
+          const button=list.getByRole('button',{name:'Copy '+address,exact:true});
+          assert.equal(await button.count(),1,address);
+          await button.click();
           await t.waitFor(async()=>assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'https://'+address));
         }
       }

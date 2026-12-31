@@ -172,7 +172,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       try {
         await holdRefresh();
         if (remote) {
-          await disabled(page, expanded ? result==='removed' ? [c.addressStopConfirm,c.billingBackupCancel] : [c.addressBack, c.remoteConfirm] : [c.remoteSetup]);
+          await disabled(page, expanded ? result==='removed' ? [c.addressStopConfirm,c.billingBackupCancel] : [c.connectAppBack, c.remoteConfirm] : [c.remoteSetup]);
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}

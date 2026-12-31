@@ -99,7 +99,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await mkdir(process.env.REMOTE_ENTER_RECEIPT_DIR, {recursive: true});
         await page.screenshot({path: `${process.env.REMOTE_ENTER_RECEIPT_DIR}/${locale}-${theme}-${width}${handler === 'ordinary' ? '' : `-${handler}`}.png`, fullPage: true});
       }
-      await confirmation.getByRole('button',{name:c.addressBack,exact:true}).click();
+      await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).click();
       assert.ok(await input.evaluate(el=>el.matches(':focus')));
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/dns')), input.press('Enter')]);
       await confirmation.waitFor();

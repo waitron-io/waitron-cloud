@@ -44,7 +44,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   }
   if(!replyDelayMs){
    const question=dialog.locator('.remote-confirmation');
-   const cancel=question.getByRole('button',{name:c.addressBack,exact:true});
+   const cancel=question.getByRole('button',{name:c.connectAppBack,exact:true});
    assert.equal(await question.locator('wt-button[slot=cancel]').evaluate(el=>{
     const range=document.createRange();
     range.selectNodeContents(el);

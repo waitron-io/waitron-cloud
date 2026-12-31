@@ -175,11 +175,8 @@ The [address tests](../apps/portal/test/remote-address-browser.test.ts) check th
 while Cloud checks your email domain leaves your typing alone. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
-checks that Backups, Remote access and Venue email reopen on the same venue after sign-in. Open, from the
-[design](superpowers/specs/2026-12-28-portal-layout-design.md):
+checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
 
-- Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
-  check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
   cover copying the current link and an older address that Cloud has yet to open.
@@ -202,7 +199,13 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
   the active domain. You can cancel or confirm the return to the Waitron address.
   Choose Staff or Guests before opening **Use your own domain**. The window warns
   about the local network only when you change the staff address.
-- After that come the account window with its two tabs, and a Business page in place of Account in the menu.
+
+Open, from the
+[design](superpowers/specs/2026-12-28-portal-layout-design.md):
+
+- Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
+  check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
+- The account window needs its two tabs. The Business page will replace Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

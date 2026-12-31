@@ -107,7 +107,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
   r.editAddress(r.addressLabel);
   await focusName();
  };
- const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.addressBack}</wt-button>`;
+ const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.connectAppBack}</wt-button>`;
  const [before,after]=c.addressQuestion.split('{a}');
  if(r.checkedAddress)return html`<div>
   <h2 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h2>
@@ -152,6 +152,7 @@ function domainInput(app:PortalApp,disabled:boolean){
 }
 function openDomain(app:PortalApp,opener:HTMLElement){
  const r=app.remote,id=r.installationId;
+ if(r.confirmation)r.edit(r.hostname);
  const busy=()=>app.installations.pending||r.pending||!!r.waiting;
  let checked:typeof r.confirmation;
  void openAction(app,{
@@ -184,7 +185,7 @@ function openDomain(app:PortalApp,opener:HTMLElement){
       <h2 tabindex="-1" id="domain-question">${r.confirmation.hostname}</h2>
       <p>${c.remoteInterruption}${r.confirmation.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(app,disabled)}
       <wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>
-       <wt-button slot="cancel" .disabled=${disabled} @click=${back}>${c.addressBack}</wt-button>
+       <wt-button slot="cancel" .disabled=${disabled} @click=${back}>${c.connectAppBack}</wt-button>
        <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${()=>{checked=r.confirmation;void submitAction(app);}}>${c.remoteConfirm}</wt-button>
       </wt-form-actions></div>`
      :html`${domainInput(app,disabled)}
@@ -262,7 +263,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     if(feedback?.isConnected)feedback.textContent=c[result];
    };
    return keyed(address,factRow(app,undefined,label,false,value,undefined,html`<div class="address-copy">
-    <wt-button @click=${copy}>${c.copyAddress}</wt-button><span role="status"></span></div>`));
+    <wt-button aria-label=${c.copyAddress+' '+address} @click=${copy}>${c.copyAddress}</wt-button><span role="status"></span></div>`));
   };
   return html`<div class="public-addresses">
    ${row(list[0]!,guest?c.addressPrimary:c.remoteCurrent)}

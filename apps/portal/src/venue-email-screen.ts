@@ -71,7 +71,7 @@ function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boo
    ${signing!==nothing?html`<p><strong>${signing}</strong></p>`:nothing}
    <p>${c.venueTestFrom}<br>${sender.address}</p>
   </div>`:nothing}
-  ${sender?.signing==='failed'?html`<p class="help">${c.venueSigningRetry}</p>`:nothing}
+  ${sender?.signing==='failed'?html`<p class="help">${c.venueResetEffect}</p>`:nothing}
   ${settings.domain?.records.length?dnsRecords(app,settings.domain,disabled):nothing}
  </section>`;
 }
@@ -95,7 +95,7 @@ function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
   <wt-form-actions class="in-place" .error=${emailFailure(app,'address')}><wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
    ${c.venueDomainSave}</wt-button></wt-form-actions>
   <p role="status">${result==='saved'?c.venueDomainSaved:nothing}</p>
-  ${result==='invalid'?html`<p id="venue-domain-refusal" role="alert">${c.venueDomainInvalid}</p>`:nothing}
+  ${result==='invalid'?html`<p id="venue-domain-refusal" role="alert">${c.remoteInvalid}</p>`:nothing}
  </form>`;
 }
 
