@@ -441,6 +441,7 @@ test('the Waitron address stands beside an own domain only',async()=>{
   const cards=panel.locator('wt-card');
   assert.deepEqual(await cards.first().locator('.fact-label').allInnerTexts(),['Guests','Staff']);
   assert.equal(await cards.count(),2);
+  assert.ok((await cards.last().boundingBox())!.height<=65);
   await cards.last().getByText('Older addresses',{exact:true}).click();
   assert.deepEqual(await panel.locator('.fact-label,.fact-value').allInnerTexts(),['Guests',own,'Staff','staff.venue.example','Waitron address','venue.example']);
   view.names.staff.current='staff.cafe.example';
@@ -532,11 +533,34 @@ test('a lost reply about menu sharing finds newer settings: the venue list is re
   await load('/remote-access');
   view.revision=installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
   const reads=list.reads;
+  assert.equal(await page.locator('.remote-setup > wt-card').getByRole('button',{name:c.guestMenuEnable}).count(),1);
   await button(c.guestMenuEnable).click();
   await page.locator('.remote-setup').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.locator('.remote-setup > .snapshot-actions:not(:has(a, wt-button))').count(),0);
   await page.locator('.remote-setup').getByText('Setting up',{exact:true}).waitFor();
   assert.deepEqual(await words(),['Setting up']);
   assert.equal(list.reads,reads+1);
+ }finally{await browser.close();}
+});
+
+test('a lost Stop reply with the same domain reports a failed request beside Stop',async()=>{
+ const {browser,page,view,load,button,panel}=await portal('en');
+ try{
+  view.names.public.current=own;
+  await load('/remote-access');
+  await page.route('**/remote-access/apply',route=>route.abort());
+  await button(c.addressStop.replace('{a}',own)).click();
+  await page.locator('.action-window').getByRole('button',{name:c.addressStopConfirm}).click();
+  const line=panel.locator('wt-form-actions').getByRole('alert');
+  assert.equal(await line.innerText(),c.requestFailed);
+ }finally{await browser.close();}
+});
+
+test('a line separates the address buttons from the address',async()=>{
+ const {browser,view,load,panel}=await portal('en');
+ try{
+  view.venueName={eligible:true};
+  await load('/remote-access');
+  assert.equal(await panel.locator('.public-addresses wt-card > .snapshot-actions').last().evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
  }finally{await browser.close();}
 });

@@ -138,6 +138,7 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await sender.getByRole('alert').waitFor({state:'hidden'});
    await t.waitFor(async()=>assert.equal(await reply.inputValue(),'office@example.test'),{timeout:3000});
+   assert.equal(await sender.locator("form:has(#venue-email-reply)").getByText(signing.resetHelp,{exact:true}).count(),1);
    await sender.getByRole('button',{name:c.reset,exact:true}).click();
    await sender.getByRole('status').filter({hasText:c.cleared}).waitFor();
    assert.deepEqual(requests.at(-1),{installationId:id,replyTo:''});

@@ -414,13 +414,13 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list .file-line > wt-button { margin-inline-start: auto; }
 /* The basis is about a date and time: with less room than that beside it, Download takes a line of its own. */
 .backup-list .file-line > div { flex: 1 1 7rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.backup-list :is(.backup-file, .more-files), :is(.backup-list, .remote-setup) wt-disclosure { display: block; border-top: 1px solid var(--wt-color-border); }
+.backup-list :is(.backup-file, .more-files), :is(.backup-list wt-disclosure, wt-disclosure.local-network) { display: block; border-top: 1px solid var(--wt-color-border); }
 .backup-list .more-files { display: flex; justify-content: end; }
 .backup-list .preparation::part(header) { padding-block: 1rem; grid-template-rows: auto auto; }
-:is(.backup-list, .remote-setup) wt-disclosure::part(header) { grid-template-rows: minmax(3.4375rem, auto) auto; padding: 0; }
-:is(.backup-list, .remote-setup) wt-disclosure::part(heading) { font-size: .875rem; }
-:is(.backup-list, .remote-setup) wt-disclosure::part(body) { padding: 0; }
-:is(.backup-list, .remote-setup) wt-disclosure[open]::part(header) { border-bottom: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(header) { grid-template-rows: minmax(3.4375rem, auto) auto; padding: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(heading) { font-size: .875rem; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(body) { padding: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)[open]::part(header) { border-bottom: 0; }
 .backup-list .deadline { display: block; font-size: .875rem; font-weight: 400; margin-block-start: .25rem; }
 .backup-list .backup-file > p { margin-block-start: 0; }
 .backup-list.selecting { --edge: calc(var(--wt-space-4) + 1px); }
@@ -442,7 +442,9 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list dl, .action-window dl:not(.dns-record) { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
 .backup-list dd, .action-window dl:not(.dns-record) dd { margin: 0; text-align: end; font-weight: 700; }
 .public-addresses { display: grid; gap: var(--wt-space-4); grid-template-columns: minmax(0, 1fr); }
-.public-addresses > wt-card > wt-disclosure:only-child { border-top: 0; }
+.remote-setup > wt-card { display: block; margin-block-end: var(--wt-space-4); }
+.public-addresses > wt-card > .snapshot-actions:last-child { border-top: 1px solid var(--wt-color-border); margin: 0; padding-block-start: var(--wt-space-3); }
+.public-addresses .restaurant-cards wt-disclosure::part(body) { padding-inline: var(--wt-space-4); }
 .public-addresses .venue-fact { gap: var(--wt-space-2); }
 .public-addresses .fact-value { display: flex; align-items: center; min-height: var(--wt-tap-min); }
 .address-copy { display: grid; text-align: center; flex: none; max-width: 45%; }

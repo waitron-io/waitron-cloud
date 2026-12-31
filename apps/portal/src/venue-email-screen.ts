@@ -64,6 +64,7 @@ function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boo
        const form=(event.currentTarget as HTMLElement).closest('form');if(form)void persist(form,'','reset');
       }}>${c.venueEmailReset}</wt-button>`:nothing}
      </wt-form-actions>
+     ${settings.replyTo||settings.domain?.address?html`<p class="help">${c.venueResetEffect}</p>`:nothing}
      <p role="status">${result==='saved'?c.venueEmailSaved:result==='cleared'?c.venueEmailCleared:nothing}</p>
     </form>
     ${settings.domain?domainForm(app,sender?.signing==='verified',disabled):nothing}
@@ -72,7 +73,6 @@ function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boo
    ${signing!==nothing?html`<p><strong>${signing}</strong></p>`:nothing}
    <p>${c.venueTestFrom}<br>${sender.address}</p>
   </div>`:nothing}
-  ${sender?.signing==='failed'?html`<p class="help">${c.venueResetEffect}</p>`:nothing}
   ${settings.domain?.records.length?dnsRecords(app,settings.domain,disabled):nothing}
  </section>`;
 }

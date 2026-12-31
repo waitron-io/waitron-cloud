@@ -288,7 +288,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     after:()=>r.failedAction===`stop-${kind}`?redLineTarget(app.root.querySelector('#'+buttonId)?.closest('wt-form-actions'))??null:null,
    });
   };
-  return html`<wt-form-actions stacked class="in-place" .error=${r.failedAction===`stop-${kind}`&&r.error?c[r.error]:''}>
+  return html`<wt-form-actions stacked class="in-place" .error=${r.failedAction===`stop-${kind}`&&r.error?c[r.error==='remoteUncertain'?'requestFailed':r.error]:''}>
    <wt-button id=${buttonId} .disabled=${disabled} @click=${stop}>${c.addressStop.replace('{a}',domain)}</wt-button>
   </wt-form-actions>`;
  };
@@ -310,7 +310,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${menuPlanRequired?nothing:trial}
   ${menu?.state==='off'&&!menuPlanRequired?html`<p hidden role="status" tabindex="-1" id=${menuStatusId}>${c.guestMenuAllowed}</p>`
-   :menu?html`<section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
+   :menu?html`<wt-card><section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:c.guestMenuPlanRequired}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}
    ${menuPlanRequired?html`${menu.state==='blocked'?html`<p>${c.guestMenuPlanRequired}</p>`:nothing}${canStart?trial:billingLink}`:nothing}
@@ -323,7 +323,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      else if(changed?.waitronBlock||changed?.state==='off')app.focusMenuStatus(id);
      app.readOlderList();
    }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
-  </section>`:nothing}
+  </section></wt-card>`:nothing}
   ${v?.names&&!v.connectedRequired?html`<div class="public-addresses"><wt-card>
    ${rows.map(({kind,heading,current})=>{
     const name=v.names![kind];
@@ -340,13 +340,13 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
       </wt-form-actions></div>`:nothing}
      ${!kinds.includes(kind)&&r.ownDomain(kind)&&!v.revoked?stopControl(kind):nothing}`;
    })}
-   ${staffFixed?nothing:html`<wt-disclosure><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
+   ${staffFixed?nothing:html`<wt-disclosure class="local-network"><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
    ${!v.revoked&&kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
    ${v.revoked?nothing:html`<div class="snapshot-actions">
     ${publicPanel&&!v.venueName?.hostname?addressChoice(app,disabled):nothing}
     ${domainForm()}
    </div>`}</wt-card>
-   ${older.length?html`<wt-card><wt-disclosure><span slot="heading">${c.olderAddresses}</span>${older}</wt-disclosure></wt-card>`:nothing}
+   ${older.length?html`<div class="restaurant-cards"><wt-card><wt-disclosure><span slot="heading">${c.olderAddresses}</span>${older}</wt-disclosure></wt-card></div>`:nothing}
   </div>`:nothing}
  </div>`;
 }
