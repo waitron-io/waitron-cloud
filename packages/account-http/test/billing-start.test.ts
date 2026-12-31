@@ -694,3 +694,37 @@ test('a saved choice can start for zero when its trial ends after another venue 
  assert.equal((await chooseSecond()).status,200);
  assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
 });
+
+test('only a debit refused after service started reports that the plan ended',async()=>{
+ async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
+  const dueNowCents=String((await f.read())[0].dueNowCents);
+  const response=await f.post(choose,{venueId:f.venueId,dueNowCents});
+  assert.equal(response.status,200);
+  return (await response.json()).venues[0];
+ }
+ const immediate=await expiredTrial();
+ immediate.p.setDebit('failed');
+ const refused=await startDebit(immediate);
+ assert.equal(refused.firstPayment.state,'failed');
+ assert.equal(refused.planEnded,undefined);
+ const f=await expiredTrial();
+ f.p.setDebit('pending');
+ const sent=await startDebit(f);
+ assert.equal(sent.level,'connected');
+ assert.equal(sent.lastPaidDay,undefined);
+ const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
+ try{
+  await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '4 days'$$`);
+  await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  f.p.setDebit('failed');
+  const read=async()=> (await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  const ended=await read();
+  assert.equal(ended.firstPayment.state,'failed');
+  assert.equal(ended.level,'registered');
+  assert.equal(ended.planEnded,true);
+  assert.deepEqual(await read(),ended);
+ }finally{
+  await clock.end();
+  await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});

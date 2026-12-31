@@ -157,7 +157,7 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
      AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$1 AND state<>'active')
      AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
      FOR UPDATE`,[venueId]);
-    if(active.rowCount)await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
+    if(active.rowCount)await store.executeOn(client,scope,state==='pending'?{...event(),key:'debit-service:'+attemptId}:event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
      value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
    }
    if(state==='succeeded'){

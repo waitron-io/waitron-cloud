@@ -24,7 +24,7 @@ type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -188,7 +188,10 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   if(paymentMethods&&taxProfile&&!taxProfile.address?.trim()){
    taxProfile.address=row.setup_address?.map(part=>part.trim()).filter(Boolean).join(', ')||null;
   }
-  const first=methodsEnabled&&taxProfile?(await client.query(`SELECT c.id,c.gross_cents,c.net_cents,c.renewal_date::text,a.id AS attempt,a.state
+  const first=methodsEnabled&&taxProfile?(await client.query(`SELECT c.id,c.gross_cents,c.net_cents,c.renewal_date::text,a.id AS attempt,a.state,
+   a.state='failed' AND EXISTS(SELECT 1 FROM billing_events started
+    WHERE started.organisation_id=a.organisation_id AND started.legal_business_id=a.legal_business_id
+     AND started.source='internal' AND started.event_key='debit-service:'||a.id::text) AS plan_ended
    FROM billing_charges c JOIN billing_payment_attempts a
     ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
    JOIN billing_events e ON (e.organisation_id,e.legal_business_id,e.id)=(a.organisation_id,a.legal_business_id,a.event_id)
@@ -206,7 +209,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
    paymentPending=other==='pending';
    dueNowCents=covered||other?0:shownPrice.grossCents;
   }
-  result.venues.push({...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state},
+  result.venues.push({...(first?.plan_ended&&venue.level==='registered'?{planEnded:true as const}:{}),...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state},
    ...(until?{lastPaidDay:addDays(until,-1)}:{})}:{}),...(row.environment==='test'&&shownPrice?{connectedPrice:shownPrice}:{}),
    ...(paymentMethods?{paymentMethods,planChosen:row.plan_chosen??false}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
    ...(backupEnd?{backupEnd}:{}),trial,

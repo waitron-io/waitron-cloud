@@ -646,3 +646,30 @@ test('a saved choice after trial can Start when another venue already paid',asyn
  await page.getByText('You are on the paid plan.',{exact:true}).waitFor();
  assert.equal(await page.getByText(/We have taken/).count(),0);
 });
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after service from an immediate refusal`,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(3000);
+ await fixture(page,false,first,'ended');
+ let state='pending',started=true;
+ await page.route('**/billing/read',route=>route.fulfill({json:{venues:[{
+  venueId:first,venueName:'River',level:state==='pending'?'connected':'registered',planChosen:state==='pending',
+  trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:state==='pending'?0:1210,
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},
+  taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
+  firstPayment:{grossCents:1210,state},planEnded:state==='failed'&&started?true:undefined
+ }]}}));
+ await page.goto('https://portal.test/account/billing');
+ const c=translations[locale],move=page.getByRole('button',{name:c.billingMove});
+ await page.locator('#connected-trial').waitFor();
+ assert.equal(await move.count(),0);
+ state='failed';
+ await page.getByRole('button',{name:c.refreshSentReports,exact:true}).click();
+ await move.waitFor();
+ const alert=page.locator('#connected-trial').getByRole('alert');
+ assert.equal(await alert.innerText(),locale==='en'?'The payment did not go through, so the paid plan has ended.':'El pago no se ha realizado y el plan de pago ha terminado.');
+ if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/ended-${locale}-${theme}-${width}.png`,fullPage:true});
+ started=false;await page.reload();await move.waitFor();
+ assert.equal(await alert.innerText(),c.billingNotPaid);
+});

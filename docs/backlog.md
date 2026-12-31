@@ -315,6 +315,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    (`packages/account-http/test/billing-account.test.ts`, expired trials).
    The [method route tests](../packages/account-http/test/billing-method-routes.test.ts)
    cover a direct debit confirmed after signing back in and refusal for a replacement owner.
+   The [first payment test](../packages/account-http/test/billing-start.test.ts) checks an
+   immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
+   check both messages in English and Spanish.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.

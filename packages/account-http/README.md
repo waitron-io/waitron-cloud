@@ -1196,7 +1196,10 @@ Refresh shares an 11-second limit across provider calls. If it runs out, the
 reply keeps the original pending view. A definite invalid request refusal
 before payment creation has no payment reference and you can retry it.
 If the venue has no recorded exit, service starts when the bank begins processing
-the first debit. A refusal ends service. A stopped venue needs confirmed payment
+the first debit. A refusal ends service. For a failed first payment, `planEnded: true`
+means that attempt had already started service before the refusal
+(`test/billing-start.test.ts`, “only a debit refused after service started”).
+A stopped venue needs confirmed payment
 to resume service.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
