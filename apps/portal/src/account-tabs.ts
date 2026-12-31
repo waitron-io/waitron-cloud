@@ -20,9 +20,10 @@ export function accountTabs(app: PortalApp) {
       aria-selected=${String(selected)} tabindex=${selected ? 0 : -1}
       @click=${() => select(showAlerts)}>${label}</button>`;
   return html`<wt-modal class="account-settings" .size=${app.phoneLayout.matches ? 'wide' : 'compact'}
-    .fullScreen=${app.phoneLayout.matches} .heading=${c.accountSettings}
+    .blockStart=${app.phoneLayout.matches ? undefined : 40} .fullScreen=${app.phoneLayout.matches} .heading=${c.accountSettings}
     .dismissible=${!app.awaitingFactorReply} .open=${visible} @wt-close=${() => { if (visible) app.closeAccountSettings(); }}>
     <div role="tablist" aria-label=${c.accountSettings} @keydown=${(event: KeyboardEvent) => {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
       select(!alerts);

@@ -17,8 +17,8 @@ You can paste codes with spaces, such as `123 456`. The portal removes whitespac
 from authenticator and recovery codes, keeping recovery-code hyphens. Blank codes
 show “Enter your code.” without sending a request, so they do not spend a server
 attempt. The missing field is marked
-with the message under it. When you sign in, that is the only place it shows; on your
-account page the alert above the settings shows it too.
+with the message under it. When you sign in, that is the only place it shows; in
+**Account settings** the alert above the settings shows it too.
 Your other entries stay in the form so you can correct the missing value and try again.
 
 Any authenticator app works; the page links to Google Authenticator in both app stores.

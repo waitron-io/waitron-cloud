@@ -98,7 +98,7 @@ const enBase = {
 
   changeSetting:'Change',credentialChangesHelp:'Changing your email or password signs you out on every device.',
   newEmail:'New email',saveEmail:'Send verification link',emailChangeVerify:'Confirm new email',emailChangeConfirm:'Confirm the new address in this browser. This signs you out everywhere.',
-  emailChangeSent:'If the new address is available, a verification link will arrive there. Open it in this browser within 30 minutes.',emailChangeInvalid:'This email change is unavailable. Request another link from your account.',
+  emailChangeSent:'If the new address is available, a verification link will arrive there. Open it in this browser within 30 minutes.',emailChangeInvalid:'This email change is no longer available.',
   passwordChanged:'Your password changed. Sign in again.',emailChanged:'Your email changed. Sign in with the new address.',credentialChangeUncertain:'We could not confirm the change.',
 
   enrollmentRequiredTitle:'Set up sign-in protection', enrollmentRequiredHelp:'Add a passkey or authenticator app before using your account.',
@@ -699,7 +699,7 @@ const esBase: typeof enBase = {
 
   changeSetting:'Cambiar',credentialChangesHelp:'Cambiar el correo o la contraseña cierra todas tus sesiones.',
   newEmail:'Nuevo correo',saveEmail:'Enviar enlace de verificación',emailChangeVerify:'Confirmar nuevo correo',emailChangeConfirm:'Confirma el nuevo correo en este navegador. Se cerrarán todas tus sesiones.',
-  emailChangeSent:'Si el nuevo correo está disponible, recibirá un enlace. Ábrelo en este navegador en los próximos 30 minutos.',emailChangeInvalid:'Este cambio de correo no está disponible. Solicita otro enlace desde tu cuenta.',
+  emailChangeSent:'Si el nuevo correo está disponible, recibirá un enlace. Ábrelo en este navegador en los próximos 30 minutos.',emailChangeInvalid:'Este cambio de correo ya no está disponible.',
   passwordChanged:'Tu contraseña ha cambiado. Vuelve a iniciar sesión.',emailChanged:'Tu correo ha cambiado. Inicia sesión con el nuevo correo.',credentialChangeUncertain:'No hemos podido confirmar el cambio.',
 
   enrollmentRequiredTitle:'Configura la protección de acceso', enrollmentRequiredHelp:'Añade una llave de acceso o una app de autenticación antes de usar tu cuenta.',

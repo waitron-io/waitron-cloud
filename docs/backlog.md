@@ -188,6 +188,13 @@ You can check the deadline of an offer you sent and cancel it on **Business** or
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
 The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
 
+- In [Account settings](../apps/portal/test/account-pages-browser.test.ts), switch between
+  **Sign-in** and **Email alerts** with the arrow keys. The window fills the screen on a phone.
+  The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return
+  to the alerts tab after signing in at `/account/settings/alerts`.
+  Choose **View** beside **Signed-in devices** to see your active sign-ins. The
+  [device count](../packages/identity/src/sessions.ts#L152) includes each sign-in separately,
+  even when you use two browsers on the same device.
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
   cover copying the current link and an older address that Cloud has yet to open.
@@ -216,28 +223,6 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return to
-  `/account/settings/alerts` after signing in.
-- [Sign-in and Email alerts](../apps/portal/test/account-pages-browser.test.ts) now have separate tabs.
-  You can switch with the arrow keys and reload on the selected tab.
-  Account settings opens over your first account page and fills the screen on a phone.
-  Choose **Close** or press Escape to return to that page with keyboard focus on the person button.
-  The [passkey list test](../apps/portal/test/passkey-retained-list-browser.test.ts) checks that
-  **Remove** sits beside the key on a phone and that you see the local time for a key used today.
-  You see how many recovery codes you have left beside **New recovery codes**. The
-  [passkey test](../apps/portal/test/passkey-remove-password-browser.test.ts) checks that you see
-  a failed identity check in the confirmation window when you try to add codes.
-  On **Sign-in**, choose **Change** beside **Email** or **Password**. Open **Password** to find
-  **Forgot your password?** The [account settings test](../apps/portal/test/account-pages-browser.test.ts)
-  checks that opening **Email** leaves the password field and reset link hidden.
-  On **Email alerts**, you can turn alerts on or off and change their language.
-  Choose **Save alert preferences** to keep your changes.
-  On **Sign-in**, choose **Change** beside an active **Authenticator** to replace or remove it.
-  The [account settings test](../apps/portal/test/account-pages-browser.test.ts) checks that cancelling
-  removal returns keyboard focus to **Remove authenticator**.
-  Choose **View** beside **Signed-in devices** to see your active sign-ins. The
-  [device count](../packages/identity/src/sessions.ts#L152) includes each sign-in separately,
-  even when you use two browsers on the same device.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

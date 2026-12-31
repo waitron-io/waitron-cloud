@@ -2232,3 +2232,25 @@ test('settings fills the phone and returns to a window on a wider screen', async
     .querySelector('dialog')!.getBoundingClientRect().x > 0);
   assert.ok((await dialog.boundingBox())!.width < 1280);
 });
+
+test('the settings tab strip stays in place on a wide screen', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 1280, height: 900});
+  await page.goto(origin + '/account/settings');
+  await page.locator('#edit-password').waitFor();
+  const tabs = page.getByRole('tablist');
+  const top = (await tabs.boundingBox())!.y;
+  await tabs.getByRole('tab', {name: 'Email alerts'}).click();
+  assert.equal((await tabs.boundingBox())!.y, top);
+});
+
+test('settings leaves browser Back shortcuts alone', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/settings');
+  const tab = page.getByRole('tab', {name: 'Sign-in'});
+  for (const modifier of ['altKey', 'metaKey']) {
+    assert.equal(await tab.evaluate((el, key) => el.dispatchEvent(new KeyboardEvent('keydown',
+      {key: 'ArrowLeft', [key]: true, bubbles: true, cancelable: true})), modifier), true);
+    assert.equal(page.url(), origin + '/account/settings');
+  }
+});

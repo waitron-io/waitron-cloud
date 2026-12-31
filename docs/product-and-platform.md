@@ -399,7 +399,7 @@ or account from becoming authority in Cloud.
 
 Customers can remove their own passkeys after another current-password check. Password
 reset ends existing sessions but keeps passkeys, because access to an email account alone
-must not silently remove a possession factor. The account page lists the signed-in devices, each with
+must not silently remove a possession factor. In **Account settings**, **Sign-in** lists the signed-in devices, each with
 its browser and kind of device and its last-use and effective-expiry times. It marks this device and
 lets the customer sign out each one. The passkey list shows each key’s last-use time and the
 password manager or device when Cloud recognises the identifier reported when you added it.

@@ -17,6 +17,7 @@ test('a browser in Catalan, Galician or Basque gets Spanish, unless English come
 
 for(const locale of ['en','es'] as const)test(`${locale}: a refused request says only what failed, on every page`,()=>{
   const c=translations[locale];
+  assert.equal(c.emailChangeInvalid, locale === 'en' ? 'This email change is no longer available.' : 'Este cambio de correo ya no está disponible.');
   for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','factor','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','installations','recovery','recoveryInspect','pairing','pairingApprove','remote','translationConsent'] as const)
     for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`],context+cause);
 });
