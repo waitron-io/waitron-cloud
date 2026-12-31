@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {closeAccountSettings} from './open-account-menu.ts';
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign, randomBytes, randomUUID} from 'node:crypto';
@@ -154,8 +154,9 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).waitFor();
     } else {
       await page.getByRole('link', {name: c.account, exact: true}).click();
-      await openNavigation(page, c);
-      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venueTitle, exact: true}).click();
+      await page.waitForURL(f.origin + '/account/settings');
+      await closeAccountSettings(page, c);
+      await page.waitForURL(f.origin + '/account/venues/' + venue.venueId);
       await page.locator('main a[href$="/backups"]').click();
       await page.locator(`[data-point="${point.id}"]`).waitFor();
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
@@ -166,7 +167,6 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
         assert.equal(response.status(), 403); assert.deepEqual(await response.json(), {error: 'local_integration_only'});
       } else {
         await page.goBack(); await page.waitForURL(f.origin + '/account/venues/' + venue.venueId);
-        await page.goBack(); await page.waitForURL(f.origin + '/account/settings');
         await page.goBack(); await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       }
     }

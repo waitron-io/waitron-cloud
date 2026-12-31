@@ -262,6 +262,29 @@ for (const action of ['activate', 'regenerate'] as const) for (const heard of ['
     assert.equal(await page.locator(codeList).count(), 10);
     assert.equal((await f.db.pool.query('SELECT 1 FROM cloud_factor_recovery_codes JOIN cloud_credentials USING(account_id) WHERE email=$1 AND consumed_at IS NULL', [email])).rowCount, 10);
   });
+test('settings stays open for the activation reply carrying recovery codes', async t => {
+  const {page, c, sent, committed, answered, press} = await factorChange(t, 'activate');
+  sent.resolve();
+  await press();
+  await committed.promise;
+  const close = page.locator('.account-settings').getByRole('button', {name: c.close, exact: true});
+  await page.keyboard.press('Escape');
+  assert.equal(await close.isVisible(), true);
+  assert.equal(await close.isDisabled(), true);
+  await answered();
+  await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
+  assert.equal(await page.locator(codeList).count(), 10);
+});
+test('settings checks the ended session when the activation reply times out', async t => {
+  const {page, c, sent, committed, press} = await factorChange(t, 'activate');
+  sent.resolve();
+  await press();
+  await committed.promise;
+  const checked = await page.waitForResponse(sessionPath, {timeout: 22000});
+  assert.equal(checked.status(), 401);
+  await page.getByText(c.factorChangeUncertain, {exact: true}).waitFor();
+  await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
+});
 test('two presses at once on new recovery codes send one request, and its codes show although the page first hears that the session ended', async t => {
   const {page, c, sent, committed, answered, confirm} = await factorChange(t, 'regenerate');
   const requests: string[] = [];

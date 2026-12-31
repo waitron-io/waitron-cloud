@@ -21,7 +21,7 @@ export function accountTabs(app: PortalApp) {
       @click=${() => select(showAlerts)}>${label}</button>`;
   return html`<wt-modal class="account-settings" .size=${app.phoneLayout.matches ? 'wide' : 'standard'}
     .fullScreen=${app.phoneLayout.matches} .heading=${c.accountSettings}
-    .open=${visible} @wt-close=${() => { if (visible) app.closeAccountSettings(); }}>
+    .dismissible=${!app.awaitingFactorReply} .open=${visible} @wt-close=${() => { if (visible) app.closeAccountSettings(); }}>
     <div role="tablist" aria-label=${c.accountSettings} @keydown=${(event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
@@ -34,7 +34,7 @@ export function accountTabs(app: PortalApp) {
     <div role="tabpanel" id="alerts-tab-panel" aria-labelledby="alerts-tab" ?hidden=${!alerts}>${alertScreen(app)}</div>
     ${cooldown(c, app.waiting, false)}
     <wt-form-actions slot="footer">
-      <wt-button @click=${() => app.closeAccountSettings()}>${c.close}</wt-button>
+      <wt-button .disabled=${app.awaitingFactorReply} @click=${() => app.closeAccountSettings()}>${c.close}</wt-button>
     </wt-form-actions>
   </wt-modal>`;
 }

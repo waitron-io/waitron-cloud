@@ -835,6 +835,9 @@ export class PortalApp {
       this.focusHeading();
     }
   }
+  get awaitingFactorReply() {
+    return this.#factorChange?.route === this.#route && this.#factorChange.session === this.session && this.authenticator.pending;
+  }
   closeAccountSettings() {
     this.#replace('/account');
     this.root.querySelector<HTMLButtonElement>('[popovertarget="account-menu"]')?.focus();
