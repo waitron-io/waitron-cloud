@@ -379,6 +379,7 @@ for(const entry of ['expired save','plan ended','email permission','ineligible d
       assert.ok(await confirmation.getByRole('button',{name:c.billingBackupCancel}).evaluate(el=>el.matches(':focus')));
       assert.equal(await input.count(),0);
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
+      assert.equal(await confirmation.locator('p:has(strong)').innerText(),'Guests will use '+replacement+' instead.');
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
       if(entry==='domain conflict'){

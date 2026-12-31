@@ -41,7 +41,7 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
    ${address?row(c.menuBlockChallenge,html`${beforeAddress}${address}${afterAddress}`):nothing}`}
   </dl>${block.ownerBlocked?html`<p>${c.menuBlockOwnerToo}</p>`:nothing}`;
 }
-function addressChoice(app:PortalApp,disabled:boolean){
+function addressChoice(app:PortalApp,disabled:boolean,failed=false){
  const r=app.remote,c=app.copy,choice=r.view?.venueName,name=r.view?.names?.public;
  if(!choice?.eligible||!name||r.view?.revoked)return nothing;
  if(choice.hostname){
@@ -88,7 +88,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    }
   });
  };
- return html`<wt-button variant="primary" .disabled=${disabled} @click=${open}>${c.addressChoose}</wt-button>`;
+ return html`<wt-button variant=${failed?'secondary':'primary'} .disabled=${disabled} @click=${open}>${c.addressChoose}</wt-button>`;
 }
 function addressForm(app:PortalApp,confirm:()=>void){
  const r=app.remote,c=app.copy,name=r.view?.names?.public;
@@ -269,11 +269,12 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    r.useAssigned(kind);
    const change=r.confirmation;
    if(!change||change.kind!==kind)return;
+   const [before,after]=kind==='public'?app.copy.addressReplacement.split('{a}'):['',''];
    void openAction(app,{
     name:'remote-domain',ask:true,proof:'enrolled',opener:event.currentTarget as HTMLElement,
     heading:()=>app.copy.addressStopQuestion.replace('{a}',domain),
     verifyHeading:()=>app.copy.verifyStopDomain,confirm:()=>app.copy.addressStopConfirm,
-    body:()=>html`<p><strong>${change.hostname}</strong></p>
+    body:()=>html`<p>${before}<strong>${change.hostname}</strong>${after}</p>
      <p>${(kind==='staff'?app.copy.staffStopEffect:app.copy.addressStopEffect).replace('{a}',domain)}</p>
      ${kinds.includes(kind)?html`<p>${app.copy.remoteInterruption}${kind==='staff'?' '+app.copy.remoteInterruptionLan:nothing}</p>`:nothing}`,
     valid:()=>r.installationId===id&&r.confirmation===change&&r.ownDomain(kind)===domain,
@@ -343,7 +344,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    ${staffFixed?nothing:html`<wt-disclosure class="local-network"><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
    ${!v.revoked&&kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
    ${v.revoked?nothing:html`<div class="snapshot-actions">
-    ${publicPanel&&!v.venueName?.hostname?addressChoice(app,disabled):nothing}
+    ${publicPanel&&!v.venueName?.hostname?addressChoice(app,disabled,status==='healthFailed'):nothing}
     ${domainForm()}
    </div>`}</wt-card>
    ${older.length?html`<div class="restaurant-cards"><wt-card><wt-disclosure><span slot="heading">${c.olderAddresses}</span>${older}</wt-disclosure></wt-card></div>`:nothing}

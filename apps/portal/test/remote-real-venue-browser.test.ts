@@ -87,14 +87,18 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
  test(`${locale} ${theme} ${width}: a real venue shows only the guest address, and why it is not working`,async()=>{
-  const {browser,page,installation,says}=await portal(locale,width,theme);
+  const {browser,page,installation,view,says}=await portal(locale,width,theme);
   try{
    const language=locale==='en'?0:1,c=translations[locale],panel=page.locator('.remote-setup');
+   view.venueName={eligible:true};
    assert.deepEqual(await says(),[locale==='en'?'Working':'Funcionando']);
+   const choose=panel.locator('wt-button').filter({hasText:c.addressChoose});
+   assert.equal(await choose.getAttribute('variant'),'primary');
    const line=panel.locator(':scope > [role=status] > p');
    assert.equal(await line.locator('dashboard-status-dot').count(),0);
    installation.overview.remoteTrouble=true;
    assert.deepEqual(await says(),[locale==='en'?'Not working':'No funciona',reasons.guests[language]]);
+   assert.notEqual(await choose.getAttribute('variant'),'primary');
    assert.equal(await line.evaluate(p=>!!p.closest('wt-card')),false,'the state belongs under the title, outside the address card');
    assert.equal(await line.locator('dashboard-status-dot[tone=warning]:visible').count(),1);
    assert.equal(await line.locator('strong').innerText(),c.healthFailed);
