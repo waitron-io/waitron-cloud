@@ -370,7 +370,7 @@ const enBase = {
   alertsSaved:"Alert preferences saved.",
   alertsUncertain:"We could not confirm your preference change.",
   translationConsent:"Menu translation",
-  translationConsentSent:"Sent when you translate:", translationConsentSentWhat:"menu names, descriptions and categories, names only staff see, and discount or cancel reasons.",
+  translationConsentSent:"Sent when you translate:", translationConsentSentWhat:"your menu’s names, descriptions and categories, names only staff see, and discount or cancel reasons.",
   translationConsentTo:"To an AI service:", translationConsentToWhom:"OpenAI, Anthropic or Google.",
   translationConsentDeleted:"Deleted from Waitron Cloud:", translationConsentDeletedWhen:"when your box has the translations, or after 24 hours.",
   translationConsentPersonal:"Don’t put personal details in any of it.",

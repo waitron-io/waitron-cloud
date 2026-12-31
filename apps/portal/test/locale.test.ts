@@ -25,7 +25,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: a refused request says
 test('portal wording in English and Spanish', () => {
   const words = {
     translationConsentSent: ['Sent when you translate:', 'Se envían al traducir:'],
-    translationConsentSentWhat: ['menu names, descriptions and categories, names only staff see, and discount or cancel reasons.', 'nombres, descripciones y categorías de tu carta, nombres que solo ve el personal y motivos de cancelación y descuento.'],
+    translationConsentSentWhat: ['your menu’s names, descriptions and categories, names only staff see, and discount or cancel reasons.', 'nombres, descripciones y categorías de tu carta, nombres que solo ve el personal y motivos de cancelación y descuento.'],
     translationConsentTo: ['To an AI service:', 'A un servicio de inteligencia artificial:'],
     translationConsentToWhom: ['OpenAI, Anthropic or Google.', 'OpenAI, Anthropic o Google.'],
     translationConsentDeleted: ['Deleted from Waitron Cloud:', 'Se borran de Waitron Cloud:'],
