@@ -230,6 +230,16 @@ test('the backup email gives each reason the clean-up waits, with the command an
   assert.equal(validBackupAlarmNotice({email: 'operator@example.test', event: 'backup_alarm', accountId: file, venues: [{venueId, ...wrong}]} as never), false, JSON.stringify(wrong));
 });
 
+test('sender names cannot add a web or email link to a handover invitation',()=>{
+  const mail=accountMail(new URL('https://cloud.example.test'),'owner_transfer',{
+    email:'recipient@example.test',locale:'en',offerId:'11111111-2222-4333-8444-555555555555',event:'invitation',
+    businessNames:['Sol S.L.', 'See https://evil.example/login', 'www.shop.example', 'user@example.test'],
+  });
+  assert.match(mail.text,/Sol S\.L\./);
+  assert.deepEqual(mail.text.match(/https?:\/\/\S+/g),['https://cloud.example.test/receive-business#lang=en']);
+  assert.doesNotMatch(mail.text,/evil\.example|shop\.example|user@/);
+});
+
 test('handover invitations link to the public explanation in both languages',()=>{
  for(const locale of ['en','es'] as const){
   const message={email:'recipient@example.test',locale,offerId:'11111111-2222-4333-8444-555555555555',event:'invitation' as const,businessNames:['Ana SL','Sol SL']};
