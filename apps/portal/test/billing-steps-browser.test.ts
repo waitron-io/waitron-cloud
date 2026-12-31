@@ -848,6 +848,7 @@ test('a trial card awaiting bank approval cannot be stopped or started again',as
  await page.goto('https://portal.test/account/billing');
  await page.getByText('Payment pending.',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:/Stop paid plan|Move to the paid plan/}).count(),0);
+ assert.equal(await page.getByRole('region',{name:'Payment method'}).count(),0);
  await page.getByRole('button',{name:'Refresh',exact:true}).waitFor();
 });
 
@@ -889,15 +890,22 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
  for(const step of ['bank','reopened']){
   await form.waitFor();
   if(dir&&step==='bank'){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/bank-'+locale+'-'+theme+'-'+width+'.png'});}
-  approved=step==='reopened';
+  approved=step==='reopened'&&width===390;
   const before=reads;
   await page.locator('wt-modal').getByRole('button',{name:c.close,exact:true}).last().click();
   await form.waitFor({state:'detached'});
-  if(!approved){
+  if(step==='bank'){
    await page.getByText(c.billingPaymentPending,{exact:true}).waitFor();
    await button(locale==='en'?'Confirm payment':'Confirmar pago').click();
-  }else await page.getByText(c.billingDone,{exact:false}).waitFor();
-  assert.equal(reads,before+1);
+  }else{
+   if(!approved){
+    await button(locale==='en'?'Confirm payment':'Confirmar pago').waitFor();
+    approved=true;
+    await button(c.refreshSentReports).click();
+   }
+   await page.getByText(c.billingDone,{exact:false}).waitFor();
+  }
+  assert.equal(reads,before+(step==='reopened'&&width!==390?2:1));
  }
  assert.equal(starts,1);
  assert.deepEqual(posts,Array(2).fill('POST https://eu-test.oppwa.com/challenge token=test+%2B+%26'));

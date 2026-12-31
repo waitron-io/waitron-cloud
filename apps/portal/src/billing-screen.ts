@@ -172,7 +172,7 @@ export function billingScreen(app:PortalApp){
    `:nothing}
   </wt-form-actions>`:nothing}
  </section></wt-card>`;
- return html`${choice}${keptRead(notice,html`${content}${(venue.planChosen||venue.stoppingOn)&&venue.level==='connected'?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
+ return html`${choice}${keptRead(notice,html`${content}${(venue.planChosen||venue.stoppingOn)&&venue.level==='connected'&&(!pending||venue.debitSentOn)?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
 }
 
 function taxCard(app:PortalApp,disabled:boolean){

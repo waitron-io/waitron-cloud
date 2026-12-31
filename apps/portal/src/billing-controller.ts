@@ -86,6 +86,7 @@ export class BillingController{
   return false;
  }
  async load(check=true){
+  const previous=this.venue;
   const watched=this.pendingDebit||!!this.methodCheckout;
   if(!this.#account||this.busy||this.waiting)return;
   const generation=this.#generation;this.planSaved=false;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
@@ -95,6 +96,8 @@ export class BillingController{
   this.pending=false;
   if(result.ok){
    this.#apply(result.value);
+   if(previous?.firstPayment?.state==='pending'&&!previous.debitSentOn&&this.venue?.venueId===previous.venueId&&this.venue.firstPayment?.state==='succeeded')
+    this.planSaved='payment';
    if(check&&this.onBilling())await this.#checkPending(this.#returned()||watched);
   }
   else{
@@ -113,13 +116,9 @@ export class BillingController{
  openBank(){
   this.bankPayment=this.venue?.firstPayment;this.#changed();
  }
- async closeBank(){
-  const generation=this.#generation;
-  this.bankPayment=undefined;
-  await this.load();
-  if(generation===this.#generation&&!this.readFailure&&this.venue?.firstPayment?.state==='succeeded'){
-   this.planSaved='payment';this.#changed();
-  }
+ closeBank(){
+  this.bankPayment=undefined;this.#changed();
+  return this.load();
  }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
