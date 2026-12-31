@@ -119,17 +119,21 @@ When Cloud knows why, it shows the reason beside **Not working**. A live venue, 
 Preparation, shows only its guest address. **Staff** shows there only while you still use
 your own domain for it, so that you can stop. A test venue shows **Guests** followed by **Staff**.
 Select **Copy** beside an address to copy the full URL, including `https://`.
+A guest address becomes a link when Cloud first opens it successfully and stays a link
+even if a later check fails.
 Once you use a chosen name or your own domain, expand **Older addresses** to see
 and copy the addresses you used before.
 
 For a live or preparation venue with customer menus, go to **Guests** and select **Choose name**.
+The button is teal when the address works and outlined while it shows **Not working**.
 Edit the suggested name and select **Check name**. Read the full address before
 you confirm with **Choose name**. Select **Back** to edit it. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
 
 If you can change both staff and guest addresses, choose which one to change first. If you see **Stop using** followed by
 your domain, select it to return to the Waitron address before adding another domain.
-Check which address takes over before you confirm. Links and printed codes that use
+Before you confirm, look for “Guests will use **{address}** instead.” («Los clientes usarán
+**{address}** en su lugar.») or the bold address alone for staff. Links and printed codes that use
 the old domain will stop working. The switch back needs no new records.
 
 Select **Use your own domain**, enter a name such as `menu.your-cafe.es` and select
