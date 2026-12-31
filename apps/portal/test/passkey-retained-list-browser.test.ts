@@ -55,6 +55,9 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
     const name = await rows.last().locator('strong').boundingBox();
     const remove = await buttons.last().boundingBox();
     assert.ok(name && remove && remove.x >= name.x + name.width && remove.x + remove.width <= 390);
+    await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
+    const add = await page.getByRole('button', {name: translations.es.passkeyAdd, exact: true}).boundingBox();
+    assert.ok(add && add.x >= 0 && add.x + add.width <= 390, 'Add a passkey fits at double text size');
   } finally {await browser.close();}
 });
 
