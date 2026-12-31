@@ -217,16 +217,15 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}
    ${menuPlanRequired?html`${menu.state==='blocked'?html`<p>${c.guestMenuPlanRequired}</p>`:nothing}${canStart?trial:billingLink}`:nothing}
-   ${waitronBlock?nothing:html`<wt-form-actions class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
+   ${waitronBlock||menu.state!=='blocked'?nothing:html`<wt-form-actions class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
     <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
      const row=(event.currentTarget as HTMLElement).closest('section');
-     const block=menu.state!=='blocked';
-     await r.setGuestMenuBlocked(block);
+     await r.shareGuestMenuAgain();
      const changed=r.installationId===id?r.view?.guestMenu:undefined;
      if(row&&r.failedAction==='menu')focusRedLine(row);
-     else if(changed?.waitronBlock||!block&&changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
+     else if(changed?.waitronBlock||changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
      app.readOlderList();
-   }}>${menu.state==='blocked'?c.guestMenuEnable:c.guestMenuBlock}</wt-button></wt-form-actions>`}
+   }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
   </section>`:nothing}
   ${v?.names&&!v.connectedRequired?html`${staffFixed?nothing:html`<p>${c.remotePrivacy}</p>`}
    ${shown.map(kind=>{

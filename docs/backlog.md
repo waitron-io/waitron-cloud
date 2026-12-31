@@ -184,8 +184,10 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
   cover copying the current link and an older address that Cloud has yet to open.
   The [status checks](../apps/portal/test/forwarding-causes-browser.test.ts) cover the reason beside
-  **Not working** and when it disappears. Remote access still needs the menu changes and the
-  windows to choose a name and use your own domain.
+  **Not working** and when it disappears.
+  If you stopped sharing your menu through Cloud, you can [share it again](../apps/portal/test/guest-menu-browser.test.ts).
+  A [block by Waitron](../apps/portal/test/menu-block-browser.test.ts) still shows the notice without that button.
+  Remote access still needs the windows to choose a name and use your own domain.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.

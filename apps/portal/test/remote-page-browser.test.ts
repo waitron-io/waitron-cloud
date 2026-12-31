@@ -20,7 +20,7 @@ function hold() {
   return {held: new Promise<void>(resolve => { release = resolve; }), release};
 }
 
-async function portal(t: TestContext, {stopped = false, blocked = false, email = false, freshProof = true} = {}) {
+async function portal(t: TestContext, {stopped = false, ownerStopped = false, blocked = false, email = false, freshProof = true} = {}) {
   const page = await browser.newPage({locale: 'en'});
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
@@ -49,11 +49,11 @@ async function portal(t: TestContext, {stopped = false, blocked = false, email =
       if (refusal) return route.fulfill({status: refusal, json: {error: 'temporarily_unavailable'}});
       const name = (host: string) => ({assigned: host, current: host, recordMoved: false, certificateNotAfter: null});
       return route.fulfill({json: {installationId: body.installationId, revision: 1, revoked: off,
-        names: {staff: name(staff(body.installationId)), public: name('menu.example.test')}, guestMenu: menu(body.installationId, false),
+        names: {staff: name(staff(body.installationId)), public: name('menu.example.test')}, guestMenu: menu(body.installationId, ownerStopped),
         ...(email && {venueEmail: {replyTo: null, domain: {address: null, records: []}}}),
         service: {state: 'ready', health: 'unknown', observedAt: null, validUntil: null}}});
     }
-    if (endpoint === '/guest-menu/takedown') { await state.change; return route.fulfill({json: menu(body.venueId, true)}); }
+    if (endpoint === '/guest-menu/enable') { await state.change; return route.fulfill({json: menu(body.venueId, false)}); }
     const data: Record<string, unknown> = {
       '/session': {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}, '/session/activity': {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'},
       '/action-proof': {methods: ['app', 'recovery'], freshUntil: freshProof ? '2099-01-01T00:00:00Z' : null},
@@ -216,18 +216,18 @@ test('a late reply for a venue already left does not draw', async t => {
 });
 
 test('Refresh reads the settings and the list, and nothing while a change is sent', async t => {
-  const {page, state, reads, lists, open, settings, refresh} = await portal(t), {held, release} = hold();
+  const {page, state, reads, lists, open, settings, refresh} = await portal(t, {ownerStopped: true}), {held, release} = hold();
   await open(remote(alba));
   await settings(alba).waitFor();
   await refresh.click();
   await settle(page);
   assert.deepEqual([reads.length, lists()], [2, 2]);
   state.change = held;
-  await page.getByRole('button', {name: c.guestMenuBlock, exact: true}).click();
+  await page.getByRole('button', {name: c.guestMenuEnable, exact: true}).click();
   assert.ok(await refresh.isDisabled());
   await refresh.evaluate(button => (button as HTMLElement).click());
   release();
-  await page.getByText(c.guestMenuBlocked, {exact: true}).waitFor();
+  await page.getByText(c.guestMenuAllowed, {exact: true}).waitFor();
   assert.deepEqual([reads.length, lists()], [2, 2]);
   assert.ok(await refresh.isEnabled());
 });

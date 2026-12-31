@@ -418,11 +418,11 @@ for(const way of ['Open remote access','Check address','Check again'] as const)f
 test('a lost reply about menu sharing finds newer settings: the venue list is read once more',async()=>{
  const {browser,page,installation,view,list,load,words,button,remote}=await portal('en');
  try{
-  view.guestMenu={version:1,venueId:id,live:true,revision:0,state:'off'};
+  view.guestMenu={version:1,venueId:id,live:true,revision:0,state:'blocked'};
   await load('/remote-access');
   view.revision=installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
   const reads=list.reads;
-  await button(c.guestMenuBlock).click();
+  await button(c.guestMenuEnable).click();
   await page.locator('.remote-setup').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.locator('.remote-setup > .snapshot-actions:not(:has(a, wt-button))').count(),0);
   await page.locator('.remote-setup').getByText('Setting up',{exact:true}).waitFor();

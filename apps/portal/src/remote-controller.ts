@@ -17,10 +17,10 @@ export class RemoteController {
  #account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){this.#account=id;this.close();}}
- async setGuestMenuBlocked(blocked:boolean){
-  const menu=this.view?.guestMenu;if(!this.#account||!menu||this.pending||this.waiting)return;
+ async shareGuestMenuAgain(){
+  const menu=this.view?.guestMenu;if(!this.#account||menu?.state!=='blocked'||menu.waitronBlock||this.pending||this.waiting)return;
   const generation=this.#generation;this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
-  const result=await this.#request<GuestMenuView>('/guest-menu/'+(blocked?'takedown':'enable'),{venueId:menu.venueId});
+  const result=await this.#request<GuestMenuView>('/guest-menu/enable',{venueId:menu.venueId});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&validGuestMenuView(result.value)&&result.value.venueId===menu.venueId&&this.view){this.view={...this.view,guestMenu:result.value};}
   else if(!result.ok){
