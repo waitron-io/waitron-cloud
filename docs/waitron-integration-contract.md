@@ -730,6 +730,9 @@ registration while its successor remains current.
 
 If a connected `complete` returns `403 permission_denied` because there is no
 active owner, retry once the organisation has an active owner again.
+For `409 transfer_pending` at completion, keep the attempt and retry `complete`
+with a fresh signature once the offer is no longer pending. Cloud checks the
+destination again on retry.
 For `billing_business_change`, keep the attempt and report the billing conflict.
 The Cloud operator investigates the [practice billing link](../deploy/one-host/README.md#take-a-preparation-venue-live).
 The test billing page is unavailable in the mode required for connected Go live

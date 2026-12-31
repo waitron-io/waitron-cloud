@@ -132,10 +132,9 @@ administrator approves or refuses the exact request in that box’s Cloud servic
 screen. Check the approval, set a new password and enroll a new app or passkey.
 The original link’s 30-minute deadline includes finding the administrator.
 
-The box proves access only to its own group of businesses. Approval limits
-your account to that group. Later sign-ins, recovery codes and ordinary password resets keep that
-restriction. Your other memberships and independently authorised venue services
-remain intact.
+After you enrol again, you can use every business you had access to before
+recovery. Your rights in each business stay the same. The administrator who
+approves the request gains no access to your account.
 
 If no box in your account's allowed scope has contacted Cloud in the last 15
 minutes, choose **Start email recovery**. Cloud sends a warning to your verified

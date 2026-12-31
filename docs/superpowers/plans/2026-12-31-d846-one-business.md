@@ -66,6 +66,8 @@ Land-check:
 product: 80-174
 tests: 120-210
 files:
+- docs/cloud-signup-implementation.md
+- apps/portal/test/owner-recovery-browser.test.ts
 - packages/registration/src/owner-recovery.ts
 - packages/registration/test/owner-recovery.test.ts
 - packages/registration/README.md
