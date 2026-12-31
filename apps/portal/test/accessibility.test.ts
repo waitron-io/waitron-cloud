@@ -27,18 +27,22 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       const c = translations[locale];
       const remote = '/account/venues/'+id+'/remote-access', backups = '/account/venues/'+id+'/backups';
       const headings: Record<string, string> = {
-        '/account/settings': c.account, '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
+        '/account/settings': c.account, '/account/business': c.pairBusiness, '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);
         if (route === remote) await page.locator('.remote-setup').getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
         else await page.locator('wt-card').first().waitFor();
-        if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
+        if (route === '/receive-business') await page.getByRole('link', {name: c.seeOffer, exact: true}).waitFor();
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
           if (route === backups) await page.locator('.backup-list').waitFor();
           await openNavigation(page, c);
-          await page.getByRole('navigation', {name: c.accountNav}).locator('a[aria-current="page"]').waitFor();
+          const nav = page.getByRole('navigation', {name: c.accountNav});
+          await nav.waitFor();
+          const current = nav.locator('a[aria-current="page"]');
+          if (route === '/account/settings') assert.equal(await current.count(), 0);
+          else await current.waitFor();
           await page.evaluate(axe.source);
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -57,8 +61,13 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           await page.keyboard.press('Escape');
           await dialog.waitFor({state: 'detached'});
+        }
+        if (route === '/account/business') {
+          const dialog = page.locator('.action-window');
+          await page.getByRole('button', {name: c.transferOne, exact: true}).click();
           const recipient = page.getByLabel(c.transferEmail+'*', {exact:true});
           await recipient.fill('recipient@example.test');
+          assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           await recipient.press('Enter');
           await dialog.getByText('Sol SL', {exact:true}).waitFor();
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);

@@ -259,7 +259,7 @@ test('Business transfers only the selected group and Enter cannot send it', asyn
   await dialog.getByText('Old Bar', {exact: true}).waitFor();
   for (const name of ['Market SL', 'Market Café', 'Olive SL']) await dialog.getByText(name, {exact: true}).waitFor();
   assert.doesNotMatch(await dialog.innerText(), /Solo SL|Private group/);
-  await dialog.getByText(/lose access and each venue’s email address and domain settings will be cleared/).waitFor();
+  await dialog.getByText(/lose access and each venue’s email address and email domain will be cleared/).waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({state: 'hidden'});
   assert.ok(!calls.includes('/owner-transfers/create'));
@@ -1632,7 +1632,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.getByText('Market Square', {exact:true}).waitFor();
   await dialog.getByText('Added Later SL',{exact:true}).waitFor();
   await dialog.getByText('Old Market (removed)',{exact:true}).waitFor();
-  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and domain settings will be cleared.', {exact:true}).waitFor();
+  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and email domain will be cleared.', {exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
@@ -1724,7 +1724,7 @@ test('a recipient without a business sees no warning about losing access', async
   const consequences=await accept.innerText();
   assert.match(consequences,/own every business and venue/);
   assert.match(consequences,/sender will lose access/);
-  assert.match(consequences,/email settings will be cleared/);
+  assert.match(consequences,/email address and email domain will be cleared/);
   await accept.getByText('Your account has no passkey or authenticator app.',{exact:false}).waitFor();
   assert.equal(await accept.getByRole('button',{name:'Accept',exact:true}).isDisabled(),true);
   await accept.getByRole('button',{name:'Cancel'}).click();

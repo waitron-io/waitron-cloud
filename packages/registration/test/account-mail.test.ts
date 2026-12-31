@@ -246,8 +246,8 @@ test('handover invitations link to the public explanation in both languages',()=
   const mail=accountMail(new URL('https://cloud.example.test'),'owner_transfer',message);
   assert.deepEqual(mail.text.match(/https?:\/\/\S+/g),[`https://cloud.example.test/receive-business#lang=${locale}`]);
   assert.ok(mail.text.includes(locale === 'en'
-    ? 'Sign in or create an account with the invited email, then accept the handover in Account.'
-    : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en Cuenta.'));
+    ? 'Sign in or create an account with the invited email, then accept the transfer on the first page.'
+    : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en la primera página.'));
   assert.ok(mail.text.includes(locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL'));
   const unnamed=accountMail(new URL('https://cloud.example.test'),'owner_transfer',{...message,businessNames:['Ana SL','']});
   assert.ok(unnamed.text.includes(locale==='en'?'Ana SL and Unnamed business':'Ana SL y Negocio sin nombre'));

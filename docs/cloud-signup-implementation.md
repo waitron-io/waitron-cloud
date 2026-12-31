@@ -92,8 +92,8 @@ or **Transfer all businesses** if several businesses go together.
 
 Enter the recipient’s email and press **Continue**. Check the address and
 every business and venue in the window. You lose access to all of them when
-the recipient accepts. Cloud also clears each venue’s email address and domain
-settings. Press **Send transfer** to confirm.
+the recipient accepts. Cloud also clears each venue’s email address and email
+domain. Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
@@ -106,7 +106,7 @@ can’t accept it. You can cancel the offer and send a new one.
 Filling in details for a business already on the invitation still allows acceptance.
 For past offers, you see the other person’s email address and the invitation date.
 
-To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
+To accept, the recipient signs in and reviews the offer on the first page.
 They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
 When they accept, they become the sole owner of all the businesses in the offer.
@@ -151,16 +151,17 @@ both paths with the local Cloud server.
 ## Accept a business transfer
 
 Open the invitation to see what the transfer includes and where to accept it.
-Choose **Account** if you are already signed in, or **Sign in** if you have an
+Choose **See the offer** if you are already signed in, or **Sign in** if you have an
 account. If you need an account, choose **Create an account** and verify the
 email address the invitation was sent to.
 Set your password and sign in. Creating an account attaches live offers sent
-to your verified address. Open **Account**, enroll an app or passkey and
-choose **Accept**. Confirm the transfer, then verify your identity if asked.
+to your verified address. If you need to enroll an app or passkey, open **Account settings**
+from the person button. Return to the first page and choose **Accept**.
+Confirm the transfer, then verify your identity if asked.
 
 If the transfer is cancelled or expires, ask the sender for a new offer and
 accept it from your existing account. You can also register a business you
-own from **Account**. Resetting your password cancels pending offers.
+own from **Business**. Resetting your password cancels pending offers.
 
 The focused local PostgreSQL and browser checks are:
 

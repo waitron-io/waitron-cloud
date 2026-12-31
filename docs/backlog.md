@@ -143,14 +143,14 @@ service alert language. [Sent reports](../apps/portal/test/sent-reports-browser.
 from More in one press. [Venue details](../apps/portal/test/backup-list-browser.test.ts) hides the internal venue ID.
 The local [wording check](../apps/portal/test/locale.test.ts)
 checks English and Spanish portal text for the retired terms “organisation” and “restaurant”.
-The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
-checks that you see each business’s legal name, tax ID and country and keep your entries
-if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
+The [Business browser test](../apps/portal/test/account-businesses-browser.test.ts)
+checks the business name and tax ID, the country in **Add business** and the entries
+you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
 cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
-at acceptance after a new business joins through Account, setup or pairing.
+at acceptance after a new business joins through **Add business**, setup or pairing.
 Migration 153 leaves earlier businesses undated. The check cannot detect additions
 made before that migration.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
