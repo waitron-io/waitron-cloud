@@ -71,7 +71,7 @@ async function portal(t: TestContext, {signedIn = false, refusal = 'unauthentica
 
 const venueHeadings = new Map([
   ['/account', c.venues], ['/account/venues', c.venues],
-  [venue, 'Zest'], [venue + '/details', c.venueDetails],
+  [venue, 'Zest'], [venue + '/details', c.venueDetails], [venue + '/email', c.venueEmailPage],
   [venue + '/backups', c.snapshotHistory], [venue + '/remote-access', c.remoteAccess],
 ]);
 const kept = ['/account/settings', ...venueHeadings.keys(), '/account/billing', '/account/staff-history'];

@@ -8,6 +8,7 @@ import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
+import {venueEmailPage} from './venue-email-screen.ts';
 import {remoteScreen,openTrial} from './remote-screen.ts';
 import {serviceProblems,backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
@@ -160,18 +161,18 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
 
 export function sectionNames(app:PortalApp,venue?:AccountInstallation):Record<string,string>{
  const c=app.copy;
- return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
+ return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,email:c.venueEmailPage,translation:c.translationConsent,reports:c.sentReports,
   requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:venue?c.removeVenue.replace('{venue}',()=>app.venueTitle(venue)):c.confirmRemove};
 }
 
 /** Why the menu translation choices could not be read, when one of these venues shows that. */
 export function translationReadError(app:PortalApp,venues:AccountInstallation[]){
  const consent=app.translationConsent;
- return app.accountPage==='venues'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
+ return app.accountPage==='venues'&&app.place?.section!=='email'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
 }
 
 export function restaurantRefresh(app:PortalApp){
- const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
+ const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess'||app.place?.section==='email';
  const reports=app.place?.section==='reports'?app.sentReports:undefined;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${!!controller.waiting||!!reports?.waiting||reports?.pending&&reports.target!=='newest'||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending||!!reports?.pending&&reports.target==='newest'} @click=${()=>{
@@ -274,6 +275,7 @@ export function installationScreen(app:PortalApp){
   switch(section){
    case 'backups':return backupScreen(app);
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>`:nothing}${remoteScreen(app,i,remoteState(i).status)}`;
+   case 'email':return venueEmailPage(app,!!i.revokedAt);
    case 'details':return html`<div class="venue-details">
     ${i.environment==='test'?html`<p>${venueMark(c,i.overview?.preparation)}</p>`:nothing}
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>

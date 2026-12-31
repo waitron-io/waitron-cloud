@@ -10,11 +10,13 @@ Lane G’s `queue.md`, D841, points to [round seven, Remote access](../specs/202
 
 ## Usable result
 
-Show one status line with the reason and available controls if access fails. Drop attempt times. Give each address a link and Copy. Show Guests when an address is available and Staff on test venues that allow changes, with domain choice and folded local network help. On real venues keep only the way to give up an existing staff domain (remote-screen.ts:129–131,224). Fold Older addresses once a name or domain is in use. Keep Waitron’s full block notice. Remove Stop sharing. Offer Share again only for menus stopped through Cloud.
+Show one status line with the reason and available controls if access fails. Drop attempt times. Offer Copy for each address. Keep the successful guest check and remoteReady on test venues before making a link. Show Guests when an address is available and Staff on test venues that allow changes, with domain choice and folded local network help. On real venues keep only the way to give up an existing staff domain (remote-screen.ts:129–131,224). Fold Older addresses once a name or domain is in use. Keep Waitron’s full block notice. Remove Stop sharing. Offer Share again only for menus stopped through Cloud.
 
-**Choose name** checks availability and warns that the name is permanent. **Use your own domain** shows each domain record with Copy. Show a moved record on the page with Check again. Confirm Stop using [domain] before restoring the Waitron address. Use D812’s next step in the same window, opening the passkey immediately.
+**Choose name** checks availability and warns that the name is permanent. **Use your own domain** shows each domain record with Copy. Show a moved record on the page with Check again. With a domain in use offer only Stop using [domain]. Confirm it before restoring the Waitron address and offering Use your own domain again. Drop the Dashboard line. Use Check name, Continue, Back, Choose name and Check and use. Use D812’s next step in the same window, opening the passkey immediately.
 
 ## Pieces used by file
+
+Start on #1898 at 038a8a9f7 and keep its tap targets and trial button. Share installation-screen.ts factRow for addresses and keep the status line in remote-screen.ts. Share Copy with connect-controller.ts. Use venueEmailConnectedRequired for a missing plan and give just the reason in both languages when settings are unavailable.
 
 Portal files are under `apps/portal/src/`.
 
@@ -46,6 +48,8 @@ product: 240-420
 tests: 220-420
 files:
 - apps/portal/src/app.ts
+- apps/portal/src/remote-controller.ts
+- apps/portal/src/connect-controller.ts
 - apps/portal/src/installation-screen.ts
 - apps/portal/src/installation-types.ts
 - apps/portal/src/links.ts
@@ -56,6 +60,14 @@ files:
 - packages/account-http/src/portal.ts
 - packages/account-http/test/portal.test.ts
 - apps/portal/test/links.test.ts
+- apps/portal/test/remote-account-fencing.test.ts
+- apps/portal/test/remote-save-reconciliation.test.ts
+- apps/portal/test/remote-controller.test.ts
+- apps/portal/test/guest-menu-controller.test.ts
+- apps/portal/test/remote-record-moved-browser.test.ts
+- apps/portal/test/forwarding-causes-browser.test.ts
+- apps/portal/test/monitoring-action-guidance-browser.test.ts
+- apps/portal/test/account-pages-browser.test.ts
 - apps/portal/test/remote-action-proof-browser.test.ts
 - apps/portal/test/remote-address-browser.test.ts
 - apps/portal/test/remote-browser.test.ts

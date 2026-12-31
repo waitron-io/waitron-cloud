@@ -12,9 +12,9 @@ const bundle=await build({stdin:{contents:`
  new PortalApp(document.querySelector('#portal'));
 `,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
-const csrf='A'.repeat(43),id='12345678-1234-4234-8234-123456789abc',url='https://portal.test/account/venues/'+id+'/remote-access';
-const labels={en:{open:'Remote access',title:'Email sender',help:'Use your venue name on your emails.',domainPending:'Waitron sends from its own address while domain sending is pending.',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown',connectedRequired:'Remote access comes with the Connected plan.'},
- es:{open:'Acceso remoto',title:'Remitente del correo',help:'Usa el nombre de tu local en tus correos.',domainPending:'Waitron usa su propia dirección mientras se habilita el envío desde tu dominio.',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido',connectedRequired:'El plan Connected incluye el acceso remoto.'}};
+const csrf='A'.repeat(43),id='12345678-1234-4234-8234-123456789abc',url='https://portal.test/account/venues/'+id+'/email';
+const labels={en:{open:'Remote access',title:'Email sender',help:'Use your venue name on your emails.',domainPending:'Waitron sends from its own address while domain sending is pending.',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown',connectedRequired:'Email settings come with the Connected plan.'},
+ es:{open:'Acceso remoto',title:'Remitente del correo',help:'Usa el nombre de tu local en tus correos.',domainPending:'Waitron usa su propia dirección mientras se habilita el envío desde tu dominio.',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido',connectedRequired:'El plan Connected incluye los ajustes del correo.'}};
 
 const signingLabels={
  en:{alias:'Email signing alias',aliasStatus:'Alias status',from:'From in the test inbox',notStarted:'Signing not started',
@@ -29,7 +29,7 @@ function deferred(){
  return {promise,resolve};
 }
 
-test('a venue owner can save a reply address from Remote access',async t=>{
+test('a venue owner can save a reply address from Venue email',async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const receipts=process.env.VENUE_EMAIL_RECEIPT_DIR;
  if(receipts)await mkdir(receipts,{recursive:true});
@@ -99,6 +99,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.goto(url);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const sender=page.getByRole('region',{name:c.title,exact:true}),reply=sender.getByRole('textbox',{name:c.reply,exact:true});
    await reply.waitFor();
+   assert.deepEqual(await page.getByRole('alert').allTextContents(),[],'opening email should not show a failure');
    const domainPending=sender.getByText(c.domainPending,{exact:true});
    assert.equal(await sender.getByText(c.help,{exact:true}).isVisible(),true);
    assert.equal(await domainPending.isVisible(),true,'no signing status is shown yet');
@@ -142,7 +143,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await from.fill('bookings@cafe.example.test');
    await page.route('**/venue-email/save-domain',route=>route.fulfill({status:429,json:{error:'rate_limited'}}),{times:1});
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
-   await page.locator('.remote-setup').getByRole('alert').waitFor();
+   await sender.getByRole('alert').waitFor();
    const failure=sender.locator('form:has(#venue-email-from) wt-form-actions').getByRole('alert');
    assert.equal(await failure.count(),1);
    assert.ok(await failure.evaluate(line=>line.matches(':focus')));

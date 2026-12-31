@@ -10,6 +10,21 @@ function emailFailure(app:PortalApp,field:'replyTo'|'address'){
  return r.venueEmailResult==='failed'?app.copy[field==='replyTo'?'venueEmailFailed':'venueDomainFailed']:'';
 }
 
+export function venueEmailPage(app:PortalApp,stopped:boolean){
+ const c=app.copy,r=app.remote,v=r.view;
+ if(stopped||v?.revoked)return html`<p role="status">${c.accessStopped}</p>`;
+ if(v?.connectedRequired||r.error==='venueEmailConnectedRequired'||r.error==='remotePlanRequired'){
+  const session=app.session.state;
+  return html`<p role="status">${c.venueEmailConnectedRequired}</p>
+   ${session.kind==='authenticated'&&session.billingTrialAvailable?html`<a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a>`:nothing}`;
+ }
+ if(r.error&&!r.failedAction)return html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>
+  <wt-button .disabled=${r.pending||!!r.waiting} @click=${()=>void r.load()}>${c.retry}</wt-button>`;
+ if(!v&&r.pending)return html`<p role="status">${c.wait}</p>`;
+ if(!v?.venueEmail)return html`<p role="status">${c.venueEmailUnavailable}</p>`;
+ return venueEmailScreen(app,v.venueEmail,app.installations.pending||r.pending||!!r.waiting);
+}
+
 export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='replyTo'?r.venueEmailResult:undefined;
  const sender=settings.sender;

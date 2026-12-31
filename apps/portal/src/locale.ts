@@ -264,7 +264,7 @@ const enBase = {
   recoveryReplacementStopAccess:"Closing recovery access only stops new recovery requests. Removing the venue stops the box’s Cloud access.",
 
   remoteSetup:"Remote access",
-  venueEmailTitle:'Email sender',
+  venueEmailPage:'Venue email',venueEmailUnavailable:'Email settings are unavailable for this venue.',venueEmailTitle:'Email sender',
   venueEmailOwn:'Your own mail server',
   venueEmailOwnHelp:'Set up your mail server in Waitron.',
   venueEmailWaitron:'A Waitron address',
@@ -867,7 +867,7 @@ const esBase: typeof enBase = {
   recoveryReplacementStopAccess:"Cerrar el acceso de recuperación solo impide nuevas solicitudes. Al quitar el local, el servidor pierde el acceso a Cloud.",
 
   remoteSetup:"Acceso remoto",
-  venueEmailTitle:'Remitente del correo',
+  venueEmailPage:'Correo del local',venueEmailUnavailable:'Los ajustes del correo no están disponibles para este local.',venueEmailTitle:'Remitente del correo',
   venueEmailOwn:'Tu propio servidor de correo',
   venueEmailOwnHelp:'Configura tu servidor de correo en Waitron.',
   venueEmailWaitron:'Una dirección de Waitron',

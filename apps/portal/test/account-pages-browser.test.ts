@@ -1055,7 +1055,7 @@ test('More opens one venue section at a time without starting an action', async 
   await page.goto(origin+base);
   await page.getByRole('heading',{name:'Zest'}).waitFor();
   assert.equal(await page.locator('main wt-disclosure').count(),1);
-  for(const section of ['details','translation','reports','requests','diagnostics','remove']){
+  for(const section of ['details','email','translation','reports','requests','diagnostics','remove']){
     await page.getByRole('button',{name:'More'}).click();
     assert.equal(await page.getByRole('link',{name:'Diagnostics',exact:true}).count(),1);
     await page.locator('a[href="'+base+'/'+section+'"]').click();
@@ -1075,7 +1075,7 @@ test('direct links obey the same permissions as More', async t => {
   const venue = {...installation('4','Zest'),canRevoke:false};
   const {page,calls} = await account(t,true,false,[venue]);
   const base = '/account/venues/'+venue.venueId;
-  for(const section of ['backups','remote-access','translation','reports','requests','diagnostics','remove']){
+  for(const section of ['backups','remote-access','email','translation','reports','requests','diagnostics','remove']){
     await page.goto(origin+base+'/'+section);
     await page.getByRole('heading',{name:'Zest'}).waitFor();
     assert.equal(page.url(),origin+base);

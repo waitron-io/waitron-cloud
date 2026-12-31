@@ -169,17 +169,17 @@ off for real venues (D779). Check its failure warning there when the service
 becomes available.
 
 **Account portal pages (D814).** The account opens on your venue, or on the list when you have several.
-A venue shows its connection, remote access, live backup and backups in one card, and Backups and
-Remote access have their own addresses. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
+A venue shows its connection, remote access, live backup and backups in one card. Backups,
+Remote access and Venue email have their own addresses. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
-checks that Backups and Remote access reopen on the same venue after sign-in. Open, from the
+checks that Backups, Remote access and Venue email reopen on the same venue after sign-in. Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - Remote access still has its old look. Its new layout, with windows to choose the name and use your
-  own domain, and a page for Venue email come next.
+  own domain, comes next. The email form still appears there as well as under **More** → **Venue email**.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.

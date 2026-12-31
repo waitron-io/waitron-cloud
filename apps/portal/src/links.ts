@@ -70,7 +70,7 @@ export interface AccountPlace {
   /** The part of Remote access that the link is about. */
   focus?: 'publicAddress' | 'menuNotice';
 }
-const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(backups|remote-access|details|translation|reports|requests|diagnostics|remove))?$/;
+const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(backups|remote-access|details|email|translation|reports|requests|diagnostics|remove))?$/;
 /** The page that an account address leads to, with the address it now has. Boxes and sent emails still open the older ones. */
 export function accountPlace(path: string, hash = ''): AccountPlace | undefined {
   if (path === '/account' && new URLSearchParams(hash.slice(1)).has('change')) return {path: '/account/settings', page: 'account', returns: true};
