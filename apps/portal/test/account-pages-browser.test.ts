@@ -1481,6 +1481,7 @@ test('incoming transfers precede the send form and history names the other party
   await section.getByText('New Co',{exact:true}).waitFor();
   await section.getByText(/they take over Own Co/).waitFor();
   assert.deepEqual(await section.locator('li.installation ul li').allTextContents(),['New Co']);
+  assert.equal(await section.locator('li.installation').first().evaluate(row=>getComputedStyle(row).listStyleType),'none');
   assert.deepEqual(await section.locator('li.installation time').evaluateAll(times=>times.map(t=>t.parentElement!.textContent?.trim())),
     ['From sender@example.test · 30 Dec 2026','To administracion.contabilidad@restaurantesolhosteleria.example · 30 Dec 2026','From sender@example.test · 30 Dec 2026']);
   assert.deepEqual(await section.locator(':scope > ul, :scope > wt-input').evaluateAll(nodes=>nodes.map(n=>n.localName)),['ul','wt-input','ul']);

@@ -1811,6 +1811,16 @@ async function pendingTransfer() {
   return {store,offer,session};
 }
 
+test('a transaction started before the invitation adds its business after it',async()=>{
+  const {offer,session}=await transaction(db.pool,async client=>{
+    const pending=await pendingTransfer();
+    await client.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'New SL','ES')",[randomUUID(),owner.organisationId]);
+    return pending;
+  });
+  const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
+  await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
+});
+
 for (const via of ['Account','setup','pairing']) test('a business added through '+via+' prevents accepting an older transfer',async()=>{
   const source=await preparationInstallation();
   const {store,offer,session}=await pendingTransfer();
