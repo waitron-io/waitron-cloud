@@ -1380,6 +1380,10 @@ test('Refresh transfers reads names again and offers only the sets with business
   await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await refresh.click();
   await section.locator('[role=alert]:focus').waitFor();
+  await page.setViewportSize({width:390,height:844});
+  const title=await section.locator('h2').boundingBox();
+  const message=await refusal.boundingBox();
+  assert.ok(title && message && message.y >= title.y + title.height, 'the refusal has room below the phone heading');
   await refresh.click();
   const select=section.locator('select');
   await select.waitFor();

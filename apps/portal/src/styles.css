@@ -149,7 +149,7 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
 #owner-transfer-section { overflow-wrap: anywhere; }
-.transfer-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--wt-space-2); }
+.transfer-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wt-space-2); }
 .transfer-heading :is(h2, wt-form-actions) { margin: 0; }
 .transfer-heading wt-form-actions { width: auto; }
 .transfer-heading h2 { flex: 1 1 auto; }
