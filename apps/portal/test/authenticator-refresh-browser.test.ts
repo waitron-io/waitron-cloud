@@ -38,6 +38,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(flow.active)await page.locator('#edit-authenticator').click();
     if(flow.action==='activate'){
      await factor.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').waitFor();
+     assert.equal(await factor.locator('[slot=footer] #factor-activate').isVisible(),true);
+     assert.equal(await factor.getByText(c.factorOffMessage,{exact:true}).count(),0);
      await page.locator('input[name=factorConfirmation]').fill('654321');
     }
     await factor.getByRole('button',{name:flow.action==='activate'?c.factorActivate:c.factorRemove,exact:true}).click();

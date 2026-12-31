@@ -14,7 +14,7 @@ export function accountTabs(app: PortalApp) {
   const beforeClose = async () => {
     if (!a.dirty || a.pending) return true;
     void openAction(app, {name:'discard-alerts', ask:true, proof:false, danger:true,
-      heading:()=>app.copy.discardAlerts, confirm:()=>app.copy.discard,
+      heading:()=>app.copy.discardAlerts, cancel:()=>app.copy.keepEditing, confirm:()=>app.copy.discard,
       run:async()=>{ a.discard(); app.closeAccountSettings(); return 'closed'; }});
     return false;
   };

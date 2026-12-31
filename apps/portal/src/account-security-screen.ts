@@ -1,5 +1,5 @@
 import {forgotLink} from './connect-screen.ts';
-import {cooldown, factRow, focusRedLine} from './page-parts.ts';
+import {cooldown, factRow, focusControl, focusRedLine} from './page-parts.ts';
 import {authenticatorAccountScreen} from './authenticator-screen.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-button';
@@ -29,12 +29,17 @@ export function accountSecurityScreen(app: PortalApp) {
   const emailOpen = editing.email || !!app.link.emailChangeToken;
   const kind = emailOpen ? 'email' : editing.password ? 'password' : undefined;
   const verify = !!app.link.emailChangeToken;
+  const sent = emailOpen && app.security.notice === 'emailChangeSent';
   const locked = checking || (app.security.pending && !!credentialFeedback);
   const close = (event: Event) => {
     event.stopPropagation();
     if (!kind || locked || (app.action && !app.action.hidden)) return;
     editing[kind] = false;
-    if (credentialFeedback === (verify ? 'verify' : kind) && app.security.error) {
+    delete fieldError[kind];
+    if (kind === 'email') app.security.newEmail = '';
+    else app.security.newPassword = '';
+    if (credentialFeedback === (verify ? 'verify' : kind)) {
+      app.security.notice = undefined;
       app.security.error = undefined;
       app.security.credentialFeedback = undefined;
     }
@@ -46,7 +51,7 @@ export function accountSecurityScreen(app: PortalApp) {
     return factRow(app, undefined, c[kind], false, value, undefined,
       html`<wt-button id=${'edit-' + kind} aria-haspopup="dialog"
         aria-label=${`${c.changeSetting} · ${c[kind]}`} .disabled=${(app.security.pending && credentialFeedback === kind) || (kind === 'email' && !!app.link.emailChangeToken)}
-        @click=${() => { editing[kind] = true; app.draw(); }}>${c.changeSetting}</wt-button>`);
+        @click=${() => { editing[kind] = true; app.draw(); void focusControl(app.root, '#' + kind + '-fields wt-input'); }}>${c.changeSetting}</wt-button>`);
   };
   const count = app.security.sessions.length;
   const deviceCount = count === 1 ? c.oneDevice : c.devices.replace('{count}', String(count));
@@ -58,9 +63,9 @@ export function accountSecurityScreen(app: PortalApp) {
       ${row('password', c.passwordSet)}
       ${kind ? html`<wt-modal size="compact" id=${kind + '-fields'} .heading=${c[kind]}
         .open=${!app.action || app.action.hidden} .dismissible=${!locked} @wt-close=${close}>
-        ${verify ? nothing : html`<p class="help">${c.credentialChangesHelp}</p>`}
+        ${verify || sent ? nothing : html`<p class="help">${c.credentialChangesHelp}</p>`}
         ${app.transfers.offerPending?html`<p>${c.credentialTransferWarning}</p>`:nothing}
-        ${verify ? html`<p>${c.emailChangeConfirm}</p>` : emailOpen ? html`
+        ${sent ? nothing : verify ? html`<p>${c.emailChangeConfirm}</p>` : emailOpen ? html`
           <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
             .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${busy}
             @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.email;app.security.newEmail=e.detail.value;app.draw();}}
@@ -76,12 +81,12 @@ export function accountSecurityScreen(app: PortalApp) {
         ${credentialFeedback===(verify?'verify':kind)&&!app.security.error?feedback:nothing}
         ${cooldown(c, app.waiting, false)}
         <div slot="footer" class="remote-actions"><wt-form-actions .error=${refusal(verify?'verify':kind)}>
-          <wt-button slot="cancel" .disabled=${locked} @click=${close}>${c.billingBackupCancel}</wt-button>
-          <wt-button variant="primary" id=${verify?'verify-email':'change-'+kind}
+          <wt-button slot="cancel" .disabled=${locked} @click=${close}>${sent ? c.close : c.billingBackupCancel}</wt-button>
+          ${sent ? nothing : html`<wt-button variant="primary" id=${verify?'verify-email':'change-'+kind}
             .loading=${verify?locked:saving==='change-'+kind}
             .disabled=${busy || (verify?!app.security.loadAttempted:emailOpen?!app.security.newEmail:!app.security.newPassword)}
             @click=${(event:Event)=>{void app.changeCredentials(verify?'verify':kind,event.currentTarget as HTMLElement);}}>
-            ${verify?c.emailChangeVerify:emailOpen?c.saveEmail:c.savePassword}</wt-button>
+            ${verify?c.emailChangeVerify:emailOpen?c.saveEmail:c.savePassword}</wt-button>`}
         </wt-form-actions></div>
       </wt-modal>` : nothing}
     </div>

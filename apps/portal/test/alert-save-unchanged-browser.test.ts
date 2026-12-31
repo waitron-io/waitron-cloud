@@ -69,7 +69,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.keyboard.press('Escape');
       const question = page.getByRole('dialog', {name: locale === 'en' ? 'Discard unsaved changes?' : '¿Descartar los cambios sin guardar?'});
       await question.waitFor();
-      await page.locator('.action-window').getByRole('button', {name: c.billingBackupCancel}).click();
+      assert.equal(await page.locator('.action-window [variant=danger]').innerText(), locale === 'en' ? 'Discard changes' : 'Descartar cambios');
+      await page.locator('.action-window').getByRole('button', {name: locale === 'en' ? 'Keep editing' : 'Seguir editando'}).click();
       assert.equal(await choice.isChecked(), false);
       assert.equal(await save.isEnabled(), true, 'changing the alert choice enables Save immediately');
       assert.ok(await unsaved.isVisible());

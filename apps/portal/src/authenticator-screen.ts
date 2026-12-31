@@ -68,8 +68,8 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
   const check=f.error&&['factorCheckSettings','factorNotActive','factorRequestInterrupted','factorRequestSize','factorRequestFormat'].includes(f.error);
   const reason=f.loaded&&f.error&&!f.requiredField&&!setupError&&!(app.action?.request.name.startsWith('factor-')&&app.action.error)
     ?f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]:'';
-  const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button slot=${action==='cancel'?'cancel':nothing} id=${action==='begin'&&!f.status?.active?'factor-enable':action==='activate'?'factor-activate':nothing} variant=${!app.enrollmentPage && (action==='activate'||action==='begin'&&f.status?.active)?'primary':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
-    @click=${(event:Event)=>{if(action==='begin'||action==='regenerate'||action==='remove')app.askFactor(action,false,event.currentTarget as HTMLElement);else void app.manageFactor(action);}}>${label}</wt-button>`;
+  const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel', short?:string)=>html`<wt-button aria-label=${short ? label : nothing} slot=${action==='cancel'?'cancel':nothing} id=${action==='begin'&&!f.status?.active?'factor-enable':action==='activate'?'factor-activate':nothing} variant=${!app.enrollmentPage && (action==='activate'||action==='begin'&&f.status?.active)?'primary':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
+    @click=${(event:Event)=>{if(action==='begin'||action==='regenerate'||action==='remove')app.askFactor(action,false,event.currentTarget as HTMLElement);else void app.manageFactor(action);}}>${short ?? label}</wt-button>`;
   const editable = !app.enrollmentPage && f.status?.active && f.status.available && !f.enrolment;
   const off = !app.enrollmentPage && f.status?.available && !f.status.active && !f.enrolment;
   const open = !off && (!editable || app.security.editing.authenticator);
@@ -88,33 +88,38 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     app.draw();
     app.root.querySelector<HTMLElement>('#edit-authenticator')?.focus();
   };
+  const setupButtons = html`${button(c.factorCancel,'cancel')}${button(c.factorActivate,'activate')}`;
   const actions=html`<div class="factor-actions">
-    ${app.enrollmentPage ? html`${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}`
-      : html`<wt-button .disabled=${locked} @click=${close}>${c.billingBackupCancel}</wt-button>${button(c.factorRemove,'remove')}${button(c.factorReplace,'begin')}`}
+    ${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}
   </div>`;
+  const foot = html`<div slot="footer" class="remote-actions"><wt-form-actions .error=${setupError} .stacked=${!!f.enrolment && app.phoneLayout.matches}>
+    ${f.enrolment ? setupButtons : html`
+      <wt-button slot="cancel" .disabled=${locked} @click=${close}>${c.billingBackupCancel}</wt-button>
+      ${button(c.factorRemove,'remove',c.confirmRemove)}${button(c.factorReplace,'begin',c.codesReplace)}`}
+  </wt-form-actions></div>`;
   const content = html`
     ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>
       <wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>
     </wt-form-actions>`:reason?html`<p role="alert" tabindex="-1">${reason}</p>`:nothing}
-    ${f.status&&!editable&&!off?html`<p>${f.status.active?c.factorOn:c.factorOffMessage}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
+    ${f.status&&!compact&&!editable&&!off?html`<p>${f.status.active?c.factorOn:c.factorOffMessage}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
     ${!f.loaded?retrySecurityRead(c,f):nothing}
     ${f.status?.available?html`${open?html`<p class="help">${c.factorSessions}</p>${app.enrollmentPage?html`<p class="help">${c.factorRecoveryHelp}</p>`:nothing}`:nothing}
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
 
       ${compact ? cooldown(c, f.waiting, false) : nothing}
       ${app.enrollmentCancelsTransfer?html`<p>${c.factorTransferWarning}</p>`:nothing}
-      <div id="authenticator-actions" ?hidden=${!open}>${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${button(c.factorCancel,'cancel')}${button(c.factorActivate,'activate')}</wt-form-actions>`
+      ${compact ? (f.enrolment ? confirmationField(app,c.factorConfirmation) : nothing) : html`<div id="authenticator-actions" ?hidden=${!open}>${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${setupButtons}</wt-form-actions>`
         :off?nothing:!f.status.active?enable
-        :setupError?html`<wt-form-actions class="in-place" .error=${setupError}>${actions}</wt-form-actions>`:actions}</div>`
+        :setupError?html`<wt-form-actions class="in-place" .error=${setupError}>${actions}</wt-form-actions>`:actions}</div>`}`
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
   `;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading">
     ${off ? factRow(app, undefined, heading, false, c.factorOff, undefined, enable) : editable ? factRow(app, undefined, heading, false, c.factorSetUp, undefined, html`
       <wt-button id="edit-authenticator" aria-haspopup="dialog" aria-label=${`${c.changeSetting} · ${c.factorApp}`}
-        @click=${() => { app.security.editing.authenticator = true; app.draw(); }}>${c.changeSetting}</wt-button>`) : heading}
+        @click=${() => { app.security.editing.authenticator = true; app.draw(); }}>${c.changeSetting}</wt-button>`) : compact ? factRow(app, undefined, heading, false, f.status?.active ? c.factorSetUp : c.factorOff) : heading}
     ${app.enrollmentPage ? html`<p>${c.factorIntro}</p>` : nothing}
-    ${compact ? html`<wt-modal size="compact" .heading=${c.factorTitle} .open=${!app.action || app.action.hidden}
-      .dismissible=${!locked} @wt-close=${close}>${content}</wt-modal>` : content}
+    ${compact ? html`<wt-modal size="compact" .heading=${c.factorApp} .open=${!app.action || app.action.hidden}
+      .dismissible=${!locked} @wt-close=${close}>${content}${foot}</wt-modal>` : content}
     ${recoveryRow(app)}
     </section>`;
 }

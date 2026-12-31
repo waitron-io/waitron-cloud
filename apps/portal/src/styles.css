@@ -161,9 +161,9 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings .authenticator > .venue-fact > wt-button { margin-inline-start: auto; }
 .account-settings .venue-fact h3 { font: inherit; margin: 0; }
-.account-settings :is(.passkeys, .authenticator) > .venue-fact { flex-wrap: wrap; gap: var(--wt-space-2); }
+.account-settings :is(.passkeys, .authenticator) > .venue-fact { --wt-form-actions-in-place: true; flex-wrap: wrap; gap: var(--wt-space-2); }
 :is(.passkeys, .authenticator) > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }
-.passkeys .fact-value:empty { display: none; }
+:is(.passkeys, #alerts-tab-panel) .fact-value:empty { display: none; }
 .sessions summary::-webkit-details-marker { display: none; }
 .sessions summary > :is(.view-devices, .hide-devices) {
   padding: .625rem 1rem; border: 1px solid var(--wt-color-border); border-radius: var(--wt-radius-md); font-weight: 600;
@@ -245,6 +245,9 @@ summary { cursor: pointer; padding-block: .75rem; }
 .account-security > :is(.passkeys, .authenticator, .sessions) {
   border-block-start: 1px solid var(--wt-color-border); padding-block: var(--wt-space-3);
 }
+.credential-settings > .venue-fact:last-of-type { padding-block-end: var(--wt-space-3); }
+.account-security .passkeys > .venue-fact { padding-block-end: 0; }
+.account-security .authenticator > .venue-fact:only-of-type { padding-block-end: 0; }
 .account-security .passkey-list { padding-inline-start: var(--wt-space-4); margin-block: var(--wt-space-3) 0; }
 .account-security .passkey-list li { border-block-start: 1px solid var(--wt-color-border); padding-block-start: var(--wt-space-3); }
 .session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
@@ -280,7 +283,6 @@ summary { cursor: pointer; padding-block: .75rem; }
 
 [aria-labelledby="enrollment-security-heading"] > :is(.passkeys, .authenticator) { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
 .factor-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
-.authenticator .factor-actions wt-button[variant=primary] { margin-inline-start: auto; }
 .factor-proof-type { display: grid; gap: .3rem; }
 .authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 .connect canvas { margin-inline: auto; }

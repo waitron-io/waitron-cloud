@@ -193,7 +193,9 @@ test('Escape and Cancel leave the authenticator window without closing settings 
     const edit = page.locator('#edit-authenticator'), modal = page.locator('.authenticator wt-modal');
     for (const escape of [true, false]) {
       await edit.click();
-      await modal.getByRole('dialog', {name: c.factorTitle, exact: true}).waitFor();
+      await modal.getByRole('dialog', {name: c.factorApp, exact: true}).waitFor();
+      const foot = modal.locator('[slot=footer] wt-form-actions');
+      assert.deepEqual(await foot.locator('wt-button').allTextContents().then(labels => labels.map(text=>text.trim())), [c.billingBackupCancel, 'Remove', 'Replace']);
       await modal.getByText(c.factorSessions, {exact: true}).waitFor();
       assert.equal(await modal.getByText(c.factorTransferWarning, {exact: true}).isVisible(), true);
       if (escape) await page.keyboard.press('Escape');

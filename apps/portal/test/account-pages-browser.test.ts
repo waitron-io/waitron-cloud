@@ -131,6 +131,7 @@ test('secondary account controls start collapsed and remain available', async t 
   await step.waitFor();
   await page.locator('#email-fields').getByLabel('New email', {exact: true}).waitFor();
   assert.ok(await step.evaluate(el => el.matches(':modal')));
+  assert.ok(await page.locator('#email-fields').getByLabel('New email', {exact:true}).evaluate(el => el.matches(':focus')));
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await security.getByRole('link', {name: 'Forgot your password?'}).count(), 0);
   await page.locator('#email-fields [slot=cancel]').click();
@@ -139,6 +140,7 @@ test('secondary account controls start collapsed and remain available', async t 
   await security.getByRole('link', {name: 'Forgot your password?'}).waitFor();
   await credentials.waitFor();
   await page.getByRole('dialog', {name:'Password', exact:true}).waitFor();
+  assert.ok(await credentials.evaluate(el => el.matches(':focus')));
   await page.keyboard.press('Escape');
   assert.ok(await rows.last().getByRole('button').evaluate(el => el.matches(':focus')));
   const devices = security.locator('summary').filter({hasText: 'Signed-in devices'});
@@ -160,6 +162,11 @@ test('an active authenticator and a passkey share one recovery count and replace
   }}));
   await page.goto(origin + '/account/settings');
   await page.locator('.passkey-list li').waitFor();
+  for (const [button, next] of [['#edit-password', '.passkeys'], ['#passkey-add', '.passkey-list li']] as const) {
+    const box = (await page.locator(button).boundingBox())!;
+    const gap = (await page.locator(next).boundingBox())!.y - box.y - box.height;
+    assert.ok(Math.abs(gap - 12) < 1, button + ' gap ' + gap);
+  }
   const key = (await page.locator('.passkey-list .fact-label').first().boundingBox())!;
   const heading = (await page.locator('#passkeys-heading').boundingBox())!;
   assert.ok(key.x > heading.x, 'the key is inset beneath Passkeys');
@@ -1115,7 +1122,7 @@ for (const saving of [false, true]) test(`cancelling a handover ${saving ? 'pres
   if (saving) await page.getByRole('button', {name: 'Close', exact: true}).click();
   else {
     await page.getByRole('button', {name: 'Cancel', exact: true}).click();
-    await page.locator('.action-window').getByRole('button', {name: 'Discard', exact: true}).click();
+    await page.locator('.action-window').getByRole('button', {name: 'Discard changes', exact: true}).click();
   }
   await page.locator('#account-nav a[href="/account/business"]').click();
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
@@ -2198,8 +2205,9 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   await page.locator('#alert-language').selectOption('es');
   await alerts.press('ArrowLeft');
   assert.equal(page.url(), origin + '/account/settings');
+  assert.ok(await page.getByText('Unsaved changes', {exact:true}).isVisible());
   await page.locator('#edit-password').click();
-  assert.equal(await password.inputValue(), 'unfinished');
+  assert.equal(await password.inputValue(), '', 'Escape forgets the password');
   await page.keyboard.press('Escape');
   await alerts.click();
   assert.equal(await page.locator('#alert-language').inputValue(), 'es');
@@ -2293,6 +2301,6 @@ test('email confirmation explains sign-out once and Cancel leaves an ordinary em
   assert.equal((await step.innerText()).match(/signs you out/g)?.length, 1);
   await step.locator('[slot=cancel]').click();
   await page.locator('#edit-email').click();
-  await step.getByLabel('New email', {exact: true}).waitFor();
+  await page.locator('#email-fields').getByLabel('New email', {exact: true}).waitFor();
   assert.equal(await step.getByRole('button', {name: 'Confirm new email'}).count(), 0);
 });

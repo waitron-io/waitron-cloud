@@ -62,9 +62,14 @@ test('password and verified email changes work in both languages, themes and wid
         await page.locator('#email-fields [slot=cancel]').click();
         await page.locator('#edit-email').click();
         assert.equal(await page.locator('#email-fields').getByRole('alert').count(),0);
+        assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),'');
       }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');
       await page.getByText(c.emailChangeSent,{exact:true}).waitFor();await f.drainMail();
+      await page.locator('#email-fields').getByRole('button',{name:c.close,exact:true}).click();
+      await page.locator('#edit-email').click();
+      assert.equal(await page.getByText(c.emailChangeSent,{exact:true}).count(),0);
+      await page.keyboard.press('Escape');
       const mail=await mailFor(next,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud',f.mailEvidence);
       const link=mail.match(/https?:\/\/\S+\/account#change=[A-Za-z0-9_-]{43}&lang=\w+/)?.[0];assert.ok(link);
       const trace=portalTrace(page);
