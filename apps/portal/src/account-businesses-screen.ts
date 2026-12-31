@@ -11,7 +11,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
-  const error = controller.error ? c[controller.error] : '';
+  const error = controller.error && (!data || !controller.readError) ? c[controller.error] : '';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
     if (section && controller.error) focusRedLine(section);
@@ -33,7 +33,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const edit = (event: Event) => {
     const form = event.currentTarget as HTMLFormElement;
     update(form);
-    if (!controller.error) return;
+    if (!controller.error || controller.readError) return;
     controller.error = undefined;
     app.draw();
   };

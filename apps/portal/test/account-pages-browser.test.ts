@@ -1398,6 +1398,20 @@ test('Refresh transfers reads names again and offers only the sets with business
   assert.deepEqual(await select.locator('option').allTextContents(),['Sol SL','Olive SL']);
   assert.equal(await select.inputValue(),businesses[1]!.id);
   assert.equal(await select.evaluate(el=>getComputedStyle(el).boxShadow),await section.locator('wt-input .field').evaluate(el=>getComputedStyle(el).boxShadow));
+  await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
+  await refresh.click();
+  await section.locator('[role=alert]:focus').waitFor();
+  const add=page.locator('#account-businesses');
+  assert.equal(await add.locator('form [role=alert]').count(),0);
+  await add.locator('#business-name input').fill('Rose SL');
+  assert.equal(await refusal.count(),1);
+  await refresh.click();
+  await refusal.waitFor({state:'detached'});
+  await page.route('**/api/account/businesses',r=>r.fulfill({status:429,headers:{'retry-after':'30'},json:{error:'limited'}}));
+  await add.locator('#business-tax-number input').fill('B12345678');
+  await add.getByRole('button',{name:'Add business'}).click();
+  await add.locator('form [role=alert]').waitFor();
+  assert.ok(await refresh.isDisabled());
 });
 
 test('a transfer names the venue and requires a valid recipient before asking', async t => {

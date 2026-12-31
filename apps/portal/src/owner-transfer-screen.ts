@@ -56,7 +56,7 @@ export function ownerTransferScreen(app:PortalApp){
  const selected=groups[index];
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
   <p><wt-form-actions class="in-place" .error=${error?c[error]:''}>
-   <wt-button .disabled=${busy} @click=${async(event:Event)=>{
+   <wt-button .disabled=${busy||!!app.businesses.waiting} @click=${async(event:Event)=>{
     const section=(event.currentTarget as HTMLElement).closest('section');
     await Promise.all([t.load(),app.businesses.request()]);
     if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
