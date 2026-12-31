@@ -14,7 +14,7 @@ const sdk=`window.mounts=0;window.unmounts=0;window.SumUpCard={mount(options){wi
 async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'trial'|'ended'){
  let selected:'card'|'direct_debit'|null=offer?null:'direct_debit',setup:unknown=null,verifyState='pending',starts=0,verifies=0,charges=0,enrolled=true,freshUntil:string|null='2099-01-01T00:00:00Z';
  const writes:unknown[]=[];
- let chosen=false,lostReply=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
+ let stopping=false,finished=false,chosen=false,lostReply=false,decline=false,profile={legalName:'Test business',address:'Venue street',taxNumber:'B12345674'};
  await page.route('https://portal.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text});
@@ -25,15 +25,21 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
   if(path.endsWith('/action-proof/factor')){freshUntil='2099-01-01T00:00:00Z';return route.fulfill({status:204});}
   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[]}});
   if(path.endsWith('/billing/start'))charges++;
-  if(offer&&['read','tax/save','start'].some(action=>path.endsWith('/billing/'+action))){
-   if(!path.endsWith('/read')){
+  if(offer==='ended'&&(path.endsWith('/billing/stop')||path.endsWith('/billing/keep'))){
+   assert.deepEqual(route.request().postDataJSON(),{venueId:first});
+   stopping=path.endsWith('/billing/stop');
+  }
+  if(offer&&['stop','keep','read','tax/save','start'].some(action=>path.endsWith('/billing/'+action))){
+   if(path.endsWith('/save')||path.endsWith('/start')){
     const body=route.request().postDataJSON();writes.push(body);
     if(path.endsWith('/save'))profile={legalName:body.legalName,address:body.address,taxNumber:body.taxNumber};
     else {chosen=!decline;if(lostReply)return route.abort();}
    }
-   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen,dueNowCents:offer==='trial'?0:1210,
+   return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen&&!stopping&&!finished,dueNowCents:offer==='trial'?0:1210,
     ...offer==='trial'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
-     :{level:chosen?'connected':'registered',trial:null,endedTrialLastDay:'2026-12-01',...chosen||decline&&charges?{firstPayment:{grossCents:1210,state:chosen?'succeeded':'failed'}}:{}},
+     :{level:chosen&&!finished?'connected':'registered',trial:null,
+       lastPaidDay:chosen?'2027-01-31':undefined,stoppingOn:stopping&&!finished?'2027-01-31':undefined,
+       stoppedLastDay:finished?'2027-01-31':undefined,endedTrialLastDay:'2026-12-01',...chosen||decline&&charges?{firstPayment:{grossCents:1210,state:chosen?'succeeded':'failed'}}:{}},
     taxProfile:profile,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,...selected?{lastFour:selected==='card'?'7316':'6094'}:{}}}]}});
   }
   if(path.endsWith('/billing/read'))return route.fulfill({json:{venues:[first,second].map(venueId=>({venueId,level:'connected',trial:null,canStartTrial:false,...ordinary?{}:{planChosen:true,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected,setup,lastFour:selected==='card'?'7316':'6094'}}}))}});
@@ -52,7 +58,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
  });
  await page.route('https://gateway.sumup.com/**',route=>route.fulfill({contentType:route.request().resourceType()==='script'?'text/javascript':'text/html',body:route.request().resourceType()==='script'?sdk:'<!doctype html><title>Synthetic card fields</title><p>Provider test fields</p>'}));
  await page.route('https://checkout.stripe.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Synthetic mandate</title><p>Provider test mandate</p><a href="https://portal.test/account/billing">Return</a>'}));
- return {writes,set lost(value:boolean){lostReply=value;},set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
+ return {writes,finish(){finished=true;},set lost(value:boolean){lostReply=value;},set decline(value:boolean){decline=value;},set venue(id:string){expectedVenue=id;},set enrolled(value:boolean){enrolled=value;},set fresh(value:boolean){freshUntil=value?'2099-01-01T00:00:00Z':null;},set pending(kind:'card'|'direct_debit'){setup={kind,state:'pending'};},set state(value:string){verifyState=value;},get charges(){return charges;},get starts(){return starts;},get verifies(){return verifies;}};
 }
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: test payment panel preserves a method through pending and failed card setup`,async()=>{
  const browser=await chromium.launch({headless:true});
@@ -429,6 +435,20 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  assert.equal(await page.getByText('Your choice has been saved.',{exact:true}).count(),offer==='trial'?1:0);
  assert.equal(await page.getByText('You are on the paid plan.',{exact:true}).count(),0);
  await page.locator('#connected-trial').getByText('Price',{exact:true}).waitFor();
+ if(offer==='ended'){
+  const stop=async()=>{
+   await button('Stop paid plan').click();
+   await page.locator('.action-window [data-confirm]').click();
+   await button('Keep paid plan').waitFor();
+  };
+  await stop();await button('Keep paid plan').click();await stop();
+  server.finish();await page.reload();await page.locator('#billing-venue').selectOption(first);
+  const plan=page.locator('#connected-trial');
+  assert.match(await plan.innerText(),/The paid plan ended on 31\sJan\s2027. Your tills keep working/);
+  assert.doesNotMatch(await plan.innerText(),/free trial|Paid until|First payment|Next payment|Next try|Download backups until|Backups deleted by|Keep paid plan|Stop paid plan/i);
+  assert.equal(await move.count(),1);
+  assert.equal(server.charges,1);
+ }
  await page.goBack();assert.equal(new URL(page.url()).pathname,'/account/venues');
 });
 
@@ -690,7 +710,7 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(dir)await page.screenshot({animations:'disabled',path:`${dir}/${step}-${kind}-${locale}-${theme}-${width}.png`,fullPage:true});
  };
- let stopped=false,refuse=kind==='paid';
+ let finished=false,stopped=false,refuse=kind==='paid';
  const writes:string[]=[];
  await page.route('**/billing/{read,stop,keep}',route=>{
   const action=route.request().url().split('/').at(-1)!;
@@ -700,13 +720,13 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
    writes.push(action);stopped=action==='stop';
    if(kind==='shared'&&stopped)return route.abort();
   }
-  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',level:'connected',canStartTrial:false,planChosen:!stopped,
+  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',level:finished?'registered':'connected',canStartTrial:false,planChosen:!stopped&&!finished,
    trial:null,dueNowCents:0,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
    paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},taxProfile:{legalName:'Test business',address:'Office',taxNumber:'B12345674'},
    ...kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
     :stopped?{stoppingOn:'2027-01-31'}:{},
    ...kind==='debit'?{debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',firstPayment:{state:'pending',grossCents:1210}}
-    :kind==='paid'?{lastPaidDay:'2027-01-31',firstPayment:{state:'succeeded',grossCents:1210}}:kind==='shared'?{sharedLastDay:'2027-01-31'}:{}
+    :kind==='paid'?{lastPaidDay:'2027-01-31',firstPayment:{state:'succeeded',grossCents:1210}}:finished?{stoppedLastDay:'2027-01-31',endedTrialLastDay:'2026-12-01'}:kind==='shared'?{sharedLastDay:'2027-01-31'}:{}
   }]}});
  });
  await page.goto('https://portal.test/account/billing');
@@ -742,4 +762,11 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
  await plan.getByRole('button',{name:c.billingKeep,exact:true}).click();
  await stop.waitFor();
  assert.deepEqual(writes,['stop','keep']);
+ if(kind==='shared'){
+  await stop.click();await dialog.locator('[data-confirm]').click();
+  await plan.getByRole('button',{name:c.billingKeep,exact:true}).waitFor();
+  finished=true;stopped=false;await page.reload();await plan.waitFor();
+  assert.match(await plan.innerText(),locale==='en'?/The paid plan ended on 31\sJan\s2027/:/El plan de pago terminó el 31\sene\s2027/);
+  await picture('ended');
+ }
 });

@@ -158,3 +158,9 @@ test('a venue sharing a paid month has an end date without a payment of its own'
  assert.equal(accepts('2027-01-31'),true);
  assert.equal(accepts('2027-02-30'),false);
 });
+
+test('Billing accepts only a calendar day for a completed stop',()=>{
+ const accepts=(stoppedLastDay:string)=>validBillingView({venues:[{...view({selected:'card',setup:null}).venues[0],level:'registered',stoppedLastDay}]});
+ assert.equal(accepts('2027-01-31'),true);
+ assert.equal(accepts('2027-02-30'),false);
+});

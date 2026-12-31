@@ -89,7 +89,8 @@ export function billingScreen(app:PortalApp){
   }}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`
    :venue?.venueName?html`<strong>${venue.venueName}</strong>`:nothing}
   </div>`;
- const ended=venue.level==='registered'&&venue.endedTrialLastDay?html`<p>${c.billingEnded.replace('{day}',formatDate(venue.endedTrialLastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
+ const lastDay=venue.stoppedLastDay??venue.endedTrialLastDay;
+ const ended=venue.level==='registered'&&lastDay?html`<p>${(venue.stoppedLastDay?c.billingStopped:c.billingEnded).replace('{day}',formatDate(lastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const success=venue.planChosen&&trial?c.billingChoiceSaved
@@ -120,7 +121,7 @@ export function billingScreen(app:PortalApp){
    ${venue.canStartTrial||venue.level==='connected'||controller.offersPlan?html`<p>${c.billingIncludes}</p>`:nothing}
    ${end||monthlyPrice||venue.debitSentOn?html`<dl class="details">
     ${venue.debitSentOn?detailRow(c.billingPaymentSent,html`<time datetime=${venue.debitSentOn}>${formatDate(venue.debitSentOn,app.locale,'UTC')}</time>`):nothing}
-    ${venue.lastPaidDay&&!venue.sharedLastDay?detailRow(c.billingPaidUntil,formatDate(venue.lastPaidDay,app.locale,'UTC')):nothing}
+    ${venue.lastPaidDay&&!venue.sharedLastDay&&!venue.stoppedLastDay?detailRow(c.billingPaidUntil,formatDate(venue.lastPaidDay,app.locale,'UTC')):nothing}
     ${end?detailRow(c.billingLastDay,html`<time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time>`):nothing}
     ${monthlyPrice?detailRow(venue.stoppingOn||venue.planChosen||!trial&&controller.offersPlan?c.billingPrice:c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}

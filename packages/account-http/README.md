@@ -1208,7 +1208,10 @@ means that attempt had already started service before the refusal
 (`test/billing-start.test.ts`, “only a debit refused after service started”).
 During an active first billing period, the owner can POST `{venueId}` to
 `/api/account/billing/stop` and undo it with `/api/account/billing/keep`.
-Read `stoppingOn` for the last included day of a scheduled stop. While the bank
+Read `stoppingOn` for the last included day of a scheduled stop. Once the stop
+has taken effect, `stoppedLastDay` gives that day even if processing ran late
+(“a scheduled stop” in `test/billing-start.test.ts`, which calls the renewal
+operation directly). While the bank
 processes the first debit, `debitLastDay` is the last day the payment would cover
 if successful. A refusal still ends service. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).

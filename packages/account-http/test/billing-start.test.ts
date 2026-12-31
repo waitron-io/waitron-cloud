@@ -796,3 +796,26 @@ test('Stop and Keep while the first debit is sent, then stopped when it '+outcom
   assert.deepEqual(f.p.debits,['collect','read']);
  }
 });
+
+test('a scheduled stop reports the last day of the plan even when processed late',async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f;
+ f.p.setDebit('succeeded');
+ const paid=await startDebit(f);
+ const stopping=(await (await f.post(stop)).json()).venues[0];
+ assert.equal(stopping.stoppingOn,paid.lastPaidDay);
+ const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
+ try{
+  await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '32 days'$$`);
+  await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  const result=await new BillingStore(clock).applyRenewal({organisationId,legalBusinessId},venueId,addDays(paid.lastPaidDay,1),0);
+  assert.equal(result.status,'downgraded');
+  const ended=(await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  assert.equal(ended.level,'registered');
+  assert.equal(ended.stoppedLastDay,paid.lastPaidDay);
+  assert.equal(ended.stoppingOn,undefined);
+  assert.equal(ended.planEnded,undefined);
+ }finally{
+  await clock.end();
+  await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});
