@@ -58,7 +58,7 @@ test('the plain wording the owner approved for D815', () => {
     venueEmailInvalid: ['This reply address is not valid.', 'Esta dirección de respuesta no es válida.'],
     remoteInvalid: ['This address is not valid.', 'Esta dirección no es válida.'],
     remoteReview: ['Continue', 'Continuar'],
-    remoteDnsHelp: ['Add this record where you manage your domain, and keep it while you use this address. It can take a while to work.', 'Añade este registro donde gestionas tu dominio y consérvalo mientras uses esta dirección. Puede tardar en funcionar.'],
+    remoteDnsHelp: ['Keep this record while you use this address. It can take a while to work.', 'Conserva este registro mientras uses esta dirección. Puede tardar en funcionar.'],
     remoteInterruption: ['Remote access may stop for a while during the change.', 'El acceso remoto puede dejar de funcionar un rato durante el cambio.'],
     remoteConfirm: ['Check and use', 'Comprobar y usar'],
     remoteDnsWait: ['The record does not point to the target yet. A change can take a while to show.', 'El registro todavía no apunta al destino. Un cambio puede tardar en verse.'],

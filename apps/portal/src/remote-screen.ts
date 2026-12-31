@@ -70,7 +70,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    valid:()=>r.installationId===id&&!!r.view?.venueName?.eligible&&!r.view.revoked&&!r.view.venueName.hostname,
    ready:()=>!!checked&&checked===r.checkedAddress&&!r.pending&&!r.waiting,
    question:{
-    render:()=>html`<wt-modal class="action-window" size="compact" open .heading=${app.copy.addressChoose}
+    render:()=>html`<wt-modal class="action-window" size="compact" open .heading=${r.checkedAddress?app.copy.addressQuestion.replace('{a}',r.checkedAddress):app.copy.addressChoose}
       .dismissible=${!r.pending&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
       ${addressForm(app,()=>{checked=r.checkedAddress;void submitAction(app);})}</wt-modal>`,
     restoreFocus:()=>!r.view?.venueName?.hostname,
@@ -107,10 +107,8 @@ function addressForm(app:PortalApp,confirm:()=>void){
   r.editAddress(r.addressLabel);
   await focusName();
  };
- const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.connectAppBack}</wt-button>`;
- const [before,after]=c.addressQuestion.split('{a}');
+ const stop=html`<wt-button id="address-back" slot="cancel" .disabled=${disabled} @click=${cancel}>${c.connectAppBack}</wt-button>`;
  if(r.checkedAddress)return html`<div>
-  <h2 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h2>
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
   ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
@@ -135,7 +133,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
    <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async(event:Event)=>{
     const button=event.currentTarget as HTMLElement;
-    if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();
+    if(await r.checkAddress())await focusControl(app.root,'#address-back');
     else if(r.failedAction==='check'||r.addressError==='requestFailed')focusRedLine(button);
     else if(r.view?.venueName?.hostname){app.focusPublicAddress();app.readOlderList();}
     else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
@@ -177,17 +175,17 @@ function openDomain(app:PortalApp,opener:HTMLElement){
     };
     const review=async()=>{
      await r.preview();
-     if(r.confirmation)app.root.querySelector<HTMLElement>('#domain-question')?.focus();
+     if(r.confirmation)await focusControl(app.root,'#domain-back');
      else if(r.error==='remoteInvalid')await focusControl(app.root,'wt-input[name=remoteHostname]');
      else focusRedLine(app.root);
     };
-    return html`<wt-modal class="action-window" size="compact" open .heading=${c.remoteCustom}
+    return html`<wt-modal class="action-window" size="compact" open .heading=${r.confirmation?.records.length?c.remoteDnsTitle:r.confirmation?c.remoteConfirmTitle:c.remoteCustom}
      .dismissible=${!r.pending&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
      ${r.confirmation?html`<div class="remote-confirmation">
-      <h2 tabindex="-1" id="domain-question">${r.confirmation.hostname}</h2>
+      ${r.confirmation.records.length?nothing:html`<p><strong>${r.confirmation.hostname}</strong></p>`}
       <p>${c.remoteInterruption}${r.confirmation.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(app,disabled)}
       <wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>
-       <wt-button slot="cancel" .disabled=${disabled} @click=${back}>${c.connectAppBack}</wt-button>
+       <wt-button id="domain-back" slot="cancel" .disabled=${disabled} @click=${back}>${c.connectAppBack}</wt-button>
        <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${()=>{checked=r.confirmation;void submitAction(app);}}>${c.remoteConfirm}</wt-button>
       </wt-form-actions></div>`
      :html`${domainInput(app,disabled)}

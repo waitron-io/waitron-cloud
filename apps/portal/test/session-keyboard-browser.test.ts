@@ -69,7 +69,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await activityCalls(), callsBefore, 'synthetic keys cannot start session activity');
       assert.equal(activity, before, 'synthetic keys cannot renew the session');
       await input.press('Enter');
-      const preview = page.locator('wt-modal.action-window #domain-question');
+      const preview = page.locator('wt-modal.action-window #domain-back button');
       await preview.waitFor();
       await t.waitFor(() => assert.equal(activity, before + 1, 'a trusted Enter must reach session activity'), {timeout: 3000})
         .finally(() => t.diagnostic(JSON.stringify({activityBefore: before, activityAfterEnter: activity, dnsReviews: dns.length})));

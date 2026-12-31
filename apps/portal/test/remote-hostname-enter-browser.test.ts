@@ -81,6 +81,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await confirmation.waitFor();
       await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
       assert.equal(await confirmation.getByText('CNAME', {exact: true}).count(), 1);
+      const title = locale === 'en' ? 'Add this record at your domain provider' : 'Añade este registro en tu proveedor de dominio';
+      assert.equal(await section.getByRole('dialog', {name: title, exact: true}).count(), 1);
+      assert.equal(await section.getByRole('heading').count(), 1);
+      assert.ok(await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).evaluate(el=>el.matches(':focus')));
       if (handler === 'ordinary' && width === 390 && theme === 'light') {
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
         const copyName = confirmation.getByRole('button', {name: c.venueDnsCopyName, exact: true});
@@ -117,7 +121,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/status')), confirm.click()]);
       await section.getByRole('alert').waitFor();
       assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
-      assert.equal(await confirmation.locator('h2').textContent(), dns.hostname);
+      assert.equal(await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).textContent(), dns.hostname);
       assert.equal(await confirmation.getByRole('alert').innerText(), c.requestFailed);
       assert.deepEqual(applyRequests, [], 'reading unchanged settings never repeats the save');
       await page.route('**/remote-access/apply', route => route.fulfill({status: 400, json: {error: 'dns_not_verified'}}), {times: 1});
