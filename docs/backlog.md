@@ -300,8 +300,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
 2. **Production monitoring, alerting and the status page — DESIGNED AND APPROVED (2026-10-24).** The owner
    approved the [design](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md) for building
    and rehearsing locally; the paging, outside-machine and Anthropic accounts, and any spending, need a
-   separate go-ahead. The [silent box warning](backlog/service-monitoring.md#silent-box-warning) stays off in production until its
-   checks are done.
+   separate go-ahead. The [silent box warning](backlog/service-monitoring.md#silent-box-warning) is part of the one-host email profile. The operator still needs to check recipients and start it on the live machine.
    The local build pages nobody. Open: Waitron's "can trade" check and updater holding a
    version, the triage agent, hosted measurements and targets, live status publication, accounts,
    suppliers and drills. [Detail](backlog/service-monitoring.md#alerting-paging-and-the-status-page).

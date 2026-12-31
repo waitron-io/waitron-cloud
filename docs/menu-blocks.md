@@ -120,14 +120,14 @@ compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f d
 
 **Update every email worker first, and check that no old one still runs.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
 update the account service and before you block a menu. If the new image brings migration 135 or 138,
-[stop both programs first](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
-Set `CLOUD_IMAGE` to the new image, then run:
+[stop the monitor, sender and account first](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
+Keep all active profiles including `email` in `COMPOSE_PROFILES`. Set `CLOUD_IMAGE` to the new image, then run:
 
 ```sh
-compose --profile email up -d --wait --wait-timeout 90 email-worker
+compose up -d --wait --wait-timeout 90 email-worker
 ```
 
-This also applies the database migrations, so update the account service straight afterwards.
+This also applies the database migrations, so update the account service straight afterwards. Then [check and start the monitor](../deploy/one-host/README.md#check-quiet-box-warnings).
 
 A worker from before 23 December 2026 cannot read all of these emails.
 It gives up on each one it cannot read after eight tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts, or

@@ -113,6 +113,26 @@ services:
     stop_grace_period: 12s
     logging: *logging
 
+  monitor-worker:
+    <<: *cloud
+    profiles: [email]
+    command: [node, deploy/local-stack/schema-consumer.mjs, packages/registration/src/monitor-cli.ts]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+      CLOUD_SILENT_BOX_ALERTS: ${CLOUD_SILENT_BOX_ALERTS:-1}
+      CLOUD_SKIP_TEST_ALERTS: '1'
+      CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
+      CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [private]
+    restart: unless-stopped
+    stop_grace_period: 12s
+    logging: *logging
+
   email-worker:
     <<: *cloud
     profiles: [email]
@@ -121,6 +141,8 @@ services:
       NODE_ENV: production
       DATABASE_URL: *database-url
       CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+      CLOUD_SILENT_BOX_ALERTS: ${CLOUD_SILENT_BOX_ALERTS:-1}
+      CLOUD_SKIP_TEST_ALERTS: '1'
       CLOUD_OPERATOR_ACCOUNT_ID: ${CLOUD_OPERATOR_ACCOUNT_ID:-}
       CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
       CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}

@@ -103,8 +103,10 @@ Each item needs the owner's approval first. The commands shown only read, except
    browser gets a 503. The command below prints `accepted` or `missing or refused`. If it is not
    accepted, copy the line from the [sample settings](../deploy/one-host/.env.example). If you also
    need an image built from this version of the code and it brings migration 135 or 138, first
-   [stop both programs and save a backup](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
-   Then set `CLOUD_IMAGE` to it, run the one-host `up` command and check again.
+   [stop the monitor, sender and account and save a backup](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
+   Use the matching `CLOUD_IMAGE` and set `CLOUD_SILENT_BOX_ALERTS=0` before the first
+   one-host `up`. Check the policy again. Complete the [quiet box checks](../deploy/one-host/README.md#check-quiet-box-warnings)
+   before enabling warnings.
 
    ```sh
    docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml \
