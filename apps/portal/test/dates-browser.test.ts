@@ -70,6 +70,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const cancel=page.getByRole('button',{name:c.billingBackupCancel,exact:true});
   const passkey=page.getByRole('button',{name:c.actionProofPasskey,exact:true});
   await passkey.waitFor();
+  // The check fails here (503), and its message moves both buttons.
+  await page.getByRole('dialog').getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
   const left=await cancel.boundingBox(),right=await passkey.boundingBox();
   assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
   assert.equal(await page.locator('.action-window p').filter({hasText:/Sales and changes|Las ventas y los cambios/}).count(),0);
