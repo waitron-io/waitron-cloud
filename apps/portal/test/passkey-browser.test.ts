@@ -395,7 +395,14 @@ test('removing a passkey cancels a transfer on the server, and the page and the 
     VALUES($1,$2,$3,$4,$5,$6,false,'en')`, [randomUUID(), owner.organisationId, id, next.accountId, owner.email, next.email]); assert.equal(sent.rowCount, 1);
   const states = async () => (await f.db.pool.query('SELECT state FROM owner_transfers WHERE sender_id=$1', [id])).rows.map(row => row.state);
   await go(); await closeAccountSettings(page, c);await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
-  await openAccountSettings(page, c);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/account/session', async route => { await held; await route.fallback(); }, {times: 1});
+  const check = page.waitForRequest('**/api/account/session');
+  try {
+    await openAccountSettings(page, c); await check;
+    assert.equal(await page.getByRole('button', {name: c.passkeyRemove + ' · Passkey 1', exact: true}).isDisabled(), true);
+  } finally { release(); }
   assert.deepEqual(await ask(1), [signIn.en.others, signIn.en.transfer]); assert.deepEqual(await states(), ['pending']);
   await confirm(); assert.deepEqual(await states(), ['cancelled']);
   await closeAccountSettings(page, c);await openBusiness(page, c);

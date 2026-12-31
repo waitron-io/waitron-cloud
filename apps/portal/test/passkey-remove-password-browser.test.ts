@@ -36,7 +36,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await windowButton(page,c.billingBackupCancel).click();fresh=true;await remove.click();await confirm.click();await dialog.getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
   // The window reads the check again and tries once more before it reports the refusal.
   assert.deepEqual(writes,[{path:'/passkeys/remove',body:{id}},{path:'/passkeys/remove',body:{id}}]);
-  limited=true;await confirm.click();await dialog.getByRole('alert').getByText(c.limited,{exact:true}).waitFor();assert.equal(writes.length,3);assert.equal(await remove.isDisabled(),true);assert.equal(await add.isDisabled(),true);
+  limited=true;await confirm.click();await dialog.getByRole('alert').getByText(c.limited,{exact:true}).waitFor();assert.equal(writes.length,3);
+  await windowButton(page,c.billingBackupCancel).click();
+  assert.equal(await remove.isDisabled(),true);assert.equal(await add.isDisabled(),true);
  }finally{await browser.close();}
 });
 for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes refused for a passkey account says in the window that the identity was not verified`,async()=>{

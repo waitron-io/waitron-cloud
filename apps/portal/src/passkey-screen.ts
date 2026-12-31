@@ -79,7 +79,7 @@ export function passkeyAccountScreen(app: PortalApp) {
     ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
-      const remove = html`<wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+      const remove = html`<wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.routeEntrySessionPending || app.passkeys.pending || !!app.passkeys.waiting}
           @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.confirmRemove}</wt-button>`;
       const used = passkey.lastUsedAt
         ? html`<span>${c.passkeyLastUsed}</span> ${formatRecentMinute(passkey.lastUsedAt, app.locale)}`
