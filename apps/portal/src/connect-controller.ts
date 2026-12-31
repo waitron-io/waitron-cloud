@@ -4,7 +4,7 @@ import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
 import {changeSetupRecord, forgetEmailProof, provedToken, setupRecord} from './links.ts';
 import type {Copy} from './locale.ts';
-import {focusControl, focusRedLine} from './page-parts.ts';
+import {copyText, focusControl, focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
 
 /** The pages of a waiting box: the password or passkey after an emailed code, the account's first passkey or app, and the return to the box. */
@@ -354,8 +354,7 @@ export class ConnectController {
   async copyKey() {
     const key = this.#app.authenticator.enrolment?.secret;
     if (!key) return;
-    try { await navigator.clipboard.writeText(key); this.copied = 'venueDnsCopied'; }
-    catch { this.copied = 'connectCopyFailed'; }
+    this.copied = await copyText(key);
     this.#app.draw();
   }
   downloadCodes() {

@@ -106,3 +106,20 @@ export function retrySecurityRead(c: Copy, method: {
     }}>${c.retry}</wt-button>
   </wt-form-actions>`;
 }
+
+export async function copyText(value: string) {
+  try { await navigator.clipboard.writeText(value); return 'venueDnsCopied' as const; }
+  catch { return 'connectCopyFailed' as const; }
+}
+
+export function dnsFields(c: Copy, record: {name: string; value: string}, disabled: boolean) {
+  const copy = async (event: Event, value: string) => {
+    const feedback = (event.currentTarget as HTMLElement).closest('.remote-confirmation, section')?.querySelector('.venue-dns-feedback');
+    const result = await copyText(value);
+    if (feedback?.isConnected) feedback.textContent = c[result];
+  };
+  return html`
+   <dt>${c.remoteRecordName}</dt><dd><span>${record.name}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.name)}>${c.venueDnsCopyName}</wt-button></dd>
+   <dt>${c.remoteRecordValue}</dt><dd><span>${record.value}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.value)}>${c.venueDnsCopyTarget}</wt-button></dd>
+  `;
+}

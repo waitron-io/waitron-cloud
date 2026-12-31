@@ -131,7 +131,8 @@ before you confirm. Links and printed codes that use the domain will stop workin
 
 If the panel offers both staff and guest addresses, choose which one to change.
 **Address on your domain** is empty until you use a domain of your own.
-Enter your domain, such as `menu.your-cafe.es`, and select **Continue**. Create the displayed CNAME record at your domain
+Enter your domain, such as `menu.your-cafe.es`, and select **Continue**.
+Use **Copy name** and **Copy target** to create the CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while
 you use the name. Use a subdomain because many DNS providers cannot put a CNAME at

@@ -27,7 +27,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await prepareBrowserActionWindow(f,context,owner.accountId);
   const section=page.getByRole('region',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true});await section.waitFor();
   const input=page.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});await input.fill('staff.cafe.example');
-  await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();await section.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
+  await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();await section.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
   assert.equal(await section.getByText('CNAME',{exact:true}).count(),1);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

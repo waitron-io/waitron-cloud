@@ -1,4 +1,4 @@
-import {focusRedLine} from './page-parts.ts';
+import {dnsFields,focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {sameVenueDnsRecords,type VenueEmailSettings} from './remote-types.ts';
@@ -103,11 +103,6 @@ function dnsRecords(app:PortalApp,domain:NonNullable<VenueEmailSettings['domain'
  const c=app.copy;
  const feedback=(event:Event)=>(event.currentTarget as HTMLElement).closest('section')?.querySelector<HTMLElement>('.venue-dns-feedback');
  const report=(element:HTMLElement|null|undefined,message:string)=>{if(element?.isConnected)element.textContent=message;};
- const copy=async(event:Event,value:string)=>{
-  const status=feedback(event);
-  try{await navigator.clipboard.writeText(value);report(status,c.venueDnsCopied);}
-  catch{report(status,c.venueDnsCopyFailed);}
- };
  const download=async(event:Event)=>{
   const status=feedback(event),id=app.remote.installationId;
   try{
@@ -124,8 +119,7 @@ function dnsRecords(app:PortalApp,domain:NonNullable<VenueEmailSettings['domain'
   <h3 id="venue-dns-title">${c.venueDnsRecords}</h3>
   ${domain.records.map(record=>html`<dl>
    <dt>${record===emailAlias?c.venueDnsEmailAlias:c.remoteRecord}</dt><dd>${record.type}</dd>
-   <dt>${c.remoteRecordName}</dt><dd><span>${record.name}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.name)}>${c.venueDnsCopyName}</wt-button></dd>
-   <dt>${c.remoteRecordValue}</dt><dd><span>${record.value}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.value)}>${c.venueDnsCopyTarget}</wt-button></dd>
+   ${dnsFields(c,record,disabled)}
    ${record.status?html`<dt>${record===emailAlias?c.venueDnsAliasStatus:c.venueDnsStatus}</dt><dd>${record.status==='verified'?html`<span aria-hidden="true">✓</span> <span>${c.venueDnsVerified}</span>`:record.status==='unverified'?c.venueDnsUnverified:c.venueDnsUnknown}</dd>`:nothing}
   </dl>`)}
   <wt-button .disabled=${disabled} @click=${download}>${c.venueDnsDownload}</wt-button>

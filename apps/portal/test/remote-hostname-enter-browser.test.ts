@@ -75,8 +75,21 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(applyRequests, []);
       releaseDns();
       await confirmation.waitFor();
-      await confirmation.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
+      await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
       assert.equal(await confirmation.getByText('CNAME', {exact: true}).count(), 1);
+      if (handler === 'ordinary' && width === 390 && theme === 'light') {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        const copyName = confirmation.getByRole('button', {name: c.venueDnsCopyName, exact: true});
+        await copyName.click();
+        await confirmation.getByText(c.venueDnsCopied, {exact: true}).waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'staff.cafe.example');
+        await confirmation.getByRole('button', {name: c.venueDnsCopyTarget, exact: true}).click();
+        await t.waitFor(async () => assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'staff.venue.example'));
+        await page.evaluate(() => {navigator.clipboard.writeText = () => Promise.reject(new Error('Denied'));});
+        await copyName.click();
+        await confirmation.getByText(c.connectCopyFailed, {exact: true}).waitFor();
+        assert.equal(await confirmation.getByText(c.venueDnsCopied, {exact: true}).count(), 0);
+      }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.REMOTE_ENTER_RECEIPT_DIR) {
         await mkdir(process.env.REMOTE_ENTER_RECEIPT_DIR, {recursive: true});
@@ -88,7 +101,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(applyRequests, [], 'Enter never applies a reviewed change');
       const confirm = confirmation.getByRole('button', {name: c.remoteConfirm, exact: true});
       if (width === 390 && theme === 'dark') {
-        for (const button of [section.locator('#remote-review'), confirmation.locator('wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
+        for (const button of [section.locator('#remote-review'), confirmation.locator('wt-form-actions wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
           const range = document.createRange();
           range.selectNodeContents(el);
           return range.getClientRects().length;
