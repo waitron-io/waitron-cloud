@@ -282,6 +282,8 @@ provider and model that served it.
 
 - **The data sent** is internal names, customer-facing names and categories. Menus do not normally
   hold personal data, but staff can type anything into an internal name.
+  Update (31 December 2026) — [Version 2 jobs](../../waitron-integration-contract.md#translate-all-version-1)
+  can also include menu descriptions and can request a translation for a single item.
 - **The three providers join** the open data-protection decisions in `docs/launch-evidence.md`.
 - **Each provider's own terms** on training, retention and where data is processed are quoted from
   its own published pages, with the date read, before that provider serves a job. Only OpenAI's are

@@ -22,15 +22,15 @@ for(const locale of ['en','es'] as const)test(`${locale}: a refused request says
     for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`],context+cause);
 });
 
-test('the plain wording the owner approved for D815', () => {
+test('portal wording in English and Spanish', () => {
   const words = {
-    translationConsentSent: ['Sent when you press Translate all in the Dashboard:', 'Se envían al pulsar Traducir todo en el panel de Waitron:'],
-    translationConsentSentWhat: ['your menu’s names and categories, including names only staff see.', 'los nombres y las categorías de tu carta, también los nombres que solo ve el personal.'],
+    translationConsentSent: ['Sent when you translate one item or all:', 'Se envían al traducir un elemento o todos:'],
+    translationConsentSentWhat: ['your menu’s names, descriptions and categories, including names only staff see.', 'los nombres, las descripciones y las categorías de tu carta, también los nombres que solo ve el personal.'],
     translationConsentTo: ['To an AI service:', 'A un servicio de inteligencia artificial:'],
     translationConsentToWhom: ['OpenAI, Anthropic or Google.', 'OpenAI, Anthropic o Google.'],
     translationConsentDeleted: ['Deleted from Waitron Cloud:', 'Se borran de Waitron Cloud:'],
     translationConsentDeletedWhen: ['when your box has the translations, or after 24 hours.', 'cuando tu servidor tenga las traducciones, o a las 24 horas.'],
-    translationConsentPersonal: ['Don’t put personal details in these names.', 'No pongas datos personales en estos nombres.'],
+    translationConsentPersonal: ['Don’t put personal details in your menu.', 'No pongas datos personales en tu carta.'],
     translationConsentOn: ['Menu translation is allowed.', 'La traducción de la carta está permitida.'],
     translationConsentUncertain: ['We could not confirm your choice.', 'No hemos podido confirmar tu elección.'],
     remoteConnectedRequired: ['Remote access comes with the Connected plan.', 'El plan Connected incluye el acceso remoto.'],
