@@ -29,9 +29,7 @@ function sentAndPastTransfers(app:PortalApp){
     </dl>
     <div class="snapshot-actions">
      <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
-  ${!past.length?nothing:app.accountPage==='business'
-    ?html`<details><summary>${c.transferHistory}</summary>${history}</details>`
-    :html`<h3>${c.transferHistory}</h3>${history}`}`;
+  ${past.length?html`<details><summary>${c.transferHistory}</summary>${history}</details>`:nothing}`;
 }
 /** Until when an offer can be accepted, which is never more than a day away. */
 function acceptBy(app:PortalApp,time:string){
@@ -96,7 +94,7 @@ export function ownerTransferScreen(app:PortalApp){
  const business=app.accountPage==='business';
  if(business&&app.place?.businessId)return nothing;
  const error=t.error??(business&&!app.businesses.data?undefined:app.businesses.readError);
- const sentAndPast=sentAndPastTransfers(app);
+ const sentAndPast=business?sentAndPastTransfers(app):nothing;
  if(business&&!error&&sentAndPast===nothing)return nothing;
  const groups=t.data.organisations.filter(o=>app.businesses.data?.businesses.some(b=>b.organisationId===o.id));
  const names=groups.map(o=>app.businesses.names(o.id,app.locale,c.unnamedBusiness));

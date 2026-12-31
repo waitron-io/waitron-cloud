@@ -966,6 +966,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     await page.getByRole('button', {name: 'Save alert preferences'}).click();
     await sent;
   }
+  await page.locator('#account-nav a[href="/account/business"]').click();
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
   await cancel.click();
   const question = page.locator('.action-window');
@@ -977,7 +978,10 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await question.getByRole('button',{name:'Cancel transfer'}).click();
   await (await rechecked).finished();
   await page.locator('#owner-transfer-heading:focus').waitFor();
+  await page.getByText('Past transfers', {exact: true}).waitFor();
+  await page.goBack();
   await choice.waitFor();
+  assert.equal(await page.getByText('Past transfers', {exact: true}).count(), 0);
   release();
   if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
   await page.waitForLoadState('networkidle');
@@ -1837,7 +1841,7 @@ test('cancelling an already accepted transfer tells the sender what happened', a
     offer.state='accepted';
     return route.fulfill({json:offer});
   });
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/business');
   const section=page.locator('#owner-transfer-section');
   await section.getByRole('button',{name:'Cancel transfer'}).click();
   await page.locator('.action-window').getByRole('button',{name:'Cancel transfer'}).click();
