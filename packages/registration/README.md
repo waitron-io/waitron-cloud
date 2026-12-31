@@ -181,9 +181,8 @@ environment, country and original deadline for local-administrator approval.
 After the box approves, `complete(token, password, locale)` screens the password,
 retires lost proofs, sessions and outstanding reset/security authority, consumes
 all reset links and queues the existing password-change notice in one transaction.
-It returns enrollment-only credentials for the same account. Memberships and
-independently authorised services remain, while every later session keeps the
-persistent one-organisation restriction. An account already limited to A cannot
+It returns enrollment-only credentials for the same account. After you enrol again, you keep access to each business you could reach before
+recovery, with the same permissions. An account already limited to A cannot
 recover through B. Refusal, expiry or changed authority grants no access.
 
 The [agreed box interface](../../docs/superpowers/plans/2026-11-11-d631-owner-lifecycle-build.md#box-approval-contract-lane-f-and-cloud)

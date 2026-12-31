@@ -11,7 +11,7 @@ Cloud `758c2cd5f`. Server filenames default to `packages/registration/src`.
 | Billing | Same prices per venue, payment method per business (`billing-charges.ts:13`, `billing-store.ts:135`). Each new group starts on the older free test plan (migration 042) (`organisation-plans.ts:95`). |
 | Allowances | None move from account to business. Email counts sends and limits by venue and recipient (`relay-connection.ts:116`, `relay-bounds.ts:77`). Registered SMS and address searches stay per account, other allowances per venue (`billing-allowances.ts:103–116`). |
 | Staff and support | Members see that business’s boxes. Registration needs permission. Support covers one business or venue (`installations.ts:288`, `pairing.ts:72`, `support-grants.ts:138–147`). |
-| Recovery and translation | Box recovery records the group (`owner-recovery.ts:243`). Which businesses it should cover is open. Restore and consent check the venue’s owner (`packages/backups/src/recovery.ts:137`, `packages/translation/src/consent.ts:11–12`). |
+| Recovery and translation | Box recovery reuses the enrolment requirement in `owner-recovery.ts` and keeps existing permissions. Restore and consent check the venue’s owner (`packages/backups/src/recovery.ts:137`, `packages/translation/src/consent.ts:11–12`). |
 | Other readers | Alerts and remote access follow ownership (`monitoring.ts:238`, `packages/account-http/src/remote-access.ts:30`). History, usage and votes split by business (`security-audit.ts:114`, `usage-metering.ts:217`, `packages/account-http/src/country-feature-requests.ts:85`). Invoice letters stay account-wide (`venue-letters.ts:41–47`). |
 
 - `rg -n 'lockBlankBusiness|matchingTaxBusinesses|lockOwnedOrganisations' packages/*/src` found the locks and tax ID checks to share in `account-businesses.ts:16–73`. Replace first-group selection at line 119 and `setup-pairing.ts:185–186`.
@@ -22,7 +22,7 @@ Cloud `758c2cd5f`. Server filenames default to `packages/registration/src`.
 - Round seven `portal-mockups-7.html:22`, **5 Business**, and [Business](../specs/2026-12-28-portal-layout-design.md#business), portal design approved 28 December 2026. Written scope excludes the drawing’s venue transfers.
 - Lane K `queue.md` D846, owner 31 December 15:20, “Yes to both (Recommended)” replaces the temporary group rules.
 - The watcher cleared `34644528e` with changes on 31 December at 20:00 and confirmed the release check and wording at 20:08. Land Waitron, then Cloud (a), then Cloud (b). Keep all three changes together within 400 product and 600 test lines.
-- **Owner decision pending.** After recovery through a box, should the owner regain all businesses or only that box’s business? Keep existing checks. Build the rest, hold the new limited recovery refusal and do not land Cloud (b) until the owner answers.
+- **Owner decision, 31 December 20:42.** “Both businesses (Recommended)” (Lane K, watcher’s recovery note). Keep the email link and box approval. After fresh enrolment the person keeps their previous rights across businesses.
 
 ## Pieces used
 
@@ -58,6 +58,7 @@ For each change, see the named case fail for the expected reason, then pass afte
 - [ ] **Replies.** In `pairing.ts:57–67,182–263,429–442` change the venue’s business and group IDs together and move its mail signing record. Keep the signed practice IDs on the request. Check that completion, status and retries after a lost reply return both IDs and names for the saved result. Correct the Go live contract at `docs/waitron-integration-contract.md:686–702`.
 - [ ] **Pending offer.** In `packages/account-http/test/pairing.test.ts:1824–1845` check that creating B through Go live leaves A’s offer valid and B with the sender. Keep the refusal for additions to A’s group until (b).
 - [ ] **Migration 154.** Keep the venue and group together on support grants and translation consents. Use `ON UPDATE CASCADE` on both links so venue access and consent follow the move. Check active rows stay active, ended rows stay ended and group-wide grants stay put. Only `billing_allowance_reservations`, `remote_traffic_samples` and `remote_traffic_coverage` get venue-only links. Keep their original business and group links and history (migration 145).
+- [ ] **Review fixes.** Check that a pending offer on the destination blocks the move at start and completion. Keep the original ownership date for a new group so earlier reports stay visible (watcher 20:34). In `owner-recovery.test.ts` check both businesses after enrolment, unchanged registration permission and no unrelated business.
 - [ ] **Backup totals.** In `usage-metering.test.ts` add a snapshot under A and delete it under B. Match removal to the original addition by point and venue in `usage-metering.ts:99–126`. Both balances must return to their starting values. Keep refusing unrelated mismatches.
 
 ```text
@@ -65,6 +66,11 @@ Land-check:
 product: 80-174
 tests: 120-210
 files:
+- packages/registration/src/owner-recovery.ts
+- packages/registration/test/owner-recovery.test.ts
+- packages/registration/README.md
+- packages/account-http/README.md
+- docs/superpowers/specs/2026-11-07-cloud-single-owner-lifecycle-design.md
 - packages/registration/src/account-businesses.ts
 - packages/registration/src/pairing.ts
 - packages/registration/src/usage-metering.ts
@@ -88,8 +94,6 @@ files:
 ```
 
 ### Cloud (b) · One business per group and per transfer
-
-**Hold landing for the owner’s recovery decision.**
 
 - [ ] **Migration 155.** Before changing anything, count groups with more than one business. If any exist, stop with a plain message giving that count. Test two shared groups with different numbers of businesses and verify the data, schema and migration list are unchanged. Otherwise make `legal_businesses.organisation_id` unique and test that a second business in the group fails.
 - [ ] **Release notes.** Include a one-line read-only query counting distinct groups with more than one row in `legal_businesses`, grouped by `organisation_id`. Ask the owner to run it before releasing to `es.waitron.io`. No Spain access now and no deletion there.

@@ -8,6 +8,7 @@ import {database} from '../../account-http/test/fixtures.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import {RegistrationStore,SignupStore,transaction} from '../src/index.ts';
 import {PasswordRecoveryStore} from '../src/password-recovery.ts';
+import {AccountBusinessStore} from '../src/account-businesses.ts';
 import {OwnerRecoveryStore,type OwnerRecoveryBinding} from '../src/owner-recovery.ts';
 import {InstallationStore} from '../src/installations.ts';
 import {EmailWorker} from '../src/email-outbox.ts';
@@ -227,6 +228,10 @@ test('cancellation and completion cannot both succeed on the same attempt',async
 });
 
 test('approved recovery replaces lost authority once and issues enrollment-only access for the same account',async()=>{
+ const other=randomUUID(),business=randomUUID(),unrelated=randomUUID();
+ await db.pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[other,unrelated]);
+ await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES'),($3,$4,'ES')",[business,other,randomUUID(),unrelated]);
+ await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,false)',[owner.accountId,other]);
  const old=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));
  await db.pool.query("INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,'lost-ciphertext')",[owner.accountId,randomUUID()]);
  const request=await selected();
@@ -238,12 +243,21 @@ test('approved recovery replaces lost authority once and issues enrollment-only 
  await assert.rejects(transaction(db.pool,c=>resolveSession(c,old.token)),/session_unavailable/);
  await assert.rejects(transaction(db.pool,c=>resolveSession(c,result.token)),/enrollment_required/);
  assert.equal((await withEnrollmentPolicy({required:false,allowEnrollment:true},()=>transaction(db.pool,c=>resolveSession(c,result.token)))).enrollmentRequired,true);
- assert.equal((await db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[owner.accountId])).rows[0].recovery_organisation_id,owner.organisationId);
+ assert.equal((await db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[owner.accountId])).rows[0].recovery_organisation_id,null);
  assert.equal((await db.pool.query('SELECT count(*) FROM cloud_authenticator_factors WHERE secret_envelope IS NOT NULL')).rows[0].count,'0');
  assert.equal((await db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='password_changed'")).rows[0].count,'1');
  assert.equal((await db.pool.query('SELECT count(*) FROM password_reset_requests WHERE account_id=$1 AND consumed_at IS NULL',[owner.accountId])).rows[0].count,'0');
  await assert.rejects(store.complete(token,replacement),/recovery_unavailable/);
  assert.equal((await db.pool.query('SELECT count(*) FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].count,'1');
+ const factor=new AuthenticatorFactorStore(db.pool,{activeKeyId:'test',keys:{test:'07'.repeat(32)}},
+  {pendingLifetimeMs:300_000,enrolmentAttempts:3},db.outbox);
+ await withEnrollmentPolicy({required:false,allowEnrollment:true},async()=>{
+  const pending=await factor.begin(result);
+  await factor.activate(result,pending.pendingToken,actionTestTotp(pending.secret));
+ });
+ const visible=await new AccountBusinessStore(db.pool,'ES').list(result.token);
+ assert.deepEqual(visible.businesses.map(b=>b.id).sort(),[owner.legalBusinessId,business].sort());
+ assert.equal(visible.organisations.find(o=>o.id===other)?.canRegister,false);
 });
 
 test('refusal is permanent and decision retries must retain their exact body and purpose',async()=>{

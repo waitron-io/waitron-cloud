@@ -154,6 +154,8 @@ at acceptance after a new business joins through **Add business** or setup.
 Automatic Go live puts a new business in its own group, so an earlier offer of
 the practice group still works and the sender keeps the new business. Separate
 groups for **Add business** and setup remain open (D846).
+[Box recovery](../packages/registration/test/owner-recovery.test.ts) keeps your
+existing access across businesses once you enrol again.
 Migration 153 leaves earlier businesses undated. The check cannot detect additions
 made before that migration.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
