@@ -7,7 +7,7 @@ export const securityHeaders = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
 };
 export function portalSecurityHeaders(testBillingMethods=false, turnstile=false){
-  const headers = testBillingMethods ? {...securityHeaders,'Content-Security-Policy':"default-src 'none'; script-src 'self' https://gateway.sumup.com; connect-src 'self' https://api.sumup.com https://gateway.sumup.com https://js.sumup.com; frame-src https://gateway.sumup.com https://api.sumup.com https://eu-test.oppwa.com https://test.oppwa.com https://test.ppipe.net; style-src 'self' 'unsafe-inline'; img-src 'self' https://static.sumup.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"} : securityHeaders;
+  const headers = testBillingMethods ? {...securityHeaders,'Content-Security-Policy':"default-src 'none'; script-src 'self' https://gateway.sumup.com; connect-src 'self' https://api.sumup.com https://gateway.sumup.com https://js.sumup.com; frame-src https://gateway.sumup.com https://api.sumup.com https://eu-test.oppwa.com https://test.oppwa.com https://test.ppipe.net; style-src 'self' 'unsafe-inline'; img-src 'self' https://static.sumup.com; base-uri 'none'; form-action 'self' https://eu-test.oppwa.com; frame-ancestors 'none'; object-src 'none'"} : securityHeaders;
   if (!turnstile) return headers;
   const source = 'https://challenges.cloudflare.com';
   let policy = headers['Content-Security-Policy'].replace(/script-src [^;]+/, directive => `${directive} ${source}`);

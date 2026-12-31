@@ -1292,6 +1292,10 @@ uses the same policy with exact sandbox hosts. Script loading is restricted to
 `gateway.sumup.com`; frames can also use `api.sumup.com`, `eu-test.oppwa.com`,
 `test.oppwa.com` and `test.ppipe.net`. Connections can reach `api.sumup.com`,
 `gateway.sumup.com` and `js.sumup.com`; images can use `static.sumup.com`. The sandbox run in the receipt observed these hosts through card confirmation.
-Forms still submit only to Cloud. When test methods are off, these exceptions are
-absent. Changing account, venue or page removes the card widget and discards its
+The test policy allows forms to submit to Cloud and `https://eu-test.oppwa.com`.
+With test methods off, forms can submit only to Cloud. See
+[`billing-method-csp.test.ts`](test/billing-method-csp.test.ts) for the headers.
+The [browser test](../../apps/portal/test/billing-steps-browser.test.ts) intercepts
+the test bank form locally. Closing it reads the payment status. You can reopen
+it with **Confirm payment** if the bank still offers the check. Changing account, venue or page removes the card widget and discards its
 late replies.

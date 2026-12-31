@@ -376,8 +376,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
    check both messages in English and Spanish.
    The same API test file checks Stop and Keep during the first debit and at a
-   second venue that joined the paid month for free. It also checks that stopping a
-   saved choice leaves the trial running and allows Start again. The portal tests cover Back, Stop and
+   second venue that joined the paid month for free. It also checks that a pending card blocks Stop
+   and a refusal leaves the free days intact. The portal tests cover Back, Stop and
    one-press Keep, including a lost Stop reply and a refusal that leaves the venue named
    in the question. The card journey continues through Stop, Keep and a second Stop.
    After the stop takes effect the page shows the plan’s last day. The API test

@@ -93,6 +93,23 @@ export function billingScreen(app:PortalApp){
  const ended=venue.level==='registered'&&lastDay?html`<p>${(venue.stoppedLastDay?c.billingStopped:c.billingEnded).replace('{day}',formatDate(lastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
+ const bank=paid?.bankStep;
+ const closeBank=()=>controller.closeBank();
+ const submitBank=(event:Event)=>{
+  const frame=event.currentTarget as HTMLIFrameElement;
+  // Only the initial blank frame submits. The bank's own navigations also fire load.
+  if(!bank||frame.dataset.sent)return;
+  frame.dataset.sent="yes";
+  const form=document.createElement('form');
+  form.method=bank.method;form.action=bank.url;form.target=frame.name;
+  for(const [name,value] of Object.entries(bank.payload)){
+   const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;
+   form.append(input);
+  }
+  document.body.append(form);
+  if(frame.isConnected)HTMLFormElement.prototype.submit.call(form);
+  form.remove();
+ };
  const success=venue.planChosen&&trial&&!paid?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const last=venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay??end;
@@ -114,6 +131,11 @@ export function billingScreen(app:PortalApp){
  });
  const content=html`${pending&&!(venue.debitSentOn&&venue.level==='connected')?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
+ ${bank&&controller.bankPayment===paid?html`
+  <wt-modal class="action-window" open .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
+   <iframe name="billing-confirmation" title=${c.billingConfirmPayment} style="width:100%;height:50vh;border:0" @load=${submitBank}></iframe>
+   <wt-form-actions slot="footer"><wt-button @click=${closeBank}>${c.close}</wt-button></wt-form-actions>
+  </wt-modal>`:bank?html`<wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>controller.openBank()}>${c.billingConfirmPayment}</wt-button>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
   ${ended}

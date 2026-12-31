@@ -1,3 +1,4 @@
+import {portalSecurityHeaders} from '../../../packages/account-http/src/portal.ts';
 import {closeAccountSettings, openNavigation} from './open-account-menu.ts';
 import {translations} from '../src/locale.ts';
 import assert from 'node:assert/strict';
@@ -848,4 +849,49 @@ test('a trial card awaiting bank approval cannot be stopped or started again',as
  await page.getByText('Payment pending.',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:/Stop paid plan|Move to the paid plan/}).count(),0);
  await page.getByRole('button',{name:'Refresh',exact:true}).waitFor();
+});
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+test('bank form closes and reopens without charging twice '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:844}});page.setDefaultTimeout(3000);
+ await fixture(page);
+ const c=translations[locale],button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const bankStep={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/challenge',payload:{token:'test + &'}};
+ let starts=0,reads=0,approved=false;
+ const posts:string[]=[];
+ await page.context().route('https://eu-test.oppwa.com/**',route=>{
+  const request=route.request();assert.equal(request.frame().parentFrame(),page.mainFrame());posts.push(request.method()+' '+request.url()+' '+request.postData());
+  return route.fulfill({contentType:'text/html',body:'<!doctype html><p>Synthetic bank</p>'});
+ });
+ await page.route('https://portal.test/account/billing',route=>route.fulfill({headers:portalSecurityHeaders(true),contentType:'text/html',
+  body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'}));
+ await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
+  if(route.request().url().endsWith('/start'))starts++;
+  if(route.request().url().endsWith('/read'))reads++;
+  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',level:'connected',canStartTrial:false,lastTrialWeek:true,
+   trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},
+   planChosen:!!starts,dueNowCents:starts?0:1210,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
+   paymentMethods:{selected:'card',setup:null,lastFour:'7316'},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
+   firstPayment:starts?{grossCents:1210,...approved?{state:'succeeded'}:{state:'pending',bankStep}}:undefined}]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ await button(c.billingMove).click();await button(locale==='en'?'Pay €12.10 and start':'Pagar 12,10 € y empezar').click();
+ const form=page.frameLocator('iframe').getByText('Synthetic bank');
+ const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ for(const step of ['bank','reopened']){
+  await form.waitFor();
+  if(dir&&step==='bank'){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/bank-'+locale+'-'+theme+'-'+width+'.png'});}
+  approved=step==='reopened';
+  const before=reads;
+  await page.locator('wt-modal').getByRole('button',{name:c.close,exact:true}).last().click();
+  await form.waitFor({state:'detached'});
+  if(!approved){
+   await page.getByText(c.billingPaymentPending,{exact:true}).waitFor();
+   await button(locale==='en'?'Confirm payment':'Confirmar pago').click();
+  }else await page.getByText(c.billingDone,{exact:false}).waitFor();
+  assert.equal(reads,before+1);
+ }
+ assert.equal(starts,1);
+ assert.deepEqual(posts,Array(2).fill('POST https://eu-test.oppwa.com/challenge token=test+%2B+%26'));
 });

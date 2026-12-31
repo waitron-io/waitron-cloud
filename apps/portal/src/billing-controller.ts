@@ -53,14 +53,14 @@ export class BillingController{
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
  account(id:string|undefined,leavingPage=false){if(id!==this.#account){
   if(this.#account&&!leavingPage)try{sessionStorage.removeItem('billing-debit');}catch{ /* Storage is optional. */ }
-  this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.planStep=undefined;this.planSaved=false;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
+  this.#endRead();this.#account=id;this.#generation++;this.bankPayment=undefined;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.planStep=undefined;this.planSaved=false;this.#generation++;this.bankPayment=undefined;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.bankPayment=undefined;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async #checkPending(watched:boolean){
   if(this.onBilling()&&this.venue?.connectedPrice&&this.venue.paymentMethods?.setup?.state==='pending')await this.verifyMethod(true,watched);
@@ -109,6 +109,18 @@ export class BillingController{
   if(!this.#account||!this.venue?.canStartTrial||this.busy||this.waiting)return;
   await this.#changePlan(this.venue.venueId,'trial');
  }
+ bankPayment:BillingVenue['firstPayment'];
+ openBank(){
+  this.bankPayment=this.venue?.firstPayment;this.#changed();
+ }
+ async closeBank(){
+  const generation=this.#generation;
+  this.bankPayment=undefined;
+  await this.load();
+  if(generation===this.#generation&&!this.readFailure&&this.venue?.firstPayment?.state==='succeeded'){
+   this.planSaved='payment';this.#changed();
+  }
+ }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
   if(!this.#account||!venue?.connectedPrice||venue.dueNowCents===undefined||!venue.paymentMethods?.selected||this.busy||this.waiting||this.readFailure)return;
@@ -145,6 +157,7 @@ export class BillingController{
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){
+   if(this.venue.firstPayment?.bankStep)this.bankPayment=this.venue.firstPayment;
    this.planSaved=dueNowCents?'payment':'saved';this.taxSaved=false;this.planStep=undefined;
   }
   if(action==='plan'&&(result.ok||this.error==='billingUncertain')&&this.selected===venueId&&!this.planSaved)
