@@ -627,7 +627,7 @@ test('an emailed code works where it is enough, and is not offered where it is n
     assert.deepEqual([await email.count(), await field.count(), await confirm.isDisabled()], [0, 0, true]);
     await app.keyboard(c.billingBackupCancel);
     await page.evaluate(() => { const {app, submitAction} = window as any; return submitAction(app); });
-    await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click(); await dialog.waitFor({state: 'detached'});
+    await dialog.getByRole('link', {name: c.accountSettings, exact: true}).click(); await dialog.waitFor({state: 'detached'});
     assert.deepEqual([await runs(), sent('email'), new URL(page.url()).pathname], [0, [], '/account/settings']);
     await app.close();
   }

@@ -306,7 +306,7 @@ for (const locale of ['en', 'es'] as const) {
       await page.locator('input[name=pairingCode]').fill('12345678');
       await press(page, c.pairInspect);
       await press(page, c.pairApprove);
-      await assertRedLine(page, c.pairEnrollment + ' ' + c.accountSecurity, c.pairApprove);
+      await assertRedLine(page, c.pairEnrollment + ' ' + c.accountSettings, c.pairApprove);
     } finally { await page.close(); }
   });
 

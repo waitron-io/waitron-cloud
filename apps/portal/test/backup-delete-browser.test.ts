@@ -530,13 +530,13 @@ test('with an app Delete comes before the code, then Enter finishes the order', 
   await page.close();
 });
 
-test('with no passkey or app the window says so, links to Account security and cannot delete', async () => {
+test('with no passkey or app the window says so, links to Account settings and cannot delete', async () => {
   const {page, c, ask, del, box, dialog, sent, said, focused} = await open({fresh: null, methods: ['email']});
   await ask(1);
   await dialog.getByRole('alert').filter({hasText: c.pairEnrollment}).waitFor();
   assert.equal(await box.count(), 0);
   assert.deepEqual([await del.isDisabled(), await focused(), (await said()).includes(c.deleteForGood)], [true, c.billingBackupCancel, false]);
-  await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click();
+  await dialog.getByRole('link', {name: c.accountSettings, exact: true}).click();
   await dialog.waitFor({state: 'detached'});
   assert.equal(new URL(page.url()).pathname, '/account/settings');
   assert.deepEqual(sent(), []);

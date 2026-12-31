@@ -321,7 +321,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const back=!verifying&&request.back;
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
- const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
+ const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSettings}</a>`:asked.error?prefix+c[asked.error]:'';
  return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${dismissible} @wt-close=${()=>closeAction(app)}>
   ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}

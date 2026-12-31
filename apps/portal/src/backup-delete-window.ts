@@ -50,6 +50,6 @@ function deleteWindow(app:PortalApp){
    .copy=${{heading:only?c.deleteAskOne.replace('{time}',time(only)):c.deleteAsk.replace('{count}',String(count)),
     cancel:c.billingBackupCancel,confirm:c.deleteFiles,retry:c.retry,loading:c.wait,refusals:'',ends:'',refusal:()=>'',
     summary:()=>({sentence:'',paragraphs,ends:[],irreversible:off?'':c.deleteForGood})}}
-   .actionError=${unenrolled?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:error?error==='snapshotRecoveryHold'?inUse:c[error]:''}
+   .actionError=${unenrolled?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSettings}</a>`:error?error==='snapshotRecoveryHold'?inUse:c[error]:''}
    @wt-close=${()=>closeAction(app)} @wt-delete-confirm=${()=>void submitAction(app)}></wt-delete-dialog>`;
 }

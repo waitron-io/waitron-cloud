@@ -329,7 +329,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
   assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
-  await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
+  await capture('enroll');await panel.getByRole('link',{name:c.accountSettings,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
   server.enrolled=true;

@@ -33,8 +33,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('textbox',{name:c.pairCode,exact:true}).fill('12345678');await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venueId);await page.getByLabel(c.recoveryStopped,{exact:true}).check();await page.getByLabel(c.recoveryAcceptSnapshotLoss,{exact:true}).check();
   const approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});await approve.click();await page.waitForLoadState('networkidle');
-  assert.equal(approvals,0,'an unenrolled session never queues recovery approval');await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
-  const security=page.getByRole('link',{name:c.accountSecurity,exact:true});
+  assert.equal(approvals,0,'an unenrolled session never queues recovery approval');await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSettings,exact:true}).waitFor();
+  const security=page.getByRole('link',{name:c.accountSettings,exact:true});
   assert.equal(await security.getAttribute('href'),'/account/settings');
   await security.evaluate(el=>el.scrollIntoView({block:'center'}));
   await security.click({trial:true});

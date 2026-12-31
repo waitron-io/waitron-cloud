@@ -202,7 +202,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await saveArchive.click();
    await verified.getByText(words,{exact:true}).waitFor();
    assert.equal(await saveArchive.isEnabled(),true);
-   if(error==='enrollment_required'){await verified.getByRole('alert').getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();await captureWindow('enroll');}
+   if(error==='enrollment_required'){await verified.getByRole('alert').getByRole('link',{name:c.accountSettings,exact:true}).waitFor();await captureWindow('enroll');}
   }
   proof=false;
   await saveArchive.click();

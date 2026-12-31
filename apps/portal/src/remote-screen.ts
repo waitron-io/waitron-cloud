@@ -302,7 +302,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   ${state?html`<div role="status"><p>${working&&status==='healthFailed'?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}<span><strong>${state}</strong></span>${reason?html` · <span>${c[reason]}</span>`:nothing}</p></div>`:nothing}
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
   ${r.error==='pairEnrollment'||refusalNavigation||retry?html`<div class="snapshot-actions">
-  ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
+  ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSettings}</a>`:nothing}
   ${r.error==='remotePlanRequired'&&canOpenBilling?html`<wt-button @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</wt-button>`
    :refusalNavigation?html`<a class="tap-link" href="/account/settings" @click=${(event:MouseEvent)=>app.follow(event,'/account/settings')}>${c.permissionBack}</a>`:nothing}
   ${r.error==='remoteRevoked'&&!revokedAt?html`<wt-button .disabled=${disabled||!!app.installations.waiting} @click=${()=>{app.focusHeading();void app.installations.load();}}>${c.refreshStatus}</wt-button>`:nothing}
