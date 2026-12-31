@@ -143,3 +143,11 @@ test('Billing accepts first payment totals and paid days but refuses private or 
  for(const invalid of [{...paid,attemptId:'private'},{...paid,state:['failed']},{...paid,state:'ok'},{...paid,grossCents:1.5}])
   assert.equal(accepts(invalid),false);
 });
+
+test('Billing accepts the conditional debit end and a scheduled stop, rejecting invalid days',()=>{
+ const plan={...view({selected:'direct_debit',setup:null}).venues[0],level:'connected',planChosen:false,
+  debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',stoppingOn:'2027-01-31',firstPayment:{grossCents:1210,state:'pending'}};
+ assert.equal(validBillingView({venues:[plan]}),true);
+ for(const key of ['debitLastDay','stoppingOn'])
+  assert.equal(validBillingView({venues:[{...plan,[key]:'bad'}]}),false);
+});

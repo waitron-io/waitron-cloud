@@ -1203,8 +1203,13 @@ If the venue has no recorded exit, service starts when the bank begins processin
 the first debit. A refusal ends service. For a failed first payment, `planEnded: true`
 means that attempt had already started service before the refusal
 (`test/billing-start.test.ts`, “only a debit refused after service started”).
-A stopped venue needs confirmed payment
-to resume service.
+During an active first billing period, the owner can POST `{venueId}` to
+`/api/account/billing/stop` and undo it with `/api/account/billing/keep`.
+Read `stoppingOn` for the last included day of a scheduled stop. While the bank
+processes the first debit, `debitLastDay` is the last day the payment would cover
+if successful. A refusal still ends service. Neither action collects payment
+(“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
+After service ends for a first payment refusal, restarting requires confirmation.
 `lastPaidDay` gives the last included day of the latest recorded Connected
 payment period.
 If another venue is still on the plan and has paid for today, Start connects

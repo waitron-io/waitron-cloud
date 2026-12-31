@@ -699,13 +699,14 @@ test('a saved choice can start for zero when its trial ends after another venue 
  assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
 });
 
+async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
+ const dueNowCents=String((await f.read())[0].dueNowCents);
+ const response=await f.post(choose,{venueId:f.venueId,dueNowCents});
+ assert.equal(response.status,200);
+ return (await response.json()).venues[0];
+}
+
 test('only a debit refused after service started reports that the plan ended',async()=>{
- async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
-  const dueNowCents=String((await f.read())[0].dueNowCents);
-  const response=await f.post(choose,{venueId:f.venueId,dueNowCents});
-  assert.equal(response.status,200);
-  return (await response.json()).venues[0];
- }
  const immediate=await expiredTrial();
  immediate.p.setDebit('failed');
  const refused=await startDebit(immediate);
@@ -730,5 +731,46 @@ test('only a debit refused after service started reports that the plan ended',as
  }finally{
   await clock.end();
   await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});
+
+const stop='/api/account/billing/stop',keep='/api/account/billing/keep';
+for(const outcome of ['failed','succeeded'] as const)
+test('Stop and Keep while the first debit is sent, then stopped when it '+outcome,async()=>{
+ const f=await expiredTrial(),{venueId}=f;
+ f.p.setDebit('pending');
+ const sent=await startDebit(f);
+ const last=(await db.pool.query('SELECT (connected_until-1)::text AS day FROM billing_charges WHERE first_venue_id=$1',[venueId])).rows[0].day;
+ assert.equal(sent.debitLastDay,last);
+ assert.equal(sent.lastPaidDay,undefined);
+ const other=await owner();
+ for(const action of [stop,keep]){
+  assert.equal((await request(app(other),other.session,action,{venueId})).status,403);
+  assert.equal((await request(app(f,f.p,false),f.session,action,{venueId})).status,503);
+ }
+ for(const action of [stop,keep,stop]){
+  const response=await f.post(action);
+  assert.equal(response.status,200);
+  const plan=(await response.json()).venues[0];
+  assert.equal(plan.planChosen,action===keep);
+  assert.equal(plan.stoppingOn,action===stop?last:undefined);
+  assert.equal(plan.level,'connected');
+  assert.equal(plan.lastPaidDay,undefined);
+ }
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.equal((await f.post(choose,{venueId,dueNowCents:'0'})).status,409);
+ f.p.setDebit(outcome);
+ const final=(await f.read())[0];
+ assert.equal(final.level,outcome==='failed'?'registered':'connected');
+ assert.equal(final.lastPaidDay,outcome==='failed'?undefined:last);
+ assert.equal(final.stoppingOn,outcome==='failed'?undefined:last);
+ assert.equal(final.planChosen,false);
+ assert.deepEqual(f.p.debits,['collect','read']);
+ if(outcome==='succeeded'){
+  const kept=(await (await f.post(keep)).json()).venues[0];
+  assert.equal(kept.stoppingOn,undefined);
+  assert.equal(kept.lastPaidDay,last);
+  assert.equal(kept.planChosen,true);
+  assert.deepEqual(f.p.debits,['collect','read']);
  }
 });
