@@ -474,6 +474,7 @@ for(const trial of [false,true])test('a first debit starts service without claim
  if(trial){
   await button('Stop paid plan').click();
   assert.match(await page.locator('.action-window').innerText(),/The plan ends on 31\sJan\s2027 if this payment goes through/);
+  assert.match(await page.locator('.action-window').innerText(),/If the bank refuses it, you keep the rest of your free trial/);
   return;
  }
  if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:process.env.BILLING_METHOD_RECEIPT_DIR+'/debit-start.png',fullPage:true});

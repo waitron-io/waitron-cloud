@@ -943,3 +943,25 @@ test('the trial quote and charge use the price on the first paid day',async()=>{
  f.p.setDebit('succeeded');
  assert.deepEqual((await startQuotedPlan(f)).firstPayment,{grossCents:1815,state:'succeeded'});
 });
+
+import {generateKeyPairSync} from 'node:crypto';
+import {createLeaseIssuer} from '@waitron-cloud/registration';
+import {BackupKeyVault} from '../../backups/src/keys.ts';
+import {createAccountApp} from '../src/app.ts';
+import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
+for(const state of ['pending','succeeded'] as const)test('no trial backup end after Start '+state,async()=>{
+ const f=await expiredTrial(25),venueId=f.venueId;
+ const unused=()=>{throw Error('unexpected storage access');};
+ const target=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:'https://cloud.example.test',production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+  planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},
+  leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
+  captures:{vault:new BackupKeyVault(Buffer.alloc(32)),objects:unused,grant:unused}});
+ const read=async()=> (await (await request(target,f.session,'/api/account/billing/read',{})).json()).venues[0];
+ const before=await read();
+ assert.equal(before.backupEnd.scheduled,false);
+ f.p.setDebit(state);
+ assert.equal((await startQuotedPlan(f)).firstPayment.state,state);
+ await prepareConnectionProof(db.pool,f.accountId,f.session.token);
+ const reply=await request(target,f.session,'/api/account/billing/schedule-test-backup-end',{venueId,trialEndsOn:before.trial.endsOn});
+ assert.deepEqual([reply.status,(await read()).backupEnd],[409,undefined]);
+});

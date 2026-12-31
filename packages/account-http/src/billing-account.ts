@@ -46,6 +46,14 @@ async function exitState(client:PoolClient,venueId:string,lock=false):Promise<Ex
 function savedBackupEnd(state:ExitState|undefined):BackupDates|undefined{
  if(state?.effective_end_at&&state.deadline_at)return {effectiveEndAt:state.effective_end_at.toISOString(),deadlineAt:state.deadline_at.toISOString()};
 }
+async function monthCommitted(client:PoolClient,venue:VenueRow){
+ return (await client.query(`SELECT 1 FROM billing_venues v
+  WHERE v.organisation_id=$1 AND v.legal_business_id=$2 AND v.venue_id=$3 AND
+   (v.level='connected' OR EXISTS(SELECT 1 FROM billing_charges c JOIN billing_payment_attempts a
+    ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
+    WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3 AND a.state IN ('pending','succeeded')))`,
+  [venue.organisation_id,venue.legal_business_id,venue.id])).rowCount;
+}
 async function scheduleBackupEnd(client:PoolClient,store:LifecycleStore,accountId:string,token:string,csrfToken:string,venueId:string,trialEndsOn:string){
  const proof=async()=>{if((await requireConnectionProof(client,token,csrfToken)).accountId!==accountId)denied();};
  await proof();
@@ -66,7 +74,7 @@ async function scheduleBackupEnd(client:PoolClient,store:LifecycleStore,accountI
  const {rows:[trial]}=await client.query<{ends_on:string}>(`SELECT ends_on::text FROM billing_trials
   WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3 AND level='connected' AND state='active'
    AND (clock_timestamp() AT TIME ZONE 'UTC')::date>=started_on AND (clock_timestamp() AT TIME ZONE 'UTC')::date<ends_on FOR SHARE`,scope);
- if(trial?.ends_on!==trialEndsOn)conflict();
+ if(trial?.ends_on!==trialEndsOn||await monthCommitted(client,venue))conflict();
  await store.requestOn(client,{venueId,operationId:backupEndOperation,expectedRevision:state?.revision??0,kind:'cancel',
   fingerprint:createHash('sha256').update(trialEndsOn).digest('hex'),effectiveEndAt});
  const dates=savedBackupEnd(await exitState(client,venueId));
@@ -211,7 +219,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   if(backupEndEnabled&&row.environment==='test'){
    const state=await exitState(client,row.id),saved=savedBackupEnd(state);
    if(saved)backupEnd={...saved,scheduled:true};
-   else if(trial&&!state?.blocked){
+   else if(trial&&!state?.blocked&&!await monthCommitted(client,row)){
     const end=new Date(`${trial.endsOn}T00:00:00.000Z`);
     backupEnd={effectiveEndAt:end.toISOString(),deadlineAt:lifecycleDownloadDeadline(end).toISOString(),scheduled:false};
    }

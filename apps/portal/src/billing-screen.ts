@@ -113,7 +113,7 @@ export function billingScreen(app:PortalApp){
  const success=venue.planChosen&&trial&&!paid&&!controller.offersPlan?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const last=venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay??end;
- const stopping=()=>!last?'':(venue.debitSentOn?app.copy.billingStopDebit:trial&&!venue.stoppingOn&&!venue.lastPaidDay?app.copy.billingStopTrial:app.copy.billingStopping)
+ const stopping=()=>!last?'':(venue.debitSentOn?(trial?app.copy.billingStopTrialDebit:app.copy.billingStopDebit):trial&&!venue.stoppingOn&&!venue.lastPaidDay?app.copy.billingStopTrial:app.copy.billingStopping)
   .replace('{day}',formatDate(last,app.locale,'UTC').replaceAll(' ','\u00a0'));
  const stop=(event:Event)=>openAction(app,{
   name:'stop-plan',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
