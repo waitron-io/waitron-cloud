@@ -81,8 +81,10 @@ export function passkeyAccountScreen(app: PortalApp) {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
       const remove = html`<wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
           @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.confirmRemove}</wt-button>`;
-      const details = html`<span><span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
-        <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatRecentMinute(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span>`;
+      const used = passkey.lastUsedAt
+        ? html`<span>${c.passkeyLastUsed}</span> ${formatRecentMinute(passkey.lastUsedAt, app.locale)}`
+        : c.passkeyNeverUsed;
+      const details = html`<span>${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)} · ${used}`;
       return html`<li>${factRow(app, undefined, html`<strong>${name}</strong>`, false, details, undefined, remove)}</li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}

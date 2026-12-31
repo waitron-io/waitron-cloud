@@ -156,6 +156,10 @@ test('an active authenticator and a passkey share one recovery count and replace
   const key = (await page.locator('.passkey-list .fact-label').first().boundingBox())!;
   const heading = (await page.locator('#passkeys-heading').boundingBox())!;
   assert.ok(key.x > heading.x, 'the key is inset beneath Passkeys');
+  const details = page.locator('.passkey-list .fact-value');
+  assert.match(await details.innerText(), /^Added .+ · Never used$/);
+  assert.equal(await details.evaluate(el => getComputedStyle(el).fontSize), '14px');
+  assert.equal(await page.locator('.passkey-list li').evaluate(el => getComputedStyle(el).borderBlockStartWidth), '1px');
   const factor = page.locator('.authenticator');
   await factor.getByText('Authenticator is on.', {exact: true}).waitFor();
   assert.equal(await factor.locator('.venue-fact').filter({hasText: 'Authenticator is on.'}).getByRole('button').count(), 1);
@@ -702,6 +706,10 @@ test('a direct account subpage keeps required enrollment ahead of the navigation
   await page.getByRole('heading', {name: 'Account security', exact: true}).waitFor();
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
   assert.ok(!calls.includes('/installations'), calls.join(', '));
+  assert.deepEqual(await page.locator('.passkeys').evaluate(section => {
+    const style = getComputedStyle(section);
+    return [style.borderBlockStartWidth, style.marginBlockStart, style.paddingBlockStart];
+  }), ['1px', '20px', '8px'], 'required setup keeps its section divider and spacing');
 });
 
 test('the Venues page counts session activity and returns an expired session to sign-in', async t => {
