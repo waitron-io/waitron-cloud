@@ -718,6 +718,9 @@ test('a saved choice can start for zero when its trial ends after another venue 
   assert.equal(joined.lastPaidDay,undefined);
   assert.deepEqual(await payingVenue(),paid);
  }
+ await new LifecycleStore(db.pool).request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+ assert.equal((await readSecond()).sharedLastDay,paid.lastPaidDay);
+ for(const action of [stop,keep])assert.equal((await f.post(action,{venueId:second})).status,200);
  assert.deepEqual(f.p.debits,['collect']);
 });
 
@@ -807,6 +810,10 @@ test('a scheduled stop reports the last day of the plan even when processed late
  try{
   await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '32 days'$$`);
   await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  const overdue=(await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  assert.equal(overdue.planChangeUnavailable,true);
+  assert.equal(overdue.lastPaidDay,undefined);
+  assert.equal(overdue.stoppingOn,undefined);
   const result=await new BillingStore(clock).applyRenewal({organisationId,legalBusinessId},venueId,addDays(paid.lastPaidDay,1),0);
   assert.equal(result.status,'downgraded');
   const ended=(await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
@@ -818,4 +825,16 @@ test('a scheduled stop reports the last day of the plan even when processed late
   await clock.end();
   await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
  }
+});
+
+test('a cancelled venue hides Keep and refuses it',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('succeeded');
+ await startDebit(f);
+ assert.equal((await f.post(stop)).status,200);
+ await new LifecycleStore(db.pool).request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+ const cancelled=(await f.read())[0];
+ assert.equal(cancelled.stoppingOn,undefined);
+ assert.equal(cancelled.planChangeUnavailable,true);
+ assert.equal((await f.post(keep)).status,409);
 });

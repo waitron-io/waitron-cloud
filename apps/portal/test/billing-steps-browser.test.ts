@@ -697,7 +697,7 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
   trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:state==='pending'?0:1210,
   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},
   taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
-  debitSentOn:state==='pending'?'2027-02-18':undefined,firstPayment:{grossCents:1210,state},planEnded:state==='failed'&&started?true:undefined
+  debitLastDay:state==='pending'?'2027-03-17':undefined,debitSentOn:state==='pending'?'2027-02-18':undefined,firstPayment:{grossCents:1210,state},planEnded:state==='failed'&&started?true:undefined
  }]}}));
  await page.goto('https://portal.test/account/billing');
  const c=translations[locale],move=page.getByRole('button',{name:c.billingMove});
@@ -706,6 +706,7 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
  const plan=page.locator('#connected-trial');
  assert.equal(await plan.getByText(locale==='en'?'Payment sent':'Pago enviado',{exact:true}).count(),1);
  assert.equal(await plan.locator('time[datetime="2027-02-18"]').count(),1);
+ assert.equal(await plan.getByRole('button',{name:c.billingStop,exact:true}).count(),1);
  assert.equal(await page.getByText(c.billingPaymentPending,{exact:true}).count(),0);
  if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/sent-${locale}-${theme}-${width}.png`,fullPage:true});
  state='failed';
@@ -732,7 +733,7 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(dir)await page.screenshot({animations:'disabled',path:`${dir}/${step}-${kind}-${locale}-${theme}-${width}.png`,fullPage:true});
  };
- let finished=false,stopped=false,refuse=kind==='paid';
+ let unavailable=false,finished=false,stopped=false,refuse=kind==='paid';
  const writes:string[]=[];
  await page.route('**/billing/{read,stop,keep}',route=>{
   const action=route.request().url().split('/').at(-1)!;
@@ -742,7 +743,7 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
    writes.push(action);stopped=action==='stop';
    if(kind==='shared'&&stopped)return route.abort();
   }
-  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',level:finished?'registered':'connected',canStartTrial:false,planChosen:!stopped&&!finished,
+  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',planChangeUnavailable:unavailable?true:undefined,level:finished?'registered':'connected',canStartTrial:false,planChosen:!stopped&&!finished,
    trial:null,dueNowCents:0,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
    paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},taxProfile:{legalName:'Test business',address:'Office',taxNumber:'B12345674'},
    ...kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
@@ -762,6 +763,9 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
  await stop.click();
  await dialog.getByText(locale==='en'?/31\sJan\s2027/:/31\sene\s2027/).first().waitFor();
  if(kind==='debit')await dialog.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
+ if(kind==='trial')assert.match(await dialog.innerText(),locale==='en'?/you pay nothing/:/no pagas nada/);
+ else assert.match(await dialog.innerText(),locale==='en'?/sales and invoices/:/ventas y facturas/);
+ if(kind==='debit')assert.match(await dialog.innerText(),locale==='en'?/payment of 1\sJan\s2027 is on its way/:/pago del 1\sene\s2027 está en curso/);
  await picture('question');
  if(kind==='paid'){
   await dialog.locator('[data-confirm]').click();
@@ -779,10 +783,20 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
   return;
  }
  if(kind==='debit')await plan.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
- assert.equal(await plan.getByText(c.billingPrice,{exact:true}).count(),1);
- assert.equal(await plan.getByText(c.billingPaidUntil,{exact:true}).count(),kind==='paid'?1:0);
- await plan.getByRole('button',{name:c.billingKeep,exact:true}).click();
- await stop.waitFor();
+ for(const label of [c.billingPrice,c.billingPaidUntil,c.billingIncludes])assert.equal(await plan.getByText(label,{exact:true}).count(),0);
+ const keep=plan.getByRole('button',{name:c.billingKeep,exact:true});
+ if(kind==='paid'){
+  refuse=true;await keep.click();
+  await plan.getByText(c.requestFailed,{exact:true}).waitFor();
+  await picture('refused-keep');
+ }
+ await keep.click();await stop.waitFor();
+ assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
+ await picture('kept');
+ if(kind==='debit'){
+  unavailable=true;await page.reload();await plan.waitFor();
+  assert.equal(await stop.count(),0);
+ }
  assert.deepEqual(writes,['stop','keep']);
  if(kind==='shared'){
   await stop.click();await dialog.locator('[data-confirm]').click();

@@ -1160,7 +1160,9 @@ check the saved method before starting again.
 
 You can sign out while the bank confirms a direct debit. Sign back in as the
 owner who started it, for the same business. A replacement owner cannot finish
-your setup. Each request needs a current sign-in.
+your setup. Each request needs a current sign-in. Ending the original session
+from another device cancels its authority to complete setup, including a direct
+debit (see “a remotely ended session” in `test/billing-method-routes.test.ts`).
 
 For a card, signing out or reaching the original session’s expiry also stops
 confirmation. For both methods, the ten-minute proof window and browser idle
@@ -1216,11 +1218,12 @@ processes the first debit, `debitLastDay` is the last day the payment would cove
 if successful. A refusal still ends service. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
 If a second venue joins the business’s paid month for free, use `sharedLastDay`
-for the last day in the Stop question. The second venue has no paid day of its own. Stop and Keep
+for the last day in the Stop question. The second venue has no paid day of its own.
+For Stop and Keep, that month still counts if the paying venue leaves. Stop and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
-`lastPaidDay` gives the last included day of the latest recorded Connected
-payment period.
+`lastPaidDay` gives the last included day of the current Connected payment period.
+When `planChangeUnavailable` is true, omit Stop and Keep.
 If another venue is still on the plan and has paid for today, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
