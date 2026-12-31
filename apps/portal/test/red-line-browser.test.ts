@@ -189,13 +189,17 @@ for (const locale of ['en', 'es'] as const) {
       } finally { await context.close(); }
     });
 
-  test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
+  for (const endpoint of ['/owner-transfers', '/businesses']) test(`${locale}: a failed transfer refresh (${endpoint}) focuses the error beside Refresh transfers`, async () => {
     const replies: Replies = transferAccount();
-    const page = await open('/account/settings', locale, replies);
+    replies['/owner-transfers'] = ok({organisations: [{id, name: 'Luna'}], offers: [{
+      id, organisationId: id, organisationName: 'Luna', businessNames: ['Luna SL'], incoming: false,
+      senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', expiresAt: later, state: 'pending',
+    }]});
+    const page = await open('/account/business', locale, replies);
     try {
       const section = page.locator('#owner-transfer-section');
-      await section.locator('#owner-transfer-create').waitFor();
-      replies['/owner-transfers'] = unavailable;
+      await page.locator('#transfer-business').waitFor();
+      replies[endpoint] = unavailable;
       await press(page, c.transferRefresh);
       await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
       const row = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: c.transferRefresh})});

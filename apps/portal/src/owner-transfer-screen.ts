@@ -95,7 +95,7 @@ export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const business=app.accountPage==='business';
  if(business&&app.place?.businessId)return nothing;
- const error=business?t.error:t.error??app.businesses.readError;
+ const error=t.error??(business&&!app.businesses.data?undefined:app.businesses.readError);
  const sentAndPast=sentAndPastTransfers(app);
  if(business&&!error&&sentAndPast===nothing)return nothing;
  const groups=t.data.organisations.filter(o=>app.businesses.data?.businesses.some(b=>b.organisationId===o.id));

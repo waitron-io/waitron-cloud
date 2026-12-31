@@ -4,7 +4,7 @@ import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {after, before, test, type TestContext} from 'node:test';
-import {chromium, type Browser} from 'playwright';
+import {chromium, type Browser, type Page} from 'playwright';
 import {loadPortalAssets, portalResponse} from '../../../packages/account-http/src/portal.ts';
 
 const assets = await loadPortalAssets(new URL('../dist', import.meta.url).pathname);
@@ -1707,6 +1707,12 @@ test('a recipient without a business sees no warning about losing access', async
   assert.deepEqual((await sent).postDataJSON(),{id:first});
 });
 
+async function enterRecipient(page:Page){
+  await page.getByRole('button',{name:'Transfer business',exact:true}).click();
+  await page.getByLabel('Recipient email*',{exact:true}).fill('new@example.test');
+  await page.locator('#owner-transfer-create').click();
+}
+
 async function transferQuestion(t:TestContext,venues:unknown[]=[]){
   const {page}=await account(t,true,false,venues);
   const organisations=[{id:first,name:'Market',canRegister:true}];
@@ -1714,9 +1720,8 @@ async function transferQuestion(t:TestContext,venues:unknown[]=[]){
   await page.route('**/api/account/owner-transfers',route=>route.fulfill({json:{organisations,offers:[]}}));
   await page.route('**/api/account/businesses',route=>route.fulfill({json:{organisations,canStartOrganisation:false, countryCode:'ES',
     businesses:[{id:first,organisationId:first,legalName:'Market SL',countryCode:'ES',taxNumber:null}]}}));
-  await page.goto(origin+'/account/settings');
-  await page.getByLabel('Recipient email*',{exact:true}).fill('new@example.test');
-  await page.locator('#owner-transfer-create').click();
+  await page.goto(origin+'/account/business');
+  await enterRecipient(page);
   const dialog=page.locator('.action-window');
   return {page,dialog};
 }
@@ -1775,7 +1780,7 @@ test('a venue list retry delay leaves Refresh visible on the first page',async t
   await page.route('**/api/account/installations',route=>route.fulfill({
     status:429,headers:{'retry-after':'60'},json:{error:'limited'},
   }));
-  await page.locator('#owner-transfer-create').click();
+  await enterRecipient(page);
   await dialog.getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
