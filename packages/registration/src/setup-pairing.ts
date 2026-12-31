@@ -4,6 +4,7 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
 import type {Pool, PoolClient} from 'pg';
 import {isPairingUuid, PairingError, type PairingV4Claims} from './pairing-proof.ts';
+import {requireMovableVenue, requireNoTransfer, transferPending} from './pairing.ts';
 import {BillingStore} from './billing-store.ts';
 import {RegistrationError, RegistrationStore, type Registration} from './index.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
@@ -302,6 +303,7 @@ export class SetupPairingStore {
     } else {
       const blank = await lockBlankBusiness(client, accountId, organisationId, country);
       if (!blank || (await client.query('SELECT 1 FROM venues WHERE legal_business_id=$1 LIMIT 1', [blank.id])).rowCount) return;
+      if (await transferPending(client, organisationId)) return;
       legalBusinessId = blank.id;
     }
     const business = {organisationId, legalBusinessId};
@@ -378,19 +380,36 @@ export class SetupPairingStore {
       if (provisional) {
         const organisations = await lockOwnedOrganisations(client, binding.cloud_account_id);
         if (!organisations.some(org => org.id === provisional.organisationId)) throw new PairingError('permission_denied');
-        // Keep the billing scope used during setup and preserve any billing details already on it.
-        const business = await client.query(`UPDATE legal_businesses SET tax_number=COALESCE(tax_number,$3),
-          name=COALESCE(name,$5) WHERE id=$1 AND organisation_id=$2 AND country_code=$4 RETURNING tax_number`,
-        [provisional.legalBusinessId, provisional.organisationId, taxNumber || null, countryCode, legalName]);
-        if (!business.rowCount || !await lockPlaceholder(client, provisional, binding.cloud_account_id)) throw unavailable();
-        const number = business.rows[0].tax_number;
-        if (number && await taxNumberInUse(client, binding.cloud_account_id, provisional.organisationId, countryCode, number))
-          throw new RegistrationError('business_match_ambiguous');
+        await requireNoTransfer(client, provisional.organisationId);
+        const business = (await client.query(`SELECT tax_number FROM legal_businesses
+          WHERE id=$1 AND organisation_id=$2 AND country_code=$3 FOR UPDATE`,
+        [provisional.legalBusinessId, provisional.organisationId, countryCode])).rows[0];
+        if (!business || !await lockPlaceholder(client, provisional, binding.cloud_account_id)) throw unavailable();
+        const matches = business.tax_number === null
+          ? await matchingTaxBusinesses(client, organisations.map(o => o.id), countryCode, taxNumber) : [];
+        if (matches.length > 1) throw new RegistrationError('business_match_ambiguous');
+        const match = matches[0];
+        if (match) {
+          await requireNoTransfer(client, match.organisation_id);
+          await requireMovableVenue(client, provisional.venueId);
+          await client.query('UPDATE venues SET organisation_id=$2,legal_business_id=$3 WHERE id=$1',
+            [provisional.venueId, match.organisation_id, match.id]);
+          await client.query('UPDATE venue_mail_signing SET organisation_id=$2 WHERE venue_id=$1 AND organisation_id=$3',
+            [provisional.venueId, match.organisation_id, provisional.organisationId]);
+          result = {...provisional, organisationId: match.organisation_id, legalBusinessId: match.id};
+        } else {
+          const number = business.tax_number ?? taxNumber;
+          if (number && await taxNumberInUse(client, binding.cloud_account_id, provisional.organisationId, countryCode, number))
+            throw new RegistrationError('business_match_ambiguous');
+          await client.query('UPDATE legal_businesses SET tax_number=COALESCE(tax_number,$2),name=COALESCE(name,$3) WHERE id=$1',
+            [provisional.legalBusinessId, taxNumber || null, legalName]);
+          result = provisional;
+        }
         await client.query('UPDATE installations SET setup_pairing_account_id=NULL WHERE id=$1', [provisional.installationId]);
-        result = provisional;
       } else {
         const business = intent === demoIntent ? await businessForDemo(client, binding.cloud_account_id, countryCode)
           : await businessForVenue(client, binding.cloud_account_id, countryCode, taxNumber, legalName);
+        await requireNoTransfer(client, business.organisationId);
         result = await register(this.#pool, client, binding.cloud_account_id, requestId, publicKey, business);
       }
       if (intent === demoIntent) {

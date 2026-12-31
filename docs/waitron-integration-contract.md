@@ -599,8 +599,12 @@ the box states its address and [reads the answer](transactional-email-relay-cont
 Signed complete files the venue's
 name and address and returns its final `registration`. Cloud fills missing
 organisation and business names from the legal name on the box, and fills a
-missing tax number. Names and a tax number already on file take precedence. The IDs stay the same, keeping any setup-time
-usage with the same business.
+missing tax number. Names and a tax number already on file take precedence. The venue and installation IDs stay the same. If the provisional business still
+has no tax number and another business you own now matches, both complete and
+status return that business and its organisation. Earlier usage stays with the
+original business. A venue with a billing plan or service authority cannot move
+(`billing_business_change`). Setup refuses a business with a pending transfer
+offer (`transfer_pending`).
 
 If the request expires or you sign out during setup, start again from Waitron.
 Use the same Cloud account and box key to resume a placeholder. **Remove**, on the venue's page under **More**, hides an abandoned placeholder

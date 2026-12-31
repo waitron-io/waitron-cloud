@@ -212,15 +212,28 @@ async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string,groups:
   const matches=await matchingTaxBusinesses(client,groups,b.country,b.taxNumber);
   const current=matches.find(match=>match.id===b.legalBusinessId);
   if(current)return current;
+  await requireMovableVenue(client,venueId);
+  const destination=matches[0];
+  if(destination&&destination.organisation_id!==b.organisationId)
+    await requireNoTransfer(client,destination.organisation_id);
+  return destination;
+}
+
+export async function requireMovableVenue(client:PoolClient,venueId:string) {
   if((await client.query(`
     SELECT 1 FROM billing_venues WHERE venue_id=$1
     UNION ALL SELECT 1 FROM billing_service_authority WHERE venue_id=$1`,[venueId])).rowCount)
     throw new RegistrationError('billing_business_change');
-  const destination=matches[0];
-  if(destination&&destination.organisation_id!==b.organisationId&&(await client.query(
+}
+
+export async function transferPending(client:PoolClient,organisationId:string) {
+  return !!(await client.query(
     "SELECT 1 FROM owner_transfers WHERE organisation_id=$1 AND state='pending' AND expires_at>clock_timestamp()",
-    [destination.organisation_id])).rowCount)throw new OwnerTransferError('transfer_pending');
-  return destination;
+    [organisationId])).rowCount;
+}
+
+export async function requireNoTransfer(client:PoolClient,organisationId:string) {
+  if(await transferPending(client,organisationId))throw new OwnerTransferError('transfer_pending');
 }
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */

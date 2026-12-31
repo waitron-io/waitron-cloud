@@ -152,6 +152,8 @@ cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
 adding a business through **Add business**, setup or automatic Go live during
 a transfer. The sender keeps the new business when the recipient accepts.
+The pairing tests also finish two setups for one tax ID in either order and
+retry a refused setup after the owner cancels the offer.
 The [transfer](../packages/registration/test/owner-transfer.test.ts),
 [billing](../packages/account-http/test/billing-account.test.ts) and pairing checks
 cover duplicate tax IDs at acceptance, on billing edits and during provisional setup.

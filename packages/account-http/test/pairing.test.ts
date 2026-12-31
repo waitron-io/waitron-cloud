@@ -1976,10 +1976,52 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
   }
 });
 
-test('provisional setup refuses a duplicate tax ID added while the box was being set up',async()=>{
- const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
- await otherBusiness(randomUUID(),'B12345674');
- await answer(await request('/api/pairing/complete',box.signed('complete',
-  ['ES','Sol',['Calle Sol 9','','28001','Madrid','Madrid'],'b-1234567 4','Sol SL']),{},box.target),409,'business_match_ambiguous');
- assert.equal((await db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[bound.provisionalRegistration.legalBusinessId])).rows[0].tax_number,null);
+const finishSetup = (box: ReturnType<typeof setupBox>) => request('/api/pairing/complete',
+  box.signed('complete',['ES','Sol',demoDetails[2],'b-1234567 4','Sol SL']),{},box.target);
+
+for (const reversed of [false,true]) test('two setups share one business, reversed completion: '+reversed,async()=>{
+  const first=setupBox(5), second=setupBox(5);
+  const {bound}=await bindSetupBox(first,first.target);
+  await bindSetupBox(second,second.target,1);
+  const [a,b]=reversed?[second,first]:[first,second];
+  const initial=await (await finishSetup(a)).json();
+  const reply=await finishSetup(b);
+  assert.equal(reply.status,200,await reply.clone().text());
+  const last=await reply.json();
+  assert.equal(last.registration.legalBusinessId,initial.registration.legalBusinessId);
+  assert.notEqual(last.registration.venueId,initial.registration.venueId);
+  const {organisationId,legalBusinessId}=last.registration;
+  assert.deepEqual((reversed?last:initial).registration,{...bound.provisionalRegistration,organisationId,legalBusinessId});
+  assert.deepEqual(await (await finishSetup(b)).json(),last);
+  assert.deepEqual(await (await request('/api/pairing/status',b.signed('status',[]),{},b.target)).json(),last);
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1 AND legal_business_id=$2',[organisationId,legalBusinessId])).rowCount,2);
+});
+
+for (const provisional of [true,false]) test('offered business at setup, provisional: '+provisional,async()=>{
+  const box=setupBox(provisional?5:4);
+  await bindSetupBox(box,box.target);
+  const group=await otherBusiness(randomUUID(),'B12345674');
+  const {store,offer}=await pendingTransfer(group.organisationId);
+  await answer(await finishSetup(box),409,'transfer_pending');
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1',[group.organisationId])).rowCount,0);
+  await store.decide(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,offer.id,'cancel');
+  assert.equal((await finishSetup(box)).status,200);
+});
+
+test('a billed provisional venue cannot change business',async()=>{
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  const {organisationId,legalBusinessId,venueId}=bound.provisionalRegistration;
+  await otherBusiness(randomUUID(),'B12345674');
+  await db.pool.query('INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision) VALUES($1,$2,$3,1)',
+    [organisationId,legalBusinessId,venueId]);
+  await answer(await finishSetup(box),400,'billing_business_change');
+  assert.equal((await db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[legalBusinessId])).rows[0].tax_number,null);
+});
+
+test('setup leaves a blank business on offer without a new venue',async()=>{
+  await pendingTransfer();
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  assert.equal(bound.provisionalRegistration,undefined);
+  await answer(await finishSetup(box),409,'transfer_pending');
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1',[owner.organisationId])).rowCount,0);
 });
