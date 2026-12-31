@@ -854,16 +854,23 @@ test('a trial card awaiting bank approval cannot be stopped or started again',as
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
 test('bank form closes and reopens without charging twice '+locale+' '+theme+' '+width,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
- const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:844}});page.setDefaultTimeout(3000);
- await fixture(page);
- const c=translations[locale],button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const context=await browser.newContext({locale,colorScheme:theme,viewport:{width,height:844},serviceWorkers:'block',offline:true});
+ const unexpected:string[]=[];
+ await context.route('**/*',route=>{
+  unexpected.push(new URL(route.request().url()).origin);
+  return route.abort();
+ });
+ t.after(()=>assert.deepEqual(unexpected,[]));
  const bankStep={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/challenge',payload:{token:'test + &'}};
  let starts=0,reads=0,approved=false;
  const posts:string[]=[];
- await page.context().route('https://eu-test.oppwa.com/**',route=>{
+ await context.route(bankStep.url,route=>{
   const request=route.request();assert.equal(request.frame().parentFrame(),page.mainFrame());posts.push(request.method()+' '+request.url()+' '+request.postData());
   return route.fulfill({contentType:'text/html',body:'<!doctype html><p>Synthetic bank</p>'});
  });
+ const page=await context.newPage();page.setDefaultTimeout(3000);
+ await fixture(page);
+ const c=translations[locale],button=(name:string)=>page.getByRole('button',{name,exact:true});
  await page.route('https://portal.test/account/billing',route=>route.fulfill({headers:portalSecurityHeaders(true),contentType:'text/html',
   body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><div id="portal" class="portal"></div><script src="/app.js"></script>'}));
  await page.route(/\/billing\/(read|tax\/save|start)$/,route=>{
