@@ -53,7 +53,7 @@ test('existing-account handover completes in both languages, themes and widths',
    await question.getByRole("button",{name:c.send,exact:true}).click();
    await question.waitFor({state:'detached'});
    assert.equal(sent.length,1);
-   await page.locator('#owner-transfer-heading:focus').waitFor();
+   await page.locator('main h1:focus').waitFor();
    const cancel=page.getByRole('button',{name:copy.transferCancel,exact:true});
    await cancel.waitFor();
    assert.ok(await transfer.isDisabled());
@@ -277,13 +277,13 @@ test('a new account without a handover can register its first business on Busine
    await page.locator('input[name=password]').fill(password);
    await page.getByRole('button',{name:c.login,exact:true}).click();
    await completeBrowserEmail(f,page,email,locale);await openBusiness(page,c);
-   const panel=page.getByRole('region',{name:c.businessesTitle});
+   const panel=page.getByRole('region',{name:c.pairBusiness,exact:true});
    await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
    await panel.getByLabel(c.legalName + '*',{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber + '*',{exact:true}).fill('ES-0123');
    await panel.getByRole('form',{name:c.businessRegister}).getByRole('button',{name:c.businessRegister,exact:true}).click();
    await page.getByRole('heading',{level:1,name:'New Café',exact:true}).waitFor();
-   await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
+   await page.getByRole('region',{name:'New Café',exact:true}).getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
   }finally{await context.close();}
  }}finally{await f.close();}

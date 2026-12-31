@@ -21,7 +21,7 @@ function sentAndPastTransfers(app:PortalApp,organisationId?:string){
     <div>${offer.incoming?c.transferFrom:c.transferTo} ${offer.incoming?offer.senderEmail:offer.recipientEmail}${offer.createdAt?html` · <time datetime=${offer.createdAt}>${formatDate(offer.createdAt,app.locale)}</time>`:nothing}</div>
     <span>${state==='expired'?c.transferExpired:state==='accepted'?c.transferAccepted:c.transferCancelled}</span>
    </li>`)}</ul>`;
- return html`${pending.length?html`<ul>${pending.map(({offer})=>html`<li class="installation">
+ return html`${pending.length?html`<wt-card><ul>${pending.map(({offer})=>html`<li class="installation">
     ${offer.businessNames?.map(name=>html`<strong>${name||c.unnamedBusiness}</strong>`)}
     <dl class="details">
      ${detailRow(c.transferTo,offer.recipientEmail)}
@@ -29,8 +29,8 @@ function sentAndPastTransfers(app:PortalApp,organisationId?:string){
      ${detailRow(c.transferExpiry,formatSentenceMinute(offer.expiresAt,app.locale))}
     </dl>
     <div class="snapshot-actions">
-     <wt-button aria-label=${pending.length>1?c.transferCancel+' · '+offer.recipientEmail:nothing} .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
-  ${past.length?html`<wt-disclosure heading=${c.transferHistory}>${history}</wt-disclosure>`:nothing}`;
+     <wt-button aria-label=${pending.length>1?c.transferCancel+' · '+offer.recipientEmail:nothing} .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul></wt-card>`:nothing}
+  ${past.length?html`<wt-card><wt-disclosure heading=${c.transferHistory}>${history}</wt-disclosure></wt-card>`:nothing}`;
 }
 /** Until when an offer can be accepted, which is never more than a day away. */
 function acceptBy(app:PortalApp,time:string){
@@ -99,6 +99,7 @@ export function transferOutcome(app:PortalApp){
 }
 
 export function ownerTransferScreen(app:PortalApp){
+ if(app.place?.businessId&&!app.businesses.data)return nothing;
  const selected=app.businesses.data?.businesses.find(b=>b.id===app.place?.businessId);
  const sentAndPast=sentAndPastTransfers(app,selected?.organisationId);
  const outcome=transferOutcome(app);
@@ -106,5 +107,5 @@ export function ownerTransferScreen(app:PortalApp){
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading">
   <h2 id="owner-transfer-heading" tabindex="-1">${app.copy.transferTitle}</h2>
   ${outcome?html`<p role="alert">${outcome}</p>`:nothing}
-  ${sentAndPast}</section>`;
+  <div class="restaurant-cards">${sentAndPast}</div></section>`;
 }

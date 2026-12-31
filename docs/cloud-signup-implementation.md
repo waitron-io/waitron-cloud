@@ -95,7 +95,8 @@ You see **Transfer all businesses** when all three go together.
 Enter the recipient’s email and press **Continue**. Check the address and
 every business and venue in the window. You lose access to all of them when
 the recipient accepts. Cloud also clears each venue’s email address and email
-domain. Press **Send transfer** to confirm.
+domain and removes the payment method and paid plan selection.
+Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
@@ -159,7 +160,9 @@ email address the invitation was sent to.
 Set your password and sign in. Creating an account attaches live offers sent
 to your verified address. If you need to enroll an app or passkey, open **Account settings**
 from the person button. Return to the first page and choose **Accept**.
-Confirm the transfer, then verify your identity if asked.
+When you accept, Cloud clears each venue’s email address and email domain
+and removes the payment method and paid plan selection. Confirm the transfer,
+then verify your identity if asked.
 
 If the transfer is cancelled or expires, ask the sender for a new offer and
 accept it from your existing account. You can also register a business you

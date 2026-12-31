@@ -16,6 +16,8 @@ async function focusRegistration(form?: Element) {
 }
 
 function focusReadError(app: PortalApp) {
+  const active = document.activeElement;
+  if (active && active !== document.body && !active.closest('.restaurant-title wt-button, .first-read-notice')) return;
   const notice = app.root.querySelector<HTMLElement>('#account-businesses .first-read-notice [role=alert]');
   if (notice) { notice.tabIndex = -1; notice.focus(); }
 }
@@ -129,19 +131,23 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       </wt-form-actions></div>
     </wt-modal></form>`;
 
-  const failure = (data ? controller.readError : controller.error) ?? list.error
-    ?? (transferOutcome(app) ? undefined : app.transfers.error);
-  const message = failure && c[failure];
-  const notice = message ? firstReadNotice({failed: typeof message === 'string' ? message : c.unavailable},
+  const businessError = data ? controller.readError : controller.error;
+  const failure = businessError ?? list.error ?? (transferOutcome(app) ? undefined : app.transfers.error);
+  const source = businessError ? controller : list.error ? list : app.transfers;
+  const message = failure === 'unavailable'
+    ? businessError ? c.businessReadFailed : list.error ? c.venueReadFailed : c.transferReadFailed
+    : failure && c[failure];
+  const notice = message ? firstReadNotice(failure === 'unavailable' && source.unreachable ? 'unreachable'
+    : {failed: typeof message === 'string' ? message : c.unavailable},
     {waiting: c.historyWaiting, retry: c.historyRetry, unreachable: c.historyOffline},
-    !data && !readBusy(app) ? () => refreshBusinesses(app) : undefined, true) : nothing;
-  return html`<section id="account-businesses" class="restaurant-cards" aria-label=${c.businessesTitle}>
+    !readBusy(app) ? () => refreshBusinesses(app) : undefined, true) : nothing;
+  return html`<section id="account-businesses" class="restaurant-cards" aria-label=${app.title()}>
     ${notice}
     ${!data && !failure ? html`<div class="first-content-read">${listReadShapes()}</div>` : nothing}
-    ${selected ? html`<wt-card><dl class="details">${detailRow(c.businessTaxNumber, selected.taxNumber ?? '—')}</dl></wt-card>
-      <wt-card><h2>${places.length === 1 ? c.venueTitle : c.venues}</h2>
+    ${selected ? html`<wt-card>${factRow(app, undefined, c.businessTaxNumber, false, selected.taxNumber ?? '—')}</wt-card>
+      ${list.known ? html`<wt-card><h2>${places.length === 1 ? c.venueTitle : c.venues}</h2>
         ${places.length ? places.map(v => factRow(app, '/account/venues/' + v.venueId, '', false, app.venueTitle(v))) : empty}
-      </wt-card>` : data?.businesses.length ? html`<wt-card class="business-list">${data.businesses.map((b, i) =>
+      </wt-card>` : nothing}` : data?.businesses.length ? html`<wt-card class="business-list">${data.businesses.map((b, i) =>
         factRow(app, '/account/business/' + b.id, names[i]!, false,
           venues(b.id).map(v => app.venueTitle(v)).join(', ') || empty))}</wt-card>`
       : data ? html`<p>${c.historyNoOrganisations}</p>` : nothing}

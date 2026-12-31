@@ -7,6 +7,7 @@ export class InstallationController {
  selectedOrganisation:string|undefined;
  /** The list has been read, so an empty one means that there are none. */
  known=false;
+  unreachable = false;
  installations:AccountInstallation[]=[];confirming:string|undefined;pending=false;loaded=false;error:keyof Copy|undefined;
  #account:string|undefined;#recovery=false;#recoveryOrganisation:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
@@ -55,6 +56,7 @@ export class InstallationController {
  async load(){
   if(!this.#account||this.pending||this.waiting)return;const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
   const result=await this.#request<{installations:AccountInstallation[]}>('/installations');if(generation!==this.#generation)return;this.pending=false;this.loaded=true;
+  this.unreachable = !result.ok && result.status === 0;
   if(result.ok){this.installations=result.value.installations;this.known=true;this.#reconcile();}else{if(result.status===401||result.status===403){this.installations=[];this.known=false;this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;}this.#failure(result);}this.#changed();
  }
  async remove(){

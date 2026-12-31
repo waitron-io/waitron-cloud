@@ -4,6 +4,7 @@ import type {Copy,Locale} from './locale.ts';
 import type {OwnerTransferList} from './owner-transfer-types.ts';
 export class OwnerTransferController {
  emailError:keyof Copy|undefined;
+  unreachable = false;
  data:OwnerTransferList={organisations:[],offers:[]};organisationId='';email='';loadAttempted=false;error:keyof Copy|undefined;
  #account:string|undefined;#generation=0;#retryUntil=0;#operation:'load'|'transfer'|undefined;
  #refreshAfterTransfer=false;#reads=0;#lastRefresh=0;
@@ -17,6 +18,7 @@ export class OwnerTransferController {
  account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.#generation++;this.data={organisations:[],offers:[]};this.emailError=undefined;this.email='';this.organisationId='';this.#operation=undefined;this.loadAttempted=false;this.error=undefined;}
  async #read(generation:number,reportError=true){
   const read=++this.#reads,result=await this.request<OwnerTransferList>('/owner-transfers');if(generation!==this.#generation||read<this.#lastRefresh)return false;
+  this.unreachable = !result.ok && result.status === 0;
   if(result.ok){this.data=result.value;if(!this.data.organisations.some(o=>o.id===this.organisationId))this.organisationId=this.data.organisations[0]?.id??'';return true;}
   this.#failure(result,reportError);if(result.status===401||result.status===403)this.data={organisations:[],offers:[]};return false;
  }

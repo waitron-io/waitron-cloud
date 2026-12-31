@@ -7,9 +7,9 @@ import {prepareConnectionProof} from '../../../packages/registration/test/fixtur
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const copy = {
-  en: {section: 'Your businesses', name: 'Legal business name', country: 'Country', tax: 'Tax ID', spain: 'Spain', added: 'Business added.', refused: 'This country is not available.',
+  en: {section: 'Businesses', name: 'Legal business name', country: 'Country', tax: 'Tax ID', spain: 'Spain', added: 'Business added.', refused: 'This country is not available.',
     register: 'Add business', rename: 'Name for all your businesses', save: 'Save name'},
-  es: {section: 'Tus negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'NIF', spain: 'España', added: 'Negocio añadido.', refused: 'Este país no está disponible.',
+  es: {section: 'Negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'NIF', spain: 'España', added: 'Negocio añadido.', refused: 'Este país no está disponible.',
     register: 'Añadir negocio', rename: 'Nombre para todos tus negocios', save: 'Guardar nombre'},
 };
 
@@ -39,14 +39,15 @@ test('Account owners can register a business without a shared name', async t => 
           const page = await context.newPage();
           page.setDefaultTimeout(3000);
           await page.goto(f.origin + '/account/business#lang=' + locale);
-          const panel = page.getByRole('region', {name: c.section});
+          let panel = page.getByRole('region', {name: c.section, exact:true});
           await panel.getByText('First SL', {exact: true}).waitFor();
           await panel.getByRole('link', {name: 'Second SL'}).click();
+          panel = page.getByRole('region', {name:'Second SL',exact:true});
           await panel.getByText('ES-0123', {exact: true}).waitFor();
           const open = panel.getByRole('button', {name: c.register, exact: true});
           await open.click();
           await page.getByRole('dialog', {name: c.register}).waitFor();
-          assert.deepEqual(await panel.locator('dl.details').first().locator('dt').allTextContents(), [c.tax]);
+          assert.deepEqual(await panel.locator('wt-card').first().locator('.fact-label').allTextContents(), [c.tax]);
           const registration = panel.getByRole('form', {name: c.register});
           const add = registration.getByRole('button', {name: c.register, exact: true});
           assert.equal(await registration.locator('wt-button[variant=primary]').count(), 1);
@@ -116,6 +117,7 @@ test('Account owners can register a business without a shared name', async t => 
               page.waitForResponse(response => response.url().endsWith('/api/account/businesses') && response.ok()),
               page.reload(),
             ]);
+            panel = page.getByRole('region',{name:'Negocio',exact:true});
             await panel.getByText('Todavía no tienes negocios.', {exact: true}).waitFor();
             assert.equal(await panel.locator('a, wt-button').count(), 0);
           }

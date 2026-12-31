@@ -710,7 +710,7 @@ export class PortalApp {
     if (place?.page === 'business') {
       const rows = this.businesses.data?.businesses ?? [], selected = this.selectedBusiness;
       return selected ? businessLabels(rows.map(b => b.legalName || c.unnamedBusiness))[rows.indexOf(selected)]!
-        : rows.length > 1 ? c.recoveryOrganisation : c.pairBusiness;
+        : this.multipleBusinesses ? c.recoveryOrganisation : c.pairBusiness;
     }
     if (place) return c[place.page];
     return c.login;

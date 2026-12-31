@@ -151,9 +151,10 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
-#owner-transfer-section { overflow-wrap: anywhere; }
-#owner-transfer-section ul { list-style: none; padding: 0; margin-block: var(--wt-space-6); }
-#owner-transfer-section .past-transfers { margin-block: 0; }
+#owner-transfer-section { overflow-wrap: anywhere; margin-block-start: 1.5rem; }
+#account-businesses h2, #owner-transfer-heading { margin-block: 0 .75rem; font-size: 1rem; }
+#owner-transfer-section ul { list-style: none; padding: 0; margin-block: 0; }
+#owner-transfer-section .past-transfers { padding-block: .75rem; }
 #owner-transfer-section .installation { margin: 0; padding: 0; border: 0; }
 #owner-transfer-section .installation + .installation {
   border-block-start: 1px solid var(--wt-color-border);
