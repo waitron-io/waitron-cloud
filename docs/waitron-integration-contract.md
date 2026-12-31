@@ -5343,8 +5343,8 @@ answers and existing private links keep working. These are the addresses agreed 
 | GET | `/_book/<address>`, `/_book/b/<key>` | Public page, same page for every key |
 | GET | `/book`, `/reservar` | Optional menu language prefix and address suffix, as in `/es/reservar/sol` |
 | GET | `/_book/api/place/<address>` | Public venue information |
-| GET | `/_book/api/days/<address>?party=2&from=2027-01-01&to=2027-01-31` | Days, optionally with `zone` |
-| GET | `/_book/api/times/<address>?party=2&day=2027-01-05` | Times, optionally with `zone` |
+| GET | `/_book/api/days/<address>?party=2&from=2027-01-01&to=2027-01-31` | Days, optionally with `zone` and the booking's bearer key |
+| GET | `/_book/api/times/<address>?party=2&day=2027-01-05` | Times, optionally with `zone` and the booking's bearer key |
 | GET | `/_book/api/booking` | Bearer key for the booking |
 | POST | `/_book/api/bookings` | Create with submissionId. Cloud passes back 201 or the box's JSON refusal |
 | POST | `/_book/api/booking/change`, `/_book/api/booking/cancel` | Bearer key and change or cancellation |
@@ -5354,8 +5354,10 @@ Success is 200 without redirects except for creation (201). Change and cancellat
 Address names use 1–63 lowercase ASCII letters, digits or
 internal hyphens. Page keys use 16–512 ASCII letters, digits, dots, underscores
 or hyphens. Use existing menu assets. There is no session exchange or HEAD.
-Cloud strips cookies and passes bearer credentials only on the three keyed
-operations. Sends require same-origin JSON with a stated size up to 65,536
+A guest's page sends the key for days and times only while changing that booking.
+Cloud strips cookies. It passes a bearer key only when reading, changing or
+cancelling a booking, or asking for days and times. The guest gateway never logs
+or keeps the key, and never gives one guest's reply to another. Sends require same-origin JSON with a stated size up to 65,536
 bytes. Replies have a 2 MiB limit and use `no-store`.
 
 Booking has separate limits per source of 1,200 reads and 240 sends per minute,

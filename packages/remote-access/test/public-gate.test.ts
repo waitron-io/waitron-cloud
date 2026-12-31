@@ -2845,22 +2845,34 @@ const placePath='/_book/api/place/sol',bookingPath='/_book/api/booking';
 const daysPath='/_book/api/days/sol?party=2&from=2027-01-01&to=2027-01-31';
 const timesPath='/_book/api/times/sol?day=2027-01-05&party=3&zone='+orderId;
 const bookBody=JSON.stringify({submissionId:orderId});
-test('booking reads and readable links reach the box each time, with a key only for the private read',async t=>{
- const seen:unknown[]=[];
+test('booking reads and readable links reach the box each time, with a key only for the private read, days and times',async t=>{
+ const seen:unknown[]=[],held:[string|undefined,ServerResponse][]=[];
+ let together=1;
  const {f}=await venueBox(t,{respond:(req,res)=>{
   seen.push([req.url,req.headers.authorization,req.headers.cookie]);
-  res.writeHead(200,{'cache-control':'public, max-age=60'}).end('fresh');
+  held.push([req.headers.authorization,res]);
+  if(held.length===together)for(const [key,response] of held.splice(0).reverse())response.writeHead(200,{'cache-control':'public, max-age=60'}).end('for '+key);
  }});
- for(const path of [bookingPage,'/book','/reservar','/ca-valencia/reservar/sol',privatePage,'/book/sol','/es/reservar/sol',placePath,daysPath,timesPath,bookingPath]){
+ const keyed=[daysPath,timesPath,bookingPath];
+ for(const path of [bookingPage,'/book','/reservar','/ca-valencia/reservar/sol',privatePage,'/book/sol','/es/reservar/sol',placePath,...keyed]){
   for(let i=0;i<2;i++){
    const response=await f.send(path,{authorization:'Bearer secret',cookie:'staff=session'});
    assert.equal(response.status,200,path);
    assert.equal(response.headers.get('cache-control'),'no-store',path);
-   assert.deepEqual(seen.splice(0),[[path,path===bookingPath?'Bearer secret':undefined,undefined]]);
+   assert.deepEqual(seen.splice(0),[[path,keyed.includes(path)?'Bearer secret':undefined,undefined]]);
   }
  }
- await f.send(bookingPath,{authorization:'Basic secret'});
- assert.deepEqual(seen,[[bookingPath,undefined,undefined]]);
+ for(const path of keyed){
+  for(const headers of [undefined,{authorization:'Basic secret'}]){
+   assert.equal((await f.send(path,headers)).status,200,path);
+   assert.deepEqual(seen.splice(0),[[path,undefined,undefined]]);
+  }
+  together=2;
+  const keys=['Bearer first','Bearer second'];
+  assert.deepEqual(await Promise.all(keys.map(async authorization=>(await f.send(path,{authorization})).text())),keys.map(key=>'for '+key),path);
+  assert.deepEqual(seen.splice(0).sort(),keys.map(key=>[path,key,undefined]));
+  together=1;
+ }
 });
 
 test('booking writes preserve the submission, creation and refusal, with a key only for change and cancel',async t=>{
