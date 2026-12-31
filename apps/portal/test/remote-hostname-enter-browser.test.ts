@@ -119,7 +119,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         }), 1, 'phone action fits on one line');
       }
       await page.route('**/remote-access/apply', route => route.abort(), {times: 1});
+      let duringRead = '';
+      await page.route('**/remote-access/status', async route => {
+        duringRead = (await confirmation.allTextContents()).join(' ');
+        await route.fallback();
+      }, {times: 1});
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/status')), confirm.click()]);
+      assert.match(duringRead, /staff\.cafe\.example/);
       await section.getByRole('alert').waitFor();
       assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
       assert.equal(await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).textContent(), dns.hostname);

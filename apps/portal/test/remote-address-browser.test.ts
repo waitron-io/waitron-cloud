@@ -167,6 +167,7 @@ for(const entry of ['email permission','ineligible during claim','late verificat
       await page.getByRole('button',{name:c.refreshStatus}).click();
       await page.getByText(c.permissionBusiness,{exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:c.retry,exact:true}).count(),0);
+      assert.ok(await page.getByText(c.permissionBusiness,{exact:true}).evaluate(el=>el.matches(':focus')));
       const actions=page.locator('.permission-actions');
       assert.equal(await actions.getByRole('link',{name:c.permissionBack}).getAttribute('href'),'/account/settings');
       assert.ok(await actions.getByRole('button',{name:c.signout}).isVisible());
@@ -239,6 +240,10 @@ for(const entry of ['email permission','ineligible during claim','late verificat
         assert.ok(await reply.evaluate(input=>input.matches(':focus')));
         await page.route('**/remote-access/status',route=>route.abort(),{times:1});
         await page.getByRole('button',{name:c.refreshStatus}).click();
+        await refusal.waitFor();
+        assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
+        await page.route('**/remote-access/status',route=>route.abort(),{times:1});
+        await retry.click();
         await refusal.waitFor();
         assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
       }
@@ -475,6 +480,12 @@ for(const entry of ['email permission','ineligible during claim','late verificat
         assert.equal(await panel.getByRole('link',{name:'casa-nandu-cia.es.waitron.io'}).count(),0);
       }
       if(entry==='taken'||entry==='unsaved')assert.ok(await field.evaluate(el=>el.matches(':focus')));
+      if(entry==='taken'||entry==='unsaved'){
+        await field.fill('another-name');
+        await field.press('Enter');
+        await dialog.locator('#address-back').waitFor();
+        assert.deepEqual(await dialog.getByRole('alert').allInnerTexts(),[]);
+      }
       if(entry==='lost')assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       if(entry==='verify'){
         assert.equal(await panel.getByText(c.remoteNoAnswer,{exact:true}).count(),1);

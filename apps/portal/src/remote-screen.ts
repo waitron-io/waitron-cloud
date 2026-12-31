@@ -126,6 +126,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
    <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async(event:Event)=>{
     const button=event.currentTarget as HTMLElement;
+    if(app.action)app.action.error=undefined;
     if(await r.checkAddress())await focusControl(app.root,'#address-back');
     else if(r.failedAction==='check'||r.addressError==='requestFailed')focusRedLine(button);
     else if(r.view?.venueName?.hostname){app.focusPublicAddress();app.readOlderList();}
@@ -133,9 +134,8 @@ function addressForm(app:PortalApp,confirm:()=>void){
    }}>${c.addressCheck}</wt-button>
   </wt-form-actions></div>`;
 }
-function domainRecords(app:PortalApp,disabled:boolean){
- const r=app.remote,c=app.copy;
- return r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl class="dns-record"><dt>${c.remoteRecord}</dt><dd>CNAME</dd>${dnsFields(c,record,disabled)}</dl>`)}<p class="venue-dns-feedback" role="status"></p>`:nothing;
+function domainRecords(c:Copy,disabled:boolean,records:NonNullable<PortalApp['remote']['confirmation']>['records']){
+ return records.length?html`<p>${c.remoteDnsHelp}</p>${records.map(record=>html`<dl class="dns-record"><dt>${c.remoteRecord}</dt><dd>CNAME</dd>${dnsFields(c,record,disabled)}</dl>`)}<p class="venue-dns-feedback" role="status"></p>`:nothing;
 }
 function domainInput(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy;
@@ -167,16 +167,18 @@ function openDomain(app:PortalApp,opener:HTMLElement){
      await focusControl(app.root,'wt-input[name=remoteHostname]');
     };
     const review=async()=>{
+     if(app.action)app.action.error=undefined;
      await r.preview();
      if(r.confirmation)await focusControl(app.root,'#domain-back');
      else if(r.error==='remoteInvalid')await focusControl(app.root,'wt-input[name=remoteHostname]');
      else focusRedLine(app.root);
     };
-    return html`<wt-modal class="action-window" size="compact" open .heading=${r.confirmation?.records.length?c.remoteDnsTitle:r.confirmation?c.remoteConfirmTitle:c.remoteCustom}
+    const record=r.confirmation??(r.reading?checked:undefined);
+    return html`<wt-modal class="action-window" size="compact" open .heading=${record?.records.length?c.remoteDnsTitle:record?c.remoteConfirmTitle:c.remoteCustom}
      .dismissible=${!r.pending&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
-     ${r.confirmation?html`<div class="remote-confirmation">
-      ${r.confirmation.records.length?nothing:html`<p><strong>${r.confirmation.hostname}</strong></p>`}
-      <p>${c.remoteInterruption}${r.confirmation.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(app,disabled)}</div>
+     ${record?html`<div class="remote-confirmation">
+      ${record.records.length?nothing:html`<p><strong>${record.hostname}</strong></p>`}
+      <p>${c.remoteInterruption}${record.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(c,disabled,record.records)}</div>
       <div slot="footer" class="remote-actions"><wt-form-actions .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>
        <wt-button id="domain-back" slot="cancel" .disabled=${disabled} @click=${back}>${c.connectAppBack}</wt-button>
        <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${()=>{checked=r.confirmation;void submitAction(app);}}>${c.remoteConfirm}</wt-button>
@@ -256,7 +258,8 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   };
   const heading='remote-name-'+kind;
   const label=html`<span id=${heading} tabindex="-1" role="heading" aria-level="2">${kind==='staff'?c.remoteStaff:c.remotePublic}</span>`;
-  return {kind,heading,current:row(list[0]!,label),older:list.slice(1).map(address=>row(address,c.remoteAssigned))};
+  const olderLabel=(own||r.openChoice)&&r.ownDomain('staff')?(kind==='staff'?c.remoteStaff:c.remotePublic)+' · '+c.remoteAssigned:c.remoteAssigned;
+  return {kind,heading,current:row(list[0]!,label),older:list.slice(1).map(address=>row(address,olderLabel))};
  };
  const rows=v?.names&&!v.connectedRequired?shown.map(addressRows):[];
  const older=rows.flatMap(row=>row.older);

@@ -1,6 +1,7 @@
 import {permissionActions} from './permission-actions.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {dnsFields,focusRedLine} from './page-parts.ts';
+import {ref} from 'lit/directives/ref.js';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {sameVenueDnsRecords,type VenueEmailSettings} from './remote-types.ts';
@@ -12,6 +13,7 @@ function emailFailure(app:PortalApp,field:'replyTo'|'address'){
  return r.venueEmailResult==='failed'?app.copy[field==='replyTo'?'venueEmailFailed':'venueDomainFailed']:'';
 }
 
+function focusPermission(line?:Element){if(line instanceof HTMLElement)queueMicrotask(()=>line.focus());}
 export function venueEmailPage(app:PortalApp,stopped:boolean){
  const c=app.copy,r=app.remote,v=r.view;
  if(stopped||v?.revoked)return html`<p role="status">${c.accessStopped}</p>`;
@@ -20,10 +22,11 @@ export function venueEmailPage(app:PortalApp,stopped:boolean){
   return html`<p role="status">${c.venueEmailConnectedRequired}</p>
    ${session.kind==='authenticated'&&session.billingTrialAvailable?html`<a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a>`:nothing}`;
  }
- if(r.error==='permissionBusiness')return html`<p role="alert" tabindex="-1">${c[r.error]}</p>${permissionActions(app,r.error)}`;
+ if(r.error==='permissionBusiness')return html`<p role="alert" tabindex="-1" ${ref(focusPermission)}>${c[r.error]}</p>${permissionActions(app,r.error)}`;
  if(r.error&&!r.failedAction)return html`<wt-form-actions class="in-place" .error=${c[r.error]}>
   <wt-button .disabled=${r.pending||!!r.waiting} @click=${async()=>{
    const view=await r.load();
+   if(app.place?.section==='email'&&r.error&&document.activeElement===document.body)focusRedLine(app.root);
    if(view&&view===r.view&&document.activeElement===document.body)app.root.querySelector<HTMLElement>('#venue-email-reply')?.focus();
   }}>${c.retry}</wt-button></wt-form-actions>`;
  if(!v&&r.pending)return html`<p role="status">${c.wait}</p>`;

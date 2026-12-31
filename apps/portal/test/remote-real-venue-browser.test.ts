@@ -443,6 +443,10 @@ test('the Waitron address stands beside an own domain only',async()=>{
   assert.equal(await cards.count(),2);
   await cards.last().getByText('Older addresses',{exact:true}).click();
   assert.deepEqual(await panel.locator('.fact-label,.fact-value').allInnerTexts(),['Guests',own,'Staff','staff.venue.example','Waitron address','venue.example']);
+  view.names.staff.current='staff.cafe.example';
+  await load('/remote-access');
+  await cards.last().getByText('Older addresses',{exact:true}).click();
+  assert.deepEqual(await cards.last().locator('.fact-label').allInnerTexts(),['Guests · Waitron address','Staff · Waitron address']);
  }finally{await browser.close();}
 });
 
