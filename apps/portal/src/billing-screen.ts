@@ -197,7 +197,7 @@ function taxCard(app:PortalApp,disabled:boolean){
  if(!draft||!profile)return nothing;
  const missing=!!b.taxInvalid&&Object.values(draft).some(value=>!value.trim());
  const changed=(Object.keys(draft) as (keyof typeof draft)[]).some(key=>draft[key]!== (profile[key]??''));
- const wrongNumber=b.taxInvalid==='taxNumber'&&b.error==='billingTaxInvalid';
+ const wrongNumber=b.taxInvalid==='taxNumber'&&(b.error==='billingTaxInvalid'||b.error==='billingDuplicateTax');
  const step=b.planStep==='tax';
  const error=b.errorAction==='plan'?b.error==='billingNotPaid'||b.error==='billingAmountChanged'?c[b.error]:c.requestFailed:b.errorAction==='tax'&&!wrongNumber&&b.error?c[b.error]:'';
  const save=async(form:HTMLFormElement)=>{
@@ -220,7 +220,7 @@ function taxCard(app:PortalApp,disabled:boolean){
    ] as const).map(([field,label,limit,autocomplete])=>html`<wt-input name=${'billingTax-'+field} .label=${label}
     .hint=${field==='taxNumber'?c.billingTaxNumberHint:''} .value=${draft[field]} .required=${true}
     .maxlength=${limit} .autocomplete=${autocomplete} .spellcheck=${field!=='taxNumber'} .disabled=${disabled}
-    .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field&&draft[field].trim()?wrongNumber?c.billingTaxWrong:c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
+    .invalid=${missing&&!draft[field].trim()} .error=${b.taxInvalid===field&&draft[field].trim()?wrongNumber?(b.error==='billingDuplicateTax'?c.billingDuplicateTax:c.billingTaxWrong):c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
     @wt-change=${(event:CustomEvent<{value:string}>)=>b.editTax(field,event.detail.value)}
     @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
    ${!step&&b.taxSaved?html`<p role="status">${c.billingTaxSaved}</p>`:nothing}

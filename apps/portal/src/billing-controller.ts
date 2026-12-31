@@ -182,7 +182,7 @@ export class BillingController{
   const venue=this.venue,draft=this.taxDraft;if(!venue||!draft||this.pending)return;draft[field]=value;this.#taxDrafts.set(venue.venueId,draft);
   if(this.taxInvalid===field)this.taxInvalid=(Object.keys(draft) as (keyof TaxDraft)[]).find(key=>!draft[key].trim());
   this.taxSaved=false;
-  if(this.error==='billingDuplicateTax'||this.error==='billingTaxUncertain'||(this.error==='billingTaxInvalid'&&this.taxInvalid!=='taxNumber'))this.error=undefined;
+  if(this.error==='billingTaxUncertain'||((this.error==='billingDuplicateTax'||this.error==='billingTaxInvalid')&&this.taxInvalid!=='taxNumber'))this.error=undefined;
   this.#changed();
  }
  async saveTax(){
@@ -200,7 +200,7 @@ export class BillingController{
    this.#apply(result.value);this.#taxDrafts.delete(venueId);this.taxSaved=true;
   }else{
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-   if(result.code==='duplicate_tax_number')this.error='billingDuplicateTax';
+   if(result.code==='duplicate_tax_number'){this.taxInvalid='taxNumber';this.error='billingDuplicateTax';}
    else if(result.status===0||result.status>=500||result.status===409){
     await this.load();if(generation!==this.#generation)return;if(!this.error)this.error='billingTaxUncertain';
    }else if(result.status===400&&result.code==='invalid_input'){
