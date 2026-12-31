@@ -73,6 +73,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       focusError();
       return;
     }
+    void app.transfers.load();
     if (onBusiness) {
       close();
       return;
@@ -81,7 +82,6 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     form.reset();
     for (const input of inputs) input.value = '';
     if (form.isConnected) update(form);
-    void app.transfers.load();
   };
 
   const registration = () => html`<form class="business-choice" aria-label=${c.businessRegister} @wt-change=${edit} @keydown=${enter} @submit=${submit}>

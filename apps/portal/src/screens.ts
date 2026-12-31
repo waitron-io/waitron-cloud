@@ -108,7 +108,7 @@ export function screen(app: PortalApp) {
   else if (accountPage) {
     const accountContent = () => {
       switch (accountPage) {
-        case 'business': return accountBusinessesScreen(app, countryNames);
+        case 'business': return html`${accountBusinessesScreen(app, countryNames)}${ownerTransferScreen(app)}`;
         case 'account': return html`<div class="account-settings">${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}</div>`;
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;

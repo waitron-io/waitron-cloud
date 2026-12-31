@@ -148,6 +148,29 @@ const installation=(digit:string,venueName?:string)=>{
     }))};
 };
 
+test('Business keeps past transfers folded even after the last business has gone', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES',
+  }}));
+  const offer = {id: first, organisationId: first, organisationName: 'Hidden', businessNames: ['Market SL'],
+    senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', incoming: false,
+    expiresAt: '2025-01-02T00:00:00Z', state: 'accepted'};
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {
+    organisations: [], offers: [offer, {...offer, id: first.slice(0,-1)+'2', incoming: true,
+      expiresAt: '2099-01-01T00:00:00Z', state: 'pending'}],
+  }}));
+  await page.goto(origin + '/account/business');
+  const history = page.getByText('Past transfers', {exact: true});
+  await history.waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Accept', exact: true}).count(), 0);
+  const accepted = page.getByText('Accepted', {exact: true});
+  assert.equal(await accepted.isVisible(), false);
+  await history.click();
+  await accepted.waitFor();
+  await page.getByText('To next@example.test', {exact: true}).waitFor();
+});
+
 test('Add business discards cancelled edits and shows the saved business after Enter', async t => {
   const {page} = await account(t);
   const business = {id: first, organisationId: first, legalName: 'Market SL', countryCode: 'ES', taxNumber: 'B87654321'};
@@ -156,6 +179,17 @@ test('Add business discards cancelled edits and shows the saved business after E
     if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
     return route.fulfill({json: {organisations: [], businesses: writes.length ? [business] : [],
       canStartOrganisation: true, countryCode: 'ES'}});
+  });
+  const offer = {id: first, organisationId: first, organisationName: 'Hidden', businessNames: ['Market SL'],
+    senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', incoming: false,
+    expiresAt: '2099-01-01T00:00:00Z', state: 'pending'};
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {
+    organisations: [], offers: writes.length ? [offer] : [],
+  }}));
+  await page.route('**/api/account/owner-transfers/cancel', route => {
+    offer.state = 'cancelled';
+    return route.fulfill({json: offer});
   });
   await page.goto(origin + '/account/business');
   const open = page.getByRole('button', {name: 'Add business', exact: true});
@@ -177,6 +211,16 @@ test('Add business discards cancelled edits and shows the saved business after E
   await tax.press('Enter');
   await dialog.waitFor({state: 'hidden'});
   await page.locator('#account-businesses').getByText('Market SL', {exact: true}).waitFor();
+  const sent = page.locator('#owner-transfer-section');
+  await sent.getByText('next@example.test', {exact: true}).waitFor();
+  await sent.getByText(/2099/).waitFor();
+  await sent.getByRole('button', {name: 'Cancel transfer'}).click();
+  await page.getByRole('dialog', {name: 'Cancel the transfer of Market SL to next@example.test?'}).waitFor();
+  await page.locator('.action-window').getByRole('button', {name: 'Cancel transfer'}).click();
+  await page.locator('#owner-transfer-heading:focus').waitFor();
+  await sent.getByText('Past transfers', {exact: true}).click();
+  await sent.getByText('Cancelled', {exact: true}).waitFor();
+  assert.equal(await sent.getByRole('button', {name: 'Cancel transfer'}).count(), 0);
   assert.deepEqual(writes, [{legalName: 'Market SL', taxNumber: 'B87654321', countryCode: 'ES'}]);
 });
 

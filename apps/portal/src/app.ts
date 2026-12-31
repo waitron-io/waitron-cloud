@@ -470,10 +470,9 @@ export class PortalApp {
     this.#setupResumeAttempted = true;
     this.#setupResume = this.returnToSetup(false, true);
   }
-  /** The first page shows the businesses offered to this person, and the Account page every transfer. */
   #loadTransfers() {
     const state = this.session.state;
-    if (state.kind === 'authenticated' && !state.enrollmentRequired && (this.accountPage === 'account' || this.firstPage) && !this.transfers.loadAttempted) void this.transfers.load();
+    if (state.kind === 'authenticated' && !state.enrollmentRequired && (this.accountPage === 'account' || this.accountPage === 'business' || this.firstPage) && !this.transfers.loadAttempted) void this.transfers.load();
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
@@ -554,7 +553,7 @@ export class PortalApp {
     if (this.path === '/recover') return Math.max(this.recovery.waiting, this.recoveryBackups.waiting, this.installations.waiting, this.session.waiting);
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
-      case 'business': return Math.max(this.session.waiting, this.businesses.waiting, this.installations.waiting);
+      case 'business': return Math.max(this.session.waiting, this.transfers.waiting, this.businesses.waiting, this.installations.waiting);
       case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
       case 'venues': return Math.max(this.session.waiting, this.place?.section==='email' ? this.remote.waiting : 0, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
@@ -1702,7 +1701,7 @@ export class PortalApp {
       confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
       cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
       valid:()=>this.transfers.data.offers.some(o=>o.id===offer.id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()),
-      after:()=>this.root.querySelector<HTMLElement>(this.accountPage==='account'?'#owner-transfer-heading':'h1'),
+      after:()=>this.root.querySelector<HTMLElement>(this.firstPage?'h1':'#owner-transfer-heading'),
       run:()=>this.#finishTransfer(action,offer.id)});
   }
   async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{
