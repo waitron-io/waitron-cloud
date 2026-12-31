@@ -961,7 +961,7 @@ test('Save new password shows the wait and keeps the submitted value while Cloud
   const hold = new Promise<void>(resolve => { release = resolve; });
   try {
     await page.evaluate(() => (window as any).app.follow(new MouseEvent('click'), '/account/settings'));
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
     const input = page.locator('wt-input[name=newAccountPassword] input');
     await input.fill('A new synthetic account password');
     await page.route('**/action-proof', async route => { await hold; await route.fallback(); });

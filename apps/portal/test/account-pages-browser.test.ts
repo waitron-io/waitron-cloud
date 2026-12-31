@@ -119,7 +119,15 @@ test('secondary account controls start collapsed and remain available', async t 
   assert.equal(await sessions.isVisible(), false);
   assert.deepEqual(await security.locator('#passkeys-heading, #authenticator-heading, #sessions-heading').allTextContents(),
     ['Passkeys', 'Authenticator', 'Signed-in devices']);
-  await security.locator('summary').filter({hasText: 'Password and email'}).click();
+  const rows = security.locator('.credential-settings .venue-fact');
+  assert.deepEqual(await rows.locator('.fact-label').allTextContents(), ['Email', 'Password']);
+  await rows.first().getByRole('button').click();
+  await security.getByLabel('New email', {exact: true}).waitFor();
+  assert.equal(await credentials.isVisible(), false);
+  assert.equal(await security.getByRole('link', {name: 'Forgot your password?'}).count(), 0);
+  await rows.first().getByRole('button').click();
+  await rows.last().getByRole('button').click();
+  await security.getByRole('link', {name: 'Forgot your password?'}).waitFor();
   await credentials.waitFor();
   await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
   await sessions.waitFor();
@@ -2114,7 +2122,7 @@ test('service setup ends with the first backup and distinguishes a switched-off 
 test('settings tabs keep edits and replace the address so reload opens Email alerts', async t => {
   const {page} = await account(t);
   await page.goto(origin + '/account/settings');
-  await page.locator('.credential-settings summary').click();
+  await page.locator('#edit-password').click();
   const password = page.getByLabel('New password', {exact: true});
   await password.fill('unfinished');
   const signIn = page.getByRole('tab', {name: 'Sign-in'});

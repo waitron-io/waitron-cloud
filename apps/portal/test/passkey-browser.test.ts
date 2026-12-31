@@ -1,4 +1,4 @@
-import {openAccountMenu, openAccountSettings, openBusiness} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu, openAccountSettings, openBusiness} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -76,7 +76,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         assert.equal((options.at(-1) as {options: {rp: {id: string}}}).options.rp.id, new URL(f.origin).hostname);
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '1');
 
-        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
         await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
@@ -124,7 +124,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click();await windowButton(page,c.passkeyRemove).click();
         await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '0');
-        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByLabel(c.email).fill(owner.email);
         await page.locator('input[name=password]').fill(password);
@@ -260,7 +260,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns th
     {offers: [offer('pending')], warned: true}, {offers: [offer('pending', true)], warned: true}, {offers: [offer('cancelled')], warned: false},
     {offers: [offer('pending', false, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: [offer('pending', true, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: undefined, warned: false},
   ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({page, c, removeKey, removeApp, newCodes, press, says, dialog}) => {
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-email').click();
     assert.equal(await page.locator('.credential-settings').getByText(locale === 'en' ? 'Changing either will cancel your pending transfer.' : 'Cambiar cualquiera de los dos cancelará tu traspaso pendiente.', {exact: true}).isVisible(), warned, JSON.stringify(offers));
     assert.equal(await page.locator('#change-email').innerText().then(text => text.trim()), locale === 'en' ? 'Send verification link' : 'Enviar enlace de verificación');
     assert.equal(await page.locator('.passkeys').getByText(locale === 'en' ? 'Adding a passkey will cancel your pending transfer.' : 'Añadir una llave de acceso cancelará tu traspaso pendiente.').isVisible(), warned);
@@ -389,11 +389,11 @@ test('removing a passkey cancels a transfer on the server, and the page and the 
   const sent = await f.db.pool.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,recipient_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
     VALUES($1,$2,$3,$4,$5,$6,false,'en')`, [randomUUID(), owner.organisationId, id, next.accountId, owner.email, next.email]); assert.equal(sent.rowCount, 1);
   const states = async () => (await f.db.pool.query('SELECT state FROM owner_transfers WHERE sender_id=$1', [id])).rows.map(row => row.state);
-  await go(); await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
+  await go(); await closeAccountSettings(page, c);await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
   await openAccountSettings(page, c);
   assert.deepEqual(await ask(1), [signIn.en.others, signIn.en.transfer]); assert.deepEqual(await states(), ['pending']);
   await confirm(); assert.deepEqual(await states(), ['cancelled']);
-  await openBusiness(page, c);
+  await closeAccountSettings(page, c);await openBusiness(page, c);
   await page.getByText(c.transferHistory, {exact: true}).click();
   await section.getByText(c.transferCancelled, {exact: true}).waitFor(); assert.equal(await section.getByText(c.transferPending, {exact: true}).count(), 0);
   await openAccountSettings(page, c);
@@ -508,7 +508,7 @@ test('Try again shows the cancelled transfer after a lost removal and list reply
     page.on("request", request => reads.push(new URL(request.url()).pathname));
     await page.locator('.passkeys').getByRole('button', {name: c.retry}).click();
     await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
-    await openBusiness(page, c);
+    await closeAccountSettings(page, c);await openBusiness(page, c);
     await page.getByText(c.transferHistory, {exact: true}).click();
     await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
     assert.ok(reads.includes("/api/account/session"));
@@ -566,7 +566,7 @@ test('a lost password leaves the new sign-in session anonymous after Cloud confi
   account({keys: [], app: false, offers: []}, async ({page,c}) => {
     await page.route('**/api/account/security/password',route=>route.abort());
     await page.route('**/api/account/session',route=>route.fulfill({status:401,json:{error:'unauthenticated'}}));
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
     await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
     await page.locator('#change-password').click();
     await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
@@ -577,7 +577,8 @@ for (const locale of ['en', 'es'] as const) test(locale + ': verification names 
   account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
     const en = locale === 'en';
     await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
+    await page.locator('#edit-email').click();
     await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
     await page.locator('input[name=newAccountEmail]').fill('new@example.test');
     for (const [button, name] of [
@@ -586,7 +587,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': verification names 
       [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
       [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
     ] as const) {
-      await button.click(); await page.getByRole('dialog').waitFor();
+      await button.click(); await dialog.getByRole('dialog').waitFor();
       assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
       await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
     }

@@ -156,7 +156,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   assert.equal(await page.locator('main h1:focus').count(), 1);
   assert.equal(page.url(), address);
   await openAccountSettings(page, c);
-  await page.locator('.credential-settings summary').click();
+  await page.locator('#edit-password').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
   const finish = (element: Element) => {
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);

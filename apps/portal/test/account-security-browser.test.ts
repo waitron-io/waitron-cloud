@@ -1,5 +1,5 @@
 import {windowButton} from './action-window-button.ts';
-import {openAccountMenu} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -26,10 +26,11 @@ test('password and verified email changes work in both languages, themes and wid
     try{
       assert.equal((await contextSignIn(f,context,email,password)).status(),200);
       const page=await context.newPage();page.setDefaultTimeout(5000);page.on('response',r=>{if(r.status()>=400)t.diagnostic(`${locale} ${colorScheme} ${width}: ${new URL(r.url()).pathname} ${r.status()}`);});await page.goto(`${f.origin}/account/settings#lang=${locale}`);
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-email').click();
       await page.locator('wt-input[name=newAccountEmail]').waitFor();
       await prepareBrowserActionWindow(f,page);
       if(locale==='en'&&colorScheme==='light'&&width===390){
+        await page.locator('#edit-password').click();
         const field=page.locator('wt-input[name=newAccountPassword]'),input=field.locator('input');
         await input.fill('Too short');
         await page.locator('#change-password').click();
@@ -102,7 +103,7 @@ test('password and verified email changes work in both languages, themes and wid
         if(replay)await route.continue();
         else await route.abort();
       });
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-password').click();
       await page.getByLabel(c.newPassword,{exact:true}).fill('A changed synthetic password');
       await page.getByLabel(c.newPassword,{exact:true}).press('Enter');
       if(lost||replay)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
@@ -251,8 +252,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         await page.locator('.sessions summary').click();
         // Startup work has its own sign-out guards; isolate the browser prompt after it settles.
-        await openAccountMenu(page);
-        await signOut.and(page.locator(':enabled')).waitFor();
+        await page.locator('#account-menu wt-button').filter({hasText: c.signout}).locator('button:enabled').waitFor({state: 'attached'});
 
         const options = page.waitForResponse('**/passkeys/registration/options');
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
@@ -261,7 +261,9 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const revokeCurrent = page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true});
         t.diagnostic(JSON.stringify({pending: [...pending.values()], trace}));
         assert.equal(await revokeCurrent.isDisabled(), false);
+        await closeAccountSettings(page, c);
         await openAccountMenu(page);
+        await signOut.and(page.locator(':enabled')).waitFor();
         assert.equal(await signOut.isDisabled(), false);
         await signOut.click();
         await page.getByRole('heading', {name: c.login, exact: true}).waitFor();

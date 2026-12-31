@@ -1,5 +1,5 @@
 import {forgotLink} from './connect-screen.ts';
-import {focusRedLine} from './page-parts.ts';
+import {factRow, focusRedLine} from './page-parts.ts';
 import {authenticatorAccountScreen} from './authenticator-screen.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-button';
@@ -24,15 +24,38 @@ export function accountSecurityScreen(app: PortalApp) {
   };
   const refusal=(kind:typeof credentialFeedback)=>credentialFeedback===kind&&app.security.error?c[app.security.error]:'';
   const feedback=message?html`<p tabindex="-1" role=${app.security.error?'alert':'status'}>${c[message]}</p>`:nothing;
+  const session = app.session.state, editing = app.security.editing;
+  const emailOpen = editing.email || !!app.link.emailChangeToken;
+  const row = (kind: 'email' | 'password', value?: string) => {
+    const open = kind === 'email' ? emailOpen : editing.password;
+    return factRow(app, undefined, c[kind], false, value, undefined,
+      html`<wt-button id=${'edit-' + kind} aria-controls=${kind + '-fields'} aria-expanded=${String(open)}
+        aria-label=${`${c.changeSetting} · ${c[kind]}`} .disabled=${kind === 'email' && !!app.link.emailChangeToken}
+        @click=${() => { editing[kind] = !open; app.draw(); }}>${c.changeSetting}</wt-button>`);
+  };
   const spokenNames = app.security.sessions.map(session => session.current ? c.currentSession : signInDeviceName(c, session.device));
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
-    <details class="credential-settings" ?open=${!!app.link.emailChangeToken}><summary>${c.credentialChanges}</summary>
-      <p class="help">${c.credentialChangesHelp}</p>
-      ${app.transfers.offerPending?html`<p>${c.credentialTransferWarning}</p>`:nothing}
+    <div class="credential-settings">
+      ${emailOpen || editing.password ? html`
+        <p class="help">${c.credentialChangesHelp}</p>
+        ${app.transfers.offerPending?html`<p>${c.credentialTransferWarning}</p>`:nothing}
+      ` : nothing}
+      ${row('email', session.kind === 'authenticated' ? session.email : undefined)}
+      <div id="email-fields" ?hidden=${!emailOpen}>
       ${credentialFeedback==='verify'&&!app.security.error?feedback:nothing}
       ${app.link.emailChangeToken ? html`<p>${c.emailChangeConfirm}</p><wt-form-actions class="in-place" .error=${refusal('verify')}><wt-button .disabled=${!app.security.loadAttempted||app.security.pending||!!app.security.waiting}
         @click=${()=>{void app.changeCredentials('verify');}}>${c.emailChangeVerify}</wt-button></wt-form-actions>`:nothing}
+      <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
+        .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${busy}
+        @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.email;app.security.newEmail=e.detail.value;app.draw();}}
+        @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-email'))}></wt-input>
+      ${credentialFeedback==='email'&&!app.security.error?feedback:nothing}
+      <wt-form-actions class="in-place" .error=${refusal('email')}><wt-button id="change-email" .loading=${saving==='change-email'} .disabled=${busy||!app.security.newEmail}
+        @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
+      </div>
+      ${row('password', '••••••••')}
+      <div id="password-fields" ?hidden=${!editing.password}>
       <wt-input name="newAccountPassword" .type=${'password'} .autocomplete=${'new-password'} .label=${c.newPassword}
         .error=${fieldError.password?c[fieldError.password]:''} .value=${app.security.newPassword} .disabled=${busy}
         @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.password;app.security.newPassword=e.detail.value;app.draw();}}
@@ -41,15 +64,9 @@ export function accountSecurityScreen(app: PortalApp) {
       ${credentialFeedback==='password'&&!app.security.error?feedback:nothing}
       <wt-form-actions class="in-place" .error=${refusal('password')}><wt-button id="change-password" .loading=${saving==='change-password'} .disabled=${busy||!app.security.newPassword}
         @click=${(event:Event)=>{void app.changeCredentials('password',event.currentTarget as HTMLElement);}}>${c.savePassword}</wt-button></wt-form-actions>
-      <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
-        .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${busy}
-        @wt-change=${(e:CustomEvent<{value:string}>)=>{delete fieldError.email;app.security.newEmail=e.detail.value;app.draw();}}
-        @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#change-email'))}></wt-input>
-      ${credentialFeedback==='email'&&!app.security.error?feedback:nothing}
-      <wt-form-actions class="in-place" .error=${refusal('email')}><wt-button id="change-email" .loading=${saving==='change-email'} .disabled=${busy||!app.security.newEmail}
-        @click=${(event:Event)=>{void app.changeCredentials('email',event.currentTarget as HTMLElement);}}>${c.saveEmail}</wt-button></wt-form-actions>
       ${forgotLink(app)}
-    </details>
+      </div>
+    </div>
     ${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}
     <section class="sessions" aria-labelledby="sessions-heading">
       ${credentialFeedback || sessionError ? nothing : feedback}

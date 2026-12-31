@@ -22,3 +22,7 @@ export async function openBusiness(page: Page, c: Copy) {
   await openNavigation(page, c);
   await page.locator('#account-nav a[href="/account/business"]').click();
 }
+
+export async function closeAccountSettings(page: Page, c: Copy) {
+  await page.locator('.account-settings').getByRole('button', {name: c.close, exact: true}).click();
+}

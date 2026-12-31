@@ -607,7 +607,7 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
   try {
     const retry = page.locator('.sessions').getByRole('button', {name: translations.en.retry});
     await retry.waitFor();
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-email').click();
     await page.locator('input[name=newAccountEmail]').fill('new@example.test');
     await page.locator('#change-email').click();
     await page.locator('.credential-settings').getByRole('alert').waitFor();

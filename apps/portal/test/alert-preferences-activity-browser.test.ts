@@ -74,7 +74,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
       await section.getByRole('button', {name: c.alertsSave, exact: true}).waitFor();
       await page.getByRole('tab', {name: c.signInTab}).click();
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-password').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationCheck = page.waitForResponse('**/api/account/session');

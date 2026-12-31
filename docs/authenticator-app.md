@@ -69,10 +69,14 @@ if you need another set.
 
 ## Change your password or email
 
-Open **Account** and expand **Password and email**. Enter a password of at least
-15 characters and choose **Save new password**, or enter your new email address
-and choose **Send verification link**. If Cloud asks you to verify
-your identity, complete the check in the window that opens.
+Open **Account settings** from the person button and select **Sign-in**.
+
+- Beside **Password**, choose **Change**. Enter at least 15 characters and choose
+  **Save new password**. If you need a reset link, choose **Forgot your password?**.
+- Beside **Email**, choose **Change**. Enter your new address and choose
+  **Send verification link**.
+
+If Cloud asks you to verify your identity, complete the check in the window that opens.
 
 A password change ends every session and forgets recognised browsers, so
 your next password-only sign-in needs its normal email check. Your enrolled methods

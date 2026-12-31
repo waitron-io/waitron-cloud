@@ -96,7 +96,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await section.getByText(c.currentSession, {exact: true}).waitFor();
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
       await section.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).waitFor();
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-password').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationList = page.waitForResponse('**/api/account/sessions');

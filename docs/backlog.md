@@ -227,7 +227,10 @@ Open, from the
   You see how many recovery codes you have left beside **New recovery codes**. The
   [passkey test](../apps/portal/test/passkey-remove-password-browser.test.ts) checks that you see
   a failed identity check in the confirmation window when you try to add codes.
-  Still open are the individual steps for email, password, the authenticator and email alerts.
+  On **Sign-in**, choose **Change** beside **Email** or **Password**. Open **Password** to find
+  **Forgot your password?** The [account settings test](../apps/portal/test/account-pages-browser.test.ts)
+  checks that opening **Email** leaves the password field and reset link hidden.
+  Still open are the individual steps for the authenticator and email alerts.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

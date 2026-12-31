@@ -96,7 +96,7 @@ const enBase = {
   cloudAction_release_expand:'Widen a release',cloudAction_release_pause:'Pause a release',cloudAction_release_resume:'Resume a release',
   cloudAction_certificate_rotate:'Rotate a certificate',cloudAction_key_rotate:'Rotate a key',cloudAction_permission_change:'Change permissions',cloudAction_security_change:'Change security settings',
 
-  credentialChanges:'Password and email',credentialChangesHelp:'Changing either signs you out on every device.',
+  changeSetting:'Change',credentialChangesHelp:'Changing your email or password signs you out on every device.',
   newEmail:'New email',saveEmail:'Send verification link',emailChangeVerify:'Confirm new email',emailChangeConfirm:'Confirm the new address in this browser. This signs you out everywhere.',
   emailChangeSent:'If the new address is available, a verification link will arrive there. Open it in this browser within 30 minutes.',emailChangeInvalid:'This email change is unavailable. Request another link from your account.',
   passwordChanged:'Your password changed. Sign in again.',emailChanged:'Your email changed. Sign in with the new address.',credentialChangeUncertain:'We could not confirm the change.',
@@ -696,7 +696,7 @@ const esBase: typeof enBase = {
   cloudAction_release_expand:'Ampliar una versión',cloudAction_release_pause:'Pausar una versión',cloudAction_release_resume:'Reanudar una versión',
   cloudAction_certificate_rotate:'Rotar un certificado',cloudAction_key_rotate:'Rotar una clave',cloudAction_permission_change:'Cambiar permisos',cloudAction_security_change:'Cambiar ajustes de seguridad',
 
-  credentialChanges:'Contraseña y correo',credentialChangesHelp:'Cambiar cualquiera de los dos cierra todas tus sesiones.',
+  changeSetting:'Cambiar',credentialChangesHelp:'Cambiar el correo o la contraseña cierra todas tus sesiones.',
   newEmail:'Nuevo correo',saveEmail:'Enviar enlace de verificación',emailChangeVerify:'Confirmar nuevo correo',emailChangeConfirm:'Confirma el nuevo correo en este navegador. Se cerrarán todas tus sesiones.',
   emailChangeSent:'Si el nuevo correo está disponible, recibirá un enlace. Ábrelo en este navegador en los próximos 30 minutos.',emailChangeInvalid:'Este cambio de correo no está disponible. Solicita otro enlace desde tu cuenta.',
   passwordChanged:'Tu contraseña ha cambiado. Vuelve a iniciar sesión.',emailChanged:'Tu correo ha cambiado. Inicia sesión con el nuevo correo.',credentialChangeUncertain:'No hemos podido confirmar el cambio.',
