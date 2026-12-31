@@ -27,7 +27,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       const c = translations[locale];
       const remote = '/account/venues/'+id+'/remote-access', backups = '/account/venues/'+id+'/backups';
       const headings: Record<string, string> = {
-        '/account/settings': c.account, '/account/business': c.pairBusiness, '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
+        '/account/settings': c.account, '/account/business': 'Sol SL', '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);

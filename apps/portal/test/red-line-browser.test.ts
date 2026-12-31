@@ -192,6 +192,7 @@ for (const locale of ['en', 'es'] as const) {
 
   for (const endpoint of ['/owner-transfers', '/businesses']) test(`${locale}: a failed transfer refresh (${endpoint}) focuses the error below the Business title`, async () => {
     const replies: Replies = transferAccount();
+    replies['/installations'] = ok({installations: []});
     replies['/owner-transfers'] = ok({organisations: [{id, name: 'Luna'}], offers: [{
       id, organisationId: id, organisationName: 'Luna', businessNames: ['Luna SL'], incoming: false,
       senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', expiresAt: later, state: 'pending',
@@ -202,7 +203,7 @@ for (const locale of ['en', 'es'] as const) {
       await page.locator('#transfer-business').waitFor();
       replies[endpoint] = unavailable;
       await press(page, c.refreshSentReports);
-      await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
+      await section.getByRole('alert').filter({hasText: endpoint === '/businesses' ? c.businessReadFailed : c.transferReadFailed}).waitFor();
       assert.equal(await section.locator('[role=alert]:focus').count(), 1);
     } finally { await page.close(); }
   });
