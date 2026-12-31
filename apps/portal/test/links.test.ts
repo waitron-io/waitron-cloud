@@ -93,6 +93,8 @@ const places: [string, AccountPlace | undefined][] = [
   ['/account/billing', {path: '/account/billing', page: 'billing', returns: true}],
   ['/account/billing/paid-plan', {path: '/account/billing/paid-plan', page: 'billing', returns: true}],
   ['/account/staff-history', {path: '/account/staff-history', page: 'staffHistory', returns: true}],
+  ['/account/business', {path: '/account/business', page: 'business', returns: true}],
+  ['/account/business/' + id, {path: '/account/business/' + id, page: 'business', businessId: id, returns: true}],
   [venue, onVenue()],
   [venue + '#public-address', onVenue()],
   ...['backups', 'remote-access', 'details', 'email', 'translation', 'reports', 'requests', 'diagnostics', 'remove']
@@ -106,7 +108,8 @@ const places: [string, AccountPlace | undefined][] = [
   [oldRemote + '#public-address', {...onVenue('remote-access'), focus: 'publicAddress'}],
   [oldRemote + blocked, {...onVenue('remote-access'), focus: 'menuNotice'}],
   ...['', '/account/', '/login', '/signup', '/connect', '/connect-box', '/recover', '/receive-business', '/operator/actions', '/operator/venues',
-    '/account/settings/', '/account/settings/alerts', '/account/business', '/account/Venues', '/account/constructor', '//evil.example/account/venues',
+    '/account/settings/', '/account/settings/alerts', '/account/business/', '/account/business/bad',
+    '/account/business/' + id + '/details', '/account/Venues', '/account/constructor', '//evil.example/account/venues',
     '/account/venues/', '/account/venues/bad', '/account/venues?next=/account', venue + '/', venue + '/other', venue + '/email/extra', venue + '/backups/', venue + '\n', venue.toUpperCase(),
     '/account/remote-access/', oldRemote + '/details', oldRemote + '/remote-access', 'https://evil.example' + venue]
     .map((address): [string, undefined] => [address, undefined]),

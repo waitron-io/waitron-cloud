@@ -49,7 +49,8 @@ test('portal serves only named documents and assets with host, method and securi
     const id = 'a169dbea-9e97-49f7-81ca-37804ec6663d';
     const venue = '/account/venues/' + id;
     const sections = ['backups', 'remote-access', 'details', 'email', 'translation', 'reports', 'requests', 'diagnostics', 'remove'];
-    for (const path of [venue, ...sections.map(section => venue + '/' + section), '/account/remote-access/' + id,
+    const business = '/account/business';
+    for (const path of [business, business + '/' + id, venue, ...sections.map(section => venue + '/' + section), '/account/remote-access/' + id,
       '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/signup?token=old', '/reset-password?token=old']) {
       const res = await send(running.port, path).result;
       assert.equal(res.status, 200, path); assert.match(res.headers['content-type']!, /text\/html/);
@@ -65,7 +66,8 @@ test('portal serves only named documents and assets with host, method and securi
       assert.equal(res.status, 200); assert.ok(String(res.headers['content-type']).startsWith(mime!));
     }
     for (const path of [venue + '/unknown', venue + '/details/extra', venue + '/email/extra', venue + '/backup', venue + '/backups/', venue + '/remote-access/', venue + '/remote-access/details', '/account/venues/' + id.slice(1),
-      '/account/remote-access/' + id + '/remove', '/account/remote-access/' + id + '/backups', '/account/backups', '/account/business', '/account/unknown', '/account/venues/', '/account/settings/', '/account/settings/alerts', '/account/setting', '/index.html', '/package.json', '/%2e%2e/package.json', '/app.js.map'])
+      '/account/remote-access/' + id + '/remove', '/account/remote-access/' + id + '/backups', '/account/backups',
+      business + '/', business + '/' + id.slice(1), business + '/' + id + '/details', '/account/unknown', '/account/venues/', '/account/settings/', '/account/settings/alerts', '/account/setting', '/index.html', '/package.json', '/%2e%2e/package.json', '/app.js.map'])
       assert.equal((await send(running.port, path).result).status, 404, path);
     const missing = await send(running.port, '/missing').result;
     assert.equal(missing.status, 404); assert.match(missing.headers['content-type']!, /text\/html/);

@@ -479,7 +479,7 @@ export class PortalApp {
     const {page, venueId} = this.place ?? {};
     // An open venue names its own business, and a sole venue is about to open.
     const venueList = page === 'venues' && !venueId && this.installations.known && !this.#soleVenue;
-    if (page === 'account' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
+    if (page === 'account' || page === 'business' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request();
   }
   #offerPasskeys() {
@@ -556,6 +556,7 @@ export class PortalApp {
     if (this.path === '/recover') return Math.max(this.recovery.waiting, this.recoveryBackups.waiting, this.installations.waiting, this.session.waiting);
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
+      case 'business': return Math.max(this.session.waiting, this.businesses.waiting, this.installations.waiting);
       case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
       case 'venues': return Math.max(this.session.waiting, this.place?.section==='email' ? this.remote.waiting : 0, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
@@ -699,6 +700,7 @@ export class PortalApp {
     }
     if (place?.section) return sectionNames(this)[place.section] ?? this.venueWord;
     if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
+    if (place?.page === 'business') return c.pairBusiness;
     if (place) return c[place.page];
     return c.login;
   }
@@ -769,7 +771,7 @@ export class PortalApp {
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
     const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.firstPage
-      : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
+      : accountPage === 'account' || accountPage === 'business' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = []; this.connect.reset();
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
@@ -1743,7 +1745,7 @@ export class PortalApp {
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.
-  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
+  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'business' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
     dropAction(this);

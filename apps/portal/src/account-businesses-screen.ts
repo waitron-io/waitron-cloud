@@ -11,6 +11,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const c = app.copy, controller = app.businesses;
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
+  const place = app.place;
+  const onBusiness = place?.page === 'business';
+  const selected = place?.businessId ? data?.businesses.find(b => b.id === place.businessId)
+    : onBusiness && data?.businesses.length === 1 ? data.businesses[0] : undefined;
+  const link = (path: string, label: string) => html`<a class="tap-link" href=${path}
+    @click=${(event: MouseEvent) => app.follow(event, path, true)}>${label}</a>`;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
   const labels = businessLabels(groups.map(group => data!.businesses.some(b => b.organisationId === group.id)
     ? controller.names(group.id, app.locale, c.unnamedBusiness) : c.businessEmpty));
@@ -73,10 +79,13 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
       <wt-button .disabled=${busy} @click=${async () => {await controller.request(); focusError();}}>${c.retry}</wt-button>
     </wt-form-actions>` : nothing}
-    ${data?.businesses.map(b => html`<div class="installation">
+    ${onBusiness && !selected ? data?.businesses.map(b => html`<div>${link('/account/business/' + b.id, b.legalName || c.unnamedBusiness)}</div>`)
+      : (selected ? [selected] : data?.businesses)?.map(b => html`<div class="installation">
         <strong>${b.legalName || c.unnamedBusiness}</strong>
         <dl class="details">${detailRow(c.businessTaxNumber, b.taxNumber ?? '—')}
-          ${detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl></div>`)}
+          ${onBusiness ? nothing : detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl>
+        ${onBusiness ? app.installations.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === b.id)
+          .map(v => html`<div>${link('/account/venues/' + v.venueId, app.venueTitle(v))}</div>`) : nothing}</div>`)}
     ${groups.length || data?.canStartOrganisation ? html`<form class="business-choice" aria-label=${c.businessRegister} @wt-change=${edit} @keydown=${enter} @submit=${submit}>
       <h3>${c.businessRegister}</h3>
       ${groups.length > 1 ? html`<label class="business-choice">${c.businessJoin}

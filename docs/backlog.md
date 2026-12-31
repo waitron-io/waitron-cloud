@@ -176,6 +176,8 @@ while Cloud checks your email domain leaves your typing alone. The [venue menu t
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
 checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
+The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
+selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)

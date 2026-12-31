@@ -62,7 +62,8 @@ export const accountPages = {
 } as const;
 export interface AccountPlace {
   path: string;
-  page: typeof accountPages[keyof typeof accountPages] | 'remoteAccess';
+  page: typeof accountPages[keyof typeof accountPages] | 'remoteAccess' | 'business';
+  businessId?: string;
   venueId?: string;
   section?: string | undefined;
   /** Opened again after signing in. The first page is where people go anyway. */
@@ -70,14 +71,17 @@ export interface AccountPlace {
   /** The part of Remote access that the link is about. */
   focus?: 'publicAddress' | 'menuNotice';
 }
-const venueAddress = /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(backups|remote-access|details|email|translation|reports|requests|diagnostics|remove))?$/;
+const accountAddress = /^\/account\/(venues|remote-access|business)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(backups|remote-access|details|email|translation|reports|requests|diagnostics|remove))?$/;
 /** The page that an account address leads to, with the address it now has. Boxes and sent emails still open the older ones. */
 export function accountPlace(path: string, hash = ''): AccountPlace | undefined {
   if (path === '/account' && new URLSearchParams(hash.slice(1)).has('change')) return {path: '/account/settings', page: 'account', returns: true};
   if (['/', '/account', '/account/remote-access'].includes(path)) return {path: '/account', page: 'venues'};
   if (path === '/account/billing/paid-plan') return {path, page: 'billing', returns: true};
   if (Object.hasOwn(accountPages, path)) return {path, page: accountPages[path as keyof typeof accountPages], returns: true};
-  const [, area, venueId, opened] = venueAddress.exec(path) ?? [];
+  if (path === '/account/business') return {path, page: 'business', returns: true};
+  const [, area, id, opened] = accountAddress.exec(path) ?? [];
+  if (area === 'business' && id) return opened ? undefined : {path, page: 'business', businessId: id, returns: true};
+  const venueId = id;
   if (!venueId || area === 'remote-access' && opened) return;
   const section = area === 'remote-access' ? area : opened, base = '/account/venues/' + venueId;
   const place: AccountPlace = {path: section ? `${base}/${section}` : base, page: section === 'remote-access' ? 'remoteAccess' : 'venues', venueId, section, returns: true};

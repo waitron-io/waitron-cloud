@@ -146,6 +146,29 @@ const installation=(digit:string,venueName?:string)=>{
     }))};
 };
 
+test('Business links show the selected tax number and only its venues, never a fallback for an unknown ID', async t => {
+  const cafe = installation('2', 'Market Café'), bar = installation('3', 'Old Bar');
+  bar.legalBusinessId = bar.venueId;
+  const {page} = await account(t, false, false, [cafe, bar]);
+  const businesses = [cafe, bar].map((venue, i) => ({id: venue.legalBusinessId, organisationId: first,
+    legalName: i ? 'Olive SL' : 'Market SL', countryCode: 'ES', taxNumber: i ? 'B12345678' : 'B87654321'}));
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [{id: first, name: null, canRegister: true}], businesses, canStartOrganisation: false, countryCode: 'ES',
+  }}));
+  const base = origin + '/account/business';
+  await page.goto(base);
+  await page.getByRole('link', {name: 'Olive SL'}).click();
+  await page.waitForURL(base + '/' + bar.legalBusinessId);
+  await page.reload();
+  await page.getByText('B12345678', {exact: true}).waitFor();
+  assert.equal(await page.getByRole('link', {name: 'Old Bar'}).getAttribute('href'), '/account/venues/' + bar.venueId);
+  const section = page.locator('#account-businesses');
+  assert.doesNotMatch(await section.innerText(), /Market Café|B87654321/);
+  await page.goto(base + '/' + cafe.venueId);
+  await section.getByRole('link', {name: 'Market SL'}).waitFor();
+  assert.doesNotMatch(await section.innerText(), /B12345678|B87654321/);
+});
+
 test('venue and remote links open only the requested venue in the second business', async t => {
   const target = installation('3', 'Zest Café');
   target.organisationId = target.venueId;

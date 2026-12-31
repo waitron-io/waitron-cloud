@@ -52,11 +52,11 @@ export async function loadPortalAssets(directory: string): Promise<PortalAssets>
   }
   return assets;
 }
-const venueId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
-const venueDocument = new RegExp(
-  '^/account/(?:venues/' + venueId + '(?:/(?:backups|remote-access|details|email|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
+const resourceId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const accountDocument = new RegExp(
+  '^/account/(?:venues/' + resourceId + '(?:/(?:backups|remote-access|details|email|translation|reports|requests|diagnostics|remove))?|(?:remote-access|business)/' + resourceId + ')$'
 );
-const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history', '/connect', '/recover']);
+const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/business', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-history', '/connect', '/recover']);
 const errors = {
   en: {
     400: ['Invalid address', 'This address is not valid. Check the link and try again.'],
@@ -106,7 +106,7 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
   if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
   const form = forms?.get(url.pathname);
-  const document=documents.has(url.pathname)||venueDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues'
+  const document=documents.has(url.pathname)||accountDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues'
     || testBillingMethods && url.pathname === '/account/billing/paid-plan';
   const worker = url.pathname === '/backup-download-worker.js';
   const key = document ? '/index.html' : worker || ['/app.js', '/app.css', '/venue-dns-pdf.js'].includes(url.pathname) ? url.pathname : '';
