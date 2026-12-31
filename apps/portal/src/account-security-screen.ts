@@ -34,6 +34,10 @@ export function accountSecurityScreen(app: PortalApp) {
     event.stopPropagation();
     if (!kind || locked || (app.action && !app.action.hidden)) return;
     editing[kind] = false;
+    if (credentialFeedback === (verify ? 'verify' : kind) && app.security.error) {
+      app.security.error = undefined;
+      app.security.credentialFeedback = undefined;
+    }
     delete app.link.emailChangeToken;
     app.draw();
     app.root.querySelector<HTMLElement>('#edit-' + kind)?.focus();

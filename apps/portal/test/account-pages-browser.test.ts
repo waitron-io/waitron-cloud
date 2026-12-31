@@ -2181,6 +2181,14 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   assert.equal(await password.isVisible(), false);
   const panel = page.getByRole('tabpanel', {name: 'Email alerts'});
   const toggle = panel.getByRole('switch', {name: 'When a venue has a problem'});
+  await page.emulateMedia({forcedColors: 'active'});
+  for (const checked of [false, true]) {
+    const colours = await toggle.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::before').backgroundColor]);
+    assert.notEqual(colours[0], colours[1], 'the switch thumb contrasts with its track in forced colours');
+    assert.equal(await toggle.isChecked(), checked);
+    await toggle.click();
+  }
+  await page.emulateMedia({forcedColors: 'none'});
   await toggle.click();
   assert.ok(await toggle.isChecked());
   assert.equal(await page.locator('#alert-language').inputValue(), 'en');

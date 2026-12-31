@@ -59,6 +59,9 @@ test('password and verified email changes work in both languages, themes and wid
         await page.locator('#email-fields wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
         assert.equal(locked,true,'the email step cannot fold while saving');
         assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
+        await page.locator('#email-fields [slot=cancel]').click();
+        await page.locator('#edit-email').click();
+        assert.equal(await page.locator('#email-fields').getByRole('alert').count(),0);
       }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');
       await page.getByText(c.emailChangeSent,{exact:true}).waitFor();await f.drainMail();

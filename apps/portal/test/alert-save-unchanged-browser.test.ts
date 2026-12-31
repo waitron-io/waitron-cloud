@@ -106,6 +106,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.ok(await unsaved.isVisible());
       assert.ok(await error.evaluate(line => line.matches(':focus')));
       assert.equal(await save.isEnabled(), true, 'an unconfirmed save remains retryable');
+      await page.locator('#sign-in-tab').click();
+      assert.ok(await unsaved.isVisible());
+      assert.ok(await error.filter({hasText: c.alertsUncertain}).isVisible());
+      await page.locator('#alerts-tab').click();
       await choice.click();
       assert.equal(await save.isEnabled(), true, 'reverting cannot confirm an unknown server outcome');
       uncertain = false;

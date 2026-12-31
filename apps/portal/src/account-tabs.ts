@@ -43,8 +43,8 @@ export function accountTabs(app: PortalApp) {
     <div role="tabpanel" id="sign-in-tab-panel" aria-labelledby="sign-in-tab" ?hidden=${alerts}>${accountSecurityScreen(app)}</div>
     <div role="tabpanel" id="alerts-tab-panel" aria-labelledby="alerts-tab" ?hidden=${!alerts}>${alertScreen(app)}</div>
     ${cooldown(c, app.waiting, false)}
-    <div slot="footer" class="remote-actions"><wt-form-actions .error=${alerts && a.loaded && a.error ? c[a.error] : ''}>
-      ${alerts && a.loaded && !a.pending && a.dirty ? html`<span role="status">${c.alertsUnsaved}</span>` : nothing}
+    <div slot="footer" class="remote-actions"><wt-form-actions .error=${a.loaded && a.error ? c[a.error] : ''}>
+      ${a.loaded && !a.pending && a.dirty ? html`<span role="status">${c.alertsUnsaved}</span>` : nothing}
       <wt-button slot="cancel" .disabled=${app.awaitingFactorReply}
         @click=${async()=>{if(await beforeClose())app.closeAccountSettings();}}>${a.dirty && !a.pending ? c.billingBackupCancel : c.close}</wt-button>
       ${alerts && a.loaded ? html`<wt-button variant="primary" .loading=${a.pending} .disabled=${!a.dirty || a.pending || !!a.waiting}

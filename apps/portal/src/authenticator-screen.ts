@@ -79,7 +79,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ${factRow(app, undefined, heading, false, nothing, undefined, f.readFailed ? retrySecurityRead(c, f) : nothing)}
   </section>`;
   const compact = !app.enrollmentPage && (editable && open || !!f.enrolment);
-  const locked = f.pending || app.awaitingFactorReply || (!!f.enrolment && !!f.waiting);
+  const locked = (app.action?.hidden && app.action.request.name === 'factor-begin') || f.pending || app.awaitingFactorReply || (!!f.enrolment && !!f.waiting);
   const close = (event: Event) => {
     event.stopPropagation();
     if (locked || (app.action && !app.action.hidden)) return;
@@ -90,7 +90,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
   };
   const actions=html`<div class="factor-actions">
     ${app.enrollmentPage ? html`${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}`
-      : html`<wt-button @click=${close}>${c.billingBackupCancel}</wt-button>${button(c.factorRemove,'remove')}${button(c.factorReplace,'begin')}`}
+      : html`<wt-button .disabled=${locked} @click=${close}>${c.billingBackupCancel}</wt-button>${button(c.factorRemove,'remove')}${button(c.factorReplace,'begin')}`}
   </div>`;
   const content = html`
     ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>

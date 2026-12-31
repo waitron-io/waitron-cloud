@@ -516,4 +516,14 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 }
 #service-alerts-enabled:checked { background-color: var(--wt-color-primary); }
 #service-alerts-enabled:checked::before { transform: translateX(18px); }
+@media (forced-colors: active) {
+  #service-alerts-enabled {
+    forced-color-adjust: none;
+    border-color: transparent;
+    background-color: CanvasText;
+  }
+  #service-alerts-enabled:checked { background-color: Highlight; }
+  #service-alerts-enabled::before { background: Canvas; }
+  #service-alerts-enabled:checked::before { background: HighlightText; }
+}
 #alert-language { min-height: var(--wt-field-height); }

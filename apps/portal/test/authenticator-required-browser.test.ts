@@ -53,7 +53,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
        await page.getByText(c.factorOff,{exact:true}).waitFor();
        assert.equal(await page.getByText(c.factorIntro,{exact:true}).isVisible(),false);
       }
+      let release!:()=>void;
+      const hold=new Promise<void>(resolve=>{release=resolve;});
+      if(flow.active)await page.route('**/action-proof',async route=>{await hold;await route.fallback();});
       await page.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();
+      if(flow.active)try{
+       const cancel=page.locator('.authenticator wt-modal').getByRole('button',{name:c.billingBackupCancel,exact:true});
+       assert.ok(await cancel.isDisabled());await page.keyboard.press('Escape');assert.ok(await cancel.isVisible());
+      }finally{release();}
       await page.locator('input[name=factorConfirmation]').waitFor();
       const dialog=page.locator('.authenticator wt-modal');
       await dialog.getByText(c.factorSessions,{exact:true}).waitFor();
