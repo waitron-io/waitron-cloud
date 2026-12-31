@@ -102,7 +102,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await panel.getByRole('heading',{name:c.remoteStaff,exact:true}).count(),0);
    assert.doesNotMatch(await panel.innerText(),/staff\.venue\.example/);
    assert.equal(await panel.getByText(c.remoteLan,{exact:true}).count(),0);
-   assert.equal(await panel.getByText(c.remotePrivacy).count(),0);
+   assert.doesNotMatch(await panel.innerText(),/Staff connections stay encrypted|Las conexiones del personal permanecen cifradas/);
    assert.deepEqual(await panel.locator('.fact-label').allInnerTexts(),[locale==='en'?'Address in use':'Dirección en uso'],'one address stands there once');
    await page.evaluate(axe.source);
    assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('.remote-setup')).violations.map(v=>v.id)),[]);

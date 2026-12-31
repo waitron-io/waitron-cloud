@@ -64,7 +64,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await toggle.press('Space');
     await help.waitFor({state:'hidden'});
    }
-   assert.equal(await shown(c.remotePrivacy),!only);assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
+   assert.doesNotMatch(await section.innerText(),/Staff connections stay encrypted|Las conexiones del personal permanecen cifradas/);
+   assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
    assert.equal(await useAssigned.count(),setup==='public with own staff name'?1:0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(setup==='public with own staff name'){

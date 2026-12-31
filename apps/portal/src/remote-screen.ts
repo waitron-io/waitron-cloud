@@ -321,7 +321,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      app.readOlderList();
    }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
   </section>`:nothing}
-  ${v?.names&&!v.connectedRequired?html`<wt-card>${staffFixed?nothing:html`<p>${c.remotePrivacy}</p>`}
+  ${v?.names&&!v.connectedRequired?html`<wt-card>
    ${shown.map(kind=>{
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
