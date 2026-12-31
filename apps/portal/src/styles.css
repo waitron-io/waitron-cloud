@@ -445,6 +445,12 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .remote-setup > wt-card { display: block; margin-block-end: var(--wt-space-4); }
 .public-addresses > wt-card > .snapshot-actions:last-child { border-top: 1px solid var(--wt-color-border); margin: 0; padding-block-start: var(--wt-space-3); }
 .public-addresses .restaurant-cards wt-disclosure::part(body) { padding-inline: var(--wt-space-4); }
+.public-addresses .restaurant-cards .venue-fact { padding-block: var(--wt-space-3); }
+.public-addresses .restaurant-cards .venue-fact:first-of-type { border-block-start: 0; }
+.remote-setup > wt-card > section { --wt-form-actions-in-place: true; }
+.remote-setup > wt-card > section > h2 { margin-block-start: 0; }
+.remote-setup > wt-card > section > :last-child { margin-block-end: 0; }
+.public-addresses > wt-card > wt-form-actions.in-place { padding-block-end: var(--wt-space-3); }
 .public-addresses .venue-fact { gap: var(--wt-space-2); }
 .public-addresses .fact-value { display: flex; align-items: center; min-height: var(--wt-tap-min); }
 .address-copy { display: grid; text-align: center; flex: none; max-width: 45%; }

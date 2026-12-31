@@ -965,7 +965,7 @@ export class PortalApp {
     const link = this.#remoteLink, id = this.remote.installationId;
     if (!link || link.path !== this.path || !id || this.remote.pending) return;
     this.#remoteLink = undefined;
-    if (link.focus === 'menuNotice') this.focusMenuStatus(id);
+    if (link.focus === 'menuNotice') queueMicrotask(() => this.focusMenuStatus(id));
     else {
       const heading = this.root.querySelector<HTMLElement>('#remote-name-public');
       // The card must render its slot before the heading can receive focus.

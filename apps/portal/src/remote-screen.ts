@@ -314,7 +314,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:c.guestMenuPlanRequired}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}
    ${menuPlanRequired?html`${menu.state==='blocked'?html`<p>${c.guestMenuPlanRequired}</p>`:nothing}${canStart?trial:billingLink}`:nothing}
-   ${waitronBlock||menu.state!=='blocked'?nothing:html`<wt-form-actions class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
+   ${waitronBlock||menu.state!=='blocked'?nothing:html`<wt-form-actions stacked class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
     <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
      const row=(event.currentTarget as HTMLElement).closest('section');
      await r.shareGuestMenuAgain();
@@ -331,7 +331,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     return html`${current}
      ${kind==='public'&&publicPanel&&v.venueName?.hostname?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
-      <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>
+      <div class="snapshot-actions"><wt-form-actions stacked class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>
        <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
         const row=(event.currentTarget as HTMLElement).closest<HTMLElement>('.snapshot-actions');
         if(await r.recheck(kind)){app.root.querySelector<HTMLElement>('#'+heading)?.focus();void app.installations.load();}
