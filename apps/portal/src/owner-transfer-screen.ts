@@ -3,7 +3,7 @@ import {focusControl,focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
-import {formatDate,formatDateTime,formatSentenceDate,formatSentenceMinute} from './dates.ts';
+import {formatDate,formatSentenceDate,formatSentenceMinute} from './dates.ts';
 import {offeredNames} from './owner-transfer-types.ts';
 import {translationReadError} from './installation-screen.ts';
 function sentAndPastTransfers(app:PortalApp,organisationId?:string){
@@ -26,11 +26,11 @@ function sentAndPastTransfers(app:PortalApp,organisationId?:string){
     <dl class="details">
      ${detailRow(c.transferTo,offer.recipientEmail)}
      ${detailRow(c.transferStatus,c.transferPending)}
-     ${detailRow(c.transferExpiry,formatDateTime(offer.expiresAt,app.locale))}
+     ${detailRow(c.transferExpiry,formatSentenceMinute(offer.expiresAt,app.locale))}
     </dl>
     <div class="snapshot-actions">
-     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
-  ${past.length?html`<details><summary>${c.transferHistory}</summary>${history}</details>`:nothing}`;
+     <wt-button aria-label=${pending.length>1?c.transferCancel+' · '+offer.recipientEmail:nothing} .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
+  ${past.length?html`<wt-disclosure heading=${c.transferHistory}>${history}</wt-disclosure>`:nothing}`;
 }
 /** Until when an offer can be accepted, which is never more than a day away. */
 function acceptBy(app:PortalApp,time:string){

@@ -162,6 +162,8 @@ test('Business keeps past transfers folded even after the last business has gone
   await page.goto(origin + '/account/business');
   const history = page.getByText('Past transfers', {exact: true});
   await history.waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Past transfers', expanded: false}).count(), 1);
+  assert.equal(await page.getByRole('region', {name: 'Transfers', exact: true}).count(), 1);
   assert.equal(await page.getByRole('button', {name: 'Accept', exact: true}).count(), 0);
   const accepted = page.getByText('Accepted', {exact: true});
   assert.equal(await accepted.isVisible(), false);
@@ -1554,6 +1556,22 @@ test('businesses with the same legal name keep their number through transfer con
 
 const pastTransfer = {id:first, organisationId:first, organisationName:'Hidden', businessNames:['Past SL'],
   senderEmail:'owner@example.test',recipientEmail:'other@example.test',incoming:false,state:'cancelled',expiresAt:'2026-12-01T00:00:00Z'};
+
+test('Business distinguishes pending recipients and shortens deadlines within this year', async t => {
+  const {page} = await account(t);
+  await page.clock.setFixedTime(new Date('2027-03-10T10:00:00Z'));
+  const offers = ['one@example.test', 'two@example.test'].map((recipientEmail, index) => {
+    const id = first.slice(0,-1) + (index + 1);
+    return {...pastTransfer, id, organisationId: id, recipientEmail, state: 'pending', expiresAt: '2027-03-11T09:00:00Z'};
+  });
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers}}));
+  await page.goto(origin + '/account/business');
+  const sent = page.locator('#owner-transfer-section');
+  await sent.getByText('two@example.test', {exact: true}).waitFor();
+  for (const {recipientEmail} of offers)
+    assert.equal(await sent.getByRole('button', {name: 'Cancel transfer · ' + recipientEmail, exact: true}).count(), 1);
+  assert.doesNotMatch(await sent.innerText(), /2027/);
+});
 
 test('Refresh transfers reads names again and offers only the sets with businesses', async t => {
   const {page} = await account(t);

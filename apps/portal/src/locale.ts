@@ -32,7 +32,7 @@ const enBase = {
   emailRecoveryCancelUnavailable:'This cancellation link is unavailable.', emailRecoveryCancelRetry:'Could not confirm cancellation.',
   ownerRecoveryLost:'Lost your sign-in method?', ownerRecoveryTitle:'Recover your account', ownerRecoveryChoose:'Choose a paired box from the business you need to recover.', ownerRecoveryBox:'Paired box', ownerRecoverySelect:'Request box approval', ownerRecoveryPending:'Ask a local administrator to approve this account in Cloud services on that box. Then check approval here.', ownerRecoveryCheck:'Check approval', ownerRecoveryApproved:'Box approval received. Set a new password, then enroll a new sign-in method.', ownerRecoveryComplete:'Recover account', ownerRecoveryRefused:'The local administrator refused this recovery.', ownerRecoveryUnavailable:'Recovery is unavailable.', ownerRecoveryUncertain:'Check your sign-in. If it failed, request a new reset link.', ownerRecoveryScope:'This account is limited to another business.',
 
-  transferTitle:"Transfer ownership",transferFrom:"From",transferTo:"To",
+  transferTitle:"Transfers",transferFrom:"From",transferTo:"To",
   transferEmail:"Recipient email",
   transferQuestion:"Transfer to {email}?",
   transferRemoved:" (removed)",
@@ -630,7 +630,7 @@ const esBase: typeof enBase = {
   emailRecoveryCancelUnavailable:'Este enlace de cancelación ya no está disponible.', emailRecoveryCancelRetry:'No se pudo confirmar la cancelación.',
   ownerRecoveryLost:'¿Has perdido tu método de acceso?', ownerRecoveryTitle:'Recuperar tu cuenta', ownerRecoveryChoose:'Elige un servidor vinculado del negocio que necesitas recuperar.', ownerRecoveryBox:'Servidor vinculado', ownerRecoverySelect:'Solicitar aprobación del servidor', ownerRecoveryPending:'Pide a un administrador local que apruebe esta cuenta en Servicios Cloud de ese servidor. Después comprueba la aprobación aquí.', ownerRecoveryCheck:'Comprobar aprobación', ownerRecoveryApproved:'Aprobación del servidor recibida. Define una contraseña nueva y registra un método de acceso nuevo.', ownerRecoveryComplete:'Recuperar cuenta', ownerRecoveryRefused:'El administrador local ha rechazado esta recuperación.', ownerRecoveryUnavailable:'La recuperación no está disponible.', ownerRecoveryUncertain:'Comprueba si has accedido. Si no, solicita otro enlace de restablecimiento.', ownerRecoveryScope:'Esta cuenta está limitada a otro negocio.',
 
-  transferTitle:"Traspasar la titularidad",transferFrom:"De",transferTo:"Para",
+  transferTitle:"Traspasos",transferFrom:"De",transferTo:"Para",
   transferEmail:"Correo de quien recibe",
   transferQuestion:"¿Traspasar a {email}?",
   transferRemoved:" (quitado)",
