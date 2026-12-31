@@ -1318,7 +1318,10 @@ export class PortalApp {
     if(action==='begin'||action==='cancel'||action==='refresh'){
       if(action==='refresh')this.security.editing.authenticator=false;
       await this.authenticator[action]();
-      if(route===this.#route)this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
+      if(route===this.#route){
+        this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
+        if(action==='cancel'&&!this.authenticator.error)await focusControl(this.root,'#edit-authenticator');
+      }
       return;
     }
     if(await this.#changeFactor(action)||route!==this.#route||!this.authenticator.error)return;

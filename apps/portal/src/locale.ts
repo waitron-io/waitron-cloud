@@ -755,7 +755,7 @@ const esBase: typeof enBase = {
   passkeyNamed:'la llave de acceso {name}',passkeyAddedOn:', añadida el {date}',
   factorRemoveAsk:'¿Quitar tu autenticador?',factorRegenerateAsk:'¿Reemplazar tus códigos de recuperación?',factorCreateCodesAsk:'¿Añadir códigos de recuperación?',factorOldCodes:'Los códigos anteriores dejarán de funcionar.',
   factorApp:'Aplicación de autenticación', factorSetUp:'Configurada', factorTitle:'Autenticador', factorIntro:'Añade un código al acceso con contraseña. Las llaves de acceso siguen funcionando.',
-  factorOn:'El autenticador está activo.', factorOff:'Sin configurar', factorOffMessage:'El autenticador está desactivado.', factorEnable:'Configurar autenticador', factorReplace:'Cambiar autenticador', factorRemove:'Quitar autenticador', factorRegenerate:'Nuevos códigos de recuperación',
+  factorOn:'El autenticador está activo.', factorOff:'Sin configurar', factorOffMessage:'El autenticador está desactivado.', factorEnable:'Configurar autenticador', factorReplace:'Reemplazar autenticador', factorRemove:'Quitar autenticador', factorRegenerate:'Nuevos códigos de recuperación',
   useProofCode:'Usar un código',authOrRecovery:'Código del autenticador o de recuperación',
   verifyRemovePasskey:'Verifica que eres tú para quitar una llave de acceso',
   verifyRemoveApp:'Verifica que eres tú para quitar tu autenticador',

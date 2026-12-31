@@ -108,8 +108,8 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
 
       ${compact ? cooldown(c, f.waiting, false) : nothing}
       ${app.enrollmentCancelsTransfer?html`<p>${c.factorTransferWarning}</p>`:nothing}
-      ${compact ? (f.enrolment ? confirmationField(app,c.factorConfirmation) : nothing) : html`<div id="authenticator-actions" ?hidden=${!open}>${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${setupButtons}</wt-form-actions>`
-        :off?nothing:!f.status.active?enable
+      ${compact ? (f.enrolment ? confirmationField(app,c.factorConfirmation) : nothing) : !open ? nothing : html`<div id="authenticator-actions">${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${setupButtons}</wt-form-actions>`
+        :!f.status.active?enable
         :setupError?html`<wt-form-actions class="in-place" .error=${setupError}>${actions}</wt-form-actions>`:actions}</div>`}`
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
   `;

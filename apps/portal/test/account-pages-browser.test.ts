@@ -152,6 +152,17 @@ test('secondary account controls start collapsed and remain available', async t 
   await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
 });
 
+test('an account without an app or passkey has one gap below Set up authenticator', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/authenticator', route => route.fulfill({json: {
+    active: false, version: 0, recoveryCodesRemaining: 0, available: true,
+  }}));
+  await page.goto(origin + '/account/settings');
+  const box = (await page.getByRole('button', {name: 'Set up authenticator', exact: true}).boundingBox())!;
+  const gap = (await page.locator('.sessions').boundingBox())!.y - box.y - box.height;
+  assert.ok(Math.abs(gap - 12) < 1, 'Set up authenticator gap ' + gap);
+});
+
 test('an active authenticator and a passkey share one recovery count and replacement action', async t => {
   const {page} = await account(t);
   await page.route('**/api/account/authenticator', route => route.fulfill({json: {
@@ -160,6 +171,7 @@ test('an active authenticator and a passkey share one recovery count and replace
   await page.route('**/api/account/passkeys', route => route.fulfill({json: {
     passkeys: [{id: first, createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null}],
   }}));
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
   await page.goto(origin + '/account/settings');
   await page.locator('.passkey-list li').waitFor();
   for (const [button, next] of [['#edit-password', '.passkeys'], ['#passkey-add', '.passkey-list li']] as const) {
@@ -2220,6 +2232,7 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
 
 test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
   const {page} = await account(t);
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
   await page.goto(origin + '/account/settings');
   const heading = await page.getByRole('heading', {name: 'Passkeys', exact: true}).boundingBox();
   const add = await page.getByRole('button', {name: 'Add a passkey', exact: true}).boundingBox();

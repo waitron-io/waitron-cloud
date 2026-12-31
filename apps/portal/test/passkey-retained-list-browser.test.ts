@@ -36,6 +36,7 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
       if (requestPath === '/api/account/passkeys') return route.fulfill({json: {passkeys}});
       return route.fulfill({status: 503, json: {error: 'unavailable'}});
     });
+    await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
     await page.goto('https://portal.test/account/settings');
     await page.addStyleTag({content: styles});
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});

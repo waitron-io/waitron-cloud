@@ -1,4 +1,5 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {translations} from '../src/locale.ts';
+import {closeAccountSettings,openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -42,6 +43,7 @@ test('passive reads do not renew; real activity is throttled and late activity c
     await Promise.all([activityEntered, page.keyboard.press('Tab')]);
     assert.equal(activities,1);
     await page.keyboard.press('Tab'); assert.equal(activities,1);
+    await closeAccountSettings(page,translations.en);
     await openAccountMenu(page);await page.getByRole('button',{name:'Sign out',exact:true}).click();
     await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
     release?.();

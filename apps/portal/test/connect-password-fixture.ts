@@ -103,7 +103,7 @@ export async function knownAccount(t: Parameters<typeof setup>[0], {passkey = fa
   let saved: string[] = [], secret = '';
   if (passkey || app) {
     assert.equal((await contextSignIn(f, context, email, fixturePassword, locale)).status(), 200);
-    await page.goto(`${f.origin}/account/settings`);
+    await page.goto(`${f.origin}/account`);
     await openAccountSettings(page, c);
     if (passkey) {
       await prepareBrowserActionWindow(f, page);

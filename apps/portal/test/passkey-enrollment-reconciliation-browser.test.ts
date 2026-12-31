@@ -1,4 +1,4 @@
-import {openBusiness} from './open-account-menu.ts';
+import {closeAccountSettings, openBusiness} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -99,6 +99,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await section.screenshot({path: `${process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR}/${outcome}-${locale}-${theme}-${width}.png`});
       }
       if (outcome === 'new-key') {
+        await closeAccountSettings(page, c);
         await openBusiness(page, c);
         await page.getByText(c.transferHistory, {exact: true}).click();
         await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();

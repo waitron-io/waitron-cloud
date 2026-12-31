@@ -34,6 +34,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(endpoint==='/session'||endpoint==='/session/activity')return login?route.fulfill({status:401,json:{error:'credentials_invalid'}}):route.fulfill({json:{accountId:'owner',expiresAt}});
      if(endpoint==='/authenticator')return route.fulfill({json:{active:flow.active,version:flow.active?1:0,recoveryCodesRemaining:flow.active?10:0,available:true}});
      if(request.method()==='POST')writes.push({path:endpoint,body:request.postDataJSON()});
+     if(endpoint==='/authenticator/cancel'&&theme==='light')return route.fulfill({status:204});
      if(endpoint==='/login')return route.fulfill({status:202,json:{factorRequired:true,challengeToken:token,expiresAt}});
      if(endpoint==='/authenticator/begin'&&flow.action==='activate')return route.fulfill({json:{pendingToken:token,secret:'JBSWY3DPEHPK3PXP',uri:'otpauth://totp/Cloud?secret=JBSWY3DPEHPK3PXP',expiresAt}});
      if(endpoint==='/login/factor'||endpoint.startsWith('/authenticator/'))return route.fulfill({status:403,json:{error:'credentials_invalid'}});
@@ -53,6 +54,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
        await page.getByText(c.factorOff,{exact:true}).waitFor();
        assert.equal(await page.getByText(c.factorIntro,{exact:true}).isVisible(),false);
       }
+      if(flow.active)assert.equal(await page.getByRole('button',{name:locale==='es'?'Reemplazar autenticador':'Replace authenticator',exact:true}).count(),1);
       let release!:()=>void;
       const hold=new Promise<void>(resolve=>{release=resolve;});
       if(flow.active)await page.route('**/action-proof',async route=>{await hold;await route.fallback();});
@@ -107,6 +109,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }
     if(flow.action==='activate'&&flow.active){
      await page.keyboard.press('Escape');await page.locator('.factor-secret').waitFor({state:'detached'});
+     if(theme==='light')assert.ok(await page.locator('#edit-authenticator').evaluate(el=>el===document.activeElement));
      await page.locator('#edit-authenticator').click();await page.getByRole('button',{name:c.factorReplace,exact:true}).waitFor();
     }
    }finally{await page.close();}
