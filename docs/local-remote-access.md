@@ -155,7 +155,7 @@ With `CLOUD_CUSTOMER_MENU_CELLS` set, the panel lets an owner change only the pu
 address, and Cloud refuses a new staff name of their own. One saved while the setting was
 on shows in the portal only: the box and the gateway keep the assigned one, and Cloud
 issues no certificate for the owner's name. One saved before that still reaches the box and
-closes the guest menu until either address is next saved. **Use the Waitron address** under **Staff** clears either.
+closes the guest menu until either address is next saved. **Stop using [domain]** under **Staff** clears either.
 
 Changing a custom domain returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the
