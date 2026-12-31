@@ -148,22 +148,22 @@ test('reset link recovers through the real Cloud box decision, then enrolls a ne
    t.diagnostic(JSON.stringify({loadAverage:loadavg()}));
    await failPortalWait(page,trace,stage,error,details=>t.diagnostic(details));
   }finally{proof.release();session.release();list.release();}
-  assert.equal((await f.db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[box.accountId])).rows[0].recovery_organisation_id,box.organisationId);
+  assert.equal((await f.db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[box.accountId])).rows[0].recovery_organisation_id,null);
   assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1',[box.accountId])).rows[0].count,'1');
 
   const c=translations.en,email=(await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[box.accountId])).rows[0].email;
-  const confined=async()=>{const response=await context.request.get(f.origin+'/api/account/installations');assert.equal(response.status(),200);assert.deepEqual((await response.json()).installations.map((i:{installationId:string})=>i.installationId),[box.installationId]);};
+  const bothVenues=async()=>{const response=await context.request.get(f.origin+'/api/account/installations');assert.equal(response.status(),200);assert.deepEqual((await response.json()).installations.map((i:{installationId:string})=>i.installationId).sort(),[box.installationId,other.installationId].sort());};
   const signout=async()=>{await closeAccountSettings(page,c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();};
   const passwordLogin=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill('A fresh box recovered password');await page.getByRole('button',{name:c.login,exact:true}).click();await page.locator('input[name=factorProof]').waitFor();};
-  await confined();await signout();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await confined();
+  await bothVenues();await signout();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await bothVenues();
   await page.getByRole('button',{name:c.factorEnable,exact:true}).click();
   await page.locator('.factor-secret').waitFor();assert.equal(await page.locator('.action-window').count(),0);const secret=(await page.locator('.factor-secret').textContent())!;
   await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.locator('.factor-codes').waitFor();const codes=await page.locator('.factor-codes code').allTextContents();await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
-  await passwordLogin();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await confined();
-  await signout();await passwordLogin();await page.getByLabel(c.factorProofType,{exact:true}).selectOption('recovery');await page.locator('input[name=factorProof]').fill(codes[0]!);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await confined();
+  await passwordLogin();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await bothVenues();
+  await signout();await passwordLogin();await page.getByLabel(c.factorProofType,{exact:true}).selectOption('recovery');await page.locator('input[name=factorProof]').fill(codes[0]!);await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await bothVenues();
   await f.db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[box.accountId]);
   const ordinary=await resetLink(f,box.accountId);await page.goto(f.origin+'/reset-password#token='+ordinary);await page.locator('input[name=password]').fill('Another long recovered account password');await page.locator('input[name=password]').press('Enter');await page.getByText(c.resetReady,{exact:true}).waitFor();
-  await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await confined();
+  await page.getByRole('link',{name:c.login,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await bothVenues();
 
  }finally{await virtual?.close();await context.close();await f.close();}
 });

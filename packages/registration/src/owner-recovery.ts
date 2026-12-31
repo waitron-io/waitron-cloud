@@ -226,7 +226,8 @@ export class OwnerRecoveryStore {
    const claims=await this.#machineProof(client,'owner-recovery-approve',envelope,verifiedAt);
    if(claims.operationId!==request.requestId||digest(JSON.stringify(['owner-recovery-approve',claims.body]))!==row.recovery_decision_digest)unavailable();
    await cancelOwnerTransfers(client,row.account_id,this.#outbox);
-   const session=await this.#replaceCredentials(client,row,passwordHash,locale,request.organisationId);
+   await client.query('UPDATE cloud_accounts SET recovery_organisation_id=NULL WHERE id=$1 AND recovery_organisation_id IS NOT NULL',[row.account_id]);
+   const session=await this.#replaceCredentials(client,row,passwordHash,locale);
    await this.#machineProof(client,'owner-recovery-approve',envelope,verifiedAt);
    if(row.expires_at.getTime()<=await time(client))unavailable();return session;
   });
@@ -238,10 +239,9 @@ export class OwnerRecoveryStore {
   if(screened==='unavailable')throw new OwnerRecoveryError('password_screening_unavailable');
   return hashSecret(password);
  }
- async #replaceCredentials(client:PoolClient,row:RequestRow,passwordHash:string,locale:AccountLocale,organisationId?:string){
+ async #replaceCredentials(client:PoolClient,row:RequestRow,passwordHash:string,locale:AccountLocale){
   await client.query('UPDATE cloud_credentials SET password_hash=$2 WHERE account_id=$1',[row.account_id,passwordHash]);
-  if(organisationId)await client.query('UPDATE cloud_accounts SET recovery_organisation_id=$2 WHERE id=$1',[row.account_id,organisationId]);
-  else await client.query('UPDATE cloud_accounts SET recovery_enrollment_required=true WHERE id=$1',[row.account_id]);
+  await client.query('UPDATE cloud_accounts SET recovery_enrollment_required=true WHERE id=$1',[row.account_id]);
   await client.query('DELETE FROM cloud_passkeys WHERE account_id=$1',[row.account_id]);
   await client.query('UPDATE cloud_authenticator_factors SET version=version+1,secret_generation=NULL,secret_envelope=NULL WHERE account_id=$1',[row.account_id]);
   for(const table of ['cloud_factor_enrolments','cloud_factor_login_challenges','cloud_sign_in_checks','cloud_email_changes','cloud_factor_recovery_codes'])

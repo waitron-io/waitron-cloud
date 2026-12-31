@@ -264,3 +264,16 @@ test('recovered scope: usage summary refuses the other retained business',async(
  await setRecoveryScope(pool,accountId,secondOrganisationId);await assert.rejects(reader.summary(token,{organisationId}),/permission_denied/);
  await setRecoveryScope(pool,accountId,organisationId);assert.equal((await reader.summary(token,{organisationId})).organisationId,organisationId);
 });
+
+test('removing a practice snapshot after Go live balances the original group',async()=>{
+ await seedSources();
+ await reconciler.runOnce();
+ await pool.query('UPDATE venues SET organisation_id=$2,legal_business_id=$3 WHERE id=$1',[venueId,secondOrganisationId,secondBusinessId]);
+ await pool.query("UPDATE backup_points SET deleting=true,deleted_at=now() WHERE venue_id=$1 AND deleted_at IS NULL",[venueId]);
+ const result=await reconciler.runOnce();
+ assert.equal(result.sources.backup_points?.recorded,1);
+ assert.deepEqual((await pool.query(`SELECT organisation_id,sum(CASE event_type WHEN 'backup.storage_added_bytes'
+  THEN quantity ELSE -quantity END)::text AS balance FROM usage_events
+  WHERE event_type IN ('backup.storage_added_bytes','backup.storage_removed_bytes') GROUP BY organisation_id`)).rows,
+  [{organisation_id:organisationId,balance:'0'}]);
+});

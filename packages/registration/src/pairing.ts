@@ -10,7 +10,8 @@ import {recordSecurityAuditEvent} from './security-audit.ts';
 import {lockPaidMailPause} from './paid-mail-pause.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
-import {matchingTaxBusinesses,ordinaryOrganisationSql} from './account-businesses.ts';
+import {OwnerTransferError} from './owner-transfer.ts';
+import {insertOwnedOrganisation,lockOwnedOrganisations,matchingTaxBusinesses,ordinaryOrganisationSql} from './account-businesses.ts';
 export class OtherBusinessError extends PairingError {
   readonly reason='venue_in_other_business';
   constructor(){super('permission_denied');}
@@ -57,10 +58,11 @@ async function available(client:PoolClient,row:Row,checkInstallation=true) {
 async function view(client:PoolClient,row:Row):Promise<PairingView> {
   const result:PairingView={requestId:row.id,venueId:row.requested_venue_id??'',environment:row.environment,expiresAt:row.expires_at.toISOString(),state:row.result?'complete':row.organisation_id?'awaiting_local':'awaiting_cloud'};
   const businessId=row.result?.legalBusinessId??row.legal_business_id;
-  if(row.organisation_id&&businessId) {
-    const names=(await client.query('SELECT o.name AS organisation, b.name AS business FROM organisations o JOIN legal_businesses b ON b.organisation_id=o.id WHERE o.id=$1 AND b.id=$2',[row.organisation_id,businessId])).rows[0];
+  const group=row.result?.organisationId??row.organisation_id;
+  if(group&&businessId) {
+    const names=(await client.query('SELECT o.name AS organisation, b.name AS business FROM organisations o JOIN legal_businesses b ON b.organisation_id=o.id WHERE o.id=$1 AND b.id=$2',[group,businessId])).rows[0];
     if(typeof names?.organisation!=='string'||!names.organisation.trim()||typeof names?.business!=='string'||!names.business.trim())throw new PairingError('pairing_unavailable');
-    result.organisationId=row.organisation_id;result.legalBusinessId=businessId;
+    result.organisationId=group;result.legalBusinessId=businessId;
     result.organisationName=names.organisation;result.legalBusinessName=names.business;
   }
   if(row.result)result.registration=row.result;return result;
@@ -180,14 +182,20 @@ async function requireFreshSigningKey(client:PoolClient,publicKey:string) {
 }
 
 async function activeOwner(client:PoolClient,venueId:string,accountId:string|null) {
-  const readOwner = async () => (await client.query<{organisation_id: string}>(`
-    SELECT v.organisation_id FROM cloud_accounts a
+  const readOwner = async () => {
+    const owner=(await client.query<{organisation_id: string; account_id: string; owner_since:string|null}>(`
+    SELECT v.organisation_id,a.id AS account_id,m.owner_since::text FROM cloud_accounts a
     JOIN organisation_memberships m ON m.account_id=a.id
     JOIN organisations o ON o.id=m.organisation_id
     JOIN venues v ON v.organisation_id=o.id
     WHERE ($1::uuid IS NULL OR a.id=$1) AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
       AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
-    FOR SHARE OF a,m FOR UPDATE OF o`, [accountId, venueId])).rows[0];
+    FOR NO KEY UPDATE OF a`, [accountId, venueId])).rows[0];
+    if(!owner)return;
+    const groups=await lockOwnedOrganisations(client,owner.account_id);
+    if(groups.some(group=>group.id===owner.organisation_id))
+      return {...owner,groups:groups.map(group=>group.id)};
+  };
   if (accountId === null) await client.query('SAVEPOINT pairing_owner');
   let owner = await readOwner();
   if (!owner && accountId === null) {
@@ -200,14 +208,19 @@ async function activeOwner(client:PoolClient,venueId:string,accountId:string|nul
   return owner;
 }
 
-async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string) {
-  const matches=await matchingTaxBusinesses(client,[b.organisationId],b.country,b.taxNumber);
-  if(matches.some(match=>match.id===b.legalBusinessId))return b.legalBusinessId;
+async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string,groups:string[]) {
+  const matches=await matchingTaxBusinesses(client,groups,b.country,b.taxNumber);
+  const current=matches.find(match=>match.id===b.legalBusinessId);
+  if(current)return current;
   if((await client.query(`
     SELECT 1 FROM billing_venues WHERE venue_id=$1
     UNION ALL SELECT 1 FROM billing_service_authority WHERE venue_id=$1`,[venueId])).rowCount)
     throw new RegistrationError('billing_business_change');
-  return matches[0]?.id;
+  const destination=matches[0];
+  if(destination&&destination.organisation_id!==b.organisationId&&(await client.query(
+    "SELECT 1 FROM owner_transfers WHERE organisation_id=$1 AND state='pending' AND expires_at>clock_timestamp()",
+    [destination.organisation_id])).rowCount)throw new OwnerTransferError('transfer_pending');
+  return destination;
 }
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */
@@ -239,13 +252,15 @@ async function switchVenue(client:PoolClient,input:{
   const {rows: [location]} = await client.query<{endpoint: string; bucket: string; region: string}>(
     'SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE', [venueId]);
 
+  let group=owner.organisation_id;
   const b=input.business;
   if(b){
     if(b.organisationId!==owner.organisation_id||b.legalBusinessId!==venue.legal_business_id)throw new PairingError('binding_conflict');
-    const match=await liveMatch(client,b,venueId);
-    venue.legal_business_id=match??randomUUID();
+    const match=await liveMatch(client,b,venueId,owner.groups);
+    group=match?.organisation_id??await insertOwnedOrganisation(client,owner.account_id,b.name,owner.owner_since);
+    venue.legal_business_id=match?.id??randomUUID();
     if(!match)await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,$3,$4,$5)',
-      [venue.legal_business_id,b.organisationId,b.name,b.country,b.taxNumber]);
+      [venue.legal_business_id,group,b.name,b.country,b.taxNumber]);
   }
   const installation = await insertVenueInstallation(client, venueId, publicKey, sourceInstallationId);
   await client.query("UPDATE backup_recoveries SET status='closed' WHERE venue_id=$1 AND status<>'closed'", [venueId]);
@@ -253,14 +268,16 @@ async function switchVenue(client:PoolClient,input:{
   await client.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=statement_timestamp()+interval '720 hours' WHERE venue_id=$1 AND deleted_at IS NULL AND (NOT deleting OR (weekly AND ordered_at IS NULL AND keep_until IS NULL))", [venueId]);
   await lockPaidMailPause(client, venueId);
   await client.query('DELETE FROM paid_mail_pauses WHERE venue_id=$1', [venueId]);
-  await client.query("UPDATE venues SET environment='production',venue_kind=NULL,legal_business_id=$2,went_live_at=clock_timestamp() WHERE id=$1", [venueId,venue.legal_business_id]);
+  await client.query("UPDATE venues SET environment='production',venue_kind=NULL,legal_business_id=$2,organisation_id=$3,went_live_at=clock_timestamp() WHERE id=$1", [venueId,venue.legal_business_id,group]);
+  if(group!==owner.organisation_id)await client.query('UPDATE venue_mail_signing SET organisation_id=$2 WHERE venue_id=$1 AND organisation_id=$3',
+    [venueId,group,owner.organisation_id]);
   if (location) {
     await reclaimBackup(client, installation.id, location);
     // Practice settings do not opt the Live restaurant into weekly backups.
     await client.query(`UPDATE installation_services SET configuration=configuration-'schedule'
       WHERE installation_id=$1 AND service='retained_snapshots' AND configuration->>'schedule'='weekly'`, [installation.id]);
   }
-  return {venueId, installationId: installation.id, organisationId: owner.organisation_id, legalBusinessId: venue.legal_business_id};
+  return {venueId, installationId: installation.id, organisationId: group, legalBusinessId: venue.legal_business_id};
 }
 /** Machine entry points accept claims only after verifyPairingProof succeeds. */
 export class PairingStore {
@@ -301,7 +318,7 @@ export class PairingStore {
           verifySource(proof,source.public_key);
           if(business.organisationId!==source.organisation_id||business.legalBusinessId!==source.legal_business_id)
             throw new PairingError('binding_conflict');
-          await liveMatch(client,business,c.venueId);
+          await liveMatch(client,business,c.venueId,owner.groups);
           await requireFreshSigningKey(client,c.publicKey);
           if((await client.query(
             'SELECT 1 FROM backup_locations WHERE venue_id=$1',[c.venueId])).rowCount)this.#goLive.requireBackups();
@@ -433,7 +450,7 @@ export class PairingStore {
         const registered=await switchVenue(client,{
           ...row.cloud_account_id?{accountId:row.cloud_account_id}:{organisationId:c.organisationId},venueId:c.venueId,
           business:row.go_live.business,sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#goLive.reclaimBackup);
-        if(registered.organisationId!==row.organisation_id||(!row.go_live.business&&registered.legalBusinessId!==row.legal_business_id))
+        if(!row.go_live.business&&(registered.organisationId!==row.organisation_id||registered.legalBusinessId!==row.legal_business_id))
           throw new PairingError('binding_conflict');
         await this.#goLive.movePlacement(client,{
           venueId:registered.venueId,sourceInstallationId:row.go_live.sourceInstallationId,

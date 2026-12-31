@@ -98,6 +98,12 @@ export async function recordUsageEvent(client:PoolClient,input:UsageEventInput):
   const venue=(await client.query<{organisation_id:string}>('SELECT organisation_id FROM venues WHERE id=$1',[input.venueId])).rows[0];
   if(!venue||venue.organisation_id!==input.organisationId)throw new UsageError('usage_conflict');
  }
+ if(input.type==='backup.storage_removed_bytes'&&input.venueId){
+  const addition=(await client.query<{organisation_id:string}>(`SELECT organisation_id FROM usage_events
+   WHERE event_type='backup.storage_added_bytes' AND source_kind='backup_point'
+    AND source_reference=$1 AND venue_id=$2`,[input.sourceReference,input.venueId])).rows[0];
+  if(addition)input={...input,organisationId:addition.organisation_id};
+ }
  const values=[input.organisationId,input.venueId,input.type,input.quantity.toString(),input.sourceKind,input.sourceReference,input.occurredAt];
  const inserted=await client.query<UsageRow>(`INSERT INTO usage_events
   (organisation_id,venue_id,event_type,quantity,source_kind,source_reference,occurred_at)
