@@ -155,11 +155,12 @@ function openDomain(app:PortalApp,opener:HTMLElement){
  const r=app.remote,id=r.installationId;
  if(r.confirmation)r.edit(r.hostname);
  const busy=()=>app.installations.pending||r.pending||!!r.waiting;
+ const valid=()=>r.installationId===id&&!!r.view?.names&&!r.view.revoked&&!r.view.connectedRequired&&!r.ownDomain(r.kind);
  let checked:typeof r.confirmation;
  void openAction(app,{
   name:'remote-domain',ask:true,proof:'enrolled',opener,
   heading:()=>app.copy.remoteCustom,verifyHeading:()=>app.copy.verifyDomain,confirm:()=>app.copy.remoteConfirm,
-  valid:()=>r.installationId===id&&!!r.view?.names&&!r.view.revoked&&!r.view.connectedRequired&&!r.ownDomain(r.kind),
+  valid,
   ready:()=>!!checked&&checked===r.confirmation&&!busy(),
   closed:()=>{if(r.installationId===id&&r.view)r.edit(r.hostname);},
   after:()=>app.root.querySelector('#remote-name-'+r.kind),
@@ -198,7 +199,14 @@ function openDomain(app:PortalApp,opener:HTMLElement){
    }
   },
   run:async()=>{
+   const action=app.action;
    const result=await app.applyDomain();
+   if(action&&app.action===action&&valid()&&r.error==='remoteUncertain'&&checked&&r.kind===checked.kind&&
+      r.view?.revision===checked.revision&&r.view.names?.[r.kind].assigned===checked.records[0]?.value){
+    r.hostname=checked.hostname;
+    r.confirmation=checked;
+    return {error:'requestFailed'};
+   }
    if(result==='done'&&r.error&&r.view)return {error:r.error};
    return result;
   }

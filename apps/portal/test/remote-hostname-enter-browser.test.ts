@@ -113,6 +113,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           return range.getClientRects().length;
         }), 1, 'phone action fits on one line');
       }
+      await page.route('**/remote-access/apply', route => route.abort(), {times: 1});
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/status')), confirm.click()]);
+      await section.getByRole('alert').waitFor();
+      assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
+      assert.equal(await confirmation.locator('h2').textContent(), dns.hostname);
+      assert.equal(await confirmation.getByRole('alert').innerText(), c.requestFailed);
+      assert.deepEqual(applyRequests, [], 'reading unchanged settings never repeats the save');
       await page.route('**/remote-access/apply', route => route.fulfill({status: 400, json: {error: 'dns_not_verified'}}), {times: 1});
       await confirm.click();
       await section.getByRole('alert').filter({hasText: c.remoteDnsWait}).waitFor();
