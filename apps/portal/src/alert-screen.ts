@@ -5,26 +5,22 @@ import type {PortalApp} from './app.ts';
 import {realVenue,type AccountInstallation,type RemoteCheck} from './installation-types.ts';
 export function alertScreen(app:PortalApp){
  const a=app.alerts,c=app.copy,disabled=a.pending||!!a.waiting;
- const submit=async(event:Event)=>{
-  const section=(event.currentTarget as HTMLElement).closest('section');
-  if(a.loaded)await a.save();else await a.load();
-  if(a.error&&section)focusRedLine(section);
- };
  return html`<section aria-label=${c.serviceAlerts}>
   ${a.saved?html`<p role="status">${c.alertsSaved}</p>`:nothing}
-  ${!a.loaded?nothing:html`
-   ${factRow(app, undefined, c.alertsEvent, false, a.enabled ? c.alertsOn : c.alertsOff, undefined,
-     html`<wt-button id="service-alerts-enabled" .disabled=${disabled}
-       @click=${() => a.choose(!a.enabled, a.locale)}>${a.enabled ? c.alertsTurnOff : c.alertsTurnOn}</wt-button>`)}
-   ${factRow(app, undefined, c.language, false, a.locale === 'es' ? 'Español' : 'English', undefined,
-     html`<wt-button aria-controls="alert-language" aria-expanded=${String(a.editingLanguage)} .disabled=${disabled}
-       @click=${() => { a.editingLanguage = !a.editingLanguage; app.draw(); }}>${c.changeSetting}</wt-button>`)}
-   <div ?hidden=${!a.editingLanguage}><div class="business-choice"><label for="alert-language">${c.alertsLanguage}</label><select id="alert-language" ?disabled=${disabled} @change=${(e:Event)=>a.choose(a.enabled,(e.target as HTMLSelectElement).value==='es'?'es':'en')}><option value="en" .selected=${a.locale==='en'}>English</option><option value="es" .selected=${a.locale==='es'}>Español</option></select></div></div>
+  ${!a.loaded? (a.error || a.retrying ? html`
+   <wt-form-actions class="in-place" .error=${a.error?c[a.error]:''}>
+    <wt-button .disabled=${disabled} .loading=${a.pending} @click=${async(e:Event)=>{
+     const row=e.currentTarget as HTMLElement;
+     await a.load();
+     if(a.error)focusRedLine(row);
+    }}>${c.retry}</wt-button>
+   </wt-form-actions>`:nothing) : html`
+   ${factRow(app, undefined, html`<label for="service-alerts-enabled">${c.alertsEvent}</label>`, false, nothing, undefined,
+     html`<input type="checkbox" role="switch" id="service-alerts-enabled" .checked=${a.enabled} ?disabled=${disabled}
+       @change=${(e:Event)=>a.choose((e.target as HTMLInputElement).checked,a.locale)}>`)}
+   ${factRow(app, undefined, c.language, false, nothing, undefined,
+     html`<select id="alert-language" aria-label=${c.alertsLanguage} ?disabled=${disabled} @change=${(e:Event)=>a.choose(a.enabled,(e.target as HTMLSelectElement).value==='es'?'es':'en')}><option value="en" .selected=${a.locale==='en'}>English</option><option value="es" .selected=${a.locale==='es'}>Español</option></select>`)}
   `}
-  ${a.dirty && !a.pending ? html`<p role="status">${c.alertsUnsaved}</p>` : nothing}
-  <wt-form-actions class="in-place" .error=${a.error?c[a.error]:''}>
-   <wt-button .loading=${a.pending && a.dirty} .disabled=${disabled||(a.loaded&&!a.dirty)} @click=${submit}>${a.loaded?c.alertsSave:c.alertsLoad}</wt-button>
-  </wt-form-actions>
  </section>`;
 }
 export function recentCheck(check:RemoteCheck|null,cutoff:number){

@@ -584,8 +584,8 @@ test('a late alert refusal leaves the keyboard in the transfer address', async (
   const replies: Replies = transferAccount();
   const page = await open('/account/settings/alerts', 'en', replies);
   try {
-    const load = page.getByRole('button', {name: translations.en.alertsLoad});
-    const row = page.locator('wt-form-actions').filter({has: load});
+    const load = page.locator('#alerts-tab-panel').getByRole('button', {name: translations.en.retry, exact: true});
+    const row = page.locator('#alerts-tab-panel wt-form-actions');
     await row.locator('[data-error]').waitFor();
     const wait = held();
     replies['/alerts'] = wait.reply;

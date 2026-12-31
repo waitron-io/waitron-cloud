@@ -504,3 +504,13 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .billing-step { color: var(--wt-color-text-muted); font-size: .875rem; }
 .billing-done { margin: 0 0 1rem; font-size: .875rem; }
 .billing-methods .first-read-notice { margin-block-start: .75rem; }
+#service-alerts-enabled {
+  appearance: none; flex: none; width: 44px; height: 26px; border-radius: 13px;
+  background: var(--wt-color-text-muted); padding: 3px; cursor: pointer;
+}
+#service-alerts-enabled::before {
+  content: ""; display: block; background: var(--wt-color-bg); border-radius: 50%; width: 20px; height: 20px;
+}
+#service-alerts-enabled:checked { background: var(--wt-color-primary); }
+#service-alerts-enabled:checked::before { transform: translateX(18px); }
+#alert-language { min-height: var(--wt-field-height); }

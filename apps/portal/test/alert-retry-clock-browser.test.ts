@@ -49,7 +49,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.waitForFunction(()=>(window as any).app.alerts.error==='limited');
   if(transferWait)await page.waitForFunction(seconds=>(window as any).app.transfers.waiting===seconds,transferWait);
   const section=page.getByRole('region',{name:translations[locale].serviceAlerts,exact:true});
-  const refresh=section.getByRole('button',{name:translations[locale].alertsLoad,exact:true});
+  const refresh=section.getByRole('button',{name:translations[locale].retry,exact:true});
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; });
   await page.evaluate(()=>(window as any).app.draw());
@@ -63,7 +63,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await refresh.click();await page.waitForFunction(()=>(window as any).app.alerts.loaded);
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-2);
   await page.evaluate(() => { (window as any).alertClock.elapsed = 3_000; (window as any).app.draw(); });
-  assert.equal(reads,2);assert.equal(await section.getByRole('button',{name:translations[locale].alertsTurnOn,exact:true}).isVisible(),true);
+  assert.equal(reads,2);assert.equal(await section.getByRole('switch', {name: translations[locale].alertsEvent, exact: true}).isVisible(),true);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

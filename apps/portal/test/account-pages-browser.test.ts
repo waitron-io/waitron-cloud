@@ -110,7 +110,7 @@ test('secondary account controls start collapsed and remain available', async t 
   await tabs.getByRole('tab', {name: 'Email alerts'}).click();
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
   assert.equal(await preferences.locator('.fact-label').first().innerText(), 'When a venue has a problem');
-  const save = (await preferences.getByRole('button', {name: 'Save alert preferences'}).boundingBox())!;
+  const save = (await page.getByRole('button', {name: 'Save', exact: true}).boundingBox())!;
   const close = (await page.getByRole('button', {name: 'Close', exact: true}).boundingBox())!;
   assert.ok(close.y - save.y - save.height < 80, 'the footer follows the shorter alerts tab');
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
@@ -1068,7 +1068,7 @@ test('activity history names the venue and actor without depending on billing or
   assert.equal(calls.filter(call => call === '/installations').length, 1);
 });
 
-for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
+for (const saving of [false, true]) test(`cancelling a handover ${saving ? 'preserves a pending alert save' : 'keeps discarded choices out'}`, async t => {
   const {page} = await account(t);
   let reads = 0;
   const id = '11111111-1111-4111-8111-111111111111';
@@ -1094,10 +1094,14 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await choice.click();
   if (saving) {
     const sent = page.waitForRequest('**/api/account/alerts');
-    await page.getByRole('button', {name: 'Save alert preferences'}).click();
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
     await sent;
   }
-  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  if (saving) await page.getByRole('button', {name: 'Close', exact: true}).click();
+  else {
+    await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await page.locator('.action-window').getByRole('button', {name: 'Discard', exact: true}).click();
+  }
   await page.locator('#account-nav a[href="/account/business"]').click();
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
   await cancel.click();
@@ -1121,7 +1125,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(reads, 1);
-  assert.equal(await choice.textContent(), 'Turn off');
+  assert.equal(await choice.isChecked(), saving);
 });
 
 test('the service alert action stays below its language selector while scrolling', async t => {
@@ -1129,9 +1133,8 @@ test('the service alert action stays below its language selector while scrolling
   await page.setViewportSize({width: 390, height: 900});
   await page.goto(origin + '/account/settings/alerts');
   const language = page.locator('#alert-language');
-  await page.locator('#alerts-tab-panel').getByRole('button', {name: 'Change', exact: true}).click();
   await language.waitFor();
-  const save = page.getByRole('button', {name: 'Save alert preferences'});
+  const save = page.getByRole('button', {name: 'Save', exact: true});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
 });
@@ -2161,19 +2164,20 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   assert.equal(page.url(), origin + '/account/settings/alerts');
   assert.equal(await password.isVisible(), false);
   const panel = page.getByRole('tabpanel', {name: 'Email alerts'});
-  await panel.getByRole('button', {name: 'Turn on', exact: true}).click();
-  assert.deepEqual(await panel.locator('.fact-value').allTextContents(), ['On', 'English']);
-  await panel.getByRole('button', {name: 'Turn off', exact: true}).click();
-  assert.equal(await panel.locator('.fact-value').first().textContent(), 'Off');
-  assert.equal(await page.locator('#alert-language').isVisible(), false);
-  await panel.getByRole('button', {name: 'Change', exact: true}).click();
+  const toggle = panel.getByRole('switch', {name: 'When a venue has a problem'});
+  await toggle.click();
+  assert.ok(await toggle.isChecked());
+  assert.equal(await page.locator('#alert-language').inputValue(), 'en');
+  await toggle.click();
+  assert.equal(await toggle.isChecked(), false);
+  assert.ok(await page.locator('#alert-language').isVisible());
   await page.locator('#alert-language').selectOption('es');
   await alerts.press('ArrowLeft');
   assert.equal(page.url(), origin + '/account/settings');
   assert.equal(await password.inputValue(), 'unfinished');
   await alerts.click();
   assert.equal(await page.locator('#alert-language').inputValue(), 'es');
-  assert.equal(await panel.locator('.fact-value').last().textContent(), 'Español');
+  assert.equal(await panel.locator('option:checked').textContent(), 'Español');
   assert.equal(await page.evaluate(() => history.length), length);
   await page.reload();
   await page.getByRole('tabpanel', {name: 'Email alerts'}).waitFor();
