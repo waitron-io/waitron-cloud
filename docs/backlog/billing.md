@@ -87,9 +87,9 @@ The [portal tests](../../apps/portal/test/billing-steps-browser.test.ts) cover c
 and stopping and keeping a plan during the first debit or a paid month, including a shared month.
 Opening the paid page to customers, automatic collection after the trial, Keep with a payment due,
 account closure, hosting enrolment,
-supplier qualification and production billing remain open. When Billing can cancel, the
-**Remove** confirmation gains the instruction to cancel in Billing before
-removing the venue to stop charges.
+supplier qualification and production billing remain open. Before automatic charging
+starts, update the **Remove** confirmation to explain that you stop charges by
+stopping the plan in Billing before removing the venue.
 
 The **Remove** confirmation tells the owner about charges by a rule in
 `packages/account-http/src/venue-overview.ts`: a paid plan that is neither cancelled nor lapsed,

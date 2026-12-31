@@ -452,6 +452,25 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.goBack();assert.equal(new URL(page.url()).pathname,'/account/venues');
 });
 
+test('a first debit starts service without claiming the money was taken',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ const server=await fixture(page,false,first,'ended');
+ await page.goto('https://portal.test/account/billing');await page.locator('#billing-venue').selectOption(first);
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ await button('Move to the paid plan').click();await button('Direct debit').click();
+ await page.getByText('Return').click();await button('Check again').waitFor();
+ server.state='verified';await button('Check again').click();
+ await page.route('**/billing/start',route=>route.fulfill({json:{venues:[{
+  venueId:first,level:'connected',trial:null,canStartTrial:false,planChosen:true,
+  paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},debitSentOn:'2027-01-01',
+  debitLastDay:'2027-01-31',firstPayment:{grossCents:1210,state:'pending'}
+ }]}}));
+ await button('Pay €12.10 and start').click();await page.getByText('Payment sent',{exact:true}).waitFor();
+ assert.deepEqual(await page.locator('.billing-done').allInnerTexts(),['You are on the paid plan.']);
+ if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:process.env.BILLING_METHOD_RECEIPT_DIR+'/debit-start.png',fullPage:true});
+});
+
 for(const lost of [false,true])test('Paid plan from Stripe keeps the address on refusal, lost reply '+lost,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(2500);
@@ -672,9 +691,9 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(3000);
  await fixture(page,false,first,'ended');
- let state='pending',started=true;
+ let state='pending',started=true,retrying=false;
  await page.route('**/billing/read',route=>route.fulfill({json:{venues:[{
-  venueId:first,venueName:'River',level:state==='pending'?'connected':'registered',planChosen:state==='pending',
+  venueId:first,venueName:'River',level:state==='pending'&&!retrying?'connected':'registered',planChosen:state==='pending',
   trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:state==='pending'?0:1210,
   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},
   taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
@@ -698,6 +717,9 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
  if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/ended-${locale}-${theme}-${width}.png`,fullPage:true});
  started=false;await page.reload();await move.waitFor();
  assert.equal(await alert.innerText(),c.billingNotPaid);
+ retrying=true;state='pending';await page.reload();await plan.waitFor();
+ assert.equal(await page.getByText(c.billingPaymentPending,{exact:true}).count(),1);
+ if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/retry-${locale}-${theme}-${width}.png`,fullPage:true});
 });
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
