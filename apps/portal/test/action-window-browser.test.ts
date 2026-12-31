@@ -264,8 +264,8 @@ test('leaving the page, signing out or changing account closes the window and ne
     await sent.ask({results: ['wait'], after: '.account-toggle'}); await sent.press(); await leave(sent);
     assert.equal(await sent.dialog.count(), 0, name); await sent.page.waitForTimeout(50);
     await sent.page.waitForFunction(() => {
-      const {translationConsent, transfers} = (window as any).app;
-      return !translationConsent.pending && !transfers.pending;
+      const {translationConsent, transfers, backups} = (window as any).app;
+      return !translationConsent.pending && !transfers.pending && !backups.pending;
     });
     const before = await sent.focused(), drawn = await sent.page.locator('#portal').innerText();
     await sent.finish('done'); await sent.keyboard(before!, name);
