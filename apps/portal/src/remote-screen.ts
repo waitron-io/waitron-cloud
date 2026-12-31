@@ -88,7 +88,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    }
   });
  };
- return html`<wt-button .disabled=${disabled} @click=${open}>${c.addressChoose}</wt-button>`;
+ return html`<wt-button variant="primary" .disabled=${disabled} @click=${open}>${c.addressChoose}</wt-button>`;
 }
 function addressForm(app:PortalApp,confirm:()=>void){
  const r=app.remote,c=app.copy,name=r.view?.names?.public;
@@ -285,7 +285,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     after:()=>r.failedAction===`stop-${kind}`?redLineTarget(app.root.querySelector('#'+buttonId)?.closest('wt-form-actions'))??null:null,
    });
   };
-  return html`<wt-form-actions class="in-place" .error=${r.failedAction===`stop-${kind}`&&r.error?c[r.error]:''}>
+  return html`<wt-form-actions stacked class="in-place" .error=${r.failedAction===`stop-${kind}`&&r.error?c[r.error]:''}>
    <wt-button id=${buttonId} .disabled=${disabled} @click=${stop}>${c.addressStop.replace('{a}',domain)}</wt-button>
   </wt-form-actions>`;
  };
@@ -327,7 +327,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h2 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h2>
      ${addressList(kind)}
-     ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
+     ${kind==='public'&&publicPanel&&v.venueName?.hostname?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>
        <wt-button .disabled=${disabled} @click=${async(event:Event)=>{
@@ -339,7 +339,10 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      ${!kinds.includes(kind)&&r.ownDomain(kind)&&!v.revoked?stopControl(kind):nothing}`;
    })}
    ${staffFixed?nothing:html`<wt-disclosure><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
-   ${v.revoked?nothing:publicPanel&&own?html`<div class="own-domain">${domainForm()}</div>`:staffFixed?domainForm():html`${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
-    ${domainForm()}`}</wt-card>`:nothing}
+   ${!v.revoked&&kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
+   ${v.revoked?nothing:html`<div class="snapshot-actions">
+    ${publicPanel&&!v.venueName?.hostname?addressChoice(app,disabled):nothing}
+    ${domainForm()}
+   </div>`}</wt-card>`:nothing}
  </div>`;
 }

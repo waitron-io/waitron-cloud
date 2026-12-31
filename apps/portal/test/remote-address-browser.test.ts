@@ -158,6 +158,13 @@ for(const entry of ['ineligible during claim','late verification','domain confli
     assert.equal(await opener.count(),check&&(!details||entry==='domain without choice')?1:0);
     if(entry==='cursor')assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
     if(entry==='check and cancel'){
+      await page.setViewportSize({width:1280,height:900});
+      const choose=page.locator('.remote-setup wt-button').filter({hasText:c.addressChoose});
+      const domainButton=page.locator('.remote-setup wt-button').filter({hasText:c.remoteCustom});
+      const first=await choose.boundingBox(),second=await domainButton.boundingBox();
+      assert(first&&second);
+      assert.deepEqual([await choose.getAttribute('variant'),second.y-first.y,second.x-first.x-first.width],['primary',0,8]);
+      await page.setViewportSize({width:390,height:900});
       await page.getByText(c.remoteCustom,{exact:true}).click();
       await page.locator('wt-input[name=remoteHostname] input').fill('draft.cafe.example');
       await page.keyboard.press('Escape');

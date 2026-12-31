@@ -450,6 +450,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: Stop using names the l
   view.venueName={eligible:true};view.names.public={assigned:'venue.example',current:long,recordMoved:false};
   await load('/remote-access');
   assert.equal(await panel.getByRole('button',{name:c.addressStop.replace('{a}',long),exact:true}).count(),1);
+  assert.equal((await panel.locator('#stop-domain-button').boundingBox())?.x,(await panel.locator('.fact-value').first().boundingBox())?.x);
   assert.equal(await panel.locator('#stop-domain-button').evaluate(el=>{
    const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
   }),1);
