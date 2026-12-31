@@ -95,10 +95,11 @@ that check.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
-The invitation email lists the businesses in the offer. If a business joins
-the set after you send the invitation, the recipient can’t accept it.
-You can cancel the offer and send a new one.
+The invitation email lists the businesses in the offer.
 It does not tell you whether that address has an account.
+If you add a business to the set after sending the invitation, the recipient
+can’t accept it. You can cancel the offer and send a new one.
+Filling in details for a business already on the invitation still allows acceptance.
 For past offers, you see the other person’s email address and the invitation date.
 
 To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
