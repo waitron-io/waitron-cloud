@@ -93,7 +93,7 @@ export function billingScreen(app:PortalApp){
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const success=venue.planChosen&&trial?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
- const content=html`${pending?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
+ const content=html`${venue.debitSentOn?nothing:pending?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
@@ -102,7 +102,8 @@ export function billingScreen(app:PortalApp){
    ${controller.offersPlan&&!trial?html`<p><strong>${c.billingPaidOffer}</strong></p>`:nothing}
    ${venue.canStartTrial?html`<p><strong>${c.billingIntro}</strong></p>`:nothing}
    ${venue.canStartTrial||venue.level==='connected'||controller.offersPlan?html`<p>${c.billingIncludes}</p>`:nothing}
-   ${end||monthlyPrice?html`<dl class="details">
+   ${end||monthlyPrice||venue.debitSentOn?html`<dl class="details">
+    ${venue.debitSentOn?detailRow(c.billingPaymentSent,html`<time datetime=${venue.debitSentOn}>${formatDate(venue.debitSentOn,app.locale,'UTC')}</time>`):nothing}
     ${end?detailRow(c.billingLastDay,html`<time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time>`):nothing}
     ${monthlyPrice?detailRow(venue.planChosen||!trial&&controller.offersPlan?c.billingPrice:c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}

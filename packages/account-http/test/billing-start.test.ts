@@ -179,8 +179,10 @@ test('Refresh resolves a missing debit reply once - '+state,async()=>{
  const first=(await (await f.post(choose)).json()).venues[0];
  assert.deepEqual(f.p.debits,['collect']);
  assert.deepEqual(first.firstPayment,{grossCents:1210,state:'pending'});
+ assert.equal(first.debitSentOn,undefined);
  f.p.setDebit('pending');
  const sent=(await f.read())[0];
+ assert.equal(sent.debitSentOn,new Date().toISOString().slice(0,10));
  assert.equal(sent.level,'connected');
  assert.equal(sent.planChosen,true);
  assert.equal(sent.lastPaidDay,undefined);
@@ -192,6 +194,7 @@ test('Refresh resolves a missing debit reply once - '+state,async()=>{
  f.p.setDebit(state);
  const final=(await f.read())[0];
  assert.deepEqual(final.firstPayment,{grossCents:1210,state});
+ assert.equal(final.debitSentOn,undefined);
  assert.equal(final.level,state==='failed'?'registered':'connected');
  const periods=await db.pool.query('SELECT (until_date-1)::text AS last FROM billing_paid_periods WHERE venue_id=$1',[f.venueId]);
  assert.equal(periods.rowCount,state==='failed'?0:1);
@@ -288,6 +291,7 @@ test('Refresh reads a pending card without processing it again or granting servi
  assert.equal(first.status,200);
  const waiting=(await first.json()).venues[0];
  assert.equal(waiting.firstPayment.state,'pending');
+ assert.equal(waiting.debitSentOn,undefined);
  assert.equal(waiting.level,'registered');
  f.p.setCard('succeeded');
  const paid=(await f.read())[0];

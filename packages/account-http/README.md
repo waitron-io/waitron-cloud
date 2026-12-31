@@ -1192,6 +1192,10 @@ looks up the attempt among the customer's latest 100 payments. If it finds no
 match, the attempt stays pending. Read the amount in cents from
 `firstPayment.grossCents` and the result from `firstPayment.state`.
 A pending attempt can still be waiting for the provider's first reply.
+For a pending direct debit with a provider reference, `debitSentOn` gives
+the UTC date of the original attempt, even if Refresh found the payment later.
+It adds no paid days (see “Refresh resolves a missing debit reply” in
+`test/billing-start.test.ts`).
 Refresh shares an 11-second limit across provider calls. If it runs out, the
 reply keeps the original pending view. A definite invalid request refusal
 before payment creation has no payment reference and you can retry it.

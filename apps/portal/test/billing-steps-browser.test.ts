@@ -658,15 +658,21 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
   trial:null,canStartTrial:false,endedTrialLastDay:'2026-12-01',dueNowCents:state==='pending'?0:1210,
   connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},
   taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
-  firstPayment:{grossCents:1210,state},planEnded:state==='failed'&&started?true:undefined
+  debitSentOn:state==='pending'?'2027-02-18':undefined,firstPayment:{grossCents:1210,state},planEnded:state==='failed'&&started?true:undefined
  }]}}));
  await page.goto('https://portal.test/account/billing');
  const c=translations[locale],move=page.getByRole('button',{name:c.billingMove});
  await page.locator('#connected-trial').waitFor();
  assert.equal(await move.count(),0);
+ const plan=page.locator('#connected-trial');
+ assert.equal(await plan.getByText(locale==='en'?'Payment sent':'Pago enviado',{exact:true}).count(),1);
+ assert.equal(await plan.locator('time[datetime="2027-02-18"]').count(),1);
+ assert.equal(await page.getByText(c.billingPaymentPending,{exact:true}).count(),0);
+ if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/sent-${locale}-${theme}-${width}.png`,fullPage:true});
  state='failed';
  await page.getByRole('button',{name:c.refreshSentReports,exact:true}).click();
  await move.waitFor();
+ assert.equal(await plan.locator('time[datetime="2027-02-18"]').count(),0);
  const alert=page.locator('#connected-trial').getByRole('alert');
  assert.equal(await alert.innerText(),locale==='en'?'The payment did not go through, so the paid plan has ended.':'El pago no se ha realizado y el plan de pago ha terminado.');
  if(process.env.BILLING_METHOD_RECEIPT_DIR)await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/ended-${locale}-${theme}-${width}.png`,fullPage:true});
