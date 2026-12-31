@@ -185,7 +185,7 @@ for(const way of ['a new domain','back to the Waitron address','a failed read'] 
   assert.deepEqual(await words(),[way==='back to the Waitron address'?'Not working':'Working']);
   let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});list.fails=way==='a failed read';
   const reads=list.reads;
-  if(way==='back to the Waitron address'){await button(c.remoteUseAssigned).click();await panel.getByRole('group').getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();}
+  if(way==='back to the Waitron address'){await button(c.addressStop.replace('{a}',own)).click();await panel.getByRole('group').getByRole('button',{name:c.addressStopConfirm,exact:true}).click();}
   else{await field.fill(own);await button(c.remoteReview).click();await button(c.remoteConfirm).click();}
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
   assert.deepEqual(await words(),[],'the old state word is gone while the list is read');
@@ -251,26 +251,42 @@ test('a venue list older than the settings is read again when the page opens',as
  }finally{await browser.close();}
 });
 
-test('the field for an own domain holds only an own domain, and going back is one press, for either address',async()=>{
+test('a refused switch back keeps the domain and focuses the conflict',async()=>{
+ const {browser,installation,view,list,load,button,panel}=await portal('en');
+ try{
+  installation.environment='test';delete view.changeable;
+  view.names.staff.current=own;list.refused=true;
+  await load('/remote-access');
+  const stop=button(c.addressStop.replace('{a}',own));
+  await stop.click();await button(c.addressStopConfirm).click();
+  await stop.waitFor();
+  const conflict=panel.getByRole('alert').filter({hasText:c.remoteConflict});
+  assert.equal(await conflict.count(),1);
+  assert.ok(await focused(conflict));
+ }finally{await browser.close();}
+});
+
+test('both addresses require a confirmed return to Waitron before entering another domain',async()=>{
  const {browser,installation,view,applies,dns,load,button,field,panel}=await portal('en');
  try{
   installation.environment='test';delete view.changeable;
-  const group=panel.getByRole('group',{name:c.remoteConfirmTitle,exact:true}),back=panel.locator('.snapshot-actions').getByRole('button',{name:c.remoteUseAssigned,exact:true});
+  const group=panel.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
   await load('/remote-access');
   for(const kind of ['staff','public'] as const){
    await panel.locator('#remote-kind').selectOption(kind);
    assert.equal(await field.inputValue(),'');
    assert.equal(await button(c.remoteReview).isDisabled(),true);
-   assert.equal(await button(c.remoteUseAssigned).count(),0);
+   const back=button(c.addressStop.replace('{a}',kind+'.cafe.example'));
+   assert.equal(await back.count(),0);
    const domain=kind+'.cafe.example',assigned=view.names[kind].assigned;
    await field.fill(domain);await button(c.remoteReview).click();await group.waitFor();
-   assert.equal(await group.getByRole('button',{name:c.remoteUseAssigned,exact:true}).count(),0);
+   assert.equal(await group.getByRole('button',{name:c.addressStopConfirm,exact:true}).count(),0);
    await group.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
    assert.ok(await focused(button(c.remoteReview)));
    await button(c.remoteReview).click();await button(c.remoteConfirm).click();
    await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
-   assert.equal(await field.inputValue(),domain);
-   assert.equal(await button(c.remoteReview).isDisabled(),true);
+   assert.equal(await field.count(),0);
+   assert.equal(await back.count(),1);
    const lookups=dns.length;
    await back.click();await group.waitFor();
    assert.equal(await group.locator('strong').innerText(),assigned);
@@ -278,8 +294,9 @@ test('the field for an own domain holds only an own domain, and going back is on
    await group.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
    assert.equal(await group.count(),0);
    assert.ok(await focused(back));
-   assert.equal(await field.inputValue(),domain);
-   await back.click();await group.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();
+   assert.equal(await field.count(),0);
+   assert.equal((applies.at(-1) as any).hostname,domain);
+   await back.click();await group.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();
    await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual((applies.at(-1) as any).hostname,assigned);
    assert.equal(dns.length,lookups,'going back needs no record');

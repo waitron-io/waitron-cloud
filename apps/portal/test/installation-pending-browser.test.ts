@@ -47,7 +47,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       calls.push({path, body: route.request().postData() ? route.request().postDataJSON() : null});
       if (path.endsWith('/backups/list')) return route.fulfill({json: {venueId: route.request().postDataJSON().venueId, points: [{id: point, capturedAt: '2026-10-23T10:00:00.000Z', verification: 'verified', retention: 'daily', expiresAt: '2026-11-23T10:00:00.000Z', protection: 'fallback'}], nextCursor: 'older', exportAvailable:true, defaultPointId: point, continuousRecovery: {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: second}}});
       if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});
-      if (path.endsWith('/remote-access/dns')) return route.fulfill({json: {installationId: second, kind: 'staff', hostname: 'staff.cafe.example', records: [{type: 'CNAME', name: 'staff.cafe.example', value: 'staff.example.test'}]}});
+      if (path.endsWith('/remote-access/dns')) return route.fulfill({json: {installationId: second, kind: 'public', hostname: 'menu.cafe.example', records: [{type: 'CNAME', name: 'menu.cafe.example', value: 'public.example.test'}]}});
       if (path.endsWith('/remote-access/status')) return settingsFail ? route.fulfill({status: 503, json: {error: 'unavailable'}}) : route.fulfill({json: {installationId: second, revision: 0, revoked: false, names: {staff: {assigned: 'staff.example.test', current: 'old-staff.cafe.example'}, public: {assigned: 'public.example.test', current: 'public.example.test'}}, service: {state: 'unconfigured', health: 'unknown', observedAt: null, validUntil: null}}});
       return route.fulfill({status: 403, json: {error: 'forbidden'}});
     });
@@ -146,9 +146,14 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const download=article.locator('[data-download="download"] button');
       if(!remote)assert.equal(await download.isEnabled(),true);
       if (expanded && remote) {
-        await article.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
-        await article.getByRole('button', {name: c.remoteReview, exact: true}).click();
-        await article.getByRole('button', {name: c.remoteConfirm, exact: true}).waitFor();
+        if (result === 'removed') {
+          await article.getByRole('button', {name: c.addressStop.replace('{a}', 'old-staff.cafe.example'), exact: true}).click();
+        } else {
+          await article.locator('#remote-kind').selectOption('public');
+          await article.locator('wt-input[name=remoteHostname] input').fill('menu.cafe.example');
+          await article.getByRole('button', {name: c.remoteReview, exact: true}).click();
+          await article.getByRole('button', {name: c.remoteConfirm, exact: true}).waitFor();
+        }
       }
       const visit=(section:string)=>page.evaluate(({second,section})=>{
         const app=(window as any).app;
@@ -166,7 +171,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       try {
         await holdRefresh();
         if (remote) {
-          await disabled(page, expanded ? [c.remoteReview, c.remoteUseAssigned, c.remoteConfirm] : [c.remoteSetup]);
+          await disabled(page, expanded ? result==='removed' ? [c.addressStopConfirm,c.billingBackupCancel] : [c.remoteReview, c.remoteConfirm] : [c.remoteSetup]);
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}

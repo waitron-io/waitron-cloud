@@ -246,7 +246,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
        await trigger?.updateComplete;
        trigger?.shadowRoot?.querySelector('button')?.focus();
       }}>${c.billingBackupCancel}</wt-button>
-      <wt-button variant="primary" .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${stop?c.addressStopConfirm:r.confirmation!.records.length?c.remoteConfirm:c.remoteUseAssigned}</wt-button></wt-form-actions></div>`;
+      <wt-button variant="primary" .loading=${savingDomain} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('domain',e.currentTarget as HTMLElement)}>${stop?c.addressStopConfirm:c.remoteConfirm}</wt-button></wt-form-actions></div>`;
  const publicPanel=staffFixed&&v?.venueName?.eligible;
  const pub=v?.names?.public,own=v&&r.ownDomain('public');
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
@@ -278,6 +278,13 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   else if(r.previewFailed&&row)focusRedLine(row);
   else focusStop();
  };
+ const stopControl=(kind:RemoteKind)=>{
+  if(r.confirmation?.kind===kind)return confirmation(true);
+  const error=kinds.includes(kind)&&r.previewFailed&&r.error?c[r.error]:'';
+  return html`<wt-form-actions class="in-place" .error=${error}>
+   <wt-button id=${'remote-assigned-'+kind} .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.addressStop.replace('{a}',r.ownDomain(kind)!)}</wt-button>
+  </wt-form-actions>`;
+ };
  const domainForm=()=>publicPanel&&own&&r.confirmation?.kind==='public'&&!r.confirmation.records.length
   ?html`<h2 id="stop-domain" tabindex="-1">${c.remoteConfirmTitle}</h2><p>${c.remoteInterruption}</p>
    <p><strong>${r.confirmation.hostname}</strong></p><p>${c.addressStopEffect.replace('{a}',own)}</p>
@@ -294,12 +301,12 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   :publicPanel&&own?html`<wt-form-actions class="in-place" .error=${r.previewFailed&&r.error?c[r.error]:''}>
     <wt-button id="stop-domain-button" .disabled=${disabled} @click=${()=>{r.useAssigned('public');focusStop();}}>${c.addressStop.replace('{a}',own)}</wt-button>
    </wt-form-actions>`
+  :r.ownDomain(r.kind)?stopControl(r.kind)
   :html`
     ${domainInput(app,disabled)}
     <div class="snapshot-actions">
      <wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${r.previewFailed&&r.error&&r.error!=='remoteInvalid'?c[r.error]:''}>
       <wt-button id="remote-review" .disabled=${disabled||!r.hostnameChanged} @click=${review}>${c.remoteReview}</wt-button>
-     ${!publicPanel&&r.ownDomain(r.kind)?html`<wt-button slot="cancel" id=${'remote-assigned-'+r.kind} .disabled=${disabled} @click=${()=>r.useAssigned(r.kind)}>${c.remoteUseAssigned}</wt-button>`:nothing}
      </wt-form-actions>
     </div>
     ${r.confirmation&&kinds.includes(r.confirmation.kind)?confirmation():nothing}`;
@@ -346,7 +353,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
         else if(row&&r.failedAction===kind)focusRedLine(row);
        }}>${c.remoteCheckAgain}</wt-button>
       </wt-form-actions></div>`:nothing}
-     ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?r.confirmation?.kind===kind?confirmation(true):html`<wt-button id=${'remote-assigned-'+kind} .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.addressStop.replace('{a}',name.current)}</wt-button>`:nothing}`;
+     ${!kinds.includes(kind)&&r.ownDomain(kind)&&!v.revoked?stopControl(kind):nothing}`;
    })}
    ${staffFixed?nothing:html`<wt-disclosure><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
    ${v.revoked?nothing:publicPanel&&own?html`<div class="own-domain">${domainForm()}</div>`:publicPanel?html`<wt-button .disabled=${disabled} @click=${(e:Event)=>openDomain(app,e.currentTarget as HTMLElement)}>${c.remoteCustom}</wt-button>`:html`<h2>${c.remoteCustom}</h2>${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}

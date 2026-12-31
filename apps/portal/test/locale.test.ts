@@ -52,7 +52,6 @@ test('the plain wording the owner approved for D815', () => {
     remoteStaff: ['Staff', 'Personal'],
     remoteCurrent: ['Address in use', 'Dirección en uso'],
     remoteAssigned: ['Waitron address', 'Dirección de Waitron'],
-    remoteUseAssigned: ['Use the Waitron address', 'Usar la dirección de Waitron'],
     remoteHostname: ['Address on your domain', 'Dirección en tu dominio'],
     remoteHostnameExample: ['For example menu.your-cafe.es, not your-cafe.es.', 'Por ejemplo carta.tu-cafe.es, no tu-cafe.es.'],
     remoteInvalid: ['This address is not valid.', 'Esta dirección no es válida.'],

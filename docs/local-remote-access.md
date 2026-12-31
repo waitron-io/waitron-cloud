@@ -127,13 +127,12 @@ Edit the suggested name and select **Check name**. Read the full address before
 you confirm with **Choose name**. Select **Back** to edit it. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
 
-Open **Use your own domain** to add a domain. If you see **Stop using** followed by
+Open **Use your own domain** to add a domain. If you can change both staff and guest
+addresses, choose which one to change. If you see **Stop using** followed by
 your domain, select it to return to the Waitron address before adding another domain.
 Check which address takes over before you confirm. Links and printed codes that use
-the old domain will stop working.
+the old domain will stop working. The switch back needs no new records.
 
-If the panel offers both staff and guest addresses, choose which one to change.
-**Address on your domain** is empty until you use a domain of your own.
 Enter your domain, such as `menu.your-cafe.es`, and select **Continue**.
 In the guest address window, select **Back** to edit the address.
 Use **Copy name** and **Copy target** to create the CNAME record at your domain
@@ -144,8 +143,7 @@ the domain root. The name can contain at most 237 characters.
 
 Select **Check and use** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
-and retry. In the panel with both choices, **Use the Waitron address** shows while you use
-your own domain. It asks you to confirm the switch back, which needs no records.
+and retry.
 After you save an address, the first line goes until Cloud has read your venues again. If that
 read fails, the line stays away: use the round refresh button beside the title.
 A concurrent configuration change requires refreshing and reviewing again. If the save
