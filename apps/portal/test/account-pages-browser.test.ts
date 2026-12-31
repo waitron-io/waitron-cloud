@@ -1,6 +1,5 @@
 import {windowButton} from './action-window-button.ts';
 import {openVenueSection} from './open-venue-section.ts';
-import {addVirtualAuthenticator} from './fixtures.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
@@ -120,12 +119,13 @@ test('secondary account controls start collapsed and remain available', async t 
   assert.equal(await sessions.isVisible(), false);
   assert.deepEqual(await security.locator('#passkeys-heading, #authenticator-heading, #sessions-heading').allTextContents(),
     ['Passkeys', 'Authenticator', 'Signed-in devices']);
-  await openAccountMenu(page);
-  await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await security.locator('summary').filter({hasText: 'Password and email'}).click();
   await credentials.waitFor();
   await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
   await sessions.waitFor();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await openAccountMenu(page);
+  await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
 });
 
 test('an active authenticator and a passkey share one recovery count and replacement action', async t => {
@@ -143,6 +143,11 @@ test('an active authenticator and a passkey share one recovery count and replace
   assert.equal(await page.locator('.venue-fact').filter({has: replace}).getByText('Unused recovery codes: 7', {exact: true}).count(), 1);
   await replace.click();
   await windowButton(page, 'Replace codes').waitFor();
+  const settings = page.getByRole('dialog', {name: 'Account settings'});
+  assert.equal(await settings.count(), 0);
+  await page.keyboard.press('Escape');
+  await settings.waitFor();
+  assert.ok(await replace.evaluate(el => el.matches(':focus')));
 });
 
 test('Account settings is in the person menu only', async t => {
@@ -150,10 +155,13 @@ test('Account settings is in the person menu only', async t => {
   await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
   assert.equal(new URL(page.url()).pathname, '/account/settings');
-  assert.equal(await page.getByRole('heading', {level: 1}).textContent(), 'Your account');
+  await page.getByRole('dialog', {name: 'Account settings', exact: true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForURL(origin + '/account');
   const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
     .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]));
-  assert.deepEqual(menu.filter(link => link[2] || link[1] === '/account/settings'), []);
+  assert.deepEqual(menu.filter(link => link[1] === '/account/settings'), []);
+  assert.deepEqual(menu.filter(link => link[2]).map(link => link[0]), ['Venue']);
   await openAccountMenu(page);
   assert.equal(await page.getByRole('link', {name: 'Account settings', exact: true}).getAttribute('href'), '/account/settings');
   assert.equal(menu.filter(link => link[0] === 'Account').length, 0);
@@ -490,10 +498,10 @@ test('a removed venue link returns to the list without opening a different venue
   assert.doesNotMatch(await page.locator('main').innerText(), /Gone/);
 });
 
-test('one venue replaces the list address so Back returns to Account', async t => {
+test('one venue replaces the list address so Back returns to Business', async t => {
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('link', {name: 'Venue', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
@@ -501,7 +509,7 @@ test('one venue replaces the list address so Back returns to Account', async t =
   assert.equal(await page.evaluate(()=>history.length),length);
   assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account/settings');
+  await page.waitForURL(origin + '/account/business');
 });
 
 test('connected venues rank service faults before backup trouble even without monitoring',async t=>{
@@ -687,7 +695,7 @@ test('Billing shows loading progress during the session check before the first r
   const {page,calls}=await account(t);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now()+60_000));
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/business');
   const link=page.getByRole('navigation',{name:'Cloud account'}).getByRole('link',{name:'Billing',exact:true});
   await link.waitFor();
   let release!:()=>void;
@@ -858,7 +866,7 @@ test('staff history makes no audit request without an owned organisation', async
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [], businesses: [], canStartOrganisation: true, countryCode: 'ES',
   }}));
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
   await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
@@ -1055,6 +1063,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     await page.getByRole('button', {name: 'Save alert preferences'}).click();
     await sent;
   }
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
   await page.locator('#account-nav a[href="/account/business"]').click();
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
   await cancel.click();
@@ -1069,6 +1078,9 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await page.locator('#owner-transfer-heading:focus').waitFor();
   await page.getByText('Past transfers', {exact: true}).waitFor();
   await page.goBack();
+  await openAccountMenu(page);
+  await page.getByRole('link', {name: 'Account settings'}).click();
+  await page.getByRole('tab', {name: 'Email alerts'}).click();
   await choice.waitFor();
   assert.equal(await page.getByText('Past transfers', {exact: true}).count(), 0);
   release();
@@ -1123,8 +1135,8 @@ test('account reload keeps the desktop column while checking without exposing ac
 test('phone Menu opens from the keyboard, dismisses and follows a page without extra reads', async t => {
   const {page, calls} = await account(t, false);
   await page.setViewportSize({width: 390, height: 844});
-  await page.goto(origin + '/account/settings');
-  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  await page.goto(origin + '/account/business');
+  await page.getByRole('heading', {name: 'Business', exact: true}).waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.locator('wt-icon[name=hamburger] svg').isVisible());
   assert.ok(await page.locator('.account-toggle wt-icon[name=account-person] svg').isVisible());
@@ -1140,7 +1152,7 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await nav.waitFor();
   assert.equal(await nav.evaluate(el => el.getBoundingClientRect().bottom), 844);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY), 'hidden');
-  assert.equal(await nav.locator('[aria-current=page]').count(), 0);
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Business');
   assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
   await page.keyboard.press('Escape');
   await nav.waitFor({state: 'hidden'});
@@ -1162,8 +1174,8 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
   const {page} = await account(t);
   await page.setViewportSize({width, height: 844});
-  await page.goto(origin + '/account/settings');
-  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  await page.goto(origin + '/account/business');
+  await page.getByRole('heading', {name: 'Business', exact: true}).waitFor();
   const accountButton = page.getByRole('button', {name: 'Account menu', exact: true});
   const language = page.getByRole('combobox', {name: 'Language', exact: true});
   assert.equal(await language.isVisible(), false);
@@ -1189,13 +1201,13 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
 for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 812});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
   await page.getByRole('link', {name: 'Venue'}).click();
   await page.getByRole('button', {name, exact: true}).click();
   await page.locator(':popover-open').waitFor();
   await page.goBack();
-  await page.locator('h1:focus').filter({hasText: 'Your account'}).waitFor();
+  await page.locator('h1:focus').filter({hasText: 'Business'}).waitFor();
   assert.equal(await page.locator(':popover-open').count(), 0);
 });
 
@@ -1227,7 +1239,7 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 320, height: 256});
   await page.route(origin + '/api/account/logout', r => r.fulfill({status: 413}));
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await openAccountMenu(page);
   const signout = page.getByRole('button', {name: 'Sign out', exact: true});
   await signout.click();
@@ -1256,7 +1268,7 @@ test('the signed-in logo keeps the account frame until Home finishes checking', 
 test('the tablet boundary uses the full height drawer below the banner', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 768, height: 900});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.locator('.account-toggle').waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.isVisible());
@@ -1266,23 +1278,21 @@ test('the tablet boundary uses the full height drawer below the banner', async t
   assert.notEqual(await nav.evaluate(el => getComputedStyle(el, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
 });
 
-test('pressing the dimmed page dismisses the drawer without pressing Add a passkey', async t => {
-  const {page} = await account(t);
+test('pressing the dimmed page dismisses the drawer without opening the venue underneath', async t => {
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), installation('3', 'Sol')]);
   await page.setViewportSize({width: 390, height: 1100});
-  const authenticator = await addVirtualAuthenticator(page.context(), page);
-  t.after(() => authenticator.close());
-  await page.goto(origin + '/account/settings');
-  const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
-  await add.waitFor();
-  const box = (await add.boundingBox())!;
+  await page.goto(origin + '/account');
+  const venue = page.locator('main .venue-group a').filter({hasText: 'Alba'});
+  await venue.waitFor();
+  const box = (await venue.boundingBox())!;
   const x = box.x + box.width - 12, y = box.y + box.height / 2;
   assert.ok(x > 248 && y > 96 && y < 1100, JSON.stringify(box));
-  await add.click({trial: true, position: {x: box.width - 12, y: box.height / 2}});
-  await add.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
+  await venue.click({trial: true, position: {x: box.width - 12, y: box.height / 2}});
+  await venue.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
   await page.locator('.phone-menu').click();
   await page.mouse.click(x, y);
   await page.locator('#account-nav').waitFor({state: 'hidden'});
-  assert.equal(await add.getAttribute('data-pressed'), null);
+  assert.equal(await venue.getAttribute('data-pressed'), null);
 });
 
 test('More opens one venue section at a time without starting an action', async t => {
@@ -1406,7 +1416,7 @@ test('the sole venue takes focus from the loading heading',async t=>{
     await new Promise(resolve=>setTimeout(resolve,500));
     await route.fallback();
   });
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/business');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
@@ -2137,16 +2147,43 @@ test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
   assert.ok(add.x >= heading.x + heading.width);
 });
 
-for (const tab of ['Sign-in', 'Email alerts']) test('Close from ' + tab + ' returns focus to the person menu', async t => {
+for (const exit of ['Close', 'Escape']) for (const tab of ['Sign-in', 'Email alerts']) test(exit + ' from ' + tab + ' returns focus to the person menu', async t => {
   const {page} = await account(t);
   await page.goto(origin + '/account/business');
   await openAccountMenu(page);
   await page.getByRole('link', {name: 'Account settings', exact: true}).click();
   await page.getByRole('tab', {name: tab}).click();
-  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  assert.equal(await page.getByRole('dialog', {name: 'Account settings', exact: true}).count(), 1);
+  if (exit === 'Escape') await page.keyboard.press('Escape');
+  else await page.getByRole('button', {name: 'Close', exact: true}).click();
   await page.waitForURL(origin + '/account');
   await page.getByRole('heading', {name: 'Connect your venue'}).waitFor();
   assert.ok(await page.getByRole('button', {name: 'Account menu'}).evaluate(el => el.matches(':focus')));
   await page.goBack();
   assert.equal(page.url(), origin + '/account/business');
+});
+
+for (const count of [0, 1, 2]) test('settings opens over the first page with ' + count + ' venues', async t => {
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), installation('3', 'Sol')].slice(0, count));
+  await page.goto(origin + '/account/settings');
+  await page.getByRole('dialog', {name: 'Account settings'}).waitFor();
+  await page.locator('main h1').filter({hasText: ['Connect your venue', 'Alba', 'Venues'][count]}).waitFor();
+  assert.equal(await page.locator('main .installation').count(), count === 1 ? 1 : 0);
+  assert.equal(await page.locator('main .venue-group a').count(), count === 2 ? 2 : 0);
+  assert.equal(page.url(), origin + '/account/settings');
+});
+
+test('settings fills the phone and returns to a window on a wider screen', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(origin + '/account/settings');
+  const dialog = page.getByRole('dialog', {name: 'Account settings'});
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.boundingBox(), {x: 0, y: 0, width: 390, height: 844});
+  await page.locator('.account-settings #sessions-heading').click();
+  assert.ok(await page.locator('.account-settings .sessions details').evaluate(el => el.hasAttribute('open')));
+  await page.setViewportSize({width: 1280, height: 844});
+  await page.waitForFunction(() => document.querySelector('.account-settings')!.shadowRoot!
+    .querySelector('dialog')!.getBoundingClientRect().x > 0);
+  assert.ok((await dialog.boundingBox())!.width < 1280);
 });

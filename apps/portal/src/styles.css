@@ -143,6 +143,9 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
+.account-settings[full-screen]::part(body) {
+  overflow: auto; padding: var(--wt-space-3) var(--wt-modal-inline-padding);
+}
 .account-settings [role=tablist] {
   display: flex; gap: var(--wt-space-2); border-block-end: 1px solid var(--wt-color-border);
   margin-block-end: var(--wt-space-3);

@@ -572,12 +572,12 @@ export class PortalApp {
   }
   /** Every venue that was not removed, in any business. */
   get #venues() { return this.installations.installations.filter(i=>!i.portalRemovedAt); }
-  get #soleVenue() {
+  get soleVenue() {
     const available=this.#venues;
     return available.length===1&&!this.installations.error ? available[0] : undefined;
   }
   get venueWord() { return this.#venues.length > 1 ? this.copy.venues : this.copy.venueTitle; }
-  get venueLink() { return this.#soleVenue ? '/account/venues/' + this.#soleVenue.venueId : '/account'; }
+  get venueLink() { return this.soleVenue ? '/account/venues/' + this.soleVenue.venueId : '/account'; }
   /** Cloud has said that this account has no venue. An unread or failed list says nothing. */
   get withoutVenues() { return this.installations.known && !this.installations.error && !this.#venues.length; }
   /** The list, the steps, or the page of the only venue. */
@@ -628,7 +628,7 @@ export class PortalApp {
       return;
     }
     if(venueId&&(controller.error==='unavailable'||controller.error==='limited'))return;
-    const sole = !venueId && this.#soleVenue;
+    const sole = !venueId && this.soleVenue;
     const next = sole ? '/account/venues/' + sole.venueId : venueId ? '/account/venues' : this.path;
     if (next !== this.path) {
       dropAction(this);
@@ -825,7 +825,7 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false, hash = '') {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const venue=this.#soleVenue;
+    const venue=this.soleVenue;
     const soleVenue=!!venue&&this.path==='/account/venues/'+venue.venueId&&['/','/account','/account/venues'].includes(path);
     const shown=path===this.path||soleVenue||path==='/account'&&this.path==='/account/venues';
     if (path === '/' && (soleVenue || ['/account', '/login'].includes(this.path))) this.#replace(path);

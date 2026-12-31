@@ -79,6 +79,11 @@ for (const address of kept) test(`${address} opens signed in, and again after si
   const {page, state, at, signIn, open, nav} = await portal(t, {signedIn: true});
   const readHeading = async () => {
     await nav.waitFor();
+    if (address.startsWith('/account/settings')) {
+      await page.getByRole('dialog', {name: c.accountSettings}).waitFor();
+      await page.getByRole('tab', {name: address.endsWith('/alerts') ? c.emailAlerts : c.signInTab, selected: true}).waitFor();
+      await page.getByRole('heading', {level: 1, name: c.venues, exact: true}).waitFor();
+    }
     const name = venueHeadings.get(address);
     if (address.startsWith(venue + '/')) await page.locator('main').getByRole('link', {name: 'Zest', exact: true}).waitFor();
     if (name) await page.getByRole('heading', {level: 1, name, exact: true}).waitFor();
@@ -255,7 +260,7 @@ test('Back leaves Cloud after opening / signed in, and signed out', async t => {
   }
 });
 
-for (const address of ['/account/settings', venue]) test(`Back after the logo returns to ${address}`, async t => {
+for (const address of ['/account/business', venue]) test(`Back after the logo returns to ${address}`, async t => {
   const {page, at, open, nav} = await portal(t, {signedIn: true});
   await open(address);
   await nav.waitFor();
@@ -327,12 +332,12 @@ for (const [link, landing] of [['/account/settings', '/account/settings'], ['/co
 test('Back goes one page further each time after a session ended in use', async t => {
   const {page, state, at, open, nav} = await portal(t, {signedIn: true});
   await comeFrom(page);
-  await open('/account/settings');
+  await open('/account/business');
   await nav.getByRole('link', {name: c.venues, exact: true}).click();
   await at('/account');
   state.account = undefined;
   await nav.getByRole('link', {name: c.billing, exact: true}).click();
-  // The pages in between are Venues and Account settings.
+  // The pages in between are Venues and Business.
   for (let press = 0; press < 3; press++) {
     await at('/login');
     await page.locator('input[name=email]').waitFor();
