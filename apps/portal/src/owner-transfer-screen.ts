@@ -1,5 +1,4 @@
 import {detailRow} from '@waitron-io/ui-core';
-import {businessLabels} from './business-labels.ts';
 import {focusControl,focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
@@ -91,16 +90,10 @@ export function transferBusiness(app:PortalApp,id:string,choice?:string){
 
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
- const business=app.accountPage==='business';
- if(business&&app.place?.businessId)return nothing;
- const error=t.error??(business&&!app.businesses.data?undefined:app.businesses.readError);
- const sentAndPast=business?sentAndPastTransfers(app):nothing;
- if(business&&!error&&sentAndPast===nothing)return nothing;
- const groups=t.data.organisations.filter(o=>app.businesses.data?.businesses.some(b=>b.organisationId===o.id));
- const names=groups.map(o=>app.businesses.names(o.id,app.locale,c.unnamedBusiness));
- const labels=businessLabels(names);
- const index=Math.max(0,groups.findIndex(o=>o.id===t.organisationId));
- const selected=groups[index];
+ if(app.place?.businessId)return nothing;
+ const error=t.error??(app.businesses.data?app.businesses.readError:undefined);
+ const sentAndPast=sentAndPastTransfers(app);
+ if(!error&&sentAndPast===nothing)return nothing;
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><div class="transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
   <wt-form-actions class="in-place" .error=${error?c[error]:''}>
    <wt-button shape="round" icon="menu-retry" aria-label=${c.transferRefresh} .disabled=${busy||!!app.businesses.waiting} @click=${async(event:Event)=>{
@@ -109,10 +102,5 @@ export function ownerTransferScreen(app:PortalApp){
     if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
    }}></wt-button>
   </wt-form-actions></div>
-  ${!business&&selected?html`<p>${c.transferIntro.replace('{businesses}',()=>labels[index]!)}</p>
-   ${groups.length>1?html`<label class="business-choice">${c.transferBusiness}<select name="ownerTransferOrganisation" aria-label=${c.transferBusiness} ?disabled=${busy}
-    @change=${(e:Event)=>{t.organisationId=(e.target as HTMLSelectElement).value;app.draw();}}>${groups.map((org,i)=>html`<option value=${org.id} .selected=${i===index}>${labels[i]}</option>`)}</select></label>`:nothing}
-   ${recipient(app)}
-   <wt-form-actions class="in-place"><wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>{t.organisationId=selected.id;app.askTransfer(event.currentTarget as HTMLElement,labels[index]!==names[index]?labels[index]:undefined);}}>${c.transferSend}</wt-button></wt-form-actions>`:nothing}
   ${sentAndPast}</section>`;
 }

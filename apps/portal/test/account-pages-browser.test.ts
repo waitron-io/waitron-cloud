@@ -108,8 +108,7 @@ test('secondary account controls start collapsed and remain available', async t 
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
     .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
-  assert.equal(await preferences.evaluate(element => Boolean(element.compareDocumentPosition(
-    document.querySelector('#owner-transfer-section')!) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  assert.equal(await page.locator('#owner-transfer-section').count(), 0);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('This device', {exact: true});
   assert.equal(await credentials.isVisible(), false);
@@ -1536,61 +1535,58 @@ test('businesses with the same legal name keep their number through transfer con
   assert.match(await question.innerText(),/Sol SL · 2/);
 });
 
+const pastTransfer = {id:first, organisationId:first, organisationName:'Hidden', businessNames:['Past SL'],
+  senderEmail:'owner@example.test',recipientEmail:'other@example.test',incoming:false,state:'cancelled',expiresAt:'2026-12-01T00:00:00Z'};
+
 test('Refresh transfers reads names again and offers only the sets with businesses', async t => {
   const {page} = await account(t);
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
   const organisations = ['Demo','West','East'].map((name,i)=>({id:first.slice(0,-1)+i,name,canRegister:true}));
   const businesses = organisations.slice(1).map(({id})=>({id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}));
-  await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[]}}));
+  await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[pastTransfer]}}));
   await page.route('**/api/account/businesses',r=>r.fulfill({json:{organisations:organisations.slice(1),businesses,countryCode:'ES',canStartOrganisation:false}}));
-  await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await page.goto(origin+'/account/settings');
-  await page.locator('#account-businesses [role=alert]').waitFor();
+  await page.locator('#alert-language').waitFor();
+  await page.getByRole('link',{name:'Businesses',exact:true}).first().waitFor({state:'attached'});
+  assert.equal(await page.locator('#account-businesses, #owner-transfer-section').count(),0);
+  await page.goto(origin+'/account/business');
   const section=page.locator('#owner-transfer-section');
-  assert.equal(await section.locator('wt-input').count(),0);
+  const add=page.locator('#account-businesses');
+  const links=add.getByRole('link');
+  await links.last().waitFor();
+  assert.deepEqual(await links.allTextContents(),['Sol SL · 1','Sol SL · 2']);
+  assert.equal(await page.locator('wt-input[name=ownerTransferEmail]').count(),0);
   const refresh=section.getByRole('button',{name:'Refresh transfers'});
   const refusal=section.locator('[role=alert]');
-  assert.equal(await refusal.count(),1);
+  const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
+  assert.equal(await refresh.evaluate(right),await section.evaluate(right));
+  await page.setViewportSize({width:390,height:844});
   await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await refresh.click();
   await section.locator('[role=alert]:focus').waitFor();
-  await page.setViewportSize({width:390,height:844});
   const title=await section.locator('h2').boundingBox();
   const message=await refusal.boundingBox();
   assert.ok(title && message && message.y >= title.y + title.height, 'the refusal has room below the phone heading');
-  await refresh.click();
-  const select=section.locator('select');
-  await select.waitFor();
-  assert.deepEqual(await select.locator('option').allTextContents(),['Sol SL · 1','Sol SL · 2']);
-  await select.selectOption(businesses[1]!.id);
-  await page.getByLabel('Recipient email*',{exact:true}).fill('recipient@example.test');
-  await section.locator('#owner-transfer-create').click();
-  const question=page.locator('.action-window');
-  await question.getByText('Sol SL',{exact:true}).waitFor();
-  assert.match(await question.innerText(),/Sol SL · 2/);
-  await page.keyboard.press('Escape');
-  await question.waitFor({state:'detached'});
   businesses[1]!.legalName='Olive SL';
   await refresh.click();
-  await section.getByText(/they take over Olive SL, and you lose access to everything in the transfer/).waitFor();
-  assert.deepEqual(await select.locator('option').allTextContents(),['Sol SL','Olive SL']);
-  assert.equal(await select.inputValue(),businesses[1]!.id);
-  assert.equal(await select.evaluate(el=>getComputedStyle(el).boxShadow),await section.locator('wt-input .field').evaluate(el=>getComputedStyle(el).boxShadow));
+  await links.last().filter({hasText:'Olive SL'}).waitFor();
+  assert.deepEqual(await links.allTextContents(),['Sol SL','Olive SL']);
+  assert.equal(await refusal.count(),0);
   await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
   await refresh.click();
   await section.locator('[role=alert]:focus').waitFor();
-  const add=page.locator('#account-businesses');
+  await add.locator('#add-business').click();
   assert.equal(await add.locator('form [role=alert]').count(),0);
   const destination=add.getByRole('combobox');
   assert.deepEqual(await destination.locator('option:not([disabled])').allTextContents(),['Sol SL','Olive SL']);
   await destination.selectOption(businesses[1]!.id);
   await add.locator('#business-name input').fill('Rose SL');
+  await add.locator('#business-name input').blur();
+  assert.equal(await destination.evaluate(el=>getComputedStyle(el).boxShadow),await add.locator('wt-input .field').first().evaluate(el=>getComputedStyle(el).boxShadow));
   assert.equal(await refusal.count(),1);
-  await refresh.click();
-  await refusal.waitFor({state:'detached'});
   await page.route('**/api/account/businesses',r=>r.fulfill({status:429,headers:{'retry-after':'30'},json:{error:'limited'}}));
   await add.locator('#business-tax-number input').fill('B12345678');
-  await add.getByRole('button',{name:'Add business'}).click();
+  await add.getByRole('form').getByRole('button',{name:'Add business'}).click();
   await add.locator('form [role=alert]').waitFor();
   assert.equal(await destination.inputValue(),businesses[1]!.id);
   assert.ok(await refresh.isDisabled());
@@ -1604,17 +1600,19 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   const businesses = [business];
   const organisations = [{id:first, name:'Cloud Company', canRegister:true}];
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
-  await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations, offers:[]}}));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations, offers:[pastTransfer]}}));
   await page.route('**/api/account/businesses', route => route.fulfill({json:{
     organisations, canStartOrganisation:false, countryCode:'ES',
     businesses,
   }}));
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
+  const open = page.locator('#transfer-business');
+  await open.click();
   const address = page.getByLabel('Recipient email*', {exact:true});
   await address.fill('invalid');
   await page.locator('#owner-transfer-create').click();
   await page.locator('wt-input[name=ownerTransferEmail] input:focus').waitFor();
-  assert.equal(await page.locator('.action-window').count(), 0);
+  assert.equal(await page.getByRole('button',{name:'Send transfer'}).count(), 0);
   await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await address.fill('new@example.test');
   await address.press('Enter');
@@ -1627,6 +1625,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.getByRole('heading',{name:'Market Square',exact:true}).waitFor();
   await page.goBack();
   await page.locator('#account-businesses').getByText('Cloud Company SL',{exact:false}).first().waitFor();
+  await open.click();
   businesses.push({...business,id:first.slice(0,-1)+'4',legalName:'Added Later SL'});
   await address.fill('new@example.test');
   await address.press('Enter');
@@ -1638,21 +1637,28 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
 
-  await address.press('Enter');
-  await dialog.getByText('Market Square', {exact:true}).waitFor();
+  const refresh=page.locator('#owner-transfer-section .transfer-heading wt-button');
+  const askAgain=async()=>{
+    businesses.splice(1);
+    await refresh.click();
+    await open.click();
+    await address.fill('new@example.test');
+    await address.press('Enter');
+    await dialog.getByText('Market Square',{exact:true}).waitFor();
+  };
+  await askAgain();
   businesses.push({...business,id:first.slice(0,-1)+'5',legalName:'Another SL'});
-  await page.locator('#account-businesses form').filter({has:page.locator('#business-name')}).dispatchEvent('submit');
+  await refresh.dispatchEvent('click');
   await page.locator('#account-businesses').getByText('Another SL',{exact:true}).waitFor();
   assert.equal(await dialog.count(),0,'a changed business list must dismiss the original question');
-  await page.locator('#owner-transfer-create').getByRole('button').click({trial:true});
+  await page.getByRole('link',{name:'Another SL'}).click({trial:true});
   assert.ok(!calls.includes('/owner-transfers/create'));
 
-  await address.press('Enter');
-  await dialog.getByText('Another SL',{exact:true}).waitFor();
+  await askAgain();
   organisations[0] = {id:first.slice(0,-1)+'2', name:'Second Company', canRegister:true};
   businesses.splice(0,businesses.length,{...business,organisationId:organisations[0]!.id,legalName:'Second SL'});
-  await page.locator('#owner-transfer-section .transfer-heading wt-button').dispatchEvent('click');
-  await page.locator('#owner-transfer-section').getByText(/they take over Second SL/).waitFor();
+  await refresh.dispatchEvent('click');
+  await page.locator('#account-businesses').getByText('Second SL').waitFor();
   assert.equal(await dialog.count(), 0, 'a changed organisation must dismiss the original question');
   assert.ok(!calls.includes('/owner-transfers/create'));
 });

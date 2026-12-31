@@ -109,7 +109,7 @@ export function screen(app: PortalApp) {
     const accountContent = () => {
       switch (accountPage) {
         case 'business': return html`${accountBusinessesScreen(app, countryNames)}${ownerTransferScreen(app)}`;
-        case 'account': return html`<div class="account-settings">${accountBusinessesScreen(app, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}</div>`;
+        case 'account': return html`<div class="account-settings">${accountSecurityScreen(app)}${alertScreen(app)}</div>`;
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return billingScreen(app);

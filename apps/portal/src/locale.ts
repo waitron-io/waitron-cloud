@@ -33,8 +33,6 @@ const enBase = {
   ownerRecoveryLost:'Lost your sign-in method?', ownerRecoveryTitle:'Recover your account', ownerRecoveryChoose:'Choose a paired box from the business you need to recover.', ownerRecoveryBox:'Paired box', ownerRecoverySelect:'Request box approval', ownerRecoveryPending:'Ask a local administrator to approve this account in Cloud services on that box. Then check approval here.', ownerRecoveryCheck:'Check approval', ownerRecoveryApproved:'Box approval received. Set a new password, then enroll a new sign-in method.', ownerRecoveryComplete:'Recover account', ownerRecoveryRefused:'The local administrator refused this recovery.', ownerRecoveryUnavailable:'Recovery is unavailable.', ownerRecoveryUncertain:'Check your sign-in. If it failed, request a new reset link.', ownerRecoveryScope:'This account is limited to another business.',
 
   transferTitle:"Transfer ownership",transferFrom:"From",transferTo:"To",
-  transferIntro:"The recipient can create a Cloud account from the invitation. They have 24 hours to accept. When they accept, they take over {businesses}, and you lose access to everything in the transfer.",
-  transferBusiness:"Businesses to transfer",
   transferEmail:"Recipient email",
   transferQuestion:"Transfer to {email}?",
   transferRemoved:" (removed)",
@@ -633,8 +631,6 @@ const esBase: typeof enBase = {
   ownerRecoveryLost:'¿Has perdido tu método de acceso?', ownerRecoveryTitle:'Recuperar tu cuenta', ownerRecoveryChoose:'Elige un servidor vinculado del negocio que necesitas recuperar.', ownerRecoveryBox:'Servidor vinculado', ownerRecoverySelect:'Solicitar aprobación del servidor', ownerRecoveryPending:'Pide a un administrador local que apruebe esta cuenta en Servicios Cloud de ese servidor. Después comprueba la aprobación aquí.', ownerRecoveryCheck:'Comprobar aprobación', ownerRecoveryApproved:'Aprobación del servidor recibida. Define una contraseña nueva y registra un método de acceso nuevo.', ownerRecoveryComplete:'Recuperar cuenta', ownerRecoveryRefused:'El administrador local ha rechazado esta recuperación.', ownerRecoveryUnavailable:'La recuperación no está disponible.', ownerRecoveryUncertain:'Comprueba si has accedido. Si no, solicita otro enlace de restablecimiento.', ownerRecoveryScope:'Esta cuenta está limitada a otro negocio.',
 
   transferTitle:"Traspasar la titularidad",transferFrom:"De",transferTo:"Para",
-  transferIntro:"Quien recibe puede crear una cuenta de Cloud desde la invitación. Tiene 24 horas para aceptar. Al aceptar, recibe {businesses}, y tú pierdes el acceso a todo lo traspasado.",
-  transferBusiness:"Negocios que traspasas",
   transferEmail:"Correo de quien recibe",
   transferQuestion:"¿Traspasar a {email}?",
   transferRemoved:" (quitado)",

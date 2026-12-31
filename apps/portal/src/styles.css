@@ -164,7 +164,6 @@ button:disabled { cursor: default; opacity: .6; }
 #owner-transfer-section .snapshot-actions { justify-content: flex-end; margin-block-end: 0; }
 .past-transfers li { display: flex; justify-content: space-between; gap: var(--wt-space-2); }
 .past-transfers span { flex: none; }
-#owner-transfer-section p:not(:has(wt-form-actions)) { max-inline-size: 70ch; }
 .skip-link {
   position: absolute; inset: .5rem auto auto .5rem; z-index: 1;
   background: var(--wt-color-surface); padding-inline: var(--wt-space-4);

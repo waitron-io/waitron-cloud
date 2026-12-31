@@ -180,6 +180,8 @@ Choose **Business** or **Businesses** in the menu. Open **Account settings** fro
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 The same test checks that closing **Add business** discards your entries and Enter saves them.
+Open a business to transfer it. If the transfer includes other businesses, **Transfer all businesses**
+lists them and their venues before you confirm.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
 The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
@@ -212,7 +214,7 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The account window needs its two tabs. Transfers need to move to Business. Remove the inline registration form from settings with that move.
+- The account window needs its two tabs.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

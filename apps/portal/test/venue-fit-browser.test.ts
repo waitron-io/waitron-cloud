@@ -141,24 +141,28 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   assert.equal(page.url(), address);
   await page.locator('.credential-settings summary').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
-  const intro = page.getByText(c.transferIntro.replace('{businesses}', 'Sol Hostelería SL'), {exact: true});
-  assert.ok((await intro.innerText()).includes("Sol Hostelería SL"));
-  assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
-  const transfers = page.locator('#owner-transfer-section');
   const finish = (element: Element) => {
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
     return {backgroundColor, borderRadius, boxShadow};
   };
-  const field = await transfers.locator('wt-input .field').first().evaluate(finish);
   const language=page.locator('#alert-language');
-  assert.deepEqual(await language.evaluate(finish), field);
+  const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});
   assert.equal(await language.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
-  assert.equal(await transfers.locator('select').count(),0);
-  const refresh = transfers.getByRole('button', {name: c.transferRefresh});
+  await page.emulateMedia({forcedColors:'none'});
+  await page.goto(new URL('/account/business', address).href);
+  await page.locator('#transfer-business').click();
+  const dialog=page.locator('.action-window');
+  await dialog.locator('input').blur();
+  assert.deepEqual(await dialog.locator('wt-input .field').evaluate(finish), appearance);
+  assert.equal(await dialog.locator('select').count(),0);
+  await dialog.locator('input').fill('recipient@example.test');
+  await dialog.getByRole('button',{name:c.continue,exact:true}).click();
+  await dialog.getByText('Sol Hostelería SL',{exact:true}).waitFor();
+  const intro=dialog.getByText(c.transferLoss,{exact:true});
+  assert.ok(await intro.evaluate(p=>p.getBoundingClientRect().width<=720));
   const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
-  assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));
-  assert.equal(await transfers.getByRole('button', {name: c.transferSend}).evaluate(right), await transfers.evaluate(right));
+  assert.equal(await dialog.getByRole('button',{name:c.transferSend}).evaluate(right),await intro.evaluate(right));
   await page.close();
 });
 
