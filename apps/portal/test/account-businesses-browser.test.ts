@@ -7,9 +7,9 @@ import {prepareConnectionProof} from '../../../packages/registration/test/fixtur
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const copy = {
-  en: {section: 'Your businesses', name: 'Legal business name', country: 'Country', tax: 'Tax ID', spain: 'Spain', added: 'Business added.', refused: 'This country is not available.',
+  en: {section: 'Businesses', name: 'Legal business name', country: 'Country', tax: 'Tax ID', spain: 'Spain', added: 'Business added.', refused: 'This country is not available.',
     register: 'Add business', rename: 'Name for all your businesses', save: 'Save name'},
-  es: {section: 'Tus negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'NIF', spain: 'España', added: 'Negocio añadido.', refused: 'Este país no está disponible.',
+  es: {section: 'Negocios', name: 'Nombre legal del negocio', country: 'País', tax: 'NIF', spain: 'España', added: 'Negocio añadido.', refused: 'Este país no está disponible.',
     register: 'Añadir negocio', rename: 'Nombre para todos tus negocios', save: 'Guardar nombre'},
 };
 
@@ -38,13 +38,16 @@ test('Account owners can register a business without a shared name', async t => 
           await prepareConnectionProof(f.db.pool, owner.accountId, cookies.find(cookie => cookie.name === 'cloud_session')!.value);
           const page = await context.newPage();
           page.setDefaultTimeout(3000);
-          await page.goto(f.origin + '/account/settings#lang=' + locale);
-          const panel = page.getByRole('region', {name: c.section});
+          await page.goto(f.origin + '/account/business#lang=' + locale);
+          let panel = page.getByRole('region', {name: c.section, exact:true});
           await panel.getByText('First SL', {exact: true}).waitFor();
-          await panel.getByText('Second SL', {exact: true}).waitFor();
+          await panel.getByRole('link', {name: 'Second SL'}).click();
+          panel = page.getByRole('region', {name:'Second SL',exact:true});
           await panel.getByText('ES-0123', {exact: true}).waitFor();
-          assert.equal(await panel.getByRole('heading', {name: c.register, exact: true}).count(), 1);
-          assert.deepEqual(await panel.locator('dl.details').first().locator('dt').allTextContents(), [c.tax, c.country]);
+          const open = panel.getByRole('button', {name: c.register, exact: true});
+          await open.click();
+          await page.getByRole('dialog', {name: c.register}).waitFor();
+          assert.deepEqual(await panel.locator('wt-card').first().locator('.fact-label').allTextContents(), [c.tax]);
           const registration = panel.getByRole('form', {name: c.register});
           const add = registration.getByRole('button', {name: c.register, exact: true});
           assert.equal(await registration.locator('wt-button[variant=primary]').count(), 1);
@@ -68,7 +71,7 @@ test('Account owners can register a business without a shared name', async t => 
           assert.equal(await registration.locator('select').count(), 0);
           await page.route('**/api/account/businesses', route => route.fulfill({status: 400, json: {error: 'country_unavailable'}}), {times: 1});
           const sent = page.waitForRequest(request => request.url().endsWith('/api/account/businesses') && request.method() === 'POST');
-          await panel.getByRole('button', {name: c.register, exact: true}).click();
+          await add.click();
           assert.equal((await sent).postDataJSON().countryCode, 'ES');
           const countryError = registration.getByRole('alert');
           await countryError.waitFor();
@@ -81,22 +84,30 @@ test('Account owners can register a business without a shared name', async t => 
             const box = line.getBoundingClientRect();
             return line.matches(':focus') && box.top >= 0 && box.bottom <= innerHeight;
           }), 'a refused registration holds keyboard focus inside the visible page');
-          await registration.screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
+          await panel.getByRole('dialog').screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           if (locale === 'en' && colorScheme === 'light' && width === 390) {
             await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0123');
-            await panel.getByRole('button', {name: c.register, exact: true}).click();
+            await add.click();
             await panel.getByText('These details conflict with an existing registration.', {exact: true}).waitFor();
             assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
             await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0456');
-            await panel.getByRole('button', {name: c.register, exact: true}).click();
-            await panel.getByText('Third SL', {exact: true}).waitFor();
-            await registration.getByRole('status').getByText(c.added, {exact: true}).waitFor();
+            await add.click();
+            await panel.getByRole('status').getByText(c.added, {exact: true}).waitFor();
+            assert.equal(await registration.count(), 0);
+            await open.click();
             assert.equal(await panel.getByLabel(c.name + '*', {exact: true}).inputValue(), '');
             assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
-            await registration.screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
+            await panel.getByRole('dialog').screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
             assert.equal(writes, 3);
-            await page.locator('#owner-transfer-section').getByText(/they take over First SL, Second SL, and Third SL/).waitFor();
             assert.equal(await registration.locator('input[name="organisationId"]').inputValue(), owner.organisationId);
+            await page.keyboard.press('Escape');
+            await page.getByRole('button', {name: 'Transfer all businesses'}).click();
+            await page.getByLabel('Recipient email*', {exact: true}).fill('recipient@example.test');
+            await page.getByRole('button', {name: 'Continue', exact: true}).click();
+            const names = page.locator('.action-window li strong');
+            await names.filter({hasText: 'Third SL'}).waitFor();
+            assert.deepEqual(await names.allTextContents(), ['First SL', 'Second SL', 'Third SL']);
+            await page.keyboard.press('Escape');
           }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           await panel.screenshot({path: new URL(`../dist/account-businesses-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
@@ -106,7 +117,9 @@ test('Account owners can register a business without a shared name', async t => 
               page.waitForResponse(response => response.url().endsWith('/api/account/businesses') && response.ok()),
               page.reload(),
             ]);
-            await panel.waitFor({state: 'hidden'});
+            panel = page.getByRole('region',{name:'Negocio',exact:true});
+            await panel.getByText('Todavía no tienes negocios.', {exact: true}).waitFor();
+            assert.equal(await panel.locator('a, wt-button').count(), 0);
           }
         } finally {
           await context.close();

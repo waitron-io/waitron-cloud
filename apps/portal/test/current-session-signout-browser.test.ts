@@ -113,8 +113,8 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         }
         holdEntry = true;
         const check = page.waitForRequest('**/api/account/session');
-        await openNavigation(page, c);
-        await (onVenues ? venues : page.getByRole('link', {name: c.accountLink, exact: true})).click();
+        if (onVenues) await openNavigation(page, c); else await openAccountMenu(page);
+        await (onVenues ? venues : page.getByRole('link', {name: c.accountSettings, exact: true})).click();
         await check;
         if (!onVenues) await page.locator('.sessions summary').click();
         if (readiness !== 'session revoke') await openAccountMenu(page);

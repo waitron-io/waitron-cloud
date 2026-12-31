@@ -15,7 +15,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     const data = app.businesses.data;
     const canRegister = data?.canStartOrganisation || data?.organisations.some(group => group.canRegister);
     return html`<p>${c.pairNoBusinesses}</p>
-      ${canRegister ? html`<p><a href="/account/settings" @click=${(event: MouseEvent) => app.follow(event, '/account/settings')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
+      ${canRegister ? html`<p><a href="/account/business#add" @click=${(event: MouseEvent) => app.follow(event, '/account/business', false, '#add')}>${c.businessRegister}</a>. ${c.pairRestart}</p>` : nothing}
       ${signoutRow()}`;
   }
   const view = p.view;

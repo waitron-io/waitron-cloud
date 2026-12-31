@@ -12,8 +12,8 @@ bilingual portal to verify your email and set your password.
    No account or password exists yet.
 2. Open the link and set your password. The link lasts 30 minutes and works
    once. Opening it displays the form. Submitting it creates your verified account.
-3. Sign in and enter the code sent to your email. Open **Account** to register
-   a business or accept a transfer sent to your verified email.
+3. Sign in and enter the code sent to your email. Open **Business** to register
+   a business. You can also accept a transfer sent to your verified email.
 
 Do not accept a password before proving email ownership. This prevents a third party
 from supplying a password for someone else's signup. Existing email accounts are
@@ -69,15 +69,16 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 
 ## Manage your businesses
 
-Open **Account** to see each business’s legal name, tax ID and country, even if
-you haven’t connected a venue yet. Under **Add business**, enter the legal name
-and tax ID. The form shows the country this Cloud serves.
+Open **Business** to see your tax ID and the venues that belong to your
+business. If you have more than one business, open **Businesses** and choose
+one from the list.
 
-If you’ve received businesses through a transfer, you may own several sets of
-businesses that transfer together. Cloud adds a new business to the first set
-where you can register one. Under **Transfer ownership**, you see the
-names together. If you have more than one set, **Businesses to transfer**
-shows your choices.
+You can register a business before you connect a venue. Choose **Add business**
+and enter its legal name and tax ID. The window shows the country this Cloud serves.
+
+Businesses in the same group transfer together. If you can add a business to
+more than one group, choose which group it joins. Each choice lists the
+businesses already in that group.
 
 Retrying the same details keeps one business. Cloud refuses conflicting details
 for an existing tax ID. If your account has just one business with no venues
@@ -85,11 +86,17 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 
 ## Hand over an existing business
 
-When someone else takes over your business, open **Account → Transfer ownership**.
-If you own several sets, choose one under **Businesses to transfer**.
-Enter the recipient’s email and press **Send transfer**.
-Check the address, businesses and venues in the window. The transfer includes
-every business listed in the window. Press **Send transfer** to confirm.
+When someone else takes over your business, open **Business**. If you see
+**Businesses**, choose the business from the list. Choose **Transfer business**
+for a single business. If several go together, the button tells you how many.
+For example, if you own three and two go together, choose **Transfer 2 businesses**.
+You see **Transfer all businesses** when all three go together.
+
+Enter the recipient’s email and press **Continue**. Check the address and
+every business and venue in the window. You lose access to all of them when
+the recipient accepts. Cloud also clears each venue’s email address and email
+domain and removes the payment method and the choice of paid plan.
+Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
@@ -102,7 +109,7 @@ can’t accept it. You can cancel the offer and send a new one.
 Filling in details for a business already on the invitation still allows acceptance.
 For past offers, you see the other person’s email address and the invitation date.
 
-To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
+To accept, the recipient signs in and reviews the offer on the first page.
 They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
 When they accept, they become the sole owner of all the businesses in the offer.
@@ -113,7 +120,7 @@ queued or running translation work stop. Handing the business back does not
 restore those approvals. The venues' [email goes on](transactional-email-relay-contract.md#a-connected-box-may-send)
 from the standard sender. Close any unfinished backup recovery or replacement first.
 
-Choose **Refresh transfers** if a reply is lost. The offer’s saved state shows whether
+If you lose a reply, choose **Refresh** beside the Business page title. The offer shows whether
 acceptance or cancellation won. Password, email and proof changes cancel pending
 offers, except the recipient’s first required enrollment.
 
@@ -147,16 +154,19 @@ both paths with the local Cloud server.
 ## Accept a business transfer
 
 Open the invitation to see what the transfer includes and where to accept it.
-Choose **Account** if you are already signed in, or **Sign in** if you have an
+Choose **See the offer** if you are already signed in, or **Sign in** if you have an
 account. If you need an account, choose **Create an account** and verify the
 email address the invitation was sent to.
 Set your password and sign in. Creating an account attaches live offers sent
-to your verified address. Open **Account**, enroll an app or passkey and
-choose **Accept**. Confirm the transfer, then verify your identity if asked.
+to your verified address. If you need to enroll an app or passkey, open **Account settings**
+from the person button. Return to the first page and choose **Accept**.
+When you accept, Cloud clears each venue’s email address and email domain
+and removes the payment method and the choice of paid plan. Confirm the transfer,
+then verify your identity if asked.
 
 If the transfer is cancelled or expires, ask the sender for a new offer and
 accept it from your existing account. You can also register a business you
-own from **Account**. Resetting your password cancels pending offers.
+own from **Business**. Resetting your password cancels pending offers.
 
 The focused local PostgreSQL and browser checks are:
 

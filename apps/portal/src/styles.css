@@ -139,7 +139,10 @@ button:disabled { cursor: default; opacity: .6; }
 .operator-section li + li { margin-block-start: .75rem; }
 #operator-venue-search wt-button { justify-self: start; }
 #account-businesses .business-choice :is(wt-input, dl) { margin: 0; }
-#account-businesses .installation { border: 0; padding: 0; }
+#account-businesses > .snapshot-actions { margin: 0; }
+#account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
+.business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
+.business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
 .account-settings > section + section {
   border-block-start: 1px solid var(--wt-color-border);
   margin-block-start: var(--wt-space-6);
@@ -148,12 +151,10 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
-#owner-transfer-section { overflow-wrap: anywhere; }
-.transfer-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wt-space-2); }
-.transfer-heading :is(h2, wt-form-actions) { margin: 0; }
-.transfer-heading wt-form-actions { width: auto; }
-.transfer-heading h2 { flex: 1 1 auto; }
-#owner-transfer-section > ul { list-style: none; padding: 0; margin-block: var(--wt-space-6); }
+#owner-transfer-section { overflow-wrap: anywhere; margin-block-start: 1.5rem; }
+#account-businesses h2, #owner-transfer-heading { margin-block: 0 .75rem; font-size: 1rem; }
+#owner-transfer-section ul { list-style: none; padding: 0; margin-block: 0; }
+#owner-transfer-section .past-transfers { padding-block: .75rem; }
 #owner-transfer-section .installation { margin: 0; padding: 0; border: 0; }
 #owner-transfer-section .installation + .installation {
   border-block-start: 1px solid var(--wt-color-border);
@@ -164,7 +165,6 @@ button:disabled { cursor: default; opacity: .6; }
 #owner-transfer-section .snapshot-actions { justify-content: flex-end; margin-block-end: 0; }
 .past-transfers li { display: flex; justify-content: space-between; gap: var(--wt-space-2); }
 .past-transfers span { flex: none; }
-#owner-transfer-section p:not(:has(wt-form-actions)) { max-inline-size: 70ch; }
 .skip-link {
   position: absolute; inset: .5rem auto auto .5rem; z-index: 1;
   background: var(--wt-color-surface); padding-inline: var(--wt-space-4);

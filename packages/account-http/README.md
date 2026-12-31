@@ -8,7 +8,7 @@ adapter is included in the local integration proof.
 
 Set `CLOUD_COUNTRY_CODE=ES` for Spain's account service. It defaults to `ES` and
 requires two uppercase letters. A `POST /api/account/businesses` for a different country returns
-HTTP 400 `{"error":"country_unavailable"}`. The form on **Account** always sends the
+HTTP 400 `{"error":"country_unavailable"}`. The **Add business** form always sends the
 country this Cloud serves. Only `ES` is configured end to end.
 
 ## Run locally
@@ -69,6 +69,8 @@ The portal serves `/`, `/signup`, `/login`, `/forgot-password`, `/reset-password
 and the account pages. `/account` lists your venues, or opens your venue when you have one. A venue's
 address is `/account/venues/<venue>`; its Backups, Remote access and other pages follow that address,
 as in `/account/venues/<venue>/remote-access`. The older `/account/remote-access/<venue>` leads there.
+Open `/account/business` to see your business or choose from a list. A business has its own
+address at `/account/business/<business>`, where you can follow a link to each of its venues.
 Sign-in settings are at `/account/settings`, and Billing, when available, at `/account/billing`.
 An account page opened from a link while signed out opens again after signing in. Reloading
 the sign-in page, or leaving it to sign up or reset the password, ends on `/account`.
@@ -155,7 +157,7 @@ portal Origin and CSRF header. Both successful responses return
 | Request | JSON body | Result |
 | --- | --- | --- |
 | GET `/businesses` | No body | 200 with your owned groups and their businesses |
-| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
+| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal asks you to choose when several groups qualify and sends the selected ID. |
 
 An exact retry keeps the business in its original group even if the portal
 now sends a different eligible ID.

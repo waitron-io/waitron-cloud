@@ -351,7 +351,7 @@ Migrations run in a transaction under a database advisory lock, which makes conc
 migration runners wait their turn. Applied SQL files are checked against recorded
 hashes; add another migration instead of editing a file that has been applied.
 The library does not migrate on import. Registration assumes existing accounts and
-organisations. Create the account through email proof, then register a business on Account.
+organisations. Create the account through email proof, then choose **Add business** on the Business page.
 Deployment credentials and database privileges remain to be designed before public use.
 
 After you choose deployment-specific retention cutoffs, preview bounded transient-history

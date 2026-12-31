@@ -65,7 +65,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByText(c.pairNoBusinesses, {exact: true}).waitFor();
       assert.equal(await page.getByText(noBusinesses[locale], {exact: true}).count(), 1, 'the message says only what failed');
       const register = page.getByRole('link', {name: locale === 'en' ? 'Add business' : 'Añadir negocio', exact: true});
-      assert.equal(await register.getAttribute('href'), '/account/settings');
+      assert.equal(await register.getAttribute('href'), '/account/business#add');
       assert.ok((await page.locator('main').innerText()).includes(locale === 'en'
         ? 'Then start Connect again on your box.' : 'Después, vuelve a iniciar la conexión en tu servidor.'));
       assert.equal(await page.locator('input[name=pairingCode]').count(), 0);
@@ -105,8 +105,11 @@ for (const locale of ['en', 'es'] as const) {
       page.setDefaultTimeout(4000);
       await start(page, false, 'owner');
       await page.getByRole('link', {name: c.businessRegister, exact: true}).click();
-      assert.equal(new URL(page.url()).pathname, '/account/settings');
-      await page.getByRole('region', {name: c.businessesTitle}).getByRole('button', {name: c.businessRegister, exact: true}).waitFor();
+      assert.equal(new URL(page.url()).pathname, '/account/business');
+      await page.getByRole('dialog', {name: c.businessRegister}).waitFor();
+      const dialog = page.locator('.action-window');
+      await dialog.getByRole('button', {name: c.businessRegister, exact: true}).waitFor();
+      assert.equal(await dialog.getByRole('textbox').count(), 2);
     } finally { await browser.close(); }
   });
   test(`${locale}: an account without registration permission can switch accounts`, async () => {

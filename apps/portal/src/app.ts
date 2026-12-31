@@ -1,3 +1,4 @@
+import {businessLabels} from './business-labels.ts';
 import {AccountBusinessesController} from './account-businesses-controller.ts';
 import {OwnerRecoveryController} from './owner-recovery-controller.ts';
 import {offeredNames, type OwnerTransfer} from './owner-transfer-types.ts';
@@ -47,6 +48,8 @@ const operatorVenuesPath='/operator/venues';
 export class PortalApp {
   root: HTMLElement;
   path = location.pathname;
+  enteringRecipient = false;
+  addingBusiness = this.path === '/account/business' && location.hash === '#add';
   link: Omit<CapturedLink, 'pairingCode'>;
   setupPairing: SetupPairingLink | undefined;
   /** This page forgot the record itself when it left for the box, so a record without the box says nothing about this page. */
@@ -85,6 +88,7 @@ export class PortalApp {
   passkeyFirst: boolean;
   transfers:OwnerTransferController;
   businesses: AccountBusinessesController;
+  multipleBusinesses = false;
   ownerRecovery:OwnerRecoveryController;
   security: AccountSecurityController;
   authenticator: AuthenticatorController;
@@ -195,6 +199,7 @@ export class PortalApp {
     this.#openOwnerRecovery();
     this.staffHistory = new StaffHistoryController(() => this.draw(), () => {void this.session.check({fresh: true});});
     this.businesses = new AccountBusinessesController(() => {
+      if (this.businesses.data) this.multipleBusinesses = this.businesses.data.businesses.length > 1;
       const firstOrganisation = this.businesses.data?.organisations[0]?.id;
       if (this.accountPage === 'staffHistory' && !this.staffHistory.organisationId && firstOrganisation) {
         this.staffHistory.select(firstOrganisation);
@@ -419,6 +424,7 @@ export class PortalApp {
       void this.billing.load();
     }
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
+    if (!ordinary) this.multipleBusinesses = false;
     this.businesses.account(ordinary ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
     this.#loadTransfers();
@@ -469,17 +475,13 @@ export class PortalApp {
     this.#setupResumeAttempted = true;
     this.#setupResume = this.returnToSetup(false, true);
   }
-  /** The first page shows the businesses offered to this person, and the Account page every transfer. */
   #loadTransfers() {
     const state = this.session.state;
-    if (state.kind === 'authenticated' && !state.enrollmentRequired && (this.accountPage === 'account' || this.firstPage) && !this.transfers.loadAttempted) void this.transfers.load();
+    if (state.kind === 'authenticated' && !state.enrollmentRequired && (this.accountPage === 'account' || this.accountPage === 'business' || this.firstPage) && !this.transfers.loadAttempted) void this.transfers.load();
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
-    const {page, venueId} = this.place ?? {};
-    // An open venue names its own business, and a sole venue is about to open.
-    const venueList = page === 'venues' && !venueId && this.installations.known && !this.#soleVenue;
-    if (page === 'account' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
+    if (this.accountPage || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request();
   }
   #offerPasskeys() {
@@ -556,6 +558,7 @@ export class PortalApp {
     if (this.path === '/recover') return Math.max(this.recovery.waiting, this.recoveryBackups.waiting, this.installations.waiting, this.session.waiting);
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
+      case 'business': return Math.max(this.session.waiting, this.transfers.waiting, this.businesses.waiting, this.installations.waiting);
       case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
       case 'venues': return Math.max(this.session.waiting, this.place?.section==='email' ? this.remote.waiting : 0, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
@@ -582,8 +585,13 @@ export class PortalApp {
     const {page, venueId, section} = this.place ?? {}, venues = this.#venues;
     return page === 'venues' && !section && (!venueId || venues.length === 1 && venues[0]!.venueId === venueId);
   }
+  get selectedBusiness() {
+    const rows = this.businesses.data?.businesses ?? [], id = this.place?.businessId;
+    return id ? rows.find(row => row.id === id) : rows.length === 1 ? rows[0] : undefined;
+  }
   /** The business of the venue that is open, or the only one this account is known to have. */
   get businessName() {
+    if (this.accountPage === 'business' && this.selectedBusiness) return this.title();
     const venueId = this.place?.venueId, names = new Map<string, string | null | undefined>();
     for (const i of this.#venues) if (!venueId || i.venueId === venueId) names.set(i.legalBusinessId, i.overview?.businessName);
     if (!venueId) for (const b of this.businesses.data?.businesses ?? []) names.set(b.id, names.get(b.id) ?? b.legalName);
@@ -699,6 +707,11 @@ export class PortalApp {
     }
     if (place?.section) return sectionNames(this)[place.section] ?? this.venueWord;
     if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
+    if (place?.page === 'business') {
+      const rows = this.businesses.data?.businesses ?? [], selected = this.selectedBusiness;
+      return selected ? businessLabels(rows.map(b => b.legalName || c.unnamedBusiness))[rows.indexOf(selected)]!
+        : this.multipleBusinesses ? c.recoveryOrganisation : c.pairBusiness;
+    }
     if (place) return c[place.page];
     return c.login;
   }
@@ -720,7 +733,10 @@ export class PortalApp {
   }
   navigate(path: string, push = true, hash = '') {
     // Only the browser moving by itself, as Back does, can bring a # with it.
-    const place = accountPlace(path, push ? hash : location.hash);
+    const fragment = push ? hash : location.hash;
+    const place = accountPlace(path, fragment);
+    this.enteringRecipient = false;
+    this.addingBusiness = path === '/account/business' && fragment === '#add';
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
@@ -769,7 +785,7 @@ export class PortalApp {
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
     const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.firstPage
-      : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
+      : accountPage === 'account' || accountPage === 'business' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = []; this.connect.reset();
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
@@ -1650,13 +1666,14 @@ export class PortalApp {
         return 'done';
       }});
   }
-  askTransfer(opener:HTMLElement,choice?:string){
+  askTransfer(opener:HTMLElement|null){
     const t=this.transfers,organisationId=t.organisationId,venues=this.installations;
     const field=this.root.querySelector('wt-input[name=ownerTransferEmail]');
     const email=(field?.shadowRoot?.querySelector('input')?.value??t.email).trim().toLowerCase();
     if(!validEmail(email)){
       t.emailError='emailError';this.draw();void focusControl(this.root,'wt-input[name=ownerTransferEmail]');return;
     }
+    this.enteringRecipient = false;
     const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
     const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
     let listed:string|undefined;
@@ -1667,6 +1684,13 @@ export class PortalApp {
     const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
     const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
+      back:()=>{
+        dropAction(this);
+        t.email=email;
+        this.enteringRecipient=true;
+        this.draw();
+        void focusControl(this.root,'wt-input[name=ownerTransferEmail]');
+      },
       verifyHeading:()=>this.copy.verifySendTransfer,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
       confirm:()=>this.copy.transferSend,ready:()=>complete()&&!t.pending,
@@ -1679,7 +1703,9 @@ export class PortalApp {
             <wt-button .disabled=${!!(venues.waiting||this.businesses.waiting)} @click=${load}>${c.retry}</wt-button>
           </wt-form-actions>`;
         listed??=ids();
-        return html`${choice?html`<p>${choice}</p>`:null}<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
+        const all=this.businesses.data!.businesses;
+        const labels=businessLabels(all.map(b=>b.legalName||c.unnamedBusiness));
+        return html`<ul>${businesses()?.map(b=>html`<li><strong>${labels[all.indexOf(b)]}</strong>
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
           <p>${c.transferLoss}</p>`;
       },
@@ -1700,7 +1726,7 @@ export class PortalApp {
       confirm:()=>accept?this.copy.transferAccept:refuse?this.copy.transferRefuse:this.copy.transferCancel,
       cancel:()=>offer.incoming?this.copy.billingBackupCancel:this.copy.connectAppBack,
       valid:()=>this.transfers.data.offers.some(o=>o.id===offer.id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now()),
-      after:()=>this.root.querySelector<HTMLElement>(this.accountPage==='account'?'#owner-transfer-heading':'h1'),
+      after:()=>this.root.querySelector<HTMLElement>(this.firstPage?'h1':'#owner-transfer-heading'),
       run:()=>this.#finishTransfer(action,offer.id)});
   }
   async #finishTransfer(action:'create'|'accept'|'cancel',target:string|{organisationId:string;email:string}):Promise<ActionResult>{
@@ -1743,7 +1769,7 @@ export class PortalApp {
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.
-  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
+  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'business' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
     dropAction(this);

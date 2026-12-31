@@ -211,7 +211,7 @@ ${link.href}`};
     if(!validOwnerTransferMail(message))throw new Error('Invalid account email');
     const subject=locale==='en'?'Waitron Cloud ownership handover':'Traspaso de titularidad de Waitron Cloud';
     if (message.event === 'invitation') {
-      const detail = locale === 'en' ? 'Sign in or create an account with the invited email, then accept the handover in Account.' : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en Cuenta.';
+      const detail = locale === 'en' ? 'Sign in or create an account with the invited email, then accept the transfer on the first page.' : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en la primera página.';
       // Mail readers can turn plain text supplied by the sender into clickable addresses.
       const names = new Intl.ListFormat(locale).format((message.businessNames ?? []).map(name =>
         (name || (locale === 'en' ? 'Unnamed business' : 'Negocio sin nombre')).replace(/@(?!\s)/g, '[@]').replace(/:(?=\/\/)/g, '[:]').replace(/[.。．｡](?=[\p{L}\p{M}\p{N}-]{2}|\d\.)/gu, '[.]')));

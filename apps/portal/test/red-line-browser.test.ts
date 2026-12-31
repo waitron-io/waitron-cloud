@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {openAccountMenu, openBusiness} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
@@ -11,7 +11,8 @@ const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
  import {PortalApp} from './src/app.ts';
  applyTokens(document.body);
- new PortalApp(document.querySelector('#portal'));
+ const app = new PortalApp(document.querySelector('#portal'));
+ window.alertsSettled = () => !app.alerts.pending && !!app.alerts.error;
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const token = 'a'.repeat(43);
@@ -189,17 +190,21 @@ for (const locale of ['en', 'es'] as const) {
       } finally { await context.close(); }
     });
 
-  test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
+  for (const endpoint of ['/owner-transfers', '/businesses']) test(`${locale}: a failed transfer refresh (${endpoint}) focuses the error below the Business title`, async () => {
     const replies: Replies = transferAccount();
-    const page = await open('/account/settings', locale, replies);
+    replies['/installations'] = ok({installations: []});
+    replies['/owner-transfers'] = ok({organisations: [{id, name: 'Luna'}], offers: [{
+      id, organisationId: id, organisationName: 'Luna', businessNames: ['Luna SL'], incoming: false,
+      senderEmail: 'owner@example.test', recipientEmail: 'next@example.test', expiresAt: later, state: 'pending',
+    }]});
+    const page = await open('/account/business', locale, replies);
     try {
-      const section = page.locator('#owner-transfer-section');
-      await section.locator('#owner-transfer-create').waitFor();
-      replies['/owner-transfers'] = unavailable;
-      await press(page, c.transferRefresh);
-      await section.getByRole('alert').filter({hasText: c.unavailable}).waitFor();
-      const row = section.locator('wt-form-actions').filter({has: page.getByRole('button', {name: c.transferRefresh})});
-      assert.equal(await row.locator('[data-error]:focus').count(), 1);
+      const section = page.locator('#account-businesses');
+      await page.locator('#transfer-business').waitFor();
+      replies[endpoint] = unavailable;
+      await press(page, c.refreshSentReports);
+      await section.getByRole('alert').filter({hasText: endpoint === '/businesses' ? c.businessReadFailed : c.transferReadFailed}).waitFor();
+      assert.equal(await section.locator('[role=alert]:focus').count(), 1);
     } finally { await page.close(); }
   });
 
@@ -584,11 +589,13 @@ test('a late alert refusal leaves the keyboard in the transfer address', async (
     await row.locator('[data-error]').waitFor();
     const wait = held();
     replies['/alerts'] = wait.reply;
-    await load.click();
+    await Promise.all([page.waitForRequest('**/api/account/alerts'), load.click()]);
+    await openBusiness(page, translations.en);
+    await page.locator('#transfer-business').click();
     const field = page.locator('input[name=ownerTransferEmail]');
     await field.fill('new.owner@e');
     wait.release(unavailable);
-    await row.locator('[data-error]').waitFor();
+    await page.waitForFunction('window.alertsSettled()');
     await page.keyboard.type('xample.test');
     assert.equal(await field.inputValue(), 'new.owner@example.test');
   } finally { await page.close(); }
@@ -610,19 +617,26 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
 });
 
 for (const action of ['registration', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
-  const page = await open('/account/settings', 'en', {...signedIn(),
+  const page = await open('/account/business', 'en', {...signedIn(),
     '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false, countryCode: 'ES'}),
   });
   try {
     const panel = page.locator('#account-businesses');
+    const retry = panel.getByRole('button', {name: 'Try again'});
     if (action === 'registration') {
+      await panel.locator('#add-business').click();
       await panel.locator('#business-name input').fill('New SL');
       await panel.locator('#business-tax-number input').fill('ES-9999');
-      await page.route('**/api/account/businesses', route => route.fulfill({status:403,json:{error:'forbidden'}}));
+      await page.route('**/api/account/businesses', route => route.fulfill({status:403,json:{error:'forbidden'}}), {times: 1});
+      await panel.getByRole('form').getByRole('button', {name: 'Add business'}).click();
+    } else await retry.click();
+    await panel.locator('[role=alert]:focus').waitFor();
+    assert.equal(await retry.count(), 1);
+    if (action === 'registration') {
+      await retry.click();
+      await panel.locator('#add-business').waitFor();
+      assert.equal(await panel.getByRole('dialog').count(), 0);
     }
-    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Add business'}).click();
-    await panel.locator('[data-error]:focus').waitFor();
-    assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
   } finally { await page.close(); }
 });
 

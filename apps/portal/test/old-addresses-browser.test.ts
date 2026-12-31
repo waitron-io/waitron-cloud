@@ -135,11 +135,11 @@ test('the guest address leaves the keyboard where the person took it while the s
   await at('/login');
   await signIn();
   await at(remote, c.remoteAccess);
-  await nav.getByRole('link', {name: c.accountLink, exact: true}).focus();
+  await nav.getByRole('link', {name: c.pairBusiness, exact: true}).focus();
   release();
   await tab.locator('#remote-name-public').waitFor();
   await tab.waitForLoadState('networkidle');
-  assert.equal(await tab.evaluate(() => document.activeElement?.textContent), c.accountLink);
+  assert.equal(await tab.evaluate(() => document.activeElement?.textContent), c.pairBusiness);
 });
 
 test('the email change link still finishes at the Account address', async t => {
@@ -256,13 +256,14 @@ test('a box waiting to connect comes before the first page, also after the logo'
   await at('/connect');
 });
 
-test('the links to sign-in settings lead to the Account address', async t => {
-  const {tab, at, open, nav} = await portal(t);
+test('invitations lead home and the person menu opens sign-in settings', async t => {
+  const {tab, at, open} = await portal(t);
   await open('/receive-business');
-  await tab.locator('main').getByRole('link', {name: c.accountLink, exact: true}).click();
-  await at('/account/settings', c.account);
+  await tab.locator('main').getByRole('link', {name: c.seeOffer, exact: true}).click();
+  await at('/account', c.venues);
   await tab.goBack();
   await open('/account');
-  await nav.getByRole('link', {name: c.accountLink, exact: true}).click();
+  await openAccountMenu(tab);
+  await tab.getByRole('link', {name: c.accountSettings, exact: true}).click();
   await at('/account/settings', c.account);
 });

@@ -141,24 +141,28 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   assert.equal(page.url(), address);
   await page.locator('.credential-settings summary').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
-  const intro = page.getByText(c.transferIntro.replace('{businesses}', 'Sol Hostelería SL'), {exact: true});
-  assert.ok((await intro.innerText()).includes("Sol Hostelería SL"));
-  assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
-  const transfers = page.locator('#owner-transfer-section');
   const finish = (element: Element) => {
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
     return {backgroundColor, borderRadius, boxShadow};
   };
-  const field = await transfers.locator('wt-input .field').first().evaluate(finish);
   const language=page.locator('#alert-language');
-  assert.deepEqual(await language.evaluate(finish), field);
+  const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});
   assert.equal(await language.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
-  assert.equal(await transfers.locator('select').count(),0);
-  const refresh = transfers.getByRole('button', {name: c.transferRefresh});
+  await page.emulateMedia({forcedColors:'none'});
+  await page.goto(new URL('/account/business', address).href);
+  await page.locator('#transfer-business').click();
+  const dialog=page.locator('.action-window');
+  await dialog.locator('input').blur();
+  assert.deepEqual(await dialog.locator('wt-input .field').evaluate(finish), appearance);
+  assert.equal(await dialog.locator('select').count(),0);
+  await dialog.locator('input').fill('recipient@example.test');
+  await dialog.getByRole('button',{name:c.continue,exact:true}).click();
+  await dialog.getByText('Sol Hostelería SL',{exact:true}).waitFor();
+  const intro=dialog.getByText(c.transferLoss,{exact:true});
+  assert.ok(await intro.evaluate(p=>p.getBoundingClientRect().width<=720));
   const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
-  assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));
-  assert.equal(await transfers.getByRole('button', {name: c.transferSend}).evaluate(right), await transfers.evaluate(right));
+  assert.equal(await dialog.getByRole('button',{name:c.transferSend}).evaluate(right),await intro.evaluate(right));
   await page.close();
 });
 
@@ -170,7 +174,7 @@ test('remote addresses have room to tap', async () => {
   await page.close();
 });
 
-test('Enter registers in the first eligible group without asking for a group', async () => {
+test('Enter registers in the chosen group when several qualify', async () => {
   const {page, c} = await openScene(browser, 'account');
   const organisations = ['First', 'Second'].map((name, index) => ({
     name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
@@ -181,12 +185,15 @@ test('Enter registers in the first eligible group without asking for a group', a
     if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
     return route.fulfill({json: data});
   });
-  await page.reload();
+  await page.goto(new URL('/account/business', page.url()).href);
   const panel = page.locator('#account-businesses');
+  await panel.getByRole('button', {name: c.businessRegister}).click();
   const add = panel.getByRole('form', {name: c.businessRegister});
-  await add.waitFor();
+  await add.locator('select:focus').waitFor();
   assert.equal(await panel.locator('form').count(), 1);
-  assert.equal(await add.locator('select').count(), 0);
+  const choice = add.getByRole('combobox');
+  assert.deepEqual(await choice.locator('option:not([disabled])').allTextContents(),
+    ['No businesses yet · 1', 'No businesses yet · 2']);
   const name = add.getByRole('textbox', {name: c.legalName});
   await name.fill('   ');
   await name.press('Enter');
@@ -197,8 +204,15 @@ test('Enter registers in the first eligible group without asking for a group', a
   const tax = add.getByRole('textbox', {name: c.businessTaxNumber});
   await tax.fill('ES-9999');
   await tax.press('Enter');
-  await add.getByRole('status').waitFor();
-  assert.deepEqual(writes, [{organisationId: organisations[0]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
+  assert.ok(await choice.evaluate(el => el.matches(':focus:invalid')));
+  assert.equal(await choice.getAttribute('aria-invalid'), 'true');
+  assert.deepEqual(writes, []);
+  await choice.selectOption(organisations[1]!.id);
+  assert.equal(await choice.getAttribute('aria-invalid'), 'false');
+  await tax.press('Enter');
+  await panel.getByRole('status').waitFor();
+  assert.equal(await add.count(), 0);
+  assert.deepEqual(writes, [{organisationId: organisations[1]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
   await page.close();
 });
 

@@ -37,6 +37,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     await page.route('https://portal.test/recover', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**', async route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === '/api/account/businesses' && route.request().method() === 'GET') return route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'}});
       if (path.endsWith('/session') || path.endsWith('/session/activity')) return route.fulfill({json: {accountId: 'owner', expiresAt: new Date(Date.now() + 3600000).toISOString()}});
       if (path.endsWith('/installations')) {
         if (gate && handler === 'delayed') await new Promise(resolve => setTimeout(resolve, 100));

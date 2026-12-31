@@ -143,14 +143,14 @@ service alert language. [Sent reports](../apps/portal/test/sent-reports-browser.
 from More in one press. [Venue details](../apps/portal/test/backup-list-browser.test.ts) hides the internal venue ID.
 The local [wording check](../apps/portal/test/locale.test.ts)
 checks English and Spanish portal text for the retired terms “organisation” and “restaurant”.
-The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
-checks that you see each business’s legal name, tax ID and country and keep your entries
-if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
-cover skipping the menu and adding a business to the first eligible group with Enter.
+The [Business browser test](../apps/portal/test/account-businesses-browser.test.ts)
+checks the business name and tax ID, the country in **Add business** and the entries
+you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
+cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
-at acceptance after a new business joins through Account, setup or pairing.
+at acceptance after a new business joins through **Add business**, setup or pairing.
 Migration 153 leaves earlier businesses undated. The check cannot detect additions
 made before that migration.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
@@ -176,6 +176,17 @@ while Cloud checks your email domain leaves your typing alone. The [venue menu t
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
 checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
+Choose **Business** or **Businesses** in the menu. Open **Account settings** from the person button.
+The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
+selected business’s tax number and venue link after a reload. An unknown ID opens the list.
+The same test checks that closing **Add business** discards your entries and Enter saves them.
+Open a business to transfer it. If several businesses go together, the button shows how many
+or says **Transfer all businesses** when you hand over every business you own.
+You see their names and venues before you confirm. Both transfer windows explain that
+acceptance clears venue email settings and removes the payment method and the choice of paid plan.
+You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
+Open **Past transfers** there to see earlier offers, even after you transfer your last business.
+The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
 
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
@@ -205,7 +216,7 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The account window needs its two tabs. The Business page will replace Account in the menu.
+- The account window needs its two tabs.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -73,16 +73,14 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(reads, 2);
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
       await section.getByRole('button', {name: c.alertsSave, exact: true}).waitFor();
-      await openNavigation(page, c);
-      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.accountLink, exact: true}).click();
+      await openAccountSettings(page, c);
       await page.locator('.credential-settings > summary').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationCheck = page.waitForResponse('**/api/account/session');
       await page.getByRole('link', {name: 'Waitron Cloud', exact: true}).click();
       await (await navigationCheck).finished();
-      await openNavigation(page, c);
-      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.accountLink, exact: true}).click();
+      await openAccountSettings(page, c);
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       await page.waitForFunction(() => !(window as unknown as {alertActivityApp: {alerts: {pending: boolean}}}).alertActivityApp.alerts.pending);
       await section.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();

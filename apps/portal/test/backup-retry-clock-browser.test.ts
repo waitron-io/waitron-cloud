@@ -30,6 +30,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       const proof=mockActionProof(route);if(proof)return proof;
       if(new URL(route.request().url()).pathname==='/api/account/owner-transfers')return route.fulfill({json:{organisations:[],offers:[]}});
    const path=new URL(route.request().url()).pathname;
+   if (path === '/api/account/businesses' && route.request().method() === 'GET') return route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'}});
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:'2027-01-01T00:00:00.000Z'}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null})),overview:{organisationName:'Café Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null}}]}});
    if(path.endsWith('/authenticator'))return route.fulfill({json:{active:false,version:0,recoveryCodesRemaining:0,available:true}});

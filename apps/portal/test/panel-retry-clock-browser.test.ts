@@ -43,6 +43,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           attempts++;
           return route.fulfill({status: 429, headers: attempts === 1 ? {'Retry-After': '2'} : {}, json: {error: 'rate_limited'}});
         }
+        if (path === '/api/account/businesses' && route.request().method() === 'GET') return route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'}});
         if (path.endsWith('/session') || path.endsWith('/session/activity')) return route.fulfill({json: {accountId: 'owner', expiresAt: expiry}});
         if (path === '/api/account/backups/list' && route.request().method() === 'POST') {
           assert.deepEqual(route.request().postDataJSON(), {venueId: id});

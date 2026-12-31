@@ -31,6 +31,7 @@ export class AccountBusinessesController {
     return names?.length ? new Intl.ListFormat(locale).format(names) : unnamed;
   }
   attempted = false;
+  unreachable = false;
   pending = false;
   error: keyof Copy | undefined;
   #submitting = false;
@@ -65,6 +66,7 @@ export class AccountBusinessesController {
     const result = await accountRequest<BusinessData>('/businesses', body);
     if (generation !== this.#generation) return false;
     this.pending = false;
+  this.unreachable = !result.ok && result.status === 0;
     if (result.ok) {
       this.data = result.value;
       this.added = !!body;

@@ -25,6 +25,7 @@ interface ActionDetails {
  /** The button names the action. */
  confirm:()=>string;
  cancel?:()=>string;
+ back?:()=>void;
  dismissible?:()=>boolean;
  /** A red button. */
  danger?:boolean;
@@ -318,6 +319,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(request.ask&&request.question&&!verifying)return request.question.render();
  // A button that goes off takes the keyboard with it.
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
+ const back=!verifying&&request.back;
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
  return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${dismissible} @wt-close=${()=>closeAction(app)}>
@@ -335,7 +337,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending||!!p.waiting} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
-   <wt-button slot="cancel" .disabled=${!dismissible} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
+   <wt-button slot="cancel" .disabled=${!dismissible} @click=${back||(()=>closeAction(app))}>${back?c.connectAppBack:request.cancel?.()??c.billingBackupCancel}</wt-button>
    ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email aria-disabled=${tooSoon(asked)?'true':nothing} variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
     :html`<wt-button data-confirm aria-disabled=${tooSoon(asked)?'true':nothing} variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
   </wt-form-actions>
