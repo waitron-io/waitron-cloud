@@ -27,28 +27,6 @@ export function accountSecurityScreen(app: PortalApp) {
   const spokenNames = app.security.sessions.map(session => session.current ? c.currentSession : signInDeviceName(c, session.device));
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
-    <section class="sessions" aria-labelledby="sessions-heading">
-      ${credentialFeedback || sessionError ? nothing : feedback}
-      ${app.security.loadAttempted && !app.security.loaded && !app.security.pending ? html`<wt-form-actions class="in-place" .error=${sessionError}>
-        <wt-button .disabled=${app.security.pending || !!app.security.waiting}
-        @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
-      <details><summary id="sessions-heading">${c.activeSessions}</summary>
-      <ul class="session-list">${app.security.sessions.map((session, index) => {
-        const name = signInDeviceName(c, session.device), spokenName = spokenNames[index]!, signedIn = formatRecentMinute(session.createdAt, app.locale);
-        const spoken = spokenNames.indexOf(spokenName) === spokenNames.lastIndexOf(spokenName) ? spokenName : `${spokenName} · ${c.sessionSignedIn} ${signedIn}`;
-        return html`<li>
-        <div class="security-details">
-          ${session.current ? html`<strong>${c.currentSession}</strong><div>${name}</div>` : html`<strong>${name}</strong>`}
-          <span><span class="security-label">${c.sessionSignedIn}</span> ${signedIn}</span>
-          <span><span class="security-label">${c.sessionLastUsed}</span> ${formatRecentMinute(session.lastUsedAt, app.locale)}</span>
-          <span><span class="security-label">${c.sessionExpires}</span> ${formatRecentMinute(session.expiresAt, app.locale)}</span>
-        </div>
-        <wt-form-actions class="in-place" .error=${app.security.sessionErrorId === session.id ? sessionError : ''}>
-          <wt-button aria-label=${`${c.signout} · ${spoken}`} .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
-            @click=${(event: Event) => sessionAction(event, session.id)}>${c.signout}</wt-button>
-        </wt-form-actions>
-      </li>`; })}</ul></details>
-    </section>
     <details class="credential-settings" ?open=${!!app.link.emailChangeToken}><summary>${c.credentialChanges}</summary>
       <p class="help">${c.credentialChangesHelp}</p>
       ${app.transfers.offerPending?html`<p>${c.credentialTransferWarning}</p>`:nothing}
@@ -73,5 +51,27 @@ export function accountSecurityScreen(app: PortalApp) {
       ${forgotLink(app)}
     </details>
     ${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}
+    <section class="sessions" aria-labelledby="sessions-heading">
+      ${credentialFeedback || sessionError ? nothing : feedback}
+      ${app.security.loadAttempted && !app.security.loaded && !app.security.pending ? html`<wt-form-actions class="in-place" .error=${sessionError}>
+        <wt-button .disabled=${app.security.pending || !!app.security.waiting}
+        @click=${sessionAction}>${c.retry}</wt-button></wt-form-actions>` : nothing}
+      <details><summary id="sessions-heading">${c.activeSessions}</summary>
+      <ul class="session-list">${app.security.sessions.map((session, index) => {
+        const name = signInDeviceName(c, session.device), spokenName = spokenNames[index]!, signedIn = formatRecentMinute(session.createdAt, app.locale);
+        const spoken = spokenNames.indexOf(spokenName) === spokenNames.lastIndexOf(spokenName) ? spokenName : `${spokenName} · ${c.sessionSignedIn} ${signedIn}`;
+        return html`<li>
+        <div class="security-details">
+          ${session.current ? html`<strong>${c.currentSession}</strong><div>${name}</div>` : html`<strong>${name}</strong>`}
+          <span><span class="security-label">${c.sessionSignedIn}</span> ${signedIn}</span>
+          <span><span class="security-label">${c.sessionLastUsed}</span> ${formatRecentMinute(session.lastUsedAt, app.locale)}</span>
+          <span><span class="security-label">${c.sessionExpires}</span> ${formatRecentMinute(session.expiresAt, app.locale)}</span>
+        </div>
+        <wt-form-actions class="in-place" .error=${app.security.sessionErrorId === session.id ? sessionError : ''}>
+          <wt-button aria-label=${`${c.signout} · ${spoken}`} .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
+            @click=${(event: Event) => sessionAction(event, session.id)}>${c.signout}</wt-button>
+        </wt-form-actions>
+      </li>`; })}</ul></details>
+    </section>
   </section>`;
 }

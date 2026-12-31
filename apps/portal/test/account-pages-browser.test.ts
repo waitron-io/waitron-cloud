@@ -117,6 +117,8 @@ test('secondary account controls start collapsed and remain available', async t 
   const sessions = security.getByText('This device', {exact: true});
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await sessions.isVisible(), false);
+  assert.deepEqual(await security.locator('#passkeys-heading, #authenticator-heading, #sessions-heading').allTextContents(),
+    ['Passkeys', 'Authenticator', 'Signed-in devices']);
   await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await security.locator('summary').filter({hasText: 'Password and email'}).click();
