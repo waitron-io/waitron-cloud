@@ -835,6 +835,10 @@ export class PortalApp {
       this.focusHeading();
     }
   }
+  closeAccountSettings() {
+    this.#replace('/account');
+    this.root.querySelector<HTMLButtonElement>('[popovertarget="account-menu"]')?.focus();
+  }
   openAccountSecurity(event: MouseEvent) {
     this.follow(event, '/account/settings');
     // The section is in a new card, which shows it only after its first update.

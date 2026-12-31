@@ -2136,3 +2136,17 @@ test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
   assert.ok(add.y <= heading.y + heading.height && add.y + add.height >= heading.y);
   assert.ok(add.x >= heading.x + heading.width);
 });
+
+for (const tab of ['Sign-in', 'Email alerts']) test('Close from ' + tab + ' returns focus to the person menu', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/business');
+  await openAccountMenu(page);
+  await page.getByRole('link', {name: 'Account settings', exact: true}).click();
+  await page.getByRole('tab', {name: tab}).click();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.waitForURL(origin + '/account');
+  await page.getByRole('heading', {name: 'Connect your venue'}).waitFor();
+  assert.ok(await page.getByRole('button', {name: 'Account menu'}).evaluate(el => el.matches(':focus')));
+  await page.goBack();
+  assert.equal(page.url(), origin + '/account/business');
+});

@@ -220,6 +220,7 @@ Open, from the
   `/account/settings/alerts` after signing in.
 - [Sign-in and Email alerts](../apps/portal/test/account-pages-browser.test.ts) now have separate tabs.
   You can switch with the arrow keys and reload on the selected tab.
+  **Close** returns you to the first account page and puts keyboard focus on the person button.
   The [passkey list test](../apps/portal/test/passkey-retained-list-browser.test.ts) checks that
   **Remove** sits beside the key on a phone and that you see the local time for a key used today.
   You see how many recovery codes you have left beside **New recovery codes**. The

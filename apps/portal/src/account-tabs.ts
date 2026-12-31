@@ -27,5 +27,8 @@ export function accountTabs(app: PortalApp) {
     </div>
     <div role="tabpanel" id="sign-in-tab-panel" aria-labelledby="sign-in-tab" ?hidden=${alerts}>${accountSecurityScreen(app)}</div>
     <div role="tabpanel" id="alerts-tab-panel" aria-labelledby="alerts-tab" ?hidden=${!alerts}>${alertScreen(app)}</div>
+    <wt-form-actions class="in-place">
+      <wt-button @click=${() => app.closeAccountSettings()}>${c.close}</wt-button>
+    </wt-form-actions>
   </div>`;
 }
