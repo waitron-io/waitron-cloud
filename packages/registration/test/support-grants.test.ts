@@ -145,9 +145,9 @@ test('authorization commits protected work and one redacted access event across 
 
 test('one operation identity records separate granted actions and organisation venues',async()=>{
  const grant=await store.approve(ownerSession.token,ownerSession.csrfToken,approval({venueId:null})),operationId=randomUUID();
- const secondBusiness=randomUUID(),secondVenue=randomUUID();
- await pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')",[secondBusiness,organisation]);
- await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[secondVenue,organisation,secondBusiness]);
+ const secondVenue=randomUUID();
+ await pool.query(`INSERT INTO venues(id,organisation_id,legal_business_id,environment)
+  SELECT $1,organisation_id,legal_business_id,'test' FROM venues WHERE id=$2`,[secondVenue,venue]);
  await store.authorize(authorization(grant.id,{venueId:venue,action:'customer.data.read',operationId}),marker(randomUUID(),'read first venue'));
  await store.authorize(authorization(grant.id,{venueId:venue,action:'diagnostics.run',operationId}),marker(randomUUID(),'diagnose first venue'));
  await store.authorize(authorization(grant.id,{venueId:secondVenue,action:'customer.data.read',operationId}),marker(randomUUID(),'read second venue'));

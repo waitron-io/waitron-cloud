@@ -81,8 +81,10 @@ export async function insertOwnedOrganisation(client: PoolClient, accountId: str
 }
 
 async function readBusinesses(client: PoolClient, accountId: string) {
-  const organisations = (await client.query<{id: string; name: string | null; canRegister: boolean}>(`SELECT o.id,o.name,m.can_register_venues AS "canRegister"
-    FROM organisation_memberships m JOIN organisations o ON o.id=m.organisation_id WHERE ${ownedScope} ORDER BY o.name,o.id`, [accountId])).rows;
+  const organisations = (await client.query<{id: string; name: string | null; canRegister: boolean}>(`SELECT o.id,o.name,
+    m.can_register_venues AND a.recovery_organisation_id IS NULL AS "canRegister"
+    FROM organisation_memberships m JOIN organisations o ON o.id=m.organisation_id
+    JOIN cloud_accounts a ON a.id=m.account_id WHERE ${ownedScope} ORDER BY o.name,o.id`, [accountId])).rows;
   const businesses = (await client.query<{id: string; organisationId: string; legalName: string | null; countryCode: string | null; taxNumber: string | null}>(
     `SELECT id,organisation_id AS "organisationId",name AS "legalName",country_code AS "countryCode",tax_number AS "taxNumber"
     FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) ORDER BY name,id`, [organisations.map(o => o.id)])).rows;

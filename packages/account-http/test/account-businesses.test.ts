@@ -154,3 +154,17 @@ test('Business reads and writes respect ownership and recovery scope', async () 
   assert.deepEqual(scoped, {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'});
   assert.equal((await request('/businesses', details)).status, 403);
 });
+
+test('an earlier recovery keeps the owned business visible without offering Add business', async () => {
+  const owner = await account(), request = requests(owner);
+  const list = async () => (await request()).json() as Promise<{
+    organisations: {canRegister: boolean}[]; businesses: {legalName: string}[]; canStartOrganisation: boolean;
+  }>;
+  assert.equal((await list()).organisations[0]?.canRegister, true);
+  await setRecoveryScope(db.pool, owner.accountId, owner.organisationId);
+  const limited = await list();
+  assert.deepEqual(limited.businesses.map(b => b.legalName), ['Original SL']);
+  assert.equal(limited.canStartOrganisation, false);
+  assert.equal(limited.organisations[0]?.canRegister, false);
+  assert.equal((await request('/businesses', details)).status, 403);
+});
