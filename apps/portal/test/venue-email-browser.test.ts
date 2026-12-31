@@ -169,6 +169,10 @@ test('a venue owner can save a reply address from Venue email',async t=>{
    await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.waiting).waitFor();
    assert.equal(await domainPending.isVisible(),true,'signing is still waiting');
+   const target=await list.getByText(emailAlias.value,{exact:true}).boundingBox();
+   const copy=await list.getByRole('button',{name:c.copy,exact:true}).first().boundingBox();
+   assert.ok(target&&copy&&target.x+target.width+8<=copy.x&&copy.y<target.y+target.height&&target.y<copy.y+copy.height,
+    'Copy stays beside the long signing target with room between them');
    const rows=[emailAlias,remoteAlias];
    for(const [i,alias] of rows.entries()){
     await list.getByRole('button',{name:c.copy,exact:true}).nth(i).click();

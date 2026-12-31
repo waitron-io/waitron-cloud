@@ -135,7 +135,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
 }
 function domainRecords(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy;
- return r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl><dt>${c.remoteRecord}</dt><dd>CNAME</dd>${dnsFields(c,record,disabled)}</dl>`)}<p class="venue-dns-feedback" role="status"></p>`:nothing;
+ return r.confirmation!.records.length?html`<p>${c.remoteDnsHelp}</p>${r.confirmation!.records.map(record=>html`<dl class="dns-record"><dt>${c.remoteRecord}</dt><dd>CNAME</dd>${dnsFields(c,record,disabled)}</dl>`)}<p class="venue-dns-feedback" role="status"></p>`:nothing;
 }
 function domainInput(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy;

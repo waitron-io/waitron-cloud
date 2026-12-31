@@ -120,7 +120,7 @@ function dnsRecords(app:PortalApp,domain:NonNullable<VenueEmailSettings['domain'
  const emailAlias=domain.records.find(record=>record.name.includes('._domainkey.'));
  return html`<section aria-labelledby="venue-dns-title">
   <h3 id="venue-dns-title">${c.venueDnsRecords}</h3>
-  ${domain.records.map(record=>html`<dl>
+  ${domain.records.map(record=>html`<dl class="dns-record">
    <dt>${record===emailAlias?c.venueDnsEmailAlias:c.remoteRecord}</dt><dd>${record.type}</dd>
    ${dnsFields(c,record,disabled)}
    ${record.status?html`<dt>${record===emailAlias?c.venueDnsAliasStatus:c.venueDnsStatus}</dt><dd>${record.status==='verified'?html`<span aria-hidden="true">✓</span> <span>${c.venueDnsVerified}</span>`:record.status==='unverified'?c.venueDnsUnverified:c.venueDnsUnknown}</dd>`:nothing}
