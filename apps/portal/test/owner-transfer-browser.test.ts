@@ -1,4 +1,4 @@
-import {openAccountSettings} from './open-account-menu.ts';
+import {openAccountSettings,openBusiness} from './open-account-menu.ts';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
 import {OwnerTransferStore} from '@waitron-cloud/registration';
@@ -25,15 +25,16 @@ test('existing-account handover completes in both languages, themes and widths',
   const contexts=await Promise.all([f.browser.newContext({locale,colorScheme,viewport:{width,height:900}}),f.browser.newContext({locale,colorScheme,viewport:{width,height:900}})]);
   try{
    for(const [index,actor] of actors.entries()){assert.equal((await contextSignIn(f,contexts[index]!,actor.email,password)).status(),200);await prepareBrowserActionWindow(f,contexts[index]!,actor.accountId);}
-   const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account/settings#lang=${locale}`);
+   const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account/business#lang=${locale}`);
    const address=page.getByLabel(c.email+"*",{exact:true}),question=page.locator('.action-window');
    const sent:string[]=[];
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
-   await page.locator('#account-businesses').getByText('Ana SL', {exact:true}).waitFor();
+   const copy=translations[locale];
+   await page.getByRole('link',{name:'Ana SL',exact:true}).click();
+   const transfer=page.getByRole('button',{name:copy.transferAll,exact:true});
+   await transfer.click();
    await address.waitFor();
-   const names=locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL';
    assert.equal(await page.locator('select[name=ownerTransferOrganisation]').count(),0);
-   assert.ok((await page.locator('#owner-transfer-section > p').allTextContents()).some(line=>line.includes(names)));
    await address.fill(recipient.email);
    await address.press('Enter');
    await page.locator('.action-window [slot=cancel], #owner-transfer-section li').first().waitFor();
@@ -44,9 +45,14 @@ test('existing-account handover completes in both languages, themes and widths',
    await page.keyboard.press('Enter');
    await question.waitFor({state:'detached'});
    assert.deepEqual(sent,[]);
-   try{await page.getByLabel(c.email+"*",{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
+   await transfer.click();
+   await address.fill(recipient.email);
+   await question.getByRole('button',{name:copy.continue,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
    await question.getByRole("button",{name:c.send,exact:true}).click();
+   await question.waitFor({state:'detached'});
+   assert.equal(sent.length,1);
+   await openBusiness(page,copy);
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
    assert.deepEqual(await outgoing.locator('dt').allTextContents(),locale==='en'?['To','Status','Expires']:['Para','Estado','Caduca']);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -57,18 +63,24 @@ test('existing-account handover completes in both languages, themes and widths',
    await accountLink.waitFor();
    assert.deepEqual(await receiving.getByRole('navigation').getByRole('link').allTextContents(),[accountLabel]);
    await receiving.screenshot({path:new URL(`../dist/signed-in-receive-business-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname,fullPage:true});
+   assert.equal(await accountLink.getAttribute('href'),'/account');
    await accountLink.click();
-   const incoming=receiving.locator('#owner-transfer-section');await incoming.getByRole('button',{name:c.accept,exact:true}).waitFor();await incoming.getByText(sender.email,{exact:true}).waitFor();
-   await incoming.locator('strong').getByText('Ana SL',{exact:true}).waitFor();await incoming.locator('strong').getByText('Sol SL',{exact:true}).waitFor();
+   const incoming=receiving.getByRole('region',{name:copy.receiveBusinessTitle});
+   await incoming.getByRole('button',{name:c.accept,exact:true}).waitFor();
+   const names=locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL';
+   await incoming.getByText(copy.transferOffer.replace('{email}',sender.email).replace('{businesses}',names),{exact:true}).waitFor();
    assert.ok(await receiving.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await incoming.screenshot({path:new URL(`../dist/handover-recipient-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await incoming.getByRole('button',{name:c.accept,exact:true}).click();
    const decision=receiving.locator('.action-window');
    await receiving.getByRole('dialog',{name:/Ana SL.*Sol SL|Sol SL.*Ana SL/}).waitFor();
    await receiving.getByRole('dialog',{name:new RegExp(sender.email)}).waitFor();
-   await decision.getByRole('button',{name:c.accept,exact:true}).click();await incoming.getByText(c.accepted,{exact:true}).waitFor();
+   await decision.getByRole('button',{name:c.accept,exact:true}).click();await decision.waitFor({state:'detached'});
+   await openBusiness(receiving,copy);
+   await receiving.getByText(copy.transferHistory,{exact:true}).click();
+   await receiving.getByText(c.accepted,{exact:true}).waitFor();
    assert.deepEqual((await f.db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[sender.organisationId])).rows,[{account_id:recipient.accountId}]);
-   await page.reload();await outgoing.getByText(c.accepted,{exact:true}).waitFor();assert.equal(await outgoing.getByRole('button',{name:c.send,exact:true}).count(),0,'former owner has no business left to offer');
+   await page.reload();await outgoing.getByText(copy.transferHistory,{exact:true}).click();await outgoing.getByText(c.accepted,{exact:true}).waitFor();assert.equal(await page.locator('#transfer-business, #owner-transfer-create').count(),0,'former owner has no business left to offer');
   }finally{await Promise.all(contexts.map(context=>context.close()));}
  }}finally{await f.close();}
 });

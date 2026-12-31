@@ -256,11 +256,11 @@ test('a box waiting to connect comes before the first page, also after the logo'
   await at('/connect');
 });
 
-test('the links to sign-in settings lead to the Account address', async t => {
+test('invitations lead home and the person menu opens sign-in settings', async t => {
   const {tab, at, open} = await portal(t);
   await open('/receive-business');
   await tab.locator('main').getByRole('link', {name: c.accountLink, exact: true}).click();
-  await at('/account/settings', c.account);
+  await at('/account', c.venues);
   await tab.goBack();
   await open('/account');
   await openAccountMenu(tab);
