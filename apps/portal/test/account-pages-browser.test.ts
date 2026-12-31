@@ -1364,6 +1364,7 @@ test('a venue without backups offers a trial only when Billing confirms that ven
 
 test('Refresh transfers reads names again and offers only the sets with businesses', async t => {
   const {page} = await account(t);
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
   const organisations = ['Demo','West','East'].map((name,i)=>({id:first.slice(0,-1)+i,name,canRegister:true}));
   const businesses = organisations.slice(1).map(({id})=>({id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}));
   await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[]}}));
@@ -1374,11 +1375,23 @@ test('Refresh transfers reads names again and offers only the sets with business
   const section=page.locator('#owner-transfer-section');
   assert.equal(await section.locator('wt-input').count(),0);
   const refresh=section.getByRole('button',{name:'Refresh transfers'});
+  const refusal=section.locator('[role=alert]');
+  assert.equal(await refusal.count(),1);
+  await page.route('**/api/account/businesses',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
+  await refresh.click();
+  await section.locator('[role=alert]:focus').waitFor();
   await refresh.click();
   const select=section.locator('select');
   await select.waitFor();
   assert.deepEqual(await select.locator('option').allTextContents(),['Sol SL · 1','Sol SL · 2']);
   await select.selectOption(businesses[1]!.id);
+  await page.getByLabel('Recipient email*',{exact:true}).fill('recipient@example.test');
+  await section.locator('#owner-transfer-create').click();
+  const question=page.locator('.action-window');
+  await question.getByText('Sol SL',{exact:true}).waitFor();
+  assert.match(await question.innerText(),/Sol SL · 2/);
+  await page.keyboard.press('Escape');
+  await question.waitFor({state:'detached'});
   businesses[1]!.legalName='Olive SL';
   await refresh.click();
   await section.getByText(/they take over Olive SL, and you lose access to everything in the transfer/).waitFor();
@@ -1454,9 +1467,10 @@ test('incoming transfers precede the send form and history names the other party
     organisations:[{id:first,name:'Shared',canRegister:true}], businesses:[{id:first,organisationId:first,legalName:'Own Co',taxNumber:null,countryCode:'ES'}],
     countryCode:'ES',canStartOrganisation:false,
   }}));
+  await page.setViewportSize({width:390,height:844});
   const offers = ['accepted','cancelled','pending','pending'].map((state,index) => ({
     id:first.slice(0,-1)+index, organisationId:first, organisationName:'Hidden', businessNames:index>1?[index===2?'Old Co':'New Co']:[],
-    senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', incoming:index!==1, state, createdAt:'2026-12-30T12:00:00Z',
+    senderEmail:'sender@example.test', recipientEmail:'administracion.contabilidad@restaurantesolhosteleria.example', incoming:index!==1, state, createdAt:'2026-12-30T12:00:00Z',
     expiresAt:index===2?'2020-01-01T00:00:00Z':'2099-01-01T00:00:00Z',
   }));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{
@@ -1468,8 +1482,9 @@ test('incoming transfers precede the send form and history names the other party
   await section.getByText(/they take over Own Co/).waitFor();
   assert.deepEqual(await section.locator('li.installation ul li').allTextContents(),['New Co']);
   assert.deepEqual(await section.locator('li.installation time').evaluateAll(times=>times.map(t=>t.parentElement!.textContent?.trim())),
-    ['From sender@example.test · 30 Dec 2026','To recipient@example.test · 30 Dec 2026','From sender@example.test · 30 Dec 2026']);
+    ['From sender@example.test · 30 Dec 2026','To administracion.contabilidad@restaurantesolhosteleria.example · 30 Dec 2026','From sender@example.test · 30 Dec 2026']);
   assert.deepEqual(await section.locator(':scope > ul, :scope > wt-input').evaluateAll(nodes=>nodes.map(n=>n.localName)),['ul','wt-input','ul']);
+  assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.doesNotMatch(await section.innerText(), /Hidden|Old Co/);
   assert.deepEqual(await section.locator('li.installation p').allTextContents().then(lines=>lines.map(line=>line.split(' ')[0])),
     ['Pending','Expires','Accepted','Cancelled','Expired']);

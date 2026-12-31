@@ -48,16 +48,18 @@ export function offeredBusinesses(app:PortalApp){
 }
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
+ const error=t.error??app.businesses.readError;
  const groups=t.data.organisations.filter(o=>app.businesses.data?.businesses.some(b=>b.organisationId===o.id));
- const labels=businessLabels(groups.map(o=>app.businesses.names(o.id,app.locale,c.unnamedBusiness)));
+ const names=groups.map(o=>app.businesses.names(o.id,app.locale,c.unnamedBusiness));
+ const labels=businessLabels(names);
  const index=Math.max(0,groups.findIndex(o=>o.id===t.organisationId));
  const selected=groups[index];
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
-  <p><wt-form-actions class="in-place" .error=${t.error?c[t.error]:''}>
+  <p><wt-form-actions class="in-place" .error=${error?c[error]:''}>
    <wt-button .disabled=${busy} @click=${async(event:Event)=>{
     const section=(event.currentTarget as HTMLElement).closest('section');
     await Promise.all([t.load(),app.businesses.request()]);
-    if(section?.isConnected&&t.error)focusRedLine(section);
+    if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
    }}>${c.transferRefresh}</wt-button>
   </wt-form-actions></p>
   ${transferList(app,true)}
@@ -67,6 +69,6 @@ export function ownerTransferScreen(app:PortalApp){
    <wt-input required name="ownerTransferEmail" .label=${c.transferEmail} .type=${'email'} .autocomplete=${'email'} .error=${t.emailError?c[t.emailError]:''} .value=${t.email} .disabled=${busy}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{t.emailError=undefined;t.email=e.detail.value;app.draw();}}
     @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#owner-transfer-create'))}></wt-input>
-   <wt-form-actions class="in-place"><wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>{t.organisationId=selected.id;app.askTransfer(event.currentTarget as HTMLElement);}}>${c.transferSend}</wt-button></wt-form-actions>`:nothing}
+   <wt-form-actions class="in-place"><wt-button id="owner-transfer-create" .disabled=${busy} @click=${(event:Event)=>{t.organisationId=selected.id;app.askTransfer(event.currentTarget as HTMLElement,labels[index]!==names[index]?labels[index]:undefined);}}>${c.transferSend}</wt-button></wt-form-actions>`:nothing}
   ${transferList(app,false)}</section>`;
 }

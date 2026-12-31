@@ -233,11 +233,11 @@ test('the backup email gives each reason the clean-up waits, with the command an
 test('sender names cannot add a web or email link to a handover invitation',()=>{
   const mail=accountMail(new URL('https://cloud.example.test'),'owner_transfer',{
     email:'recipient@example.test',locale:'en',offerId:'11111111-2222-4333-8444-555555555555',event:'invitation',
-    businessNames:['Sol S.L.', 'See https://evil.example/login', 'www.shop.example', 'user@example.test'],
+    businessNames:['Sol S.L.', 'See https://evil.example/login', 'www.shop.example', 'user@example.test', '1.1.1.1/login'],
   });
   assert.match(mail.text,/Sol S\.L\./);
   assert.deepEqual(mail.text.match(/https?:\/\/\S+/g),['https://cloud.example.test/receive-business#lang=en']);
-  assert.doesNotMatch(mail.text,/evil\.example|shop\.example|user@/);
+  assert.doesNotMatch(mail.text,/evil\.example|shop\.example|user@|1[.]1[.]1[.]1/);
 });
 
 test('handover invitations link to the public explanation in both languages',()=>{

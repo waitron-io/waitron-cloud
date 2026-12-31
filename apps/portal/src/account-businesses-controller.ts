@@ -33,6 +33,8 @@ export class AccountBusinessesController {
   attempted = false;
   pending = false;
   error: keyof Copy | undefined;
+  #submitting = false;
+  get readError() { return this.#submitting ? undefined : this.error; }
   added = false;
   #account: string | undefined;
   #generation = 0;
@@ -55,6 +57,7 @@ export class AccountBusinessesController {
   async request(body?: Record<string, string>) {
     if (!this.#account || this.pending || this.waiting) return false;
     const generation = this.#generation;
+    this.#submitting = !!body;
     this.pending = this.attempted = true;
     this.added = false;
     this.error = undefined;

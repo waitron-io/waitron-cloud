@@ -1666,7 +1666,7 @@ export class PortalApp {
         return 'done';
       }});
   }
-  askTransfer(opener:HTMLElement){
+  askTransfer(opener:HTMLElement,choice?:string){
     const t=this.transfers,organisationId=t.organisationId,venues=this.installations;
     const field=this.root.querySelector('wt-input[name=ownerTransferEmail]');
     const email=(field?.shadowRoot?.querySelector('input')?.value??t.email).trim().toLowerCase();
@@ -1695,7 +1695,7 @@ export class PortalApp {
             <wt-button .disabled=${!!(venues.waiting||this.businesses.waiting)} @click=${load}>${c.retry}</wt-button>
           </wt-form-actions>`;
         listed??=ids();
-        return html`<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
+        return html`${choice?html`<p>${choice}</p>`:null}<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
           <p>${c.transferLoss}</p>`;
       },
