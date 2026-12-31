@@ -112,7 +112,7 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
  if(!ended&&!paid.length)conflict();
  const covered=await alreadyPaid(client,scope,today,paid);
  if(current.level!=='registered'&&!(current.level==='connected'&&(pending||covered)))conflict();
- const sibling=covered?'succeeded':pending?'pending':await otherPayment(client,scope,venue.id,today);
+ const sibling=covered?'succeeded':pending?'pending':(await otherPayment(client,scope,venue.id,today))?.state;
  const price=await readBillingPrice(client,{on:today});
  const due=sibling?0:existing.rows[0]?.gross_cents??monthlyPrice(venue.id,price).grossCents;
  if(String(due)!==expected)conflict();
@@ -158,7 +158,7 @@ async function changeConnectedPlan(client:PoolClient,store:BillingStore,row:Venu
   JOIN billing_payment_methods m ON (m.organisation_id,m.legal_business_id,m.id)=(a.organisation_id,a.legal_business_id,a.method_id)
   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3 AND c.connected_until>$4
    AND (a.state='succeeded' OR a.state='pending' AND a.provider_payment_id IS NOT NULL AND m.kind='direct_debit')`,
-  [...args,plan.today])).rows[0].day;
+  [...args,plan.today])).rows[0].day??(await otherPayment(client,scope,venueId,plan.today))?.until;
  if(!until||plan.plan_chosen===keep||venue.scheduledOn!==(keep?until:null))conflict();
  await store.executeOn(client,scope,{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
   {type:'set_venue',venueId,expectedRevision:venue.revision,value:{level:'connected',connectedFrom:venue.connectedFrom,
@@ -232,7 +232,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   if(paymentMethods&&taxProfile&&shownPrice){
    const covered=trial||first?.state==='pending'||await alreadyPaid(client,scope,today,history.paid);
    const other=covered?null:await otherPayment(client,scope,row.id,today);
-   paymentPending=other==='pending';
+   paymentPending=other?.state==='pending';
    dueNowCents=covered||other?0:shownPrice.grossCents;
   }
   result.venues.push({...(first?.debit_sent_on?{debitSentOn:first.debit_sent_on,debitLastDay:addDays(first.connected_until,-1)}:{}),

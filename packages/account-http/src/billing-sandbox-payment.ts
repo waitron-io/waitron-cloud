@@ -104,17 +104,19 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
 export type FirstBill={scope:BillingScope;venueId:string;chargeId:string;attemptId:string};
 
 export async function otherPayment(client:PoolClient,scope:BillingScope,venueId:string,today:string){
- const {rows}=await client.query(`SELECT a.state FROM billing_payment_attempts a
+ const {rows}=await client.query<{state:'pending'|'succeeded';until:string|null}>(`SELECT a.state,p.until_date::text AS until FROM billing_payment_attempts a
   JOIN billing_charge_lines l USING(organisation_id,legal_business_id,charge_id)
   JOIN billing_venues b ON (b.organisation_id,b.legal_business_id,b.venue_id)=(l.organisation_id,l.legal_business_id,l.venue_id)
+  LEFT JOIN billing_paid_periods p ON a.state='succeeded' AND p.organisation_id=a.organisation_id AND p.legal_business_id=a.legal_business_id
+   AND p.venue_id=l.venue_id AND p.charge_id=a.charge_id AND p.level='connected' AND p.from_date<=$4 AND p.until_date>$4
   WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3 AND l.kind='connected_month'
    AND (a.state='pending' OR a.state='succeeded' AND b.level IN ('connected','hosted')
     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=b.venue_id AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=b.venue_id AND state<>'active')
-    AND EXISTS(SELECT 1 FROM billing_paid_periods p WHERE p.organisation_id=$1 AND p.legal_business_id=$2
-     AND p.venue_id=l.venue_id AND p.charge_id=a.charge_id AND p.level='connected' AND p.from_date<=$4 AND p.until_date>$4))`,
+    AND p.until_date IS NOT NULL)
+  ORDER BY (a.state='succeeded') DESC,p.until_date DESC LIMIT 1`,
   [scope.organisationId,scope.legalBusinessId,venueId,today]);
- return rows.some(row=>row.state==='succeeded')?'succeeded':rows.length?'pending':null;
+ return rows[0];
 }
 
 export async function collectFirstPayment(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
@@ -168,7 +170,7 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
        SELECT 1 FROM billing_trials t WHERE t.venue_id=b.venue_id AND t.level='connected' AND t.state<>'converted'
         AND t.ends_on<=(clock_timestamp() AT TIME ZONE 'UTC')::date)
        OR EXISTS(SELECT 1 FROM billing_paid_periods p WHERE p.venue_id=b.venue_id AND p.level='connected'))`,[scope.organisationId,scope.legalBusinessId,venueId]);
-    for(const row of waiting.rows)if(await otherPayment(client,scope,row.venue_id,row.today)==='succeeded')
+    for(const row of waiting.rows)if((await otherPayment(client,scope,row.venue_id,row.today))?.state==='succeeded')
      await store.checkRestartOn(client,scope,row.venue_id,row.today,'sibling');
    }
    if(state==='failed'){

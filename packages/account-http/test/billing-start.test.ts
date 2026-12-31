@@ -697,6 +697,19 @@ test('a saved choice can start for zero when its trial ends after another venue 
  assert.equal(row.paymentPending,undefined);
  assert.equal((await chooseSecond()).status,200);
  assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
+ const payingVenue=async()=> (await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
+ const paid=await payingVenue();
+ assert.ok(paid.lastPaidDay);
+ for(const action of [stop,keep]){
+  assert.equal((await f.post(action,{venueId:second})).status,200);
+  const joined=await readSecond();
+  assert.equal(joined.stoppingOn,action===stop?paid.lastPaidDay:undefined);
+  assert.equal(joined.planChosen,action===keep);
+  assert.equal(joined.level,'connected');
+  assert.equal(joined.lastPaidDay,undefined);
+  assert.deepEqual(await payingVenue(),paid);
+ }
+ assert.deepEqual(f.p.debits,['collect']);
 });
 
 async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
