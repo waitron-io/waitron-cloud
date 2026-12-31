@@ -59,7 +59,7 @@ test('the plain wording the owner approved for D815', () => {
     remoteReview: ['Continue', 'Continuar'],
     remoteDnsHelp: ['Add this record where you manage your domain, and keep it while you use this address. It can take a while to work.', 'Añade este registro donde gestionas tu dominio y consérvalo mientras uses esta dirección. Puede tardar en funcionar.'],
     remoteInterruption: ['Remote access may stop for a while during the change.', 'El acceso remoto puede dejar de funcionar un rato durante el cambio.'],
-    remoteConfirm: ['Use this address', 'Usar esta dirección'],
+    remoteConfirm: ['Check and use', 'Comprobar y usar'],
     remoteDnsWait: ['The record does not point to the target yet. A change can take a while to show.', 'El registro todavía no apunta al destino. Un cambio puede tardar en verse.'],
     remoteRecordMoved: ['{hostname} no longer points to Waitron Cloud. Its record must point to {target}.', '{hostname} ya no apunta a Waitron Cloud. Su registro debe apuntar a {target}.'],
     remoteNameSaved: ['Address saved.', 'Dirección guardada.'],

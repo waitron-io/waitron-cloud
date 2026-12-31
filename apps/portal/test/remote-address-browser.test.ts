@@ -160,6 +160,8 @@ for(const entry of ['ineligible during claim','late verification','domain confli
     if(entry==='check and cancel'){
       await page.getByText(c.remoteCustom,{exact:true}).click();
       await page.locator('wt-input[name=remoteHostname] input').fill('draft.cafe.example');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
     }
     if(passkey||entry==='late verification')await page.route('**/action-proof',async route=>{
       await pendingRead;
@@ -277,14 +279,14 @@ for(const entry of ['ineligible during claim','late verification','domain confli
         assert.equal(await panel.getByRole('link',{name:'help@example.com'}).getAttribute('href'),'mailto:help@example.com');
         assert.equal(await panel.getByRole('link',{name:chosen}).count(),0);
       }
-      const input=panel.locator('wt-input[name=remoteHostname] input');
+      const input=page.locator('wt-input[name=remoteHostname] input');
       assert.equal(await input.isVisible(),false);
       if(!domain){
         await panel.getByText(c.remoteCustom,{exact:true}).click();
         await input.waitFor();
         if(entry==='open'){
           await input.fill(chosen);
-          assert.ok(await panel.getByRole('button',{name:c.remoteReview}).isDisabled());
+          assert.ok(await page.getByRole('button',{name:c.remoteReview}).isDisabled());
         }
         assert.equal(await panel.getByRole('button',{name:/Stop using/}).count(),0);
         return;
@@ -296,7 +298,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
         await page.keyboard.press('Escape');
       }
       assert.equal(await input.count(),0);
-      assert.equal(await panel.getByRole('button',{name:c.remoteReview}).count(),0);
+      assert.equal(await page.getByRole('button',{name:c.remoteReview}).count(),0);
       const stop=panel.getByRole('button',{name:'Stop using '+own});
       if(entry==='domain'){
         await stop.click();
@@ -344,7 +346,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       assert.equal(await values.first().textContent(),replacement);
       await panel.getByText(c.remoteCustom,{exact:true}).click();
       assert.equal(await input.inputValue(),'');
-      assert.ok(await panel.locator('#remote-review button').isDisabled());
+      assert.ok(await dialog.locator('#remote-review button').isDisabled());
       return;
     }
     if(save){
@@ -450,7 +452,6 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       await field.fill('ADMIN');
       await field.press('Enter');
       await page.getByText('This address is unavailable.').waitFor();
-      assert.equal(await draft.inputValue(),'draft.cafe.example');
       await field.fill('offline');
       await button.click();
       await page.getByText(c.requestFailed).waitFor();
@@ -475,6 +476,8 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       await dialog.waitFor({state:'hidden'});
       assert.deepEqual(claims,[]);
       assert.ok(await opener.evaluate(el=>el.matches(':focus')));
+      await page.getByText(c.remoteCustom,{exact:true}).click();
+      assert.equal(await draft.inputValue(),'draft.cafe.example');
       assert.deepEqual(checks,['admin','offline','new-name'].map(label=>({installationId,label})));
     }
     assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);

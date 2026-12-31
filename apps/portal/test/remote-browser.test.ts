@@ -56,7 +56,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    await question.waitFor();
    assert.equal((await page.requests()).filter(request=>request.url().endsWith('/remote-access/apply')).length,0);
   }
-  const confirm=page.getByRole('button',{name:locale==='en'?'Use this address':'Usar esta dirección',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
+  const confirm=page.getByRole('button',{name:locale==='en'?'Check and use':'Comprobar y usar',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   assert.equal((await f.db.pool.query("SELECT hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='staff'",[v.venueId])).rows[0].hostname,'staff.cafe.example');
   await section.locator('.remote-setup > [role=status] > p').first().waitFor();
   assert.equal(await input.inputValue(),'staff.cafe.example');

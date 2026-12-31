@@ -978,6 +978,14 @@ export class PortalApp {
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
+  async applyDomain():Promise<ActionResult>{
+    const r=this.remote;
+    await r.apply();
+    if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+    if(r.notice)void this.installations.load();
+    else this.readOlderList();
+    return 'done';
+  }
   async saveRemote(kind:'domain',opener:HTMLElement){
     const r=this.remote,id=r.installationId,change=r.confirmation;
     if(!id||r.pending||r.waiting||this.actionProof.pending||!change)return;
@@ -987,13 +995,7 @@ export class PortalApp {
       heading:()=>change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
       confirm:()=>this.copy.remoteConfirm,
       valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&r.confirmation===change,
-      run:async()=>{
-        await r.apply();
-        if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
-        if(r.notice)void this.installations.load();
-        else this.readOlderList();
-        return 'done';
-      },
+      run:()=>this.applyDomain(),
       failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
       after:()=>{
         const panel=this.root.querySelector<HTMLElement>('.remote-setup');

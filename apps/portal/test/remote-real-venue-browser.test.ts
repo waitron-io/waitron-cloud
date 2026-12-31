@@ -289,22 +289,31 @@ test('the field for an own domain holds only an own domain, and going back is on
  }finally{await browser.close();}
 });
 
-test('a customer’s folded field is empty on the Waitron address, also after going back to it',async()=>{
- const {browser,view,load,button,field,panel}=await portal('en');
+test('a customer’s domain window field is empty on the Waitron address, also after going back to it',async()=>{
+ const {browser,page,view,load,button,applies,panel}=await portal('en');
  try{
   view.venueName={eligible:true};
+  const dialog=page.locator('wt-modal.action-window'),field=dialog.locator('wt-input[name=remoteHostname] input');
+  const next=dialog.getByRole('button',{name:c.remoteReview,exact:true});
   await load('/remote-access');
   await panel.getByText(c.remoteCustom,{exact:true}).click();
+  assert.equal(await page.getByRole('dialog',{name:c.remoteCustom,exact:true}).count(),1);
   assert.equal(await field.inputValue(),'');
-  assert.equal(await button(c.remoteReview).isDisabled(),true);
+  assert.equal(await next.isDisabled(),true);
   assert.equal(await panel.getByRole('button',{name:/Stop using|Use the Waitron address/}).count(),0);
-  await field.fill(own);await button(c.remoteReview).click();await button(c.remoteConfirm).click();
+  await field.fill(own);await field.press('Enter');
+  await dialog.getByText('CNAME',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:c.venueDnsCopyTarget}).waitFor();
+  await dialog.getByRole('button',{name:'Back',exact:true}).click();
+  assert.equal(await field.inputValue(),own);
+  assert.deepEqual(applies,[]);
+  await next.click();await dialog.getByRole('button',{name:'Check and use',exact:true}).click();
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
-  assert.equal(await field.count(),0,'stop using the active domain before choosing another');
+  assert.equal(await page.locator('wt-input[name=remoteHostname]').count(),0,'stop using the active domain before choosing another');
   await button('Stop using '+own).click();await button(c.addressStopConfirm).click();
   await panel.getByText(c.remoteCustom,{exact:true}).click();
   assert.equal(await field.inputValue(),'');
-  assert.equal(await button(c.remoteReview).isDisabled(),true);
+  assert.equal(await next.isDisabled(),true);
  }finally{await browser.close();}
 });
 

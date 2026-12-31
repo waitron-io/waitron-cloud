@@ -135,13 +135,14 @@ the old domain will stop working.
 If the panel offers both staff and guest addresses, choose which one to change.
 **Address on your domain** is empty until you use a domain of your own.
 Enter your domain, such as `menu.your-cafe.es`, and select **Continue**.
+In the guest address window, select **Back** to edit the address.
 Use **Copy name** and **Copy target** to create the CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while
 you use the name. Use a subdomain because many DNS providers cannot put a CNAME at
 the domain root. The name can contain at most 237 characters.
 
-Select **Use this address** when the record is present. A failed check
+Select **Check and use** when the record is present. A failed check
 leaves your current name unchanged. DNS can take time to propagate, so check the record
 and retry. In the panel with both choices, **Use the Waitron address** shows while you use
 your own domain. It asks you to confirm the switch back, which needs no records.
