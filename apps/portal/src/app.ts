@@ -88,6 +88,7 @@ export class PortalApp {
   passkeyFirst: boolean;
   transfers:OwnerTransferController;
   businesses: AccountBusinessesController;
+  multipleBusinesses = false;
   ownerRecovery:OwnerRecoveryController;
   security: AccountSecurityController;
   authenticator: AuthenticatorController;
@@ -198,6 +199,7 @@ export class PortalApp {
     this.#openOwnerRecovery();
     this.staffHistory = new StaffHistoryController(() => this.draw(), () => {void this.session.check({fresh: true});});
     this.businesses = new AccountBusinessesController(() => {
+      if (this.businesses.data) this.multipleBusinesses = this.businesses.data.businesses.length > 1;
       const firstOrganisation = this.businesses.data?.organisations[0]?.id;
       if (this.accountPage === 'staffHistory' && !this.staffHistory.organisationId && firstOrganisation) {
         this.staffHistory.select(firstOrganisation);
@@ -422,6 +424,7 @@ export class PortalApp {
       void this.billing.load();
     }
     this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
+    if (!ordinary) this.multipleBusinesses = false;
     this.businesses.account(ordinary ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
     this.#loadTransfers();
@@ -582,8 +585,13 @@ export class PortalApp {
     const {page, venueId, section} = this.place ?? {}, venues = this.#venues;
     return page === 'venues' && !section && (!venueId || venues.length === 1 && venues[0]!.venueId === venueId);
   }
+  get selectedBusiness() {
+    const rows = this.businesses.data?.businesses ?? [], id = this.place?.businessId;
+    return id ? rows.find(row => row.id === id) : rows.length === 1 ? rows[0] : undefined;
+  }
   /** The business of the venue that is open, or the only one this account is known to have. */
   get businessName() {
+    if (this.accountPage === 'business' && this.selectedBusiness) return this.title();
     const venueId = this.place?.venueId, names = new Map<string, string | null | undefined>();
     for (const i of this.#venues) if (!venueId || i.venueId === venueId) names.set(i.legalBusinessId, i.overview?.businessName);
     if (!venueId) for (const b of this.businesses.data?.businesses ?? []) names.set(b.id, names.get(b.id) ?? b.legalName);
@@ -699,7 +707,11 @@ export class PortalApp {
     }
     if (place?.section) return sectionNames(this)[place.section] ?? this.venueWord;
     if (place?.page === 'venues') return !place.venueId && state.kind === 'authenticated' && this.withoutVenues ? c.connect : this.venueWord;
-    if (place?.page === 'business') return c.pairBusiness;
+    if (place?.page === 'business') {
+      const rows = this.businesses.data?.businesses ?? [], selected = this.selectedBusiness;
+      return selected ? businessLabels(rows.map(b => b.legalName || c.unnamedBusiness))[rows.indexOf(selected)]!
+        : rows.length > 1 ? c.recoveryOrganisation : c.pairBusiness;
+    }
     if (place) return c[place.page];
     return c.login;
   }

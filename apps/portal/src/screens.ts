@@ -85,7 +85,7 @@ export function screen(app: PortalApp) {
         .map(([address, page]) => {
           const path = page === 'venues' ? app.venueLink : address;
           return html`<li><a href=${path} aria-current=${page === (accountPage === 'remoteAccess' ? 'venues' : accountPage) ? 'page' : nothing}
-          @click=${(event: MouseEvent) => app.follow(event, path, true)}>${page === 'business' ? (app.businesses.data && app.businesses.data.businesses.length > 1 ? c.recoveryOrganisation : c.pairBusiness) : page === 'venues' ? app.venueWord : c[page]}</a></li>`;
+          @click=${(event: MouseEvent) => app.follow(event, path, true)}>${page === 'business' ? (app.multipleBusinesses ? c.recoveryOrganisation : c.pairBusiness) : page === 'venues' ? app.venueWord : c[page]}</a></li>`;
         })}
       </ul></nav>` : nothing;
   let content;
@@ -154,7 +154,11 @@ export function screen(app: PortalApp) {
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main id="content">${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      ${restaurant ? html`${offers}${form}` : signedIn && (accountPage === 'billing' || accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'billing' ? billingRefresh(app) : accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${offers}${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${signedIn && accountPage === 'business' ? html`<div class="restaurant-header">
+        ${app.selectedBusiness && app.businesses.data!.businesses.length > 1 ? html`<a class="tap-link" href="/account/business"
+          @click=${(e:MouseEvent)=>app.follow(e,'/account/business')}><wt-icon name="chevron-left"></wt-icon>${c.recoveryOrganisation}</a>` : nothing}
+        <div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1></div>
+      </div>${form}` : restaurant ? html`${offers}${form}` : signedIn && (accountPage === 'billing' || accountPage === 'staffHistory' || (accountPage === 'venues' && !app.place?.venueId)) ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${accountPage === 'billing' ? billingRefresh(app) : accountPage === 'staffHistory' ? historyRefresh(app) : app.installations.loaded ? restaurantRefresh(app) : nothing}</div>${offers}${form}` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.seeOffer)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>

@@ -5,7 +5,7 @@ import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {transferBusiness} from './owner-transfer-screen.ts';
 import {businessLabels} from './business-labels.ts';
-import {focusControl, focusRedLine} from './page-parts.ts';
+import {factRow, focusControl, focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 
 async function focusRegistration(form?: Element) {
@@ -17,16 +17,11 @@ async function focusRegistration(form?: Element) {
 export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.DisplayNames) {
   const c = app.copy, controller = app.businesses;
   const data = controller.data, busy = controller.pending || !!controller.waiting;
-  if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
-  const place = app.place;
-  const selected = place?.businessId ? data?.businesses.find(b => b.id === place.businessId)
-    : data?.businesses.length === 1 ? data.businesses[0] : undefined;
-  const names = data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? [];
-  const businessNames = businessLabels(names);
-  const index = selected ? data!.businesses.indexOf(selected) : -1;
-  const choice = businessNames[index] !== names[index] ? businessNames[index] : undefined;
-  const link = (path: string, label: string) => html`<a class="tap-link" href=${path}
-    @click=${(event: MouseEvent) => app.follow(event, path, true)}>${label}</a>`;
+  const selected = app.selectedBusiness, list = app.installations;
+  const venues = (id: string) => list.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === id);
+  const empty = list.loaded && !list.error ? c.businessNoVenues : nothing;
+  const names = businessLabels(data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? []);
+  const places = selected ? venues(selected.id) : [];
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
   const labels = businessLabels(groups.map(group => data!.businesses.some(b => b.organisationId === group.id)
     ? controller.names(group.id, app.locale, c.unnamedBusiness) : c.businessEmpty));
@@ -114,17 +109,19 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       </wt-form-actions></div>
     </wt-modal></form>`;
 
-  return html`<section id="account-businesses" aria-labelledby="businesses-heading">
-    <h2 id="businesses-heading">${c.businessesTitle}</h2>
+  if (data && !data.organisations.length && !data.canStartOrganisation) return html`<p>${c.historyNoOrganisations}</p>`;
+  return html`<section id="account-businesses" class="restaurant-cards" aria-label=${c.businessesTitle}>
     ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
       <wt-button .disabled=${busy} @click=${async () => {await controller.request(); focusError();}}>${c.retry}</wt-button>
     </wt-form-actions>` : nothing}
-    ${!selected ? data?.businesses.map((b, i) => html`<div>${link('/account/business/' + b.id, businessNames[i]!)}</div>`)
-      : html`<div class="installation">
-        <strong>${choice ?? (selected.legalName || c.unnamedBusiness)}</strong>
-        <dl class="details">${detailRow(c.businessTaxNumber, selected.taxNumber ?? '—')}</dl>
-        ${app.installations.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === selected.id)
-          .map(v => html`<div>${link('/account/venues/' + v.venueId, app.venueTitle(v))}</div>`)}</div>`}
+    ${selected ? html`<wt-card><dl class="details">${detailRow(c.businessTaxNumber, selected.taxNumber ?? '—')}</dl></wt-card>
+      <wt-card><h2>${places.length === 1 ? c.venueTitle : c.venues}</h2>
+        ${places.length ? places.map(v => factRow(app, '/account/venues/' + v.venueId, '', false, app.venueTitle(v))) : empty}
+      </wt-card>` : data?.businesses.length ? html`<wt-card class="business-list">${data.businesses.map((b, i) =>
+        factRow(app, '/account/business/' + b.id, names[i]!, false,
+          venues(b.id).map(v => app.venueTitle(v)).join(', ') || empty))}</wt-card>`
+      : data ? html`<p>${c.historyNoOrganisations}</p>` : nothing}
+    <div class="snapshot-actions">
     ${transferBusiness(app, selected?.organisationId)}
     ${groups.length || data?.canStartOrganisation ? html`
       <wt-button id="add-business" @click=${() => {
@@ -134,5 +131,6 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       }}>${c.businessRegister}</wt-button>
       ${controller.added ? html`<p role="status">${c.businessAdded}</p>` : nothing}
       ${app.addingBusiness ? registration() : nothing}` : nothing}
+    </div>
   </section>`;
 }
