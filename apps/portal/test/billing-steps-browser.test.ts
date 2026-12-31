@@ -921,6 +921,7 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
   await page.getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await button(c.billingMove).count(),0);
   await picture('unavailable');
+  assert.equal(await page.locator('#connected-trial > wt-form-actions').getByRole('alert').count(),1);
   assert.equal(await page.locator('wt-form-actions').getByRole('alert').count(),1);
   refused=true;await button(c.refreshSentReports).click();
   await button(c.billingMove).waitFor();
@@ -944,10 +945,18 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
   await form.waitFor();
   assert.equal(await waiting.isVisible(),false);
   assert.equal(await page.locator('iframe').evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 255, 255)');
+  assert.equal(await page.locator('wt-modal [part=body]').evaluate(body=>body.scrollHeight-body.clientHeight),0);
   const frame=(await page.locator('iframe').boundingBox())!;
   const gap=(await page.locator('wt-modal wt-form-actions wt-button').boundingBox())!.y-frame.y-frame.height;
   assert.ok(gap>=0&&gap<60,'Space below the bank form '+gap);
   if(step==='bank')await picture(step);
+  if(step==='reopened'&&width===390){
+   await form.evaluate(element=>element.style.height='1500px');
+   await page.frameLocator('iframe').getByText('Approve').scrollIntoViewIfNeeded();
+   assert.ok(await form.evaluate(element=>element.ownerDocument.documentElement.scrollTop>0));
+   assert.equal((await page.locator('iframe').boundingBox())!.y,frame.y);
+   await picture('tall-bank');
+  }
   approved=step==='reopened'&&width===390;
   const before=reads;
   await page.locator('wt-modal').getByRole('button',{name:c.close,exact:true}).last().click();

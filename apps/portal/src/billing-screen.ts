@@ -142,9 +142,8 @@ export function billingScreen(app:PortalApp){
  });
  const content=html`${pending&&!(venue.debitSentOn&&venue.level==='connected')?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
- ${unavailable?html`<wt-form-actions class="in-place" .error=${c.requestFailed}></wt-form-actions>`:nothing}
  ${bank&&controller.bankPayment===paid?html`
-  <wt-modal class="action-window" open .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
+  <wt-modal class="action-window" open fixed-heading .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
    <div class="billing-bank">
     <iframe name="billing-confirmation" title=${c.billingConfirmPayment} @load=${submitBank}></iframe>
     ${firstReadNotice('waiting',{waiting:c.wait,retry:c.historyRetry})}
@@ -186,6 +185,7 @@ export function billingScreen(app:PortalApp){
     }}>${c.billingBegin}</wt-button>
    `:nothing}
   </wt-form-actions>`:nothing}
+  ${unavailable?html`<wt-form-actions class="in-place" .error=${c.requestFailed}></wt-form-actions>`:nothing}
  </section></wt-card>`;
  return html`${choice}${keptRead(notice,html`${content}${(venue.planChosen||venue.stoppingOn)&&venue.level==='connected'&&!controller.offersPlan&&(!pending||venue.debitSentOn)?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
 }
