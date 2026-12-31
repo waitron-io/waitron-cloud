@@ -157,6 +157,10 @@ portal Origin and CSRF header. Both successful responses return
 | GET `/businesses` | No body | 200 with your owned groups and their businesses |
 | POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
 
+An exact retry keeps the business in its original group even if the portal
+now sends a different eligible ID. A new registration in a group with a live
+offer returns 409 with `transfer_pending`.
+
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also
 requires an enrolled app or passkey. Read the offer’s parties and expiry before

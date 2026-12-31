@@ -69,6 +69,7 @@ export class AccountBusinessesController {
       this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
       if (result.status === 401 || result.status === 403) this.data = undefined;
       this.error = result.code === 'country_unavailable' ? 'countryUnavailable'
+        : result.code === 'transfer_pending' ? 'businessTransferPending'
         : result.code === 'business_match_ambiguous' ? 'businessMatchAmbiguous'
         : result.status === 400 ? 'businessInvalid'
         : result.status === 403 ? 'forbidden' : result.status === 429 ? 'limited' : 'unavailable';

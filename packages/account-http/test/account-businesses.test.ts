@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {after, before, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {login} from '@waitron-cloud/identity';
-import {SignupStore, transaction} from '@waitron-cloud/registration';
+import {OwnerTransferStore, SignupStore, transaction} from '@waitron-cloud/registration';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -70,7 +70,24 @@ test('Every business reply names the country this Cloud serves, on reads and wri
   }
 });
 
-test('An owner cannot register the same tax number under a different group or business name', async () => {
+test('An offer freezes new registrations until cancellation but permits exact retries', async () => {
+  const owner = await account(), request = requests(owner);
+  const transfers = new OwnerTransferStore(db.pool, db.outbox);
+  await prepareConnectionProof(db.pool, owner.accountId, owner.token);
+  const input = {...details, organisationId: owner.organisationId};
+  assert.equal((await request('/businesses', input)).status, 200);
+  const offer = await transfers.create(owner.token, owner.csrfToken, owner.organisationId, 'buyer@example.test');
+  assert.equal((await request('/businesses', input)).status, 200);
+  const addition = {...input, legalName: 'New SL', taxNumber: 'ES-4567'};
+  const refused = await request('/businesses', addition);
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), {error: 'transfer_pending'});
+  assert.deepEqual((await transfers.list(owner.token))[0]?.businessNames, ['Original SL', 'Second SL']);
+  await transfers.decide(owner.token, owner.csrfToken, offer.id, 'cancel');
+  assert.equal((await request('/businesses', addition)).status, 200);
+});
+
+test('An exact retry keeps the original group and a different name still conflicts', async () => {
   const owner = await account();
   const request = requests(owner);
   const secondGroup = randomUUID();
@@ -80,8 +97,11 @@ test('An owner cannot register the same tax number under a different group or bu
   assert.equal((await request('/businesses', {...details, organisationId: owner.organisationId})).status, 200);
   const sameTax = await request('/businesses', {...details, organisationId: secondGroup});
   const differentName = await request('/businesses', {...details, organisationId: owner.organisationId, legalName: 'Another SL'});
-  assert.deepEqual([sameTax.status, differentName.status], [409, 409]);
-  assert.deepEqual(await sameTax.json(), {error: 'business_match_ambiguous'});
+  assert.equal(differentName.status, 409);
+  assert.deepEqual(await differentName.json(), {error: 'business_match_ambiguous'});
+  assert.equal(sameTax.status, 200);
+  const {businesses} = await sameTax.json() as {businesses: {organisationId: string; taxNumber: string | null}[]};
+  assert.deepEqual(businesses.filter(b => b.taxNumber === details.taxNumber).map(b => b.organisationId), [owner.organisationId]);
 });
 
 test('Registering the business named during signup completes its existing record', async () => {

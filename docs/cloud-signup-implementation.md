@@ -75,8 +75,9 @@ and tax ID. The form shows the country this Cloud serves.
 
 If you’ve received businesses through a transfer, you may own several sets of
 businesses that transfer together. Cloud adds a new business to the first set
-where you can register one. Check **Businesses to transfer** to see which
-businesses go together.
+where you can register one. If you’ve offered that set to someone else,
+**Add business** waits until the transfer ends. You can withdraw the offer
+with **Cancel transfer**.
 
 Retrying the same details keeps one business. Cloud refuses conflicting details
 for an existing tax ID. If your account has just one business with no venues

@@ -46,9 +46,24 @@ test('existing-account handover completes in both languages, themes and widths',
    assert.deepEqual(sent,[]);
    try{await page.getByLabel(c.email,{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
+   const refreshed=page.waitForResponse(r=>r.url().endsWith('/businesses')&&r.request().method()==='GET'&&r.ok());
    await question.getByRole("button",{name:c.send,exact:true}).click();
+   await refreshed;
+   await question.waitFor({state:'detached'});
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   const form=page.locator('#account-businesses form');
+   await form.locator('#business-name input').fill('New SL');
+   await form.locator('#business-tax-number input').fill('ES-4567');
+   await form.getByRole('button').click();
+   const refusal=form.getByRole('alert');
+   await refusal.waitFor();
+   assert.equal((await refusal.innerText()).trim(),locale==='en'
+     ? 'Ana SL and Sol SL are being transferred. A business can be added when the transfer has ended.'
+     : 'Se están traspasando Ana SL y Sol SL. Se podrá añadir un negocio cuando termine el traspaso.');
+   assert.equal(await form.locator('#business-name input').inputValue(),'New SL');
+   await outgoing.getByRole('button',{name:translations[locale].transferCancel,exact:true}).waitFor();
+   await form.screenshot({path:new URL(`../dist/transfer-refused-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await outgoing.screenshot({path:new URL(`../dist/handover-sender-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    const receiving=await contexts[1]!.newPage();receiving.setDefaultTimeout(5000);await receiving.goto(`${f.origin}/receive-business#lang=${locale}`);
    const accountLabel=locale==='en'?'Account':'Cuenta';

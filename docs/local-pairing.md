@@ -10,8 +10,8 @@ or authenticator app in your Cloud account before connecting a box.
    Cloud asks for a code, enter the eight-digit code shown in Waitron.
    Check **Venue name** when the box sends one. Check **Venue ID** to see
    **New venue** or the venue's ID in Cloud. Choose the business that owns
-   the venue. Two businesses with the same name and country also show their
-   group's name. Then choose **Approve this venue**. If you’re replacing a box,
+   the venue. If two businesses have the same name and country, Cloud
+   numbers them. Then choose **Approve this venue**. If you’re replacing a box,
    check which box will lose its connection and choose **Replace the box**.
    If Cloud asks you to verify your identity, approval continues as soon as
    you finish the check. Closing the window cancels that attempt.

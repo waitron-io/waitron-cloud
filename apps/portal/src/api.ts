@@ -217,7 +217,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if(download&&response.status===413)codes.push('download_too_large');
     if(deletion&&response.status===409)codes.push('backup_in_use');
     if(businessPath&&response.status===400)codes.push('country_unavailable');
-    if(businessPath&&response.status===409)codes.push('business_match_ambiguous');
+    if(businessPath&&response.status===409)codes.push('business_match_ambiguous','transfer_pending');
     if(path.startsWith('/owner-recovery/'))codes.push('recovery_scope_limited','recovery_unavailable','recovery_invalid','password_screening_unavailable');
     if(path.startsWith('/owner-transfers/'))codes.push('transfer_unavailable','transfer_pending','recovery_in_progress');
     if(path==='/security/password'&&response.status===503)codes.push('password_screening_unavailable');

@@ -11,7 +11,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
-  const error = controller.error ? c[controller.error] : '';
+  const target = groups[0]?.id;
+  const multiple = data && data.businesses.filter(b => b.organisationId === target).length > 1;
+  const error = controller.error === 'businessTransferPending' && target
+    ? (multiple ? c.businessesTransferPending : c.businessTransferPending)
+        .replace('{businesses}', () => controller.names(target, app.locale, c.unnamedBusiness))
+    : controller.error ? c[controller.error] : '';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
     if (section && controller.error) focusRedLine(section);
@@ -55,6 +60,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const inputs = form.querySelectorAll<WtInput>('wt-input');
     for (const input of inputs) body[input.name] = input.value;
     if (!await controller.request(body)) {
+      if (controller.error === 'businessTransferPending') void app.transfers.load();
       focusError();
       return;
     }
