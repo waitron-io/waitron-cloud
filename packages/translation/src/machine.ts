@@ -89,7 +89,7 @@ export class TranslationMachine {
     if(!allowed||row.translation_state!=='ready')throw new InstallationError('permission_denied');
     if(this.#allowances&&!allowanceActor)throw new TranslationError('consent_required');
     if(!await hasConsent(client,row.venue_id))throw new TranslationError('consent_required');
-    return submitView(await createJob(client,{installationId:row.id,venueId:row.venue_id,operationId:claims.operationId,fingerprint,body:jobBody,total:writtenItems(parsed).length,allowanceActor}));
+    return submitView(await createJob(client,{installationId:row.id,venueId:row.venue_id,operationId:claims.operationId,fingerprint,body:jobBody,v2:parsed.items[0]!.again!==undefined,total:writtenItems(parsed).length,allowanceActor}));
    }
    if(this.#planMode!=='existing'){
     row=(await client.query(query+' FOR SHARE OF i',[routing.installationId])).rows[0];claims=authorize(row);

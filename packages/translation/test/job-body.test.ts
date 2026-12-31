@@ -143,3 +143,26 @@ test('context heads stay in model input while only written items count',()=>{
  const nested=[{...items[0],family:'other'},items[1]];
  assert.throws(()=>parseJob(JSON.stringify({...valid,items:nested})),refused);
 });
+
+test('v2 repeats can target only saved languages, including the main language alone',()=>{
+ const name={...valid.items[0]!,missing:[],existing:{ca:'Pa'},again:['ca'],descriptionOf:null};
+ const parse=(...items:object[])=>parseJob(JSON.stringify({...valid,version:2,items}));
+ assert.deepEqual(writtenItems(parse(name)),[name]);
+ for(const change of [{again:['ca','ca']},{again:['fr']},{again:['es']},{missing:['ca']},
+  {existing:{ca:' '}},{existing:{ca:'x'.repeat(501)}},{descriptionOf:undefined},{again:undefined}]){
+  assert.throws(()=>parse({...name,...change}),refused);
+ }
+ assert.throws(()=>parseJob(JSON.stringify({...valid,items:[{...name,missing:['es']}]})),refused);
+});
+
+test('a section description has one source and a matching name, possibly just for context',()=>{
+ const name={ref:'s',family:'menu',kind:'section',category:null,staffName:'Soup',existing:{},missing:[],again:[],descriptionOf:null};
+ const description={...name,ref:'d',descriptionOf:'s',existing:{ca:'x'.repeat(4000)},missing:['es']};
+ const parse=(...items:object[])=>parseJob(JSON.stringify({...valid,version:2,items}));
+ assert.deepEqual(writtenItems(parse(name,description)),[description]);
+ for(const change of [{family:'other'},{kind:'product'},{descriptionOf:'d'},{descriptionOf:'other'},
+  {existing:{}},{existing:{ca:' '}},{existing:{ca:'x'.repeat(4001)}}]){
+  assert.throws(()=>parse({...name,missing:['en']},{...description,...change}),refused);
+ }
+ assert.throws(()=>parse(name,description,{...description,ref:'second'}),refused);
+});

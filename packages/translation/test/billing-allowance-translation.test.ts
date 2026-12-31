@@ -170,3 +170,20 @@ for(const change of ['withdrawn','replaced'] as const)test('translation admissio
   assert.equal((await f.db.pool.query('SELECT count(*) FROM translation_jobs')).rows[0].count,'0');
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});holder.release();await f.db.close();}
 });
+
+test('v2 reserves two texts once for a repeat and a description with a context name',async()=>{
+ const f=await fixture();try{
+  const request=JSON.parse(body(2));
+  const [name,context]=request.items;
+  const text=JSON.stringify({...request,version:2,items:[
+   {...name,existing:{es:'Pan',en:'Bread'},missing:[],again:['es','en'],descriptionOf:null},
+   {...context,missing:[],again:[],descriptionOf:null},
+   {...context,ref:'d',existing:{es:'Con aceite'},missing:['en'],again:[],descriptionOf:context.ref},
+  ]});
+  const op=randomUUID();
+  const reply=await f.submit(2,op,text);
+  assert.equal(reply.total,2);
+  assert.deepEqual(await f.submit(2,op,text),reply);
+  assert.equal(await f.total(),2n);
+ }finally{await f.db.close();}
+});

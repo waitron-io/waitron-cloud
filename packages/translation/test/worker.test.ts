@@ -532,3 +532,21 @@ test('consent withdrawn before crash recovery withholds saved batches and retain
   assert.equal(fake.requests.length,0);assert.equal((await db.pool.query('SELECT * FROM usage_events WHERE source_reference=$1',[job.id])).rowCount,0);
  }finally{await fake.close();}
 });
+
+test('a failed repeat is collected once beside a successful description',async()=>{
+ const fake=await startFakeOpenAi(r=>isReview(r)?emptyReview():r.body.input.includes('"descriptionOf": "p01"')?echoFirstPass(r):{status:500});
+ try{
+  const v=await connectedVenue(db,issuer,origin);await giveConsent(db,v);
+  const name=item('p','A','Bread',{existing:{ca:'Pa'},again:['ca'],missing:[],descriptionOf:null});
+  const text=JSON.stringify({...JSON.parse(body([])),version:2,items:[name,
+   {...name,ref:'d',descriptionOf:'p',existing:{ca:'With oil'},missing:['es'],again:[]}]});
+  const job=await transaction(db.pool,async c=>{await lockVenue(c,v.venueId);
+   return createJob(c,{installationId:v.installationId,venueId:v.venueId,operationId:randomUUID(),fingerprint:jobFingerprint(text),body:text,total:2});});
+  await worker(fake.baseUrl).runOnce(live());
+  const ended=await row(job.id);
+  assert.deepEqual([ended.state,ended.done,ended.failed],['partly_done',1,1]);
+  const result=await collected(v,job.id);
+  assert.deepEqual(result.failed,['p']);
+  assert.deepEqual(result.results.map(r=>r.ref),['d']);
+ }finally{await fake.close();}
+});

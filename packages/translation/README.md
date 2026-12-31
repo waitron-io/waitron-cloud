@@ -1,11 +1,18 @@
 # Menu translation
 
-Use this package to suggest missing customer-facing menu names without publishing them.
+Use this package to suggest customer-facing menu names and descriptions without publishing them.
 Cloud accepts signed background jobs, checks the venue owner's current consent, translates
 and reviews batches, and retains the results for the venue to collect. Your Waitron caller
 must save every page before releasing the job. The
 [wire contract](../../docs/waitron-integration-contract.md#translate-all-version-1)
 defines signatures, request limits, cursor paging and refusals.
+
+Keep version 2 jobs off the test box until the consent wording covers descriptions.
+Version 1 requests missing names. Version 2 also accepts descriptions and a list of
+saved languages to suggest again. The worker keeps name families together. It sends
+descriptions separately with their names for context. It starts another batch past
+90 rows including context or 12,000 estimated characters (source length times requested
+languages). A single longer request travels with just its context.
 
 Outbound AI is denied until a separate privacy-reviewed input rule and supplier/location
 evidence receive owner acceptance. This includes apparently harmless menu text.

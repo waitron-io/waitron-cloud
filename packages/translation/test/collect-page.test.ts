@@ -133,3 +133,12 @@ test('collectPage matches the shared byte boundaries',()=>{
  const printed=execFileSync(process.execPath,[new URL('./make-collect-vectors.ts',import.meta.url).pathname]);
  assert.deepEqual(printed,readFileSync(file));
 });
+
+test('v2 pagination skips context and counts a repeated text once across languages',()=>{
+ const items=[item('context',[]),{...item('repeat',[]),again:['ca','en']},item('d')];
+ const batches={0:{results:[result('d'),result('repeat','x'.repeat(300))],failed:[]}};
+ const first=collectPage(jobId,'done',items,batches,0,510);
+ assert.deepEqual(first.results,[result('repeat','x'.repeat(300))]);
+ assert.equal(first.nextCursor,1);
+ assert.deepEqual(collectPage(jobId,'done',items,batches,first.nextCursor).results,[result('d')]);
+});

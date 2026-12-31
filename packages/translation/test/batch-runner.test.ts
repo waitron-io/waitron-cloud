@@ -205,3 +205,16 @@ test('the production refusal ends the batch without review, waiting or spending'
  assert.deepEqual(outcome,{kind:'failed',reason:'provider_unavailable'});
  assert.deepEqual(waits,[]);assert.deepEqual(spent,[]);assert.equal(requests,0);assert.equal(attempts,1);
 });
+
+test('an oversized description retries and a failed review keeps the valid draft',async()=>{
+ const d={...job.items[1]!,missing:['ca'],again:[],descriptionOf:'p'};
+ let size=4001;
+ await withFake(r=>isReview(r)?{status:400}:{json:responsesBody(JSON.stringify({products:[{id:'p01',ca:'x'.repeat(size--)}]}))},async client=>{
+  const {hooks,waits}=hooksFor();
+  const outcome=await translateBatch({...job,items:[d]},[d],client,hooks,live());
+  assert.equal(outcome.kind,'done');
+  assert.deepEqual(waits,[2000]);
+  assert.equal(outcome.reviewFailed,true);
+  assert.equal(outcome.results[0]?.names.ca,'x'.repeat(4000));
+ });
+});
