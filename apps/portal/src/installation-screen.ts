@@ -90,7 +90,6 @@ function venueRow(app:PortalApp,href:string,title:string,status:TemplateResult){
    <strong>${title}</strong> <span>${status}</span><wt-icon name="chevron-right"></wt-icon></a>`;
 }
 
-/** One line of the venue's card: what it is, how it is now, and the page behind it if this person may open it. */
 /** A recent minute as it stands inside a sentence. */
 function minuteInSentence(app:PortalApp,time:string){
  const label=formatRecentMinute(time,app.locale);

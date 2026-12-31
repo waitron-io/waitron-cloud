@@ -271,11 +271,12 @@ for(const entry of ['ineligible during claim','late verification','domain confli
     if(details){
       const panel=page.locator('.remote-setup');
       const replacement=entry==='domain conflict'||entry==='domain'||entry==='open'?chosen:assigned;
-      const list=panel.locator('.public-addresses').filter({hasText:'On new links and QR codes'});
+      const list=panel.locator('.public-addresses').filter({has:page.getByRole('heading',{name:c.remotePublic,exact:true})});
       assert.equal(await list.count(),1);
       const older=list.getByText('Older addresses',{exact:true});
       assert.equal(await older.count(),entry==='blocked'?0:1);
-      const values=list.locator('.fact-value');
+      const rows=list.locator('.venue-fact:has(#remote-name-public), wt-disclosure .venue-fact');
+      const values=rows.locator('.fact-value');
       if(entry!=='blocked'){
         assert.equal(await values.last().isVisible(),false);
         await older.click();
@@ -284,7 +285,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       assert.deepEqual(await values.allTextContents(),[
         ...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),assigned
       ]);
-      assert.deepEqual(await list.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),
+      assert.deepEqual(await rows.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),
         [...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),...(entry==='open'?[]:[assigned])].map(a=>'https://'+a));
       if(entry==='open'){
         await page.setViewportSize({width:1280,height:900});

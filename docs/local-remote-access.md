@@ -117,7 +117,7 @@ Open your venue in Cloud and choose **Remote access**. You must be an
 owner. The first line says how remote access is now, in the same word as on the venue's page.
 When Cloud knows why, it shows the reason beside **Not working**. A live venue, or one in
 Preparation, shows only its guest address. **Staff** shows there only while you still use
-your own domain for it, so that you can stop. A test venue shows **Staff** and **Guests**.
+your own domain for it, so that you can stop. A test venue shows **Guests** followed by **Staff**.
 Select **Copy** beside an address to copy the full URL, including `https://`.
 Once you use a chosen name or your own domain, expand **Older addresses** to see
 and copy the addresses you used before.

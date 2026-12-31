@@ -103,7 +103,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.doesNotMatch(await panel.innerText(),/staff\.venue\.example/);
    assert.equal(await panel.getByText(c.remoteLan,{exact:true}).count(),0);
    assert.doesNotMatch(await panel.innerText(),/Staff connections stay encrypted|Las conexiones del personal permanecen cifradas/);
-   assert.deepEqual(await panel.locator('.fact-label').allInnerTexts(),[locale==='en'?'Address in use':'Dirección en uso'],'one address stands there once');
+   assert.deepEqual(await panel.locator('.fact-label').allInnerTexts(),[c.remotePublic],'one address stands there once');
    await page.evaluate(axe.source);
    assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('.remote-setup')).violations.map(v=>v.id)),[]);
    await panel.getByRole('button',{name:c.remoteCustom,exact:true}).click();
@@ -174,7 +174,7 @@ test('a test venue keeps both addresses, and names the one that failed',async()=
   installation.environment='test';
   installation.monitoring={enabled:true,fresh:true,checkedAt:now,incidents:[],remoteChecks:{public:check('healthy'),staff:check('failed')}};
   assert.deepEqual(await says(),['Not working',reasons.staff[0]]);
-  assert.deepEqual(await page.locator('.remote-setup h2[id^=remote-name-]').allInnerTexts(),['Staff','Guests']);
+  assert.deepEqual(await page.locator('.remote-setup [role=heading][id^=remote-name-]').allInnerTexts(),['Guests','Staff']);
   installation.monitoring.remoteChecks.public=check('failed');
   assert.deepEqual(await says(),['Not working',reasons.guests[0]]);
   view.names.staff={assigned:'staff.venue.example',current:'staff.cafe.example',recordMoved:true};
@@ -392,7 +392,7 @@ for(const locale of ['en','es'] as const)for(const kind of ['preparation','produ
   if(kind==='preparation'){installation.environment='test';installation.overview.preparation=true;}
   delete view.changeable;
   installation.monitoring={enabled:true,fresh:true,checkedAt:now,incidents:[],remoteChecks:{public:{...failed,status:'healthy'},staff:failed}};
-  const headings=()=>panel.locator('h2[id^=remote-name-]').allInnerTexts();
+  const headings=()=>panel.locator('[role=heading][id^=remote-name-]').allInnerTexts();
   await load('/remote-access');
   assert.deepEqual(await headings(),[c.remotePublic]);
   assert.equal(await panel.locator('#remote-kind').count(),0);
@@ -400,7 +400,7 @@ for(const locale of ['en','es'] as const)for(const kind of ['preparation','produ
   assert.deepEqual(await words(),[c.healthHealthy],'the check of an address that is not shown does not count');
   view.names.staff={assigned:'staff.venue.example',current:'staff.cafe.example',recordMoved:true};
   await load('/remote-access');
-  assert.deepEqual(await headings(),[c.remoteStaff,c.remotePublic]);
+  assert.deepEqual(await headings(),[c.remotePublic,c.remoteStaff]);
   assert.equal(await panel.locator('#remote-kind').count(),0,'a new domain is only for guests');
   await panel.getByText(c.remoteRecordMoved.replace('{hostname}','staff.cafe.example').replace('{target}','staff.venue.example'),{exact:true}).waitFor();
   const stop=button(c.addressStop.replace('{a}','staff.cafe.example'));
@@ -438,8 +438,11 @@ test('the Waitron address stands beside an own domain only',async()=>{
   installation.environment='test';delete view.changeable;
   view.names.public={assigned:'venue.example',current:own,recordMoved:false};
   await load('/remote-access');
-  await panel.getByText('Older addresses',{exact:true}).click();
-  assert.deepEqual(await panel.locator('.fact-label,.fact-value').allInnerTexts(),['Address in use','staff.venue.example','Address in use',own,'Waitron address','venue.example']);
+  const cards=panel.locator('wt-card');
+  assert.deepEqual(await cards.first().locator('.fact-label').allInnerTexts(),['Guests','Staff']);
+  assert.equal(await cards.count(),2);
+  await cards.last().getByText('Older addresses',{exact:true}).click();
+  assert.deepEqual(await panel.locator('.fact-label,.fact-value').allInnerTexts(),['Guests',own,'Staff','staff.venue.example','Waitron address','venue.example']);
  }finally{await browser.close();}
 });
 

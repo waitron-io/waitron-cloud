@@ -232,7 +232,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   ?html`<p><a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a></p>`:nothing;
  // Staff cannot use their address at a real venue from outside yet. An own staff domain shows until it is given up.
  const real=realVenue(installation);
- const shown:readonly RemoteKind[]=real&&!(v&&r.ownDomain('staff'))?['public']:['staff','public'];
+ const shown:readonly RemoteKind[]=real&&!(v&&r.ownDomain('staff'))?['public']:['public','staff'];
  const kinds:readonly RemoteKind[]=(v?.changeable??['staff','public']).filter(kind=>!real||kind==='public'),staffFixed=!kinds.includes('staff');
  const working=!!v&&!revokedAt&&!v.revoked&&!v.connectedRequired,behind=!!v&&installation.revision<v.revision;
  const state=working?behind?undefined:c[status]:!v||revokedAt?undefined:v.revoked?c.remoteRevoked:c.remoteConnectedRequired;
@@ -240,10 +240,10 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const publicPanel=staffFixed&&v?.venueName?.eligible;
  const pub=v?.names?.public,own=v&&r.ownDomain('public');
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
- const addressList=(kind:RemoteKind)=>{
+ const addressRows=(kind:RemoteKind)=>{
   const name=v!.names![kind],guest=kind==='public'&&publicPanel;
   const list=guest?addresses:name.current===name.assigned?[name.current]:[name.current,name.assigned];
-  const row=(address:string,label:string)=>{
+  const row=(address:string,label:string|ReturnType<typeof html>)=>{
    const url='https://'+address,linked=guest?v?.openedAddresses?.includes(address):address===name.current&&ready;
    const value=linked?html`<a class="tap-link" href=${url} target="_blank" rel="noopener noreferrer">${address}</a>`:address;
    const copy=async(event:Event)=>{
@@ -254,12 +254,12 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    return keyed(address,factRow(app,undefined,label,false,value,undefined,html`<div class="address-copy">
     <wt-button aria-label=${c.copyAddress+' '+address} @click=${copy}>${c.copyAddress}</wt-button><span role="status"></span></div>`));
   };
-  return html`<div class="public-addresses">
-   ${row(list[0]!,guest?c.addressPrimary:c.remoteCurrent)}
-   ${list.length>1?html`<wt-disclosure><span slot="heading">${c.olderAddresses}</span>
-    ${list.slice(1).map(address=>row(address,c.remoteAssigned))}</wt-disclosure>`:nothing}
-  </div>`;
+  const heading='remote-name-'+kind;
+  const label=html`<span id=${heading} tabindex="-1" role="heading" aria-level="2">${kind==='staff'?c.remoteStaff:c.remotePublic}</span>`;
+  return {kind,heading,current:row(list[0]!,label),older:list.slice(1).map(address=>row(address,c.remoteAssigned))};
  };
+ const rows=v?.names&&!v.connectedRequired?shown.map(addressRows):[];
+ const older=rows.flatMap(row=>row.older);
  const stopControl=(kind:RemoteKind)=>{
   const domain=r.ownDomain(kind)!,buttonId=kind==='public'?'stop-domain-button':'remote-assigned-staff';
   const stop=(event:Event)=>{
@@ -321,12 +321,11 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      app.readOlderList();
    }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
   </section>`:nothing}
-  ${v?.names&&!v.connectedRequired?html`<wt-card>
-   ${shown.map(kind=>{
-    const name=v.names![kind],heading='remote-name-'+kind;
+  ${v?.names&&!v.connectedRequired?html`<div class="public-addresses"><wt-card>
+   ${rows.map(({kind,heading,current})=>{
+    const name=v.names![kind];
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
-    return html`<h2 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h2>
-     ${addressList(kind)}
+    return html`${current}
      ${kind==='public'&&publicPanel&&v.venueName?.hostname?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>
@@ -343,6 +342,8 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    ${v.revoked?nothing:html`<div class="snapshot-actions">
     ${publicPanel&&!v.venueName?.hostname?addressChoice(app,disabled):nothing}
     ${domainForm()}
-   </div>`}</wt-card>`:nothing}
+   </div>`}</wt-card>
+   ${older.length?html`<wt-card><wt-disclosure><span slot="heading">${c.olderAddresses}</span>${older}</wt-disclosure></wt-card>`:nothing}
+  </div>`:nothing}
  </div>`;
 }

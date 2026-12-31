@@ -147,7 +147,7 @@ says so instead.
 
 - If a recent check failed, check the venue's internet connection. Open **Remote
   access** for that venue and check the address and setup status. For a public menu,
-  look under **On new links and QR codes**. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
+  look under **Guests**. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
   explains how to review a custom name's DNS record. Do not change a working
   name merely because an external check failed; changing it can interrupt access.
 - A missing recent check does not establish an outage. The round refresh button
