@@ -208,9 +208,16 @@ for(const entry of ['ineligible during claim','late verification','domain confli
         const retry=page.getByRole('button',{name:c.retry,exact:true});
         assert.equal(await page.getByText(c.venueEmailUnavailable,{exact:true}).count(),0);
         assert.ok(await retry.isDisabled());
+        const refusal=page.locator('wt-form-actions').filter({has:retry}).getByRole('alert');
+        assert.equal(await refusal.count(),1);
+        assert.equal(await refusal.innerText(),c.limited);
         await retry.click({timeout:5000});
         await reply.waitFor();
         assert.ok(await reply.evaluate(input=>input.matches(':focus')));
+        await page.route('**/remote-access/status',route=>route.abort(),{times:1});
+        await page.getByRole('button',{name:c.refreshStatus}).click();
+        await refusal.waitFor();
+        assert.ok(await refusal.evaluate(line=>line.matches(':focus')));
       }
       return;
     }

@@ -18,11 +18,11 @@ export function venueEmailPage(app:PortalApp,stopped:boolean){
   return html`<p role="status">${c.venueEmailConnectedRequired}</p>
    ${session.kind==='authenticated'&&session.billingTrialAvailable?html`<a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a>`:nothing}`;
  }
- if(r.error&&!r.failedAction)return html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>
+ if(r.error&&!r.failedAction)return html`<wt-form-actions class="in-place" .error=${c[r.error]}>
   <wt-button .disabled=${r.pending||!!r.waiting} @click=${async()=>{
    const view=await r.load();
    if(view&&view===r.view&&document.activeElement===document.body)app.root.querySelector<HTMLElement>('#venue-email-reply')?.focus();
-  }}>${c.retry}</wt-button>`;
+  }}>${c.retry}</wt-button></wt-form-actions>`;
  if(!v&&r.pending)return html`<p role="status">${c.wait}</p>`;
  if(!v?.venueEmail)return html`<p role="status">${c.venueEmailUnavailable}</p>`;
  return venueEmailScreen(app,v.venueEmail,app.installations.pending||r.pending||!!r.waiting);

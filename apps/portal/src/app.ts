@@ -966,8 +966,13 @@ export class PortalApp {
     if (!link || link.path !== this.path || !id || this.remote.pending) return;
     this.#remoteLink = undefined;
     if (link.focus === 'menuNotice') this.focusMenuStatus(id);
-    // After signing in the title has the keyboard, put there by the page and not by the person.
-    else if (document.activeElement === document.body || document.activeElement?.matches('main h1')) this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+    else {
+      const heading = this.root.querySelector<HTMLElement>('#remote-name-public');
+      // The card must render its slot before the heading can receive focus.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body || document.activeElement?.matches('main h1')) heading?.focus();
+      });
+    }
   }
   /** The venue list was read before the latest change of the open venue's settings. */
   get #listBehind(){

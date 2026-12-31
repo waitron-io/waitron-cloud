@@ -175,7 +175,10 @@ export function restaurantRefresh(app:PortalApp){
           const current=app.sameView();
           void app.remote.load().then(async()=>{
            const active=document.activeElement;
-           if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button')))await focusControl(app.root,'#remote-error');
+           if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button'))){
+            if(app.place?.section==='email')focusRedLine(app.root);
+            else await focusControl(app.root,'#remote-error');
+           }
           });
          }
          if(app.firstPage&&!app.action&&!app.transfers.pending)void app.transfers.load();
