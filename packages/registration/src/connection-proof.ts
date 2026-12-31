@@ -17,15 +17,15 @@ export async function requireConnectionProof(client:PoolClient,token:string,csrf
  const row=(await client.query('SELECT id FROM cloud_sessions WHERE token_hash=$1',[digest(token)])).rows[0];
  return {...proof,sessionId:row.id as string};
 }
-export async function requirePendingConnectionProof(client:PoolClient,accountId:string,sessionId:string|null,revision:number|null){
+export async function requirePendingConnectionProof(client:PoolClient,accountId:string,sessionId:string|null,revision:number|null,method?:'card'|'direct_debit'){
  const account=await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND disabled_at IS NULL FOR UPDATE',[accountId]);
  if(!account.rowCount)throw new IdentityError('session_unavailable');
  if(!sessionId||revision===null)throw new AccountActionProofError();
  const row=(await client.query(`SELECT s.action_security_revision,s.action_credential_fingerprint,s.absolute_expires_at,c.password_hash
   FROM cloud_sessions s JOIN cloud_credentials c ON c.account_id=s.account_id
-  WHERE s.id=$1 AND s.account_id=$2 AND s.ended_at IS NULL FOR UPDATE OF s FOR SHARE OF c`,[sessionId,accountId])).rows[0];
+  WHERE s.id=$1 AND s.account_id=$2 AND (s.ended_at IS NULL OR $3) FOR UPDATE OF s FOR SHARE OF c`,[sessionId,accountId,method==='direct_debit'])).rows[0];
  if(!row)throw new IdentityError('session_unavailable');
- if(row.absolute_expires_at<=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now)throw new IdentityError('session_expired');
+ if(method!=='direct_debit'&&row.absolute_expires_at<=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now)throw new IdentityError('session_expired');
  // Accepted work retains authority, not the browser's idle deadline or ten-minute prompt window.
  if(row.action_security_revision!==revision||!row.password_hash||row.action_credential_fingerprint!==digest(row.password_hash))throw new AccountActionProofError();
  await enrolled(client,accountId);

@@ -323,6 +323,18 @@ order. Remote access matters most because Waitron's customer-facing features wai
    The [Billing page](superpowers/plans/2026-12-30-d825-billing.md) stays limited to listed
    test accounts. The API supplies the last free day after a trial ends
    (`packages/account-http/test/billing-account.test.ts`, expired trials).
+   The [method route tests](../packages/account-http/test/billing-method-routes.test.ts)
+   cover a direct debit confirmed after signing back in and refusal for a replacement owner.
+   The [first payment test](../packages/account-http/test/billing-start.test.ts) checks an
+   immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
+   check both messages in English and Spanish.
+   The same API test file checks Stop and Keep during the first debit and at a
+   second venue that joined the paid month for free. It also checks that stopping a
+   saved choice leaves the trial running and allows Start again. The portal tests cover Back, Stop and
+   one-press Keep, including a lost Stop reply and a refusal that leaves the venue named
+   in the question. The card journey continues through Stop, Keep and a second Stop.
+   After the stop takes effect the page shows the plan’s last day. The API test
+   processes the stop manually. Automatic endings remain open.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
@@ -442,7 +454,7 @@ implementation or production evidence.
   cover changing cards and returning from direct debit setup with simulated providers.
   The [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover editing saved details.
   The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover saving a trial choice for zero and refusing a changed amount before payment.
-  Start and method changes work in local tests. Renewal and lapse also run only locally. Stop and Keep, account closure, supplier
+  Start and method changes work in local tests. Renewal and lapse also run only locally. The local portal checks cover Stop and Keep during the first debit and Stop during a trial. Account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not

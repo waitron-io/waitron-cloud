@@ -187,7 +187,7 @@ export async function revokeAccountSession(client: PoolClient, token: string, cs
   if (!target) return {revoked: false, current: false};
   // A target-row wait must not let expired or revoked acting authority commit a change.
   await resolveSession(client, token, {csrfToken, touch: false});
-  const result = await client.query('UPDATE cloud_sessions SET ended_at = clock_timestamp() WHERE id = $1 AND ended_at IS NULL', [id]);
+  const result = await client.query('UPDATE cloud_sessions SET ended_at = clock_timestamp(), action_security_revision = action_security_revision + 1 WHERE id = $1 AND ended_at IS NULL', [id]);
   return {revoked: result.rowCount === 1, current: target.token_hash === tokenHash};
 }
 

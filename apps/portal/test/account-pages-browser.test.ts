@@ -173,7 +173,11 @@ test('venue and remote links open only the requested venue in the second busines
     for (const reload of [false, true]) {
       if (reload) await page.reload();
       await page.getByRole('heading', {level: 1, name: section ? 'Remote access' : 'Zest Café', exact: true}).waitFor();
-      if (section) assert.equal(await page.locator('main').getByRole('link', {name: 'Zest Café', exact: true}).count(), 1);
+      if (section) {
+        const venueLink = page.locator('main').getByRole('link', {name: 'Zest Café', exact: true});
+        await venueLink.waitFor();
+        assert.equal(await venueLink.count(), 1);
+      }
       assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
       assert.doesNotMatch(await page.locator('main').innerText(), /Alba|Other Café/);
       assert.equal(await page.locator('#venue-organisation').count(), 0);

@@ -143,3 +143,24 @@ test('Billing accepts first payment totals and paid days but refuses private or 
  for(const invalid of [{...paid,attemptId:'private'},{...paid,state:['failed']},{...paid,state:'ok'},{...paid,grossCents:1.5}])
   assert.equal(accepts(invalid),false);
 });
+
+test('Billing accepts the conditional debit end and a scheduled stop, rejecting invalid days',()=>{
+ const plan={...view({selected:'direct_debit',setup:null}).venues[0],level:'connected',planChosen:false,
+  debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',stoppingOn:'2027-01-31',firstPayment:{grossCents:1210,state:'pending'}};
+ assert.equal(validBillingView({venues:[plan]}),true);
+ for(const key of ['debitLastDay','stoppingOn'])
+  assert.equal(validBillingView({venues:[{...plan,[key]:'bad'}]}),false);
+});
+
+test('a venue sharing a paid month has an end date without a payment of its own',()=>{
+ const venue={...view({selected:'card',setup:null}).venues[0],level:'connected',planChosen:true};
+ const accepts=(sharedLastDay:string)=>validBillingView({venues:[{...venue,sharedLastDay}]});
+ assert.equal(accepts('2027-01-31'),true);
+ assert.equal(accepts('2027-02-30'),false);
+});
+
+test('Billing accepts only a calendar day for a completed stop',()=>{
+ const accepts=(stoppedLastDay:string)=>validBillingView({venues:[{...view({selected:'card',setup:null}).venues[0],level:'registered',stoppedLastDay}]});
+ assert.equal(accepts('2027-01-31'),true);
+ assert.equal(accepts('2027-02-30'),false);
+});

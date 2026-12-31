@@ -81,6 +81,12 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
   assert.equal(row.planChosen,row.venueId===venueId);
   assert.deepEqual(row.trial,before.find((v:{venueId:string})=>v.venueId===row.venueId).trial);
  }
+ assert.equal((await post(stop,{venueId})).status,200);
+ const cleared=(await read()).find((v:{venueId:string})=>v.venueId===venueId);
+ assert.equal(cleared.planChosen,false);
+ assert.deepEqual(cleared.trial,before.find((v:{venueId:string})=>v.venueId===venueId).trial);
+ assert.equal((await post(keep,{venueId})).status,409);
+ assert.equal((await post(choose,{venueId,dueNowCents:'0'})).status,200);
  assert.equal(f.p.calls.length,calls);
  for(const table of ['billing_charges','billing_payment_attempts','billing_paid_periods'])
   assert.equal((await db.pool.query('SELECT 1 FROM '+table+' WHERE organisation_id=$1',[organisationId])).rowCount,0);
@@ -179,8 +185,10 @@ test('Refresh resolves a missing debit reply once - '+state,async()=>{
  const first=(await (await f.post(choose)).json()).venues[0];
  assert.deepEqual(f.p.debits,['collect']);
  assert.deepEqual(first.firstPayment,{grossCents:1210,state:'pending'});
+ assert.equal(first.debitSentOn,undefined);
  f.p.setDebit('pending');
  const sent=(await f.read())[0];
+ assert.equal(sent.debitSentOn,new Date().toISOString().slice(0,10));
  assert.equal(sent.level,'connected');
  assert.equal(sent.planChosen,true);
  assert.equal(sent.lastPaidDay,undefined);
@@ -192,6 +200,7 @@ test('Refresh resolves a missing debit reply once - '+state,async()=>{
  f.p.setDebit(state);
  const final=(await f.read())[0];
  assert.deepEqual(final.firstPayment,{grossCents:1210,state});
+ assert.equal(final.debitSentOn,undefined);
  assert.equal(final.level,state==='failed'?'registered':'connected');
  const periods=await db.pool.query('SELECT (until_date-1)::text AS last FROM billing_paid_periods WHERE venue_id=$1',[f.venueId]);
  assert.equal(periods.rowCount,state==='failed'?0:1);
@@ -288,6 +297,7 @@ test('Refresh reads a pending card without processing it again or granting servi
  assert.equal(first.status,200);
  const waiting=(await first.json()).venues[0];
  assert.equal(waiting.firstPayment.state,'pending');
+ assert.equal(waiting.debitSentOn,undefined);
  assert.equal(waiting.level,'registered');
  f.p.setCard('succeeded');
  const paid=(await f.read())[0];
@@ -691,6 +701,140 @@ test('a saved choice can start for zero when its trial ends after another venue 
  const row=await readSecond();
  assert.equal(row.level,'registered');assert.equal(row.planChosen,true);assert.equal(row.dueNowCents,0);
  assert.equal(row.paymentPending,undefined);
+ assert.equal(row.sharedLastDay,undefined);
  assert.equal((await chooseSecond()).status,200);
  assert.equal((await readSecond()).level,'connected');assert.deepEqual(f.p.debits,['collect']);
+ const payingVenue=async()=> (await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
+ const paid=await payingVenue();
+ assert.ok(paid.lastPaidDay);
+ assert.equal(paid.sharedLastDay,undefined);
+ assert.equal((await readSecond()).sharedLastDay,paid.lastPaidDay);
+ for(const action of [stop,keep]){
+  assert.equal((await f.post(action,{venueId:second})).status,200);
+  const joined=await readSecond();
+  assert.equal(joined.stoppingOn,action===stop?paid.lastPaidDay:undefined);
+  assert.equal(joined.planChosen,action===keep);
+  assert.equal(joined.level,'connected');
+  assert.equal(joined.lastPaidDay,undefined);
+  assert.deepEqual(await payingVenue(),paid);
+ }
+ await new LifecycleStore(db.pool).request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+ assert.equal((await readSecond()).sharedLastDay,paid.lastPaidDay);
+ for(const action of [stop,keep])assert.equal((await f.post(action,{venueId:second})).status,200);
+ assert.deepEqual(f.p.debits,['collect']);
+});
+
+async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
+ const dueNowCents=String((await f.read())[0].dueNowCents);
+ const response=await f.post(choose,{venueId:f.venueId,dueNowCents});
+ assert.equal(response.status,200);
+ return (await response.json()).venues[0];
+}
+
+test('only a debit refused after service started reports that the plan ended',async()=>{
+ const immediate=await expiredTrial();
+ immediate.p.setDebit('failed');
+ const refused=await startDebit(immediate);
+ assert.equal(refused.firstPayment.state,'failed');
+ assert.equal(refused.planEnded,undefined);
+ const f=await expiredTrial();
+ f.p.setDebit('pending');
+ const sent=await startDebit(f);
+ assert.equal(sent.level,'connected');
+ assert.equal(sent.lastPaidDay,undefined);
+ const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
+ try{
+  await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '4 days'$$`);
+  await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  f.p.setDebit('failed');
+  const read=async()=> (await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  const ended=await read();
+  assert.equal(ended.firstPayment.state,'failed');
+  assert.equal(ended.level,'registered');
+  assert.equal(ended.planEnded,true);
+  assert.deepEqual(await read(),ended);
+ }finally{
+  await clock.end();
+  await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});
+
+const stop='/api/account/billing/stop',keep='/api/account/billing/keep';
+for(const outcome of ['failed','succeeded'] as const)
+test('Stop and Keep while the first debit is sent, then stopped when it '+outcome,async()=>{
+ const f=await expiredTrial(),{venueId}=f;
+ f.p.setDebit('pending');
+ const sent=await startDebit(f);
+ const last=(await db.pool.query('SELECT (connected_until-1)::text AS day FROM billing_charges WHERE first_venue_id=$1',[venueId])).rows[0].day;
+ assert.equal(sent.debitLastDay,last);
+ assert.equal(sent.lastPaidDay,undefined);
+ const other=await owner();
+ for(const action of [stop,keep]){
+  assert.equal((await request(app(other),other.session,action,{venueId})).status,403);
+  assert.equal((await request(app(f,f.p,false),f.session,action,{venueId})).status,503);
+ }
+ for(const action of [stop,keep,stop]){
+  const response=await f.post(action);
+  assert.equal(response.status,200);
+  const plan=(await response.json()).venues[0];
+  assert.equal(plan.planChosen,action===keep);
+  assert.equal(plan.stoppingOn,action===stop?last:undefined);
+  assert.equal(plan.level,'connected');
+  assert.equal(plan.lastPaidDay,undefined);
+ }
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.equal((await f.post(choose,{venueId,dueNowCents:'0'})).status,409);
+ f.p.setDebit(outcome);
+ const final=(await f.read())[0];
+ assert.equal(final.level,outcome==='failed'?'registered':'connected');
+ assert.equal(final.lastPaidDay,outcome==='failed'?undefined:last);
+ assert.equal(final.stoppingOn,outcome==='failed'?undefined:last);
+ assert.equal(final.planChosen,false);
+ assert.deepEqual(f.p.debits,['collect','read']);
+ if(outcome==='succeeded'){
+  const kept=(await (await f.post(keep)).json()).venues[0];
+  assert.equal(kept.stoppingOn,undefined);
+  assert.equal(kept.lastPaidDay,last);
+  assert.equal(kept.planChosen,true);
+  assert.deepEqual(f.p.debits,['collect','read']);
+ }
+});
+
+test('a scheduled stop reports the last day of the plan even when processed late',async()=>{
+ const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f;
+ f.p.setDebit('succeeded');
+ const paid=await startDebit(f);
+ const stopping=(await (await f.post(stop)).json()).venues[0];
+ assert.equal(stopping.stoppingOn,paid.lastPaidDay);
+ const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
+ try{
+  await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '32 days'$$`);
+  await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
+  const overdue=(await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  assert.equal(overdue.planChangeUnavailable,true);
+  assert.equal(overdue.lastPaidDay,undefined);
+  assert.equal(overdue.stoppingOn,undefined);
+  const result=await new BillingStore(clock).applyRenewal({organisationId,legalBusinessId},venueId,addDays(paid.lastPaidDay,1),0);
+  assert.equal(result.status,'downgraded');
+  const ended=(await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  assert.equal(ended.level,'registered');
+  assert.equal(ended.stoppedLastDay,paid.lastPaidDay);
+  assert.equal(ended.stoppingOn,undefined);
+  assert.equal(ended.planEnded,undefined);
+ }finally{
+  await clock.end();
+  await db.pool.query(`DROP FUNCTION IF EXISTS ${db.schema}.clock_timestamp()`);
+ }
+});
+
+test('a cancelled venue hides Keep and refuses it',async()=>{
+ const f=await expiredTrial();
+ f.p.setDebit('succeeded');
+ await startDebit(f);
+ assert.equal((await f.post(stop)).status,200);
+ await new LifecycleStore(db.pool).request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
+ const cancelled=(await f.read())[0];
+ assert.equal(cancelled.stoppingOn,undefined);
+ assert.equal(cancelled.planChangeUnavailable,true);
+ assert.equal((await f.post(keep)).status,409);
 });

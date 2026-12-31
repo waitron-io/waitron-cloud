@@ -79,8 +79,9 @@ export async function billingMethodsResponse(c:Context,options:{pool:Pool;origin
   if(!final||final.environment!=='test'||final.organisation_id!==venue.organisation_id||final.legal_business_id!==venue.legal_business_id)denied();
   if(saved&&(!start||expected)&&(saved.ownerId!==session.accountId
    ||saved.providerAccountId!==(saved.kind==='card'?methods!.sumupAccount:methods!.stripeAccount)))denied();
+  // The bank may confirm a debit after the owner has signed out and returned.
   if(!start&&saved&&pending){
-   try{await requirePendingConnectionProof(client,saved.ownerId,saved.sessionId,saved.securityRevision);}
+   try{await requirePendingConnectionProof(client,saved.ownerId,saved.sessionId,saved.securityRevision,saved.kind);}
    catch(error){
     if(error instanceof IdentityError&&(error.code==='session_unavailable'||error.code==='session_expired'))throw new AccountHttpError(403,'proof_required');
     throw error;

@@ -11,6 +11,13 @@ export interface BillingVenue{
  connectedPrice?:{currency:'EUR';netCents:number;grossCents:number};
  trial:{level:'connected';startedOn:string;endsOn:string;state:'active';extended:boolean}|null;
  planChosen?:boolean;
+ planEnded?:true;
+ debitSentOn?:string;
+ debitLastDay?:string;
+ stoppingOn?:string;
+ planChangeUnavailable?:true;
+ stoppedLastDay?:string;
+ sharedLastDay?:string;
  paymentPending?:true;
  dueNowCents?:number;
  firstPayment?:{grossCents:number;state:'pending'|'failed'|'succeeded'|'refunded'};
@@ -57,7 +64,7 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','dueNowCents','paymentPending','planChosen','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','dueNowCents','paymentPending','planChosen','planEnded','debitSentOn','debitLastDay','stoppingOn','planChangeUnavailable','stoppedLastDay','sharedLastDay','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
   if(Object.hasOwn(venue,'lastPaidDay')&&!date(venue.lastPaidDay))return false;
   if(Object.hasOwn(venue,'firstPayment')){
    const p=venue.firstPayment;
@@ -65,6 +72,13 @@ export function validBillingView(value:unknown):value is BillingView{
     ||p.grossCents<=0||typeof p.state!=='string'||!['pending','failed','succeeded','refunded'].includes(p.state))return false;
   }
   if(Object.hasOwn(venue,'dueNowCents')&&(typeof venue.dueNowCents!=='number'||!Number.isSafeInteger(venue.dueNowCents)||venue.dueNowCents<0))return false;
+  if(Object.hasOwn(venue,'debitSentOn')&&(!date(venue.debitSentOn)||!object(venue.firstPayment)||venue.firstPayment.state!=='pending'))return false;
+  if(Object.hasOwn(venue,'debitLastDay')&&(!date(venue.debitLastDay)||!venue.debitSentOn))return false;
+  if(Object.hasOwn(venue,'sharedLastDay')&&!date(venue.sharedLastDay))return false;
+  if(Object.hasOwn(venue,'stoppedLastDay')&&!date(venue.stoppedLastDay))return false;
+  if(Object.hasOwn(venue,'planChangeUnavailable')&&venue.planChangeUnavailable!==true)return false;
+  if(Object.hasOwn(venue,'stoppingOn')&&!date(venue.stoppingOn))return false;
+  if(Object.hasOwn(venue,'planEnded')&&venue.planEnded!==true)return false;
   if(Object.hasOwn(venue,'paymentPending')&&venue.paymentPending!==true)return false;
   if(Object.hasOwn(venue,'planChosen')&&typeof venue.planChosen!=='boolean')return false;
   if(Object.hasOwn(venue,'venueName')&&(typeof venue.venueName!=='string'||!venue.venueName.trim()||[...venue.venueName].length>120))return false;

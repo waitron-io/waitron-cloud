@@ -4,7 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {test} from 'node:test';
 import type {Pool} from 'pg';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
-import {createSession,resolveSession} from '@waitron-cloud/identity';
+import {createSession,endSession,resolveSession,revokeAccountSession} from '@waitron-cloud/identity';
 import {AllowanceConfigStore,reserveAllowance,BillingStore,transaction} from '@waitron-cloud/registration';
 import {createAccountApp} from '../src/app.ts';
 
@@ -250,6 +250,40 @@ test('a saved setup keeps its authorising session after a return and outlasts id
  assert.equal((await current(f)).paymentMethod?.kind,'direct_debit');
 });
 
+for(const reason of ['sign-out','expiry'])test('the owner who started a direct debit can finish it after signing in again following '+reason,async()=>{
+ const f=await owner(),p=provider(),target=app(f,p),venueId=f.venueId;
+ assert.equal((await request(target,f.session,start,{venueId,kind:'direct_debit'})).status,200);
+ if(reason==='sign-out')await transaction(db.pool,c=>endSession(c,f.session.token));
+ else await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()-interval '1 second' WHERE account_id=$1",[f.accountId]);
+ const reader=await transaction(db.pool,c=>createSession(c,f.accountId));
+ const response=await request(target,reader,verify,{venueId});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{state:'verified'});
+ assert.equal((await current(f)).paymentMethod?.id,p.calls[0]!.methodId);
+});
+
+test('a later sign-in cannot restore a direct debit setup revoked by a security change',async()=>{
+ const f=await owner(),p=provider(),target=app(f,p),venueId=f.venueId;
+ assert.equal((await request(target,f.session,start,{venueId,kind:'direct_debit'})).status,200);
+ await transaction(db.pool,c=>endSession(c,f.session.token));
+ await db.pool.query('UPDATE cloud_sessions SET action_security_revision=action_security_revision+1 WHERE account_id=$1',[f.accountId]);
+ const reader=await transaction(db.pool,c=>createSession(c,f.accountId)),calls=p.calls.length;
+ assert.equal((await request(target,reader,verify,{venueId})).status,403);
+ assert.equal(p.calls.length,calls);
+ assert.equal((await current(f)).paymentMethod,null);
+});
+
+test('a replacement owner cannot confirm the previous owner’s direct debit',async()=>{
+ const f=await owner(),other=await owner(),p=provider(),target=app(f,p),venueId=f.venueId;
+ assert.equal((await request(target,f.session,start,{venueId,kind:'direct_debit'})).status,200);
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.accountId]);
+ await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[other.accountId,f.organisationId]);
+ const calls=p.calls.length;
+ assert.equal((await request(app(other,p),other.session,verify,{venueId})).status,403);
+ assert.equal(p.calls.length,calls);
+ assert.equal((await current(f)).paymentMethod,null);
+});
+
 test('a newly proved session cannot revive a setup whose authorising session was signed out',async()=>{
  const f=await owner(),p=provider(),target=app(f,p);
  assert.equal((await request(target,f.session,start,{venueId:f.venueId,kind:'card'})).status,200);
@@ -312,4 +346,16 @@ test('recovered scope: payment method setup refuses before contacting its provid
  const f=await owner(),p=provider(),target=app(f,p);await setRecoveryScope(db.pool,f.accountId);
  assert.equal((await request(target,f.session,start,{venueId:f.venueId,kind:'card'})).status,403);assert.equal(p.calls.length,0);
  await setRecoveryScope(db.pool,f.accountId,f.organisationId);assert.equal((await request(target,f.session,start,{venueId:f.venueId,kind:'card'})).status,200);
+});
+
+test('a remotely ended session cannot finish a debit setup from the other device',async()=>{
+ const f=await owner(),p=provider(),target=app(f,p),venueId=f.venueId;
+ assert.equal((await request(target,f.session,start,{venueId,kind:'direct_debit'})).status,200);
+ const reader=await transaction(db.pool,c=>createSession(c,f.accountId));
+ const id=(await db.pool.query('SELECT cloud_session_id FROM billing_method_setups WHERE organisation_id=$1',[f.organisationId])).rows[0].cloud_session_id;
+ assert.deepEqual(await transaction(db.pool,c=>revokeAccountSession(c,reader.token,reader.csrfToken,id)),{revoked:true,current:false});
+ const calls=p.calls.length;
+ assert.equal((await request(target,reader,verify,{venueId})).status,403);
+ assert.equal(p.calls.length,calls);
+ assert.equal((await current(f)).paymentMethod,null);
 });
