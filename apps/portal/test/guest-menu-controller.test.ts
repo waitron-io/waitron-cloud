@@ -23,8 +23,14 @@ test('the portal validates the venue and live sharing state',()=>{
  assert.equal(validRemoteView(view),true);
  for(const patch of [{venueId:'wrong'},{live:false},{state:'current'},{state:'unknown'},{revision:-1}])assert.equal(validRemoteView({...view,guestMenu:{...menu,...patch}}),false);
 });
-test("the portal accepts Waitron's block and refuses a malformed one",()=>{
+test("the portal accepts Waitron's block and refuses a malformed one",async()=>{
  const waitronBlock={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z',ownerBlocked:false};
+ const calls:string[]=[];
+ const c=new RemoteController(()=>{},async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);return {ok:true,value:{...view,guestMenu:{...menu,state:'blocked',waitronBlock}} as T};
+ });
+ c.account('owner');await c.open(id);await c.shareGuestMenuAgain();
+ assert.deepEqual(calls,['/remote-access/status']);
  const valid=(patch:object)=>validRemoteView({...view,guestMenu:{...menu,state:'blocked',waitronBlock,...patch}});
  const order={...waitronBlock,ground:'order',rule:null,facts:null,authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'Spain',challenge:'Appeal to the synthetic court.'};
  for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},{...waitronBlock,ownerBlocked:true},order,{...order,scope:null}])assert.equal(valid({waitronBlock:block}),true);

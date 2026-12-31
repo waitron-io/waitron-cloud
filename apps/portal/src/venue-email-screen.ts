@@ -1,3 +1,4 @@
+import {permissionActions} from './permission-actions.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {dnsFields,focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
@@ -19,6 +20,7 @@ export function venueEmailPage(app:PortalApp,stopped:boolean){
   return html`<p role="status">${c.venueEmailConnectedRequired}</p>
    ${session.kind==='authenticated'&&session.billingTrialAvailable?html`<a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a>`:nothing}`;
  }
+ if(r.error==='permissionBusiness')return html`<p role="alert" tabindex="-1">${c[r.error]}</p>${permissionActions(app,r.error)}`;
  if(r.error&&!r.failedAction)return html`<wt-form-actions class="in-place" .error=${c[r.error]}>
   <wt-button .disabled=${r.pending||!!r.waiting} @click=${async()=>{
    const view=await r.load();

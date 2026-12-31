@@ -9,7 +9,7 @@ const remote='/account/venues/'+venueId+'/remote-access';
 const emailPage='/account/venues/'+venueId+'/email';
 const c=translations.en;
 
-for(const entry of ['ineligible during claim','late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['email permission','ineligible during claim','late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -25,7 +25,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const withReply=entry.startsWith('limited')||entry==='late verification';
+    const withReply=entry==='email permission'||entry.startsWith('limited')||entry==='late verification';
     const check=withReply||['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=!passkey&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
@@ -156,6 +156,22 @@ for(const entry of ['ineligible during claim','late verification','domain confli
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),0);
     assert.equal(await opener.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry==='email permission'){
+      await navigate(emailPage);
+      await reply.fill('draft@example.test');
+      await navigate(remote);
+      await opener.waitFor();
+      await navigate(emailPage);
+      assert.equal(await reply.inputValue(),'');
+      await page.route('**/remote-access/status',route=>route.fulfill({status:403,json:{error:'permission_denied'}}));
+      await page.getByRole('button',{name:c.refreshStatus}).click();
+      await page.getByText(c.permissionBusiness,{exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:c.retry,exact:true}).count(),0);
+      const actions=page.locator('.permission-actions');
+      assert.equal(await actions.getByRole('link',{name:c.permissionBack}).getAttribute('href'),'/account/settings');
+      assert.ok(await actions.getByRole('button',{name:c.signout}).isVisible());
+      return;
+    }
     if(entry==='cursor')assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
     if(entry==='check and cancel'){
       await page.setViewportSize({width:1280,height:900});
