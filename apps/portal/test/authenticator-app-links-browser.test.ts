@@ -72,8 +72,10 @@ for (const where of ['connect', 'account', 'required'] as const) for (const loca
     for (const [width, colorScheme] of [[390, 'light'], [1280, 'light'], [390, 'dark'], [1280, 'dark']] as const) {
       await page.setViewportSize({width, height: 900});
       await page.emulateMedia({colorScheme});
-      const [apple, google] = await Promise.all(stores.map(({name}) => page.getByRole('link', {name: `Google Authenticator: ${name}`}).boundingBox()));
-      assert.equal(apple!.y, google!.y, `both links on one line at ${width}`);
+      // Compare both links in one layout snapshot while the account window resizes.
+      const tops = await help.getByRole('link').evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+      assert.equal(tops.length, 2);
+      assert.equal(tops[0], tops[1], `both links on one line at ${width}`);
       await look(page, `${where}-${locale}-${width}-${colorScheme}`);
     }
     await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(key));

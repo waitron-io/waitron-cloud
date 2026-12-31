@@ -54,6 +54,10 @@ The test checked the successful response and dropped it deliberately
 (`apps/portal/test/account-security-browser.test.ts:101–106`). The trace ends with a session
 request at 429 ms. Check where that read stopped if this happens again.
 
+[Run 53051233496](https://github.com/waitron-io/waitron-cloud/actions/runs/53051233496/job/164274229617)
+hit the same wait in English, dark theme, at 1280 px. The browser trace ends at 421 ms
+with a session request after the dropped reply. It shows no response to that read.
+
 ## Sign-out and session revocation
 
 Returning to Account or first opening Venues could leave a button enabled until the session check
