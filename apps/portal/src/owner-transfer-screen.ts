@@ -60,7 +60,7 @@ function recipient(app:PortalApp){
     @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#owner-transfer-create'))}></wt-input>`;
 }
 
-export function transferBusiness(app:PortalApp,id:string){
+export function transferBusiness(app:PortalApp,id:string,choice?:string){
  const t=app.transfers,c=app.copy;
  if(!t.data.organisations.some(o=>o.id===id))return nothing;
  const group=app.businesses.data!.businesses.filter(b=>b.organisationId===id);
@@ -84,7 +84,7 @@ export function transferBusiness(app:PortalApp,id:string){
    <wt-form-actions slot="footer">
     <wt-button slot="cancel" @click=${close}>${c.close}</wt-button>
     <wt-button id="owner-transfer-create" variant="primary" .disabled=${busy}
-     @click=${()=>app.askTransfer(app.root.querySelector<HTMLElement>('#transfer-business')!)}>${c.continue}</wt-button>
+     @click=${()=>app.askTransfer(app.root.querySelector<HTMLElement>('#transfer-business')!,choice)}>${c.continue}</wt-button>
    </wt-form-actions>
   </wt-modal>`:nothing}`;
 }

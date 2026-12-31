@@ -16,6 +16,10 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const onBusiness = place?.page === 'business';
   const selected = place?.businessId ? data?.businesses.find(b => b.id === place.businessId)
     : onBusiness && data?.businesses.length === 1 ? data.businesses[0] : undefined;
+  const names = data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? [];
+  const businessNames = businessLabels(names);
+  const index = selected ? data!.businesses.indexOf(selected) : -1;
+  const choice = businessNames[index] !== names[index] ? businessNames[index] : undefined;
   const link = (path: string, label: string) => html`<a class="tap-link" href=${path}
     @click=${(event: MouseEvent) => app.follow(event, path, true)}>${label}</a>`;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
@@ -112,14 +116,14 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
       <wt-button .disabled=${busy} @click=${async () => {await controller.request(); focusError();}}>${c.retry}</wt-button>
     </wt-form-actions>` : nothing}
-    ${onBusiness && !selected ? data?.businesses.map(b => html`<div>${link('/account/business/' + b.id, b.legalName || c.unnamedBusiness)}</div>`)
+    ${onBusiness && !selected ? data?.businesses.map((b, i) => html`<div>${link('/account/business/' + b.id, businessNames[i]!)}</div>`)
       : (selected ? [selected] : data?.businesses)?.map(b => html`<div class="installation">
-        <strong>${b.legalName || c.unnamedBusiness}</strong>
+        <strong>${choice ?? (b.legalName || c.unnamedBusiness)}</strong>
         <dl class="details">${detailRow(c.businessTaxNumber, b.taxNumber ?? '—')}
           ${onBusiness ? nothing : detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl>
         ${onBusiness ? app.installations.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === b.id)
           .map(v => html`<div>${link('/account/venues/' + v.venueId, app.venueTitle(v))}</div>`) : nothing}</div>`)}
-    ${selected ? transferBusiness(app, selected.organisationId) : nothing}
+    ${selected ? transferBusiness(app, selected.organisationId, choice) : nothing}
     ${groups.length || data?.canStartOrganisation ? onBusiness ? html`
       <wt-button id="add-business" @click=${() => {
         app.addingBusiness = true;

@@ -1514,6 +1514,28 @@ test('a venue without backups offers a trial only when Billing confirms that ven
   }
 });
 
+test('businesses with the same legal name keep their number through transfer confirmation', async t => {
+  const {page} = await account(t);
+  const organisations = [first, first.slice(0,-1)+'7'].map(id => ({id, name:'Private', canRegister:true}));
+  const businesses = organisations.map(({id}) => ({id, organisationId:id, legalName:'Sol SL', countryCode:'ES', taxNumber:null}));
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
+  await page.route('**/api/account/owner-transfers', r => r.fulfill({json:{organisations:[...organisations].reverse(), offers:[]}}));
+  await page.route('**/api/account/businesses', r => r.fulfill({json:{organisations, businesses, countryCode:'ES', canStartOrganisation:false}}));
+  await page.goto(origin+'/account/business');
+  const links = page.locator('#account-businesses a');
+  await links.first().waitFor();
+  assert.deepEqual(await links.allTextContents(), ['Sol SL · 1','Sol SL · 2']);
+  await links.last().click();
+  await page.waitForURL(origin+'/account/business/'+businesses[1]!.id);
+  assert.equal(await page.locator('#account-businesses strong').first().innerText(), 'Sol SL · 2');
+  await page.getByRole('button',{name:'Transfer business',exact:true}).click();
+  await page.getByLabel('Recipient email*',{exact:true}).fill('recipient@example.test');
+  await page.getByRole('button',{name:'Continue',exact:true}).click();
+  const question = page.locator('.action-window');
+  await question.getByText('Sol SL',{exact:true}).waitFor();
+  assert.match(await question.innerText(),/Sol SL · 2/);
+});
+
 test('Refresh transfers reads names again and offers only the sets with businesses', async t => {
   const {page} = await account(t);
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
