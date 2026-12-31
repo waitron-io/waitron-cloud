@@ -1065,7 +1065,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   });
   await page.goto(origin + '/account/settings/alerts');
   const choice = page.locator('#service-alerts-enabled');
-  await choice.check();
+  await choice.click();
   if (saving) {
     const sent = page.waitForRequest('**/api/account/alerts');
     await page.getByRole('button', {name: 'Save alert preferences'}).click();
@@ -1095,7 +1095,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(reads, 1);
-  assert.equal(await choice.isChecked(), true);
+  assert.equal(await choice.textContent(), 'Turn off');
 });
 
 test('the service alert action stays below its language selector while scrolling', async t => {
@@ -1103,6 +1103,7 @@ test('the service alert action stays below its language selector while scrolling
   await page.setViewportSize({width: 390, height: 900});
   await page.goto(origin + '/account/settings/alerts');
   const language = page.locator('#alert-language');
+  await page.locator('#alerts-tab-panel').getByRole('button', {name: 'Change', exact: true}).click();
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
@@ -1706,7 +1707,7 @@ test('Refresh transfers reads names again and offers only the sets with business
   await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[pastTransfer]}}));
   await page.route('**/api/account/businesses',r=>r.fulfill({json:{organisations:organisations.slice(1),businesses,countryCode:'ES',canStartOrganisation:false}}));
   await page.goto(origin+'/account/settings/alerts');
-  await page.locator('#alert-language').waitFor();
+  await page.locator('#service-alerts-enabled').waitFor();
   await page.getByRole('link',{name:'Businesses',exact:true}).first().waitFor({state:'attached'});
   assert.equal(await page.locator('#account-businesses, #owner-transfer-section').count(),0);
   await page.goto(origin+'/account/business');
@@ -2133,12 +2134,20 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   assert.ok(await alerts.evaluate(el => el.matches(':focus')));
   assert.equal(page.url(), origin + '/account/settings/alerts');
   assert.equal(await password.isVisible(), false);
+  const panel = page.getByRole('tabpanel', {name: 'Email alerts'});
+  await panel.getByRole('button', {name: 'Turn on', exact: true}).click();
+  assert.deepEqual(await panel.locator('.fact-value').allTextContents(), ['On', 'English']);
+  await panel.getByRole('button', {name: 'Turn off', exact: true}).click();
+  assert.equal(await panel.locator('.fact-value').first().textContent(), 'Off');
+  assert.equal(await page.locator('#alert-language').isVisible(), false);
+  await panel.getByRole('button', {name: 'Change', exact: true}).click();
   await page.locator('#alert-language').selectOption('es');
   await alerts.press('ArrowLeft');
   assert.equal(page.url(), origin + '/account/settings');
   assert.equal(await password.inputValue(), 'unfinished');
   await alerts.click();
   assert.equal(await page.locator('#alert-language').inputValue(), 'es');
+  assert.equal(await panel.locator('.fact-value').last().textContent(), 'Español');
   assert.equal(await page.evaluate(() => history.length), length);
   await page.reload();
   await page.getByRole('tabpanel', {name: 'Email alerts'}).waitFor();

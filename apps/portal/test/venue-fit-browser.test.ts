@@ -42,7 +42,7 @@ const faults = (page: Page) => page.evaluate(() => {
       }
     }
     if (element.matches('button, a[href], select, summary, input:not([type=hidden]), textarea') && !element.matches('p a, dd a, li > a:not(nav a), .picking input')) {
-      const rect = element.matches('.tick input, .alert-choice input') ? element.closest('label, .alert-choice')!.getBoundingClientRect() : element.getBoundingClientRect();
+      const rect = element.matches('.tick input') ? element.closest('label')!.getBoundingClientRect() : element.getBoundingClientRect();
       const name = (element.getAttribute('aria-label') ?? element.textContent!.trim()) || element.getAttribute('name') || element.tagName;
       if (rect.height < 43.5 || rect.width < 43.5) wrong.add(`${name.slice(0, 50)} is only ${Math.round(rect.width)} × ${Math.round(rect.height)} to press`);
       const icon = element.querySelector('wt-icon')?.getBoundingClientRect();
@@ -66,6 +66,7 @@ for (const locale of ['en', 'es'] as const) for (const [size, width, text] of [[
         await page.locator('#sessions-heading').click({timeout: 3000});
         await page.locator('.session-list li').first().waitFor({timeout: 3000});
         await page.locator('#alerts-tab').click();
+        await page.locator('#alerts-tab-panel wt-button[aria-controls]').click();
         await page.locator('#alert-language').waitFor({timeout: 3000});
         found.push(...await faults(page));
       }
@@ -163,6 +164,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
     return {backgroundColor, borderRadius, boxShadow};
   };
   await page.getByRole('tab', {name: c.emailAlerts}).click();
+  await page.locator('#alerts-tab-panel').getByRole('button', {name: c.changeSetting}).click();
   const language=page.locator('#alert-language');
   const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});

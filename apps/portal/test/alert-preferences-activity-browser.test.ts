@@ -69,7 +69,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.isDisabled(), true, 'pending explicit retry disables its button');
       await retry.evaluate(button => (button as HTMLElement).click());
       releaseRetry();
-      await section.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+      await section.getByRole('button', {name: c.alertsTurnOff, exact: true}).waitFor();
       assert.equal(reads, 2);
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
       await section.getByRole('button', {name: c.alertsSave, exact: true}).waitFor();
@@ -84,7 +84,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('tab', {name: c.emailAlerts}).click();
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       await page.waitForFunction(() => !(window as unknown as {alertActivityApp: {alerts: {pending: boolean}}}).alertActivityApp.alerts.pending);
-      await section.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+      await section.getByRole('button', {name: c.alertsTurnOff, exact: true}).waitFor();
       assert.equal(reads, 2, 'returning to Account keeps already loaded alert preferences');
       assert.deepEqual(writes, ['/session/activity'], 'preferences retry never saves choices');
     } finally { releaseActivity(); releaseRetry(); await browser.close(); }
@@ -138,7 +138,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
         assert.equal(await section.getByRole('alert').getByText(c.limited, {exact: true}).count(), 1);
         await retry.click();
       }
-      await section.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+      await section.getByRole('button', {name: c.alertsTurnOff, exact: true}).waitFor();
       assert.equal(reads, 2, scenario === 'blocked startup' ? 'a blocked startup can run when the server wait ends' : 'account changes, failed-read navigation and explicit retry start a fresh preferences read');
       assert.equal(await section.getByRole('alert').count(), 0);
     } finally { await browser.close(); }
@@ -204,12 +204,12 @@ for (const status of [401, 403]) {
       });
       await page.goto('https://portal.test/account/settings/alerts'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.getByRole('region', {name: c.serviceAlerts, exact: true});
-      const choice = section.getByRole('checkbox', {name: c.alertsReceive, exact: true});
+      const choice = section.locator('#service-alerts-enabled');
       await choice.waitFor();
       await page.evaluate(() => (window as unknown as {alertActivityApp: {navigate(path: string): void}}).alertActivityApp.navigate('/account/settings/alerts'));
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
-      await choice.uncheck(); await activityRequest;
+      await section.getByRole('button', {name: c.alertsTurnOff, exact: true}).click(); await activityRequest;
       await section.getByRole('button', {name: c.alertsSave, exact: true}).click();
       const refusal = section.getByRole('alert').getByText(status === 401 ? c.pairSession : c.forbidden, {exact: true});
       await refusal.waitFor(); assert.equal(await choice.count(), 0, 'a refused save clears private choices');

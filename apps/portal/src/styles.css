@@ -215,8 +215,6 @@ summary { cursor: pointer; padding-block: .75rem; }
 .feature-comment-form { display: grid; gap: .25rem; }
 .feature-comment-form button { justify-self: start; }
 
-.alert-choice { display: flex; align-items: flex-start; gap: .75rem; margin-block: .25rem; padding-block: .75rem; }
-.alert-choice input { flex: none; width: auto; margin-top: .25rem; }
 
 .remote-setup { overflow-wrap: anywhere; margin-block: 1rem; }
 .remote-closed { display: flex; align-items: center; gap: .75rem; }

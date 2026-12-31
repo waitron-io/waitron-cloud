@@ -63,7 +63,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await refresh.click();await page.waitForFunction(()=>(window as any).app.alerts.loaded);
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-2);
   await page.evaluate(() => { (window as any).alertClock.elapsed = 3_000; (window as any).app.draw(); });
-  assert.equal(reads,2);assert.equal(await section.getByRole('checkbox',{name:translations[locale].alertsReceive,exact:true}).isChecked(),false);
+  assert.equal(reads,2);assert.equal(await section.getByRole('button',{name:translations[locale].alertsTurnOn,exact:true}).isVisible(),true);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

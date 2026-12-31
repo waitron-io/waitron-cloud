@@ -33,11 +33,12 @@ for(const locale of ['en','es'] as const)test(`${locale} owner manages service a
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.waitForURL(f.origin+'/account/venues/'+v.venueId);await openAccountSettings(page,c);
   await page.getByRole('tab', {name: c.emailAlerts}).click();
-  const receive=locale==='en'?'Receive service alerts by email':'Recibir alertas de servicio por correo',language=locale==='en'?'Email language':'Idioma del correo',save=locale==='en'?'Save alert preferences':'Guardar preferencias de alertas',saved=locale==='en'?'Alert preferences saved.':'Preferencias de alertas guardadas.';
-  const checkbox=page.getByRole('checkbox',{name:receive});await checkbox.waitFor();assert.equal(await checkbox.isChecked(),true);
+  const language=locale==='en'?'Email language':'Idioma del correo',save=locale==='en'?'Save alert preferences':'Guardar preferencias de alertas',saved=locale==='en'?'Alert preferences saved.':'Preferencias de alertas guardadas.';
+  const turnOff=page.getByRole('button',{name:c.alertsTurnOff,exact:true});await turnOff.waitFor();
+  const change=page.locator('#alerts-tab-panel').getByRole('button',{name:c.changeSetting,exact:true});
   const emailLanguage=async(value:string)=>{await page.getByLabel(language,{exact:true}).selectOption(value);await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();};
-  if(locale==='en')await emailLanguage(locale);
-  await page.reload();await checkbox.waitFor();await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('#service-alerts-enabled')?.checked===true);assert.equal(await page.getByLabel(language,{exact:true}).inputValue(),locale);
+  if(locale==='en'){await change.click();await emailLanguage(locale);}
+  await page.reload();await turnOff.waitFor();await change.click();assert.equal(await page.getByLabel(language,{exact:true}).inputValue(),locale);
   const venues=await context.newPage();await venues.goto(f.origin+'/account/venues/'+v.venueId+'/details');
   const issue=locale==='en'?'Not connected for at least 15 minutes.':'Sin conexión desde hace al menos 15 minutos.';
   await venues.getByText(issue,{exact:true}).waitFor();
@@ -55,8 +56,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner manages service a
   const remoteOpening=await mailFor(email,openingSubject,f.mailEvidence);assert(remoteOpening.replaceAll('\r\n','\n').includes(locale==='en'?'Guest address\nThe guest address is not working.\n':'Dirección para clientes\nLa dirección para clientes no funciona.\n'));assert(remoteOpening.includes(locale==='en'?'Last external check':'Última comprobación externa'));for(const secret of ['timeout','AA:BB','public.monitor.example.test','10.77.55.2'])assert(!remoteOpening.includes(secret));
   await observeRemote('healthy');await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();await f.drainMail();
   const remoteRecovery=await mailFor(email,recoverySubject,f.mailEvidence);assert(remoteRecovery.includes(guests));assert(remoteRecovery.includes(locale==='en'?'Last external check':'Última comprobación externa'));
-  const beforeOptOut=await mailCount(email,openingSubject);await observeRemote('failed');await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();await checkbox.uncheck();await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();await f.drainMail();assert.equal(await mailCount(email,openingSubject),beforeOptOut);
-  await checkbox.check();await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();await observeRemote('healthy');await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();
+  const beforeOptOut=await mailCount(email,openingSubject);await observeRemote('failed');await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();await turnOff.click();await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();await f.drainMail();assert.equal(await mailCount(email,openingSubject),beforeOptOut);
+  await page.getByRole('button',{name:c.alertsTurnOn,exact:true}).click();await page.getByRole('button',{name:save,exact:true}).click();await page.getByText(saved,{exact:true}).waitFor();await observeRemote('healthy');await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();
   await f.db.pool.query("UPDATE venue_monitors SET checked_at=clock_timestamp()-interval '6 minutes'");await venues.getByRole('button',{name:c.refreshStatus,exact:true}).click();await venues.getByRole('group',{name:c.monitoring,exact:true}).getByRole('status').getByText(notKnown,{exact:true}).waitFor();
   assert(await venues.getByText(issue,{exact:true}).isVisible());
   const observe=async(seconds:number)=>{await f.db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-$1*interval '1 second'",[seconds]);await f.db.pool.query('UPDATE venue_monitors SET next_check_at=clock_timestamp()');await monitor.runOnce();};

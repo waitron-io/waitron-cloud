@@ -60,7 +60,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         if (route === '/account/settings') {
           await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
           await page.getByRole('tab', {name: c.emailAlerts}).click();
-          await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+          await page.getByRole('button', {name: c.alertsTurnOn, exact: true}).waitFor();
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           await page.getByRole('tab', {name: c.signInTab}).click();
           await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();

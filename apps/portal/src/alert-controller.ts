@@ -3,13 +3,13 @@ import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy,Locale} from './locale.ts';
 export interface AlertPreferences {enabled:boolean;locale:Locale;}
 export class AlertController {
- enabled=false;locale:Locale='en';loaded=false;loadAttempted=false;pending=false;saved=false;error:keyof Copy|undefined;
+ editingLanguage=false;enabled=false;locale:Locale='en';loaded=false;loadAttempted=false;pending=false;saved=false;error:keyof Copy|undefined;
  // Relative retry waits use elapsed time; retryAt projects the remainder for the shared wall-clock countdown.
  #retryUntil=0;
  #confirmed:AlertPreferences|undefined;#account:string|undefined;#generation=0;readonly #changed:()=>void;readonly #request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(this.#account!==id){this.#account=id;this.#generation++;this.#clear();this.loadAttempted=false;this.pending=false;this.error=undefined;}}
- #clear(){this.#confirmed=undefined;this.enabled=false;this.locale='en';this.loaded=false;this.saved=false;}
+ #clear(){this.editingLanguage=false;this.#confirmed=undefined;this.enabled=false;this.locale='en';this.loaded=false;this.saved=false;}
  get dirty(){return this.loaded&&(!this.#confirmed||this.enabled!==this.#confirmed.enabled||this.locale!==this.#confirmed.locale);}
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
