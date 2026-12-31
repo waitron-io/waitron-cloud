@@ -1,4 +1,4 @@
-import {createAdditionalOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
+import {createAdditionalOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses, taxNumberInUse} from './account-businesses.ts';
 import {hasSignInMethod} from './account-recovery-codes.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
@@ -380,9 +380,12 @@ export class SetupPairingStore {
         if (!organisations.some(org => org.id === provisional.organisationId)) throw new PairingError('permission_denied');
         // Keep the billing scope used during setup and preserve any billing details already on it.
         const business = await client.query(`UPDATE legal_businesses SET tax_number=COALESCE(tax_number,$3),
-          name=COALESCE(name,$5) WHERE id=$1 AND organisation_id=$2 AND country_code=$4`,
+          name=COALESCE(name,$5) WHERE id=$1 AND organisation_id=$2 AND country_code=$4 RETURNING tax_number`,
         [provisional.legalBusinessId, provisional.organisationId, taxNumber || null, countryCode, legalName]);
         if (!business.rowCount || !await lockPlaceholder(client, provisional, binding.cloud_account_id)) throw unavailable();
+        const number = business.rows[0].tax_number;
+        if (number && await taxNumberInUse(client, binding.cloud_account_id, provisional.organisationId, countryCode, number))
+          throw new RegistrationError('business_match_ambiguous');
         await client.query('UPDATE installations SET setup_pairing_account_id=NULL WHERE id=$1', [provisional.installationId]);
         result = provisional;
       } else {

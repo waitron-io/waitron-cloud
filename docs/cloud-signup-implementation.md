@@ -164,6 +164,8 @@ email address the invitation was sent to.
 Set your password and sign in. Creating an account attaches live offers sent
 to your verified address. If you need to enroll an app or passkey, open **Account settings**
 from the person button. Add it under **Sign-in**, close the window and choose **Accept**.
+If another business in your account already uses that tax ID in the same country,
+[the offer stays pending](../packages/registration/test/owner-transfer.test.ts).
 When you accept, Cloud clears each venue’s email address and email domain
 and removes the payment method and the choice of paid plan. Confirm the transfer,
 then verify your identity if asked.

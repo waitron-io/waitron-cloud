@@ -380,3 +380,13 @@ test('upgrade refuses shared groups without changing businesses, schema or migra
   await assert.rejects(pool.query(insert,[[c]]),{code:'23505'});
  }finally{await legacy.close();await old.close();}
 });
+
+test('a duplicate tax ID at acceptance leaves the business with the sender',async()=>{
+ const sender=await signedAccount(),recipient=await signedAccount(),store=new OwnerTransferStore(db.pool,db.outbox);
+ await db.pool.query("UPDATE legal_businesses SET tax_number='B12345674' WHERE organisation_id=$1",[sender.organisationId]);
+ const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);
+ await db.pool.query("UPDATE legal_businesses SET tax_number='b-1234567 4' WHERE organisation_id=$1",[recipient.organisationId]);
+ await assert.rejects(store.decide(recipient.token,recipient.csrfToken,offer.id,'accept'),{code:'duplicate_tax_number'});
+ assert.equal((await store.list(sender.token))[0]!.state,'pending');
+ assert.deepEqual((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[sender.organisationId])).rows,[{account_id:sender.accountId}]);
+});

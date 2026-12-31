@@ -2073,20 +2073,20 @@ for(const lostRead of [true,false])test(`lost removal reply with ${lostRead?'no 
   assert.equal(writes,2);
 });
 
-test('accepting a changed transfer explains why the offer remains pending', async t => {
+test('accepting a transfer with a duplicate tax ID explains why the offer remains pending', async t => {
   const {page}=await account(t);
   const offer={id:first,organisationId:first,organisationName:'Sol',businessNames:['Sol SL'],
     senderEmail:'owner@example.test',recipientEmail:'new@example.test',incoming:true,
     state:'pending',expiresAt:'2099-01-01T00:00:00Z'};
   await page.route('**/api/account/action-proof',r=>mockActionProof(r,true));
   await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations:[],offers:[offer]}}));
-  await page.route('**/api/account/owner-transfers/accept',r=>r.fulfill({status:409,json:{error:'transfer_businesses_changed'}}));
+  await page.route('**/api/account/owner-transfers/accept',r=>r.fulfill({status:409,json:{error:'duplicate_tax_number'}}));
   await page.goto(origin+'/account');
   await page.getByRole('region',{name:'Receive a business'}).getByRole('button',{name:'Accept',exact:true}).click();
   const dialog=page.locator('.action-window');
   await dialog.getByRole('button',{name:'Accept',exact:true}).click();
   await dialog.getByRole('alert').waitFor();
-  assert.equal((await dialog.getByRole('alert').innerText()).trim(),'The businesses have changed since this invitation was sent.');
+  assert.equal((await dialog.getByRole('alert').innerText()).trim(),'You can’t accept this transfer because a business in your account already uses this tax ID.');
 });
 
 test('cancelling an already accepted transfer tells the sender what happened', async t => {

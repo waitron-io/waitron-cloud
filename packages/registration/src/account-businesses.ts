@@ -20,13 +20,20 @@ export async function lockOwnedOrganisations(client: PoolClient, accountId: stri
     WHERE ${ownedScope} AND m.can_register_venues ORDER BY o.id FOR UPDATE OF o FOR SHARE OF m`, [accountId])).rows;
 }
 
-export async function matchingTaxBusinesses(client: PoolClient, organisations: string[], countryCode: string, taxNumber: string) {
+export async function matchingTaxBusinesses(client: PoolClient, organisations: string[], countryCode: string | null, taxNumber: string) {
   const number = normaliseTaxNumber(taxNumber);
   if (!number || !organisations.length) return [];
   const rows = (await client.query<{id: string; organisation_id: string; tax_number: string; name: string | null}>(`SELECT id,organisation_id,tax_number,name
-    FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) AND country_code=$2 AND tax_number IS NOT NULL
+    FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) AND country_code IS NOT DISTINCT FROM $2 AND tax_number IS NOT NULL
     ORDER BY id FOR SHARE`, [organisations, countryCode])).rows;
   return rows.filter(business => normaliseTaxNumber(business.tax_number) === number);
+}
+
+// The caller locks the account before changing ownership or tax details.
+export async function taxNumberInUse(client: PoolClient, accountId: string, organisationId: string, country: string | null, number: string) {
+  const others = await client.query<{id: string}>(`SELECT o.id FROM organisation_memberships m
+    JOIN organisations o ON o.id=m.organisation_id WHERE ${ownedScope} AND o.id<>$2`, [accountId, organisationId]);
+  return (await matchingTaxBusinesses(client, others.rows.map(o => o.id), country, number)).length > 0;
 }
 
 export async function lockBlankBusiness(client: PoolClient, accountId: string, organisationId: string, countryCode: string) {

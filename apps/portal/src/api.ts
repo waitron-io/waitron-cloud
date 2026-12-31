@@ -219,9 +219,10 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if(businessPath&&response.status===400)codes.push('country_unavailable');
     if(businessPath&&response.status===409)codes.push('business_match_ambiguous');
     if(path.startsWith('/owner-recovery/'))codes.push('recovery_scope_limited','recovery_unavailable','recovery_invalid','password_screening_unavailable');
-    if(path.startsWith('/owner-transfers/'))codes.push('transfer_unavailable','transfer_businesses_changed','transfer_pending','recovery_in_progress');
+    if(path.startsWith('/owner-transfers/'))codes.push('transfer_unavailable','duplicate_tax_number','transfer_pending','recovery_in_progress');
     if(path==='/security/password'&&response.status===503)codes.push('password_screening_unavailable');
     if(path.startsWith('/operator/actions/')&&response.status===409)codes.push('conflict');
+    if(path==='/billing/tax/save'&&response.status===409)codes.push('duplicate_tax_number');
     if(path.startsWith('/billing/')&&response.status===409)codes.push('conflict');
     if(response.status===400&&path.startsWith('/authenticator/'))codes.push('setup_unavailable','factor_not_active');
     if(response.status===403&&venueEmail)codes.push('venue_email_connected_required');

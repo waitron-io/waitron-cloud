@@ -66,6 +66,12 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': only p
   if(process.env.BILLING_TAX_RECEIPT_DIR)await page.screenshot({animations:'disabled',fullPage:true,path:process.env.BILLING_TAX_RECEIPT_DIR+'/number-'+locale+'-'+theme+'-'+width+'.png'});
   await number.fill('B12345674');
   const savePath=fixture.origin+'/api/account/billing/tax/save';
+  await page.route(savePath,route=>route.fulfill({status:409,json:{error:'duplicate_tax_number'}}),{times:1});
+  await save.click();
+  const duplicate=form.getByRole('alert');
+  await duplicate.waitFor();
+  assert.equal((await duplicate.innerText()).trim(),locale==='en'?'Another business in your account already uses this tax ID.':'Otro negocio de tu cuenta ya usa este NIF.');
+  assert.equal(await number.inputValue(),'B12345674');
   await page.route(savePath,route=>route.continue({postData:'{"venueId":'}),{times:1});
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
   await page.getByRole('alert').filter({hasText:/could not read the request|no se ha podido leer la solicitud/i}).waitFor();

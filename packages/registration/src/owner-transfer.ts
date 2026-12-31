@@ -2,6 +2,7 @@ import {organisationScopeSql,requireOrganisationScope} from '@waitron-cloud/iden
 import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
+import {taxNumberInUse} from './account-businesses.ts';
 import {transaction} from './transaction.ts';
 import {requireAccountActionProof} from './account-action-proof.ts';
 import {requireConnectionProof} from './connection-proof.ts';
@@ -9,7 +10,7 @@ import {normaliseEmail,validLocale,type OwnerTransferMail,type AccountLocale} fr
 import type {EmailOutbox} from './email-outbox.ts';
 
 export class OwnerTransferError extends Error {
- readonly code:'transfer_unavailable'|'transfer_pending'|'transfer_businesses_changed'|'recovery_in_progress'|'invalid_input';
+ readonly code:'transfer_unavailable'|'transfer_pending'|'duplicate_tax_number'|'recovery_in_progress'|'invalid_input';
  constructor(code:OwnerTransferError['code']='transfer_unavailable'){super(code);this.name='OwnerTransferError';this.code=code;}
 }
 interface Offer {id:string;organisation_id:string;sender_id:string;recipient_id:string|null;sender_email:string;recipient_email:string;recipient_needs_enrolment:boolean;locale:AccountLocale;created_at:Date;expires_at:Date;state:'pending'|'accepted'|'cancelled'|'expired'}
@@ -84,9 +85,9 @@ export class OwnerTransferStore {
    await requireConnectionProof(client,token,csrf);
    const owner=await client.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND account_id=$2 AND is_owner FOR UPDATE',[offer.organisation_id,offer.sender_id]);
    if(!owner.rowCount)throw new OwnerTransferError();
-   // Compare in PostgreSQL so two writes within a millisecond keep their order.
-   if((await client.query(`SELECT 1 FROM owner_transfers t JOIN legal_businesses b USING (organisation_id)
-    WHERE t.id=$1 AND b.added_at>t.created_at LIMIT 1`,[id])).rowCount)throw new OwnerTransferError('transfer_businesses_changed');
+   const business=(await client.query('SELECT country_code,tax_number FROM legal_businesses WHERE organisation_id=$1',[offer.organisation_id])).rows[0];
+   if(business?.tax_number&&await taxNumberInUse(client,session.accountId,offer.organisation_id,business.country_code,business.tax_number))
+    throw new OwnerTransferError('duplicate_tax_number');
    // Recovery holds owner membership while opening; do not take recovery-row locks in reverse order.
    if((await client.query(`SELECT 1 FROM backup_recoveries r JOIN venues v ON v.id=r.venue_id
     LEFT JOIN installation_replacements replacement ON replacement.id=r.id

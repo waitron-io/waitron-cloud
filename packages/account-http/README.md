@@ -164,9 +164,9 @@ portal Origin and CSRF header. Both successful responses return
 An exact retry keeps the business in its original group even if you supply
 a different eligible ID. See the [Account checks](test/account-businesses.test.ts).
 
-Acceptance returns 409 with `transfer_businesses_changed` if a business in the
-group has an `added_at` later than the invitation. Migration 153 records this
-time on new businesses only. Earlier rows count as present at invitation time.
+Acceptance returns `409 duplicate_tax_number` if another business you own in
+the same country already uses that tax ID. The offer stays pending.
+See the [acceptance check](../registration/test/owner-transfer.test.ts).
 
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also
@@ -1129,7 +1129,9 @@ name, address and tax number to 200, 600 and 32 characters using JavaScript stri
 For a business whose saved country is Spain, the server checks the tax number's
 format and check digit. Use the number without an `ES` prefix. A failed check
 returns `400 invalid_input` and leaves the saved details intact. A successful save
-keeps the trimmed number as entered.
+keeps the trimmed number as entered. If another business you own in the same
+country already uses the number, [saving returns](test/billing-account.test.ts)
+`409 duplicate_tax_number` and your previous details stay in place.
 
 A business sharing any non-test venue has no tax profile and cannot be changed.
 The response and `/billing/read` include optional `taxProfile` with `legalName`,

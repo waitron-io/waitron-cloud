@@ -33,6 +33,11 @@ async function owner(testDb=db){
  });
  return {accountId,organisationId,legalBusinessId,venueId,session};
 }
+async function secondBusiness(accountId:string){
+ const other=await owner();
+ await db.pool.query('UPDATE organisation_memberships SET account_id=$1 WHERE organisation_id=$2',[accountId,other.organisationId]);
+ return other;
+}
 async function request(target:ReturnType<typeof app>,session:SessionCredentials,path=readPath,body:unknown={},headers:Record<string,string>={},method='POST'){
  const bindings={incoming:{socket:{remoteAddress:`192.0.${Math.floor(++addresses/250)}.${addresses%250+1}`}}} as HttpBindings;
  return target.request(origin+path,{method,headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
@@ -239,12 +244,11 @@ test('billing trial rechecks owner membership after its row lock wait',async()=>
 });
 
 test('billing trial refuses a venue moved to another business during its parent lock wait',async()=>{
- const f=await owner(),target=app([f.accountId]),otherBusiness=randomUUID(),before=await billingRows(f.organisationId),blocker=await db.secondPool.connect();let pending:Promise<Response>|undefined;
- await db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[otherBusiness,f.organisationId]);
+ const f=await owner(),target=app([f.accountId]),otherBusiness=await secondBusiness(f.accountId),before=await billingRows(f.organisationId),blocker=await db.secondPool.connect();let pending:Promise<Response>|undefined;
  try{
   await blocker.query('BEGIN');await blocker.query('SELECT id FROM legal_businesses WHERE id=$1 FOR UPDATE',[f.legalBusinessId]);
   pending=request(target,f.session,startPath,{venueId:f.venueId});await waitForBillingLock('FROM legal_businesses');
-  await blocker.query('UPDATE venues SET legal_business_id=$1 WHERE id=$2',[otherBusiness,f.venueId]);await blocker.query('COMMIT');
+  await blocker.query('UPDATE venues SET legal_business_id=$1,organisation_id=$2 WHERE id=$3',[otherBusiness.legalBusinessId,otherBusiness.organisationId,f.venueId]);await blocker.query('COMMIT');
   const response=await pending;assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:'permission_denied'});
   assert.deepEqual(await billingRows(f.organisationId),before);
  }finally{await blocker.query('ROLLBACK');blocker.release();await pending?.catch(()=>{});}
@@ -471,13 +475,12 @@ test('tax save rolls back if its session expires while waiting for the business 
 });
 
 test('tax save rechecks venue binding after the business lock wait',async()=>{
- const f=await owner(),target=app([f.accountId]),before=await taxRow(f.legalBusinessId),other=randomUUID(),blocker=await db.secondPool.connect();let pending:Promise<Response>|undefined;
- await db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[other,f.organisationId]);
+ const f=await owner(),target=app([f.accountId]),before=await taxRow(f.legalBusinessId),other=await secondBusiness(f.accountId),blocker=await db.secondPool.connect();let pending:Promise<Response>|undefined;
  try{
   await blocker.query('BEGIN');await blocker.query('SELECT id FROM legal_businesses WHERE id=$1 FOR UPDATE',[f.legalBusinessId]);
   pending=request(target,f.session,taxPath,{venueId:f.venueId,...taxProfile});await waitForBillingLock('FROM legal_businesses');
-  await blocker.query('UPDATE venues SET legal_business_id=$1 WHERE id=$2',[other,f.venueId]);await blocker.query('COMMIT');
-  assert.equal((await pending).status,403);assert.deepEqual(await taxRow(f.legalBusinessId),before);assert.deepEqual(await taxRow(other),before);
+  await blocker.query('UPDATE venues SET legal_business_id=$1,organisation_id=$2 WHERE id=$3',[other.legalBusinessId,other.organisationId,f.venueId]);await blocker.query('COMMIT');
+  assert.equal((await pending).status,403);assert.deepEqual(await taxRow(f.legalBusinessId),before);assert.deepEqual(await taxRow(other.legalBusinessId),before);
  }finally{await blocker.query('ROLLBACK');blocker.release();await pending?.catch(()=>{});}
 });
 
@@ -567,4 +570,14 @@ test('Billing drops a scheduled backup deadline after restart',async()=>{
  assert.equal((await read()).backupEnd.scheduled,true);
  await db.pool.query("UPDATE data_lifecycles SET state='active',effective_end_at=NULL,deadline_at=NULL WHERE venue_id=$1",[f.venueId]);
  assert.equal((await read()).backupEnd,undefined);
+});
+
+test('billing refuses a duplicate tax ID in another business of the owner without changing the saved details',async()=>{
+ const f=await owner(),other=await secondBusiness(f.accountId),target=app([f.accountId]);
+ await db.pool.query("UPDATE legal_businesses SET country_code='ES',tax_number=CASE WHEN id=$1 THEN 'B12345674' ELSE '12345678Z' END WHERE id IN ($1,$2)",[other.legalBusinessId,f.legalBusinessId]);
+ const before=await taxRow(f.legalBusinessId);
+ const response=await request(target,f.session,taxPath,{venueId:f.venueId,...taxProfile});
+ assert.equal(response.status,409);
+ assert.deepEqual(await response.json(),{error:'duplicate_tax_number'});
+ assert.deepEqual(await taxRow(f.legalBusinessId),before);
 });

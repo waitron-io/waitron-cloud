@@ -152,7 +152,10 @@ cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
 adding a business through **Add business**, setup or automatic Go live during
 a transfer. The sender keeps the new business when the recipient accepts.
-D846 still needs the transfer and billing checks for duplicate tax IDs and the portal changes.
+The [transfer](../packages/registration/test/owner-transfer.test.ts),
+[billing](../packages/account-http/test/billing-account.test.ts) and pairing checks
+cover duplicate tax IDs at acceptance, on billing edits and during provisional setup.
+D846 still needs the single-business forms in the portal.
 [Box recovery](../packages/registration/test/owner-recovery.test.ts) restores your
 current memberships across businesses once you enrol again.
 The [upgrade check](../packages/registration/test/owner-transfer.test.ts) covers

@@ -1975,3 +1975,11 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
     await completion?.catch(() => undefined);
   }
 });
+
+test('provisional setup refuses a duplicate tax ID added while the box was being set up',async()=>{
+ const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+ await otherBusiness(randomUUID(),'B12345674');
+ await answer(await request('/api/pairing/complete',box.signed('complete',
+  ['ES','Sol',['Calle Sol 9','','28001','Madrid','Madrid'],'b-1234567 4','Sol SL']),{},box.target),409,'business_match_ambiguous');
+ assert.equal((await db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[bound.provisionalRegistration.legalBusinessId])).rows[0].tax_number,null);
+});
