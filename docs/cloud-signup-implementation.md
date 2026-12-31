@@ -159,7 +159,7 @@ account. If you need an account, choose **Create an account** and verify the
 email address the invitation was sent to.
 Set your password and sign in. Creating an account attaches live offers sent
 to your verified address. If you need to enroll an app or passkey, open **Account settings**
-from the person button. Return to the first page and choose **Accept**.
+from the person button. Add it under **Sign-in**, close the window and choose **Accept**.
 When you accept, Cloud clears each venue’s email address and email domain
 and removes the payment method and the choice of paid plan. Confirm the transfer,
 then verify your identity if asked.

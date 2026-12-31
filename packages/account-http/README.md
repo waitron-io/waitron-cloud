@@ -71,7 +71,9 @@ address is `/account/venues/<venue>`; its Backups, Remote access and other pages
 as in `/account/venues/<venue>/remote-access`. The older `/account/remote-access/<venue>` leads there.
 Open `/account/business` to see your business or choose from a list. A business has its own
 address at `/account/business/<business>`, where you can follow a link to each of its venues.
-Sign-in settings are at `/account/settings`, and Billing, when available, at `/account/billing`.
+Open **Account settings** from the person button. You can link directly to **Sign-in** at
+`/account/settings` or **Email alerts** at `/account/settings/alerts`. Close the window to return
+to your first account page. Billing, when available, is at `/account/billing`.
 An account page opened from a link while signed out opens again after signing in. Reloading
 the sign-in page, or leaving it to sign up or reset the password, ends on `/account`.
 Handover invitations open the public `/receive-business` page. Use `/connect` for

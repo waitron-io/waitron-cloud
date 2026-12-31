@@ -57,7 +57,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await section.locator('input[name=factorPassword]').count(), 0, 'a failed read cannot offer setup controls');
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
-      await page.locator('h1').click(); await activityRequest;
+      await page.locator('#account-security-heading').click(); await activityRequest;
       const activityResponse = page.waitForResponse('**/api/account/session/activity');
       releaseActivity(); await (await activityResponse).finished();
       await page.waitForFunction(() => (window as unknown as {statusApp: {session: {state: {expiresAt?: string}}}}).statusApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
@@ -130,7 +130,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         assert.equal(await retry.isEnabled(), true);
       }
       const activity = page.waitForResponse('**/api/account/session/activity');
-      await page.locator('h1').click(); await (await activity).finished();
+      await page.locator('#account-security-heading').click(); await (await activity).finished();
       await page.waitForFunction(() => (window as unknown as {statusApp: {session: {state: {expiresAt?: string}}}}).statusApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
       if (scenario === 'cooldown') {
         assert.equal(reads, 1, 'activity after a completed server wait leaves retry explicit');

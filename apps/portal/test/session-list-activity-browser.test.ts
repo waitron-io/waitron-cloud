@@ -60,7 +60,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await section.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).count(), 0);
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
-      await page.locator('h1').click(); await activityRequest;
+      await page.locator('#account-security-heading').click(); await activityRequest;
       const activityResponse = page.waitForResponse('**/api/account/session/activity');
       releaseActivity(); await (await activityResponse).finished();
       await page.waitForFunction(() => (window as unknown as {sessionListApp: {session: {state: {expiresAt?: string}}}}).sessionListApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
@@ -150,7 +150,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup'] as const) 
         if (scenario === 'cooldown') assert.equal(await retry.isEnabled(), true);
       }
       const activity = page.waitForResponse('**/api/account/session/activity');
-      await page.locator('h1').click(); await (await activity).finished();
+      await page.locator('#account-security-heading').click(); await (await activity).finished();
       await page.waitForFunction(() => (window as unknown as {sessionListApp: {session: {state: {expiresAt?: string}}}}).sessionListApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
       if (scenario === 'cooldown') {
         assert.equal(reads, 1, 'activity after a completed server wait leaves retry explicit');

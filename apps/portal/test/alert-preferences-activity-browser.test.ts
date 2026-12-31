@@ -51,7 +51,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await section.locator('#service-alerts-enabled').count(), 0, 'a failed read cannot offer alert choices');
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
-      await page.locator('h1').click(); await activityRequest;
+      await section.getByRole('heading').click(); await activityRequest;
       const activityResponse = page.waitForResponse('**/api/account/session/activity');
       releaseActivity(); await (await activityResponse).finished();
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
@@ -131,7 +131,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
         await (await refreshed).finished();
       }
       const activity = page.waitForResponse('**/api/account/session/activity');
-      await page.locator('h1').click(); await (await activity).finished();
+      await section.getByRole('heading').click(); await (await activity).finished();
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
       if (scenario === 'cooldown') {
         assert.equal(reads, 1, 'activity after a completed server wait leaves retry explicit');
@@ -172,7 +172,7 @@ test('navigation during an alert read preserves its attempt and later failure', 
     releaseRead();
     await section.getByRole('alert').getByText(translations.en.unavailable, {exact: true}).waitFor();
     const activity = page.waitForResponse('**/api/account/session/activity');
-    await page.locator('h1').click(); await (await activity).finished();
+    await section.getByRole('heading').click(); await (await activity).finished();
     await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-02T00:00:00.000Z');
     assert.equal(reads, 1, 'the completed read retains its attempt across navigation');
     assert.equal(await section.getByRole('alert').getByText(translations.en.unavailable, {exact: true}).count(), 1);
