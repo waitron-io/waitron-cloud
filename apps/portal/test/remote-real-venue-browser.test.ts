@@ -456,17 +456,32 @@ test('the Waitron address stands beside an own domain only',async()=>{
  }finally{await browser.close();}
 });
 
-for(const locale of ['en','es'] as const)test(`${locale}: Stop using names the long domain on one desktop line`,async()=>{
+for(const locale of ['en','es'] as const)test(`${locale}: Stop using shows the whole domain on one desktop line when it fits`,async()=>{
  const {browser,view,load,panel}=await portal(locale,1280);
  try{
   const c=translations[locale],long='carta.restaurante-terraza-del-mediterraneo-valencia.alboraya.example.es';
-  view.venueName={eligible:true};view.names.public={assigned:'venue.example',current:long,recordMoved:false};
-  await load('/remote-access');
-  assert.equal(await panel.getByRole('button',{name:c.addressStop.replace('{a}',long),exact:true}).count(),1);
-  assert.equal((await panel.locator('#stop-domain-button').boundingBox())?.x,(await panel.locator('.fact-value').first().boundingBox())?.x);
-  assert.equal(await panel.locator('#stop-domain-button').evaluate(el=>{
-   const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
-  }),1);
+  view.venueName={eligible:true};
+  for(const domain of ['cloud.solhosteleria.es',long]){
+   view.names.public={assigned:'venue.example',current:domain,recordMoved:false};
+   await load('/remote-access');
+   assert.equal(await panel.getByRole('button',{name:c.addressStop.replace('{a}',domain),exact:true}).count(),1);
+   const stop=panel.locator('#stop-domain-button');
+   if(domain===long)assert.equal((await stop.boundingBox())?.x,(await panel.locator('.fact-value').first().boundingBox())?.x);
+   const {lines,inside,fits}=await stop.evaluate(el=>{
+    const button=el.shadowRoot!.querySelector('button')!;
+    const bounds=[button,el.closest('wt-card')!].map(node=>node.getBoundingClientRect());
+    const range=document.createRange();range.selectNodeContents(el);
+    const rects=Array.from(range.getClientRects());
+    const inside=rects.every(r=>bounds.every(b=>r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom));
+    const available=el.parentElement!.getBoundingClientRect().right-bounds[0]!.left;
+    button.style.width='max-content';
+    const fits=button.getBoundingClientRect().width<=available;
+    button.style.removeProperty('width');
+    return {lines:rects.length,inside,fits};
+   });
+   assert.ok(lines>0&&inside,domain);
+   if(domain!==long||fits)assert.equal(lines,1,domain);
+  }
  }finally{await browser.close();}
 });
 
