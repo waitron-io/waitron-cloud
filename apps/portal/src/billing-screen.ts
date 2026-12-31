@@ -93,15 +93,15 @@ export function billingScreen(app:PortalApp){
  const ended=venue.level==='registered'&&lastDay?html`<p>${(venue.stoppedLastDay?c.billingStopped:c.billingEnded).replace('{day}',formatDate(lastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
- const success=venue.planChosen&&trial?c.billingChoiceSaved
+ const success=venue.planChosen&&trial&&!paid?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
- const last=end??venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay;
- const stopping=()=>!last?'':(trial?app.copy.billingStopTrial:venue.debitSentOn?app.copy.billingStopDebit:app.copy.billingStopping)
+ const last=venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay??end;
+ const stopping=()=>!last?'':(venue.debitSentOn?app.copy.billingStopDebit:trial&&!venue.stoppingOn&&!venue.lastPaidDay?app.copy.billingStopTrial:app.copy.billingStopping)
   .replace('{day}',formatDate(last,app.locale,'UTC').replaceAll(' ','\u00a0'));
  const stop=(event:Event)=>openAction(app,{
   name:'stop-plan',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
   heading:()=>app.copy.billingStopQuestion.replace('{venue}',()=>choiceLabels[controller.venues.findIndex(item=>item.venueId===venue.venueId)]??app.copy.venueTitle),
-  body:()=>venue.lastPaidDay&&!venue.sharedLastDay&&!venue.debitSentOn&&!trial
+  body:()=>venue.lastPaidDay&&!venue.sharedLastDay&&!venue.debitSentOn
    ?html`<p>${app.copy.billingStopPaid.replace('{day}',formatDate(venue.lastPaidDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
    :html`${venue.debitSentOn?html`<p>${app.copy.billingOnWay.replace('{day}',formatDate(venue.debitSentOn,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing}<p>${stopping()}</p>${trial?nothing:html`<p>${app.copy.billingStopEffect}</p>`}`,
   confirm:()=>app.copy.billingStop,cancel:()=>app.copy.connectAppBack,
@@ -128,10 +128,10 @@ export function billingScreen(app:PortalApp){
     ${monthlyPrice?detailRow(venue.planChosen||!trial&&controller.offersPlan?c.billingPrice:c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
-    :venue.planChosen&&!controller.offersPlan?nothing:end&&venue.lastTrialWeek?html`<p>${(controller.offersPlan?c.billingWithoutPlan:c.billingLastWeek).replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
+    :venue.stoppingOn||venue.planChosen&&!controller.offersPlan?nothing:end&&venue.lastTrialWeek?html`<p>${(controller.offersPlan?c.billingWithoutPlan:c.billingLastWeek).replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&!venue.endedTrialLastDay?html`<p>${c.billingIneligible}</p>`:nothing}</div>
-  ${venue.level==='connected'&&!venue.planChangeUnavailable&&last&&(venue.planChosen||venue.stoppingOn)?html`
+  ${venue.level==='connected'&&(!pending||venue.debitSentOn)&&!venue.planChangeUnavailable&&last&&(venue.planChosen||venue.stoppingOn)?html`
    <wt-form-actions class="in-place" .error=${controller.errorAction==='keep'&&controller.error?c.requestFailed:''}>
     ${venue.stoppingOn?html`<wt-button .disabled=${disabled||failed} .loading=${controller.pending} @click=${async()=>{
      await controller.changeChoice('keep');

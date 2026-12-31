@@ -1207,6 +1207,10 @@ looks up the attempt among the customer's latest 100 payments. If it finds no
 match, the attempt stays pending. Read the amount in cents from
 `firstPayment.grossCents` and the result from `firstPayment.state`.
 A pending attempt can still be waiting for the provider's first reply.
+For a pending card, Start and Refresh can return `firstPayment.bankStep`.
+The local “Start and Refresh offer the same bank form” test in
+`test/billing-start.test.ts` uses a simulated bank. Refresh reads the checkout
+again and drops the form when payment succeeds.
 For a pending direct debit with a provider reference, `debitSentOn` gives
 the UTC date of the original attempt, even if Refresh found the payment later.
 It adds no paid days (see “Refresh resolves a missing debit reply” in
