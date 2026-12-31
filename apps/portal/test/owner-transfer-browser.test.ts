@@ -32,7 +32,7 @@ test('existing-account handover completes in both languages, themes and widths',
    const sent:string[]=[];
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
    const copy=translations[locale];
-   await page.getByRole('link',{name:'Ana SL',exact:true}).click();
+   await page.getByRole('link').filter({has:page.getByText('Ana SL',{exact:true})}).click();
    const transfer=page.getByRole('button',{name:copy.transferAll,exact:true});
    await transfer.click();
    await address.waitFor();
@@ -45,10 +45,9 @@ test('existing-account handover completes in both languages, themes and widths',
    await question.getByText('Sol SL',{exact:true}).waitFor();
    await page.getByRole('dialog',{name:translations[locale].transferQuestion.replace('{email}',recipient.email),exact:true}).waitFor();
    await page.keyboard.press('Enter');
-   await question.waitFor({state:'detached'});
+   await address.waitFor();
+   assert.equal(await address.inputValue(),recipient.email);
    assert.deepEqual(sent,[]);
-   await transfer.click();
-   await address.fill(recipient.email);
    await question.getByRole('button',{name:copy.continue,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
    await question.getByRole("button",{name:c.send,exact:true}).click();
@@ -283,7 +282,7 @@ test('a new account without a handover can register its first business on Busine
    await panel.getByLabel(c.legalName + '*',{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber + '*',{exact:true}).fill('ES-0123');
    await panel.getByRole('form',{name:c.businessRegister}).getByRole('button',{name:c.businessRegister,exact:true}).click();
-   await panel.getByText('New Café',{exact:true}).waitFor();
+   await page.getByRole('heading',{level:1,name:'New Café',exact:true}).waitFor();
    await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
   }finally{await context.close();}

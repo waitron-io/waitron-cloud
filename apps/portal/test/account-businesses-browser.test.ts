@@ -116,7 +116,8 @@ test('Account owners can register a business without a shared name', async t => 
               page.waitForResponse(response => response.url().endsWith('/api/account/businesses') && response.ok()),
               page.reload(),
             ]);
-            await panel.waitFor({state: 'hidden'});
+            await panel.getByText('Todavía no tienes negocios.', {exact: true}).waitFor();
+            assert.equal(await panel.locator('a, wt-button').count(), 0);
           }
         } finally {
           await context.close();
