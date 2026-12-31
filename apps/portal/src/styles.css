@@ -213,7 +213,6 @@ summary { cursor: pointer; padding-block: .75rem; }
 .remote-setup :is(.action-proof, .remote-confirmation) wt-button[slot=cancel], #remote-review { min-inline-size: max-content; }
 #address-question, #stop-domain, .own-domain::part(heading) { font-size: 1rem; }
 .remote-setup :is(#remote-name-public, #address-question, #stop-domain):focus { outline: none; }
-.remote-setup details { margin-block: .25rem; }
 .venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h3 { font-size: 1rem; margin-block: .5rem; }
 .venue-email-options input[type="email"] {

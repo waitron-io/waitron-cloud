@@ -50,6 +50,17 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await section.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),'');
    assert.equal(await page.evaluate(()=>(window as any).app.remote.kind),only?'public':'staff');
    assert.equal(await shown(c.remoteLan),!only);assert.equal(await section.getByRole('status').getByText(c.serviceUnconfigured,{exact:true}).count(),1);
+   if(!only){
+    const toggle=section.getByRole('button',{name:c.remoteLan,exact:true});
+    const help=section.getByText(c.remoteLanHelp,{exact:true});
+    assert.equal(await toggle.count(),1);
+    assert.equal(await help.isVisible(),false);
+    await toggle.press('Enter');
+    await help.waitFor();
+    assert.equal(await section.getByText(c.remoteLanTest,{exact:true}).isVisible(),true);
+    await toggle.press('Space');
+    await help.waitFor({state:'hidden'});
+   }
    assert.equal(await shown(c.remotePrivacy),!only);assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
    assert.equal(await useAssigned.count(),setup==='public with own staff name'?1:0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

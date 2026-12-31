@@ -348,7 +348,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
       </wt-form-actions></div>`:nothing}
      ${!kinds.includes(kind)&&name.current!==name.assigned&&!v.revoked?r.confirmation?.kind===kind?confirmation(true):html`<wt-button id=${'remote-assigned-'+kind} .disabled=${disabled} @click=${()=>r.useAssigned(kind)}>${c.addressStop.replace('{a}',name.current)}</wt-button>`:nothing}`;
    })}
-   ${staffFixed?nothing:html`<details><summary>${c.remoteLan}</summary><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></details>`}
+   ${staffFixed?nothing:html`<wt-disclosure><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
    ${v.revoked?nothing:publicPanel&&own?html`<div class="own-domain">${domainForm()}</div>`:publicPanel?html`<wt-button .disabled=${disabled} @click=${(e:Event)=>openDomain(app,e.currentTarget as HTMLElement)}>${c.remoteCustom}</wt-button>`:html`<h2>${c.remoteCustom}</h2>${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
     ${domainForm()}`}`:nothing}
  </div>`;

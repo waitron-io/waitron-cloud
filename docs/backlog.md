@@ -194,6 +194,8 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
   On the guest panel, [Use your own domain](../apps/portal/test/remote-real-venue-browser.test.ts)
   opens a window with the record to add. **Back** keeps the address for editing.
   If you can only remove an existing staff domain, **Stop using** names it and asks you to confirm.
+  On test venues where you can change the staff address, you can
+  [open the local network help with Enter and close it with Space](../apps/portal/test/remote-changeable-names-browser.test.ts).
   The panel with both staff and guest choices still needs the domain window.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
