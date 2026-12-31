@@ -53,7 +53,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await page.evaluate(async({id,kind})=>{const app=(window as any).app;await app.remote.open(id);app.remote.choose(kind);},{id,kind});
     const section=page.locator('.remote-setup'),dialog=page.locator('wt-modal.action-window'),input=dialog.locator('wt-input[name=remoteHostname] input');
     const review=dialog.getByRole('button',{name:c.remoteReview,exact:true});
-    const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
+    const confirmation=dialog.filter({has:page.getByRole('button',{name:c.addressStopConfirm,exact:true})});
     const current=saved.names![kind].current,start=calls.length;
     if(custom){
      assert.equal(await input.count(),0);
@@ -99,7 +99,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     assert.equal(await review.count(),0,'an active domain must be removed before another is entered');
     stage='remote assigned-name review and save';
     await section.getByRole('button',{name:c.addressStop.replace('{a}',target),exact:true}).click();
-    await confirmation.waitFor();assert.equal(await confirmation.locator('strong').innerText(),original.names![kind].assigned);assert.equal(calls.length,start+2,'switching back to assigned needs no DNS lookup');
+    await confirmation.getByRole('dialog').waitFor();assert.equal(await confirmation.locator('strong').innerText(),original.names![kind].assigned);assert.equal(calls.length,start+2,'switching back to assigned needs no DNS lookup');
     await confirmation.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
     assert.deepEqual(calls[start+2],{path:'/remote-access/apply',body:{installationId:id,kind,hostname:original.names![kind].assigned,expectedRevision:'2'}});
     await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();

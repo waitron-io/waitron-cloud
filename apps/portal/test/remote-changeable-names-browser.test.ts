@@ -42,7 +42,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const section=page.locator('.remote-setup'),form=page.locator('wt-modal.action-window'),input=form.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
-   const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
+   const confirmation=form.filter({has:page.getByRole('dialog',{name:c.addressStop.replace('{a}',own)})});
    const useAssigned=section.getByRole('button',{name:c.addressStop.replace('{a}',own),exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});
    await section.waitFor();const open=section.getByRole('button',{name:c.remoteCustom,exact:true});
    assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
@@ -68,9 +68,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await useAssigned.count(),setup==='public with own staff name'?1:0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(setup==='public with own staff name'){
-    await useAssigned.first().click();await confirmation.waitFor();
+    await useAssigned.first().click();await confirmation.getByRole('dialog').waitFor();
     assert.equal(await confirmation.getByText(assigned.staff,{exact:true}).count(),1);
-    assert.equal(await shown(c.remoteInterruption),false,'no interruption warning when going back to the assigned name');
+    assert.equal(await confirmation.getByText(c.remoteInterruption).isVisible(),false,'no interruption warning when going back to the assigned name');
     assert.equal(await confirm.count(),0,'nothing checks DNS when going back to the assigned name');
     await confirmation.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
     assert.deepEqual(calls,[{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:assigned.staff,expectedRevision:'1'}}]);

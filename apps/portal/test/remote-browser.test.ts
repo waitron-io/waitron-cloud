@@ -64,7 +64,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await section.locator('.remote-setup > [role=status] > p').first().waitFor();
   assert.equal(await input.count(),0);
   await section.getByRole('button',{name:c.addressStop.replace('{a}','staff.cafe.example'),exact:true}).click();
-  const goBack=section.getByRole('group',{name:c.remoteConfirmTitle}).getByRole('button',{name:c.addressStopConfirm,exact:true});
+  const goBack=dialog.getByRole('button',{name:c.addressStopConfirm,exact:true});
   // The UI deadline starts after the fixture drops the committed reply, not while it is still forwarding it.
   let finishInjection!:(status:number)=>void;
   const injectedStatus=new Promise<number>(resolve=>{finishInjection=resolve;});

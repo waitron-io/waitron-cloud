@@ -9,7 +9,7 @@ export class RemoteController {
  venueEmailField:'replyTo'|'address'='replyTo';
  venueEmailResult:'saved'|'cleared'|'invalid'|'failed'|undefined;
  #error:keyof Copy|undefined;
- failedAction:'preview'|'domain'|'address'|'check'|'email'|'menu'|RemoteKind|undefined;
+ failedAction:`stop-${RemoteKind}`|'preview'|'domain'|'address'|'check'|'email'|'menu'|RemoteKind|undefined;
  get previewFailed(){return this.failedAction==='preview';}
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.#error=value;this.failedAction=undefined;}
@@ -78,7 +78,6 @@ export class RemoteController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  addressLabel='';
  addressError:'addressTaken'|'requestFailed'|undefined;
- verificationError:{kind:'address'|'domain';error:keyof Copy}|undefined;
  checkedAddress:string|undefined;
  addressTried=false;
  checkingAddress=false;
@@ -112,7 +111,7 @@ export class RemoteController {
  }
  editAddress(value:string){
   if(this.failedAction==='address'||this.failedAction==='check')this.error=undefined;
-  this.verificationError=undefined;this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
+  this.addressLabel=value.toLowerCase();this.addressError=undefined;this.checkedAddress=undefined;this.#changed();
  }
  async checkAddress(){
   const installationId=this.installationId,preview=this.addressPreview,choice=this.view?.venueName;
@@ -146,7 +145,7 @@ export class RemoteController {
  /** Something other than reading the settings waits for its reply. */
  get changing(){return this.pending&&!this.reading;}
  close(){
-  this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
+  this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=this.reading=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
  #emailPage=false;
@@ -160,7 +159,7 @@ export class RemoteController {
   this.#changed();
  }
  choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.ownDomain(kind)??'');}
- edit(value:string){this.verificationError=undefined;this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
+ edit(value:string){this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>){
   this.#clearForward();
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
@@ -174,7 +173,7 @@ export class RemoteController {
  expireForward(now=Date.now()){if(this.view?.publicForward&&Date.parse(this.view.publicForward.expiresAt)<=now)this.view={...this.view,publicForward:null};}
  #clearForward(){if(this.view?.publicForward)this.view={...this.view,publicForward:null};}
  #accept(value:RemoteView){
-  this.verificationError=undefined;this.addressUnknown=false;
+  this.addressUnknown=false;
   this.checkedAddress=undefined;this.addressError=value.venueName?.hostname?undefined:this.#unconfirmed;
   this.#unconfirmed=undefined;
   if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
@@ -234,13 +233,13 @@ export class RemoteController {
  }
  useAssigned(kind:RemoteKind){
   if(!this.view?.names||this.view.revoked||this.pending||this.waiting)return;
-  this.verificationError=undefined;this.error=undefined;this.notice=undefined;this.confirmation={kind,hostname:(kind==='public'?this.openChoice:undefined)??this.view.names[kind].assigned,revision:this.view.revision,records:[]};this.#changed();
+  this.error=undefined;this.notice=undefined;this.confirmation={kind,hostname:(kind==='public'?this.openChoice:undefined)??this.view.names[kind].assigned,revision:this.view.revision,records:[]};this.#changed();
  }
  #saved(kind:RemoteKind){this.notice=this.view?.changeable?.includes(kind)===false?'remoteNameSaved':'remoteSaved';}
  async preview(){
   if(!this.#account||!this.view?.names||this.view.revoked||!this.installationId||this.pending||this.waiting||!this.hostnameChanged)return;
   const hostname=this.hostname.trim().toLowerCase().replace(/\.$/,''),kind=this.kind,revision=this.view.revision,id=this.installationId,generation=this.#generation;
-  this.confirmation=undefined;this.verificationError=undefined;this.error=undefined;this.notice=undefined;
+  this.confirmation=undefined;this.error=undefined;this.notice=undefined;
   if(!remoteHostname(hostname)){this.error='remoteInvalid';this.failedAction='preview';this.#changed();return;}
   this.hostname=hostname;
   if(hostname===this.view.names[kind].assigned||kind==='public'&&hostname===this.openChoice){this.useAssigned(kind);return;}
@@ -268,7 +267,10 @@ export class RemoteController {
     if(expected&&refreshed?.names?.[change.kind].current===expected)this.#saved(change.kind);
     else if(!this.error){
      this.error=result.status===409?'remoteConflict':'remoteUncertain';
-     if(refreshed?.names&&!refreshed.revoked&&!refreshed.connectedRequired)this.failedAction='preview';
+     if(refreshed?.names&&!refreshed.revoked&&!refreshed.connectedRequired){
+      if(change.records.length)this.failedAction='preview';
+      else if(this.ownDomain(change.kind))this.failedAction=`stop-${change.kind}`;
+     }
     }
    }else if(this.view&&result.code!=='proof_required'&&result.code!=='enrollment_required'){
     this.confirmation=change;this.failedAction='domain';

@@ -25,6 +25,7 @@ interface ActionDetails {
  /** The button names the action. */
  confirm:()=>string;
  cancel?:()=>string;
+ dismissible?:()=>boolean;
  /** A red button. */
  danger?:boolean;
  /** The recent identity check the server requires. 'enrolled': a passkey, app or recovery code; an emailed code is refused. */
@@ -295,7 +296,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(!asked||asked.hidden)return nothing;
  const {request}=asked,sending=!!asked.sending,c=app.copy,p=app.actionProof;
  const wait=asked.sent?secondsTo(asked.sent.resendAt):0;
- const running=sending&&!asked.checking;
+ const dismissible=(!sending||!!asked.checking)&&request.dismissible?.()!==false;
  const verifying=asked.verifying;
  const sendEmail=verifying&&emailOnly(app,asked)&&!p.challengeToken;
  const pageKey=verifying&&p.status?.methods.includes('passkey');
@@ -319,7 +320,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
  if(!sending&&unready(asked)&&app.root.querySelector(confirmButton)?.matches(':focus-within'))void focusControl(app.root,cancelButton);
  const prefix=asked.sendFailure?c[asked.sendFailure]+' ':'';
  const error=lacksMethod(app,asked)?html`${c.pairEnrollment} <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:asked.error?prefix+c[asked.error]:'';
- return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${!running} @wt-close=${()=>closeAction(app)}>
+ return html`<wt-modal size="compact" class="action-window" open .heading=${verifying&&request.ask&&request.verifyHeading?request.verifyHeading():request.heading()} .dismissible=${dismissible} @wt-close=${()=>closeAction(app)}>
   ${verifying?nothing:request.body?.()}
   ${asked.notice?html`<p role="status">${c[asked.notice]}</p>`:nothing}
   ${asked.sent&&p.challengeToken?html`<p class="connect-email" role="status">${naming(asked.sent.again?c.actionCodeResent:c.connectCodeSent,asked.sent.email)}</p>`:nothing}
@@ -334,7 +335,7 @@ export function actionWindow(app:PortalApp):TemplateResult|typeof nothing{
    ${wait?c.sendNewCodeIn.replace('{seconds}',String(wait)):p.challengeToken?c.sendNewCode:c.actionProofEmail}</wt-button></div>`:nothing}
   ${choice?html`<div class="verify-other"><wt-button variant="link" .disabled=${sending||!!p.waiting} @click=${switchMethod}>${passkey?c.useProofCode:c.actionProofPasskey}</wt-button></div>`:nothing}
   <wt-form-actions slot="footer" .error=${error}>
-   <wt-button slot="cancel" .disabled=${running} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
+   <wt-button slot="cancel" .disabled=${!dismissible} @click=${()=>closeAction(app)}>${request.cancel?.()??c.billingBackupCancel}</wt-button>
    ${verifying&&asked.error==='passkeyUnavailable'?nothing:sendEmail?html`<wt-button data-email aria-disabled=${tooSoon(asked)?'true':nothing} variant="primary" .loading=${p.pending} .disabled=${sending||p.pending||!!p.waiting} @click=${()=>void emailCode(app)}>${c.actionProofEmail}</wt-button>`
     :html`<wt-button data-confirm aria-disabled=${tooSoon(asked)?'true':nothing} variant=${!verifying&&request.danger?'danger':'primary'} .disabled=${sending||confirmOff(app,asked)} .loading=${sending} @click=${()=>void submitAction(app)}>${passkey?c.actionProofPasskey:verifying?c.factorVerify:request.confirm()}</wt-button>`}
   </wt-form-actions>

@@ -244,7 +244,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       const panel=page.locator('.remote-setup');
       await step.getByRole('button',{name:c.billingBackupCancel}).click();
       await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
-      await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+      await step.getByRole('button',{name:c.addressStopConfirm}).click();
       await step.getByRole('dialog',{name:'Verify it’s you to stop using your domain'}).waitFor();
       await code.fill('123456');
       assert.deepEqual(applies,[]);
@@ -311,22 +311,21 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       assert.equal(await page.getByRole('button',{name:c.remoteReview}).count(),0);
       const stop=panel.getByRole('button',{name:'Stop using '+own});
       if(entry==='domain'){
+        await page.route('**/action-proof',route=>route.abort(),{times:2});
         await stop.click();
-        await page.route('**/action-proof',route=>route.abort(),{times:1});
-        await panel.getByRole('button',{name:c.addressStopConfirm}).click();
-        await panel.getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
-        await panel.getByRole('button',{name:c.billingBackupCancel}).click();
-        assert.equal(await panel.getByText(c.requestFailed,{exact:true}).count(),0);
+        await step.getByRole('button',{name:c.addressStopConfirm}).click();
+        await step.getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
+        await step.getByRole('button',{name:c.billingBackupCancel}).click();
+        assert.equal(await page.getByText(c.requestFailed,{exact:true}).count(),0);
         assert.deepEqual(applies,[]);
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(entry==='domain pending')await page.route('**/action-proof',async route=>{await pendingRead;await route.fallback();},{times:1});
+      const reading=entry==='domain pending'?page.waitForRequest('**/action-proof'):undefined;
       await stop.click();
-      const heading=panel.getByRole('heading',{name:c.remoteConfirmTitle});
-      assert.ok(await heading.evaluate(el=>el.matches(':focus')));
-      assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'16px');
-      assert.equal(await heading.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+      const confirmation=step.filter({has:page.getByRole('dialog',{name:'Stop using '+own+'?',exact:true})});
+      assert.ok(await confirmation.getByRole('button',{name:c.billingBackupCancel}).evaluate(el=>el.matches(':focus')));
       assert.equal(await input.count(),0);
-      const confirmation=panel.locator('.own-domain');
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
@@ -339,8 +338,6 @@ for(const entry of ['ineligible during claim','late verification','domain confli
         return;
       }
       if(entry==='domain pending'){
-        await page.route('**/action-proof',async route=>{await pendingRead;await route.fallback();},{times:1});
-        const reading=page.waitForRequest('**/action-proof');
         await confirmation.getByRole('button',{name:c.addressStopConfirm}).click();await reading;
         assert.equal(await confirmation.getByRole('button',{name:c.billingBackupCancel}).isEnabled(),true);
       }

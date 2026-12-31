@@ -199,7 +199,7 @@ for(const way of ['a new domain','back to the Waitron address','a failed read'] 
   assert.deepEqual(await words(),[way==='back to the Waitron address'?'Not working':'Working']);
   let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});list.fails=way==='a failed read';
   const reads=list.reads;
-  if(way==='back to the Waitron address'){await button(c.addressStop.replace('{a}',own)).click();await panel.getByRole('group').getByRole('button',{name:c.addressStopConfirm,exact:true}).click();}
+  if(way==='back to the Waitron address'){await button(c.addressStop.replace('{a}',own)).click();await page.locator('.action-window').getByRole('button',{name:c.addressStopConfirm,exact:true}).click();}
   else{await addGuestDomain(page);}
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
   assert.deepEqual(await words(),[],'the old state word is gone while the list is read');
@@ -265,15 +265,16 @@ test('a venue list older than the settings is read again when the page opens',as
  }finally{await browser.close();}
 });
 
-test('a refused switch back keeps the domain and focuses the conflict',async()=>{
- const {browser,installation,view,list,load,button,panel}=await portal('en');
+for(const real of [true,false])test('a refused staff switch keeps the domain and focuses one conflict, real venue '+real,async()=>{
+ const {browser,installation,view,list,load,button,panel,page}=await portal('en');
  try{
-  installation.environment='test';delete view.changeable;
+  if(real)view.names.public.current='guest.cafe.example';
+  else{installation.environment='test';delete view.changeable;}
   view.names.staff.current=own;list.refused=true;
   await load('/remote-access');
   const stop=button(c.addressStop.replace('{a}',own));
-  await stop.click();await button(c.addressStopConfirm).click();
-  await stop.waitFor();
+  await stop.click();await page.locator('.action-window').getByRole('button',{name:c.addressStopConfirm}).click();
+  await page.locator('.action-window').waitFor({state:'detached'});await stop.waitFor();
   const conflict=panel.getByRole('alert').filter({hasText:c.remoteConflict});
   assert.equal(await conflict.count(),1);
   assert.ok(await focused(conflict));
@@ -286,7 +287,7 @@ test('both addresses require a confirmed return to Waitron before entering anoth
   installation.environment='test';delete view.changeable;
   const dialog=page.locator('wt-modal.action-window'),field=dialog.locator('wt-input[name=remoteHostname] input');
   const action=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const group=panel.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
+  const group=dialog.filter({has:page.getByRole('dialog',{name:/Stop using/})});
   await load('/remote-access');
   for(const kind of ['staff','public'] as const){
    await panel.locator('#remote-kind').selectOption(kind);
@@ -305,9 +306,9 @@ test('both addresses require a confirmed return to Waitron before entering anoth
    assert.equal(await field.count(),0);
    assert.equal(await back.count(),1);
    const lookups=dns.length;
-   await back.click();await group.waitFor();
+   await back.click();await group.getByRole('dialog').waitFor();
    assert.equal(await group.locator('strong').innerText(),assigned);
-   assert.equal(await button(c.remoteConfirm).count(),0);
+   assert.equal(await action(c.remoteConfirm).count(),0);
    await group.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
    assert.equal(await group.count(),0);
    assert.ok(await focused(back));
@@ -372,7 +373,7 @@ test('a customer’s domain window field is empty on the Waitron address, also a
   await next.click();await dialog.getByRole('button',{name:'Check and use',exact:true}).click();
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
   assert.equal(await page.locator('wt-input[name=remoteHostname]').count(),0,'stop using the active domain before choosing another');
-  await button('Stop using '+own).click();await button(c.addressStopConfirm).click();
+  await button('Stop using '+own).click();await page.locator('.action-window').getByRole('button',{name:c.addressStopConfirm}).click();
   await panel.getByText(c.remoteCustom,{exact:true}).click();
   assert.equal(await field.inputValue(),'');
   assert.equal(await next.isDisabled(),true);
@@ -400,13 +401,17 @@ for(const locale of ['en','es'] as const)for(const kind of ['preparation','produ
   const stop=button(c.addressStop.replace('{a}','staff.cafe.example'));
   assert.equal(await stop.count(),1);
   await stop.click();
-  const question=panel.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
-  assert.equal(await stop.count(),0);
+  const question=page.locator('wt-modal.action-window');
+  const title=locale==='en'?'Stop using staff.cafe.example?':'¿Dejar de usar staff.cafe.example?';
+  assert.equal(await question.getByRole('dialog',{name:title,exact:true}).count(),1);
+  await question.getByText(locale==='en'?'Links with staff.cafe.example will stop working.':'Los enlaces con staff.cafe.example dejarán de funcionar.',{exact:true}).waitFor();
   assert.equal(await question.locator('strong').innerText(),'staff.venue.example');
   await question.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   assert.ok(await focused(stop));
   assert.deepEqual(applies,[]);
   await stop.click();
+  assert.ok(await focused(question.getByRole('button',{name:c.billingBackupCancel,exact:true})));
+  await page.keyboard.press('Escape');
   await button(c.remoteCustom).click();
   const guest=page.locator('wt-modal.action-window');
   await guest.getByRole('dialog',{name:c.remoteCustom,exact:true}).waitFor();

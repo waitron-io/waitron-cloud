@@ -820,7 +820,6 @@ export class PortalApp {
     }
   }
   openAccountSecurity(event: MouseEvent) {
-    this.remote.verificationError=undefined;
     this.follow(event, '/account/settings');
     // The section is in a new card, which shows it only after its first update.
     if (event.defaultPrevented) queueMicrotask(() => this.root.querySelector<HTMLElement>('#account-security-heading')?.focus());
@@ -985,31 +984,6 @@ export class PortalApp {
     if(r.notice)void this.installations.load();
     else this.readOlderList();
     return 'done';
-  }
-  async saveRemote(kind:'domain',opener:HTMLElement){
-    const r=this.remote,id=r.installationId,change=r.confirmation;
-    if(!id||r.pending||r.waiting||this.actionProof.pending||!change)return;
-    r.error=undefined;r.verificationError=undefined;
-    await openAction(this,{
-      name:'remote-'+kind,ask:false,proof:'enrolled',opener,
-      heading:()=>change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
-      confirm:()=>this.copy.remoteConfirm,
-      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&r.confirmation===change,
-      run:()=>this.applyDomain(),
-      failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
-      after:()=>{
-        const panel=this.root.querySelector<HTMLElement>('.remote-setup');
-        if(panel&&r.failedAction){
-          if(r.previewFailed&&document.activeElement===document.body){
-            const row=panel.querySelector('#remote-assigned-'+change.kind+', #remote-review, #stop-domain-button')?.closest('wt-form-actions');
-            return redLineTarget(row)??null;
-          }
-          focusRedLine(opener);
-          return null;
-        }
-        return null;
-      },
-    });
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
   async startEmailRecovery(){const route=this.#route;await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery(route);}
