@@ -280,6 +280,11 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       assert.deepEqual(await list.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),
         [...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),...(entry==='open'?[]:[assigned])].map(a=>'https://'+a));
       if(entry==='open'){
+        await page.setViewportSize({width:1280,height:900});
+        const [linked,plain]=await values.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect()));
+        assert(linked&&plain);
+        assert.deepEqual([plain.height,(await older.boundingBox())?.x,plain.x],[linked.height,linked.x,linked.x]);
+        await page.setViewportSize({width:390,height:900});
         await page.context().grantPermissions(['clipboard-read','clipboard-write']);
         for(const address of [chosen,assigned]){
           const button=list.getByRole('button',{name:'Copy '+address,exact:true});
