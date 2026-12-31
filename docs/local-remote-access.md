@@ -127,14 +127,13 @@ Edit the suggested name and select **Check name**. Read the full address before
 you confirm with **Choose name**. Select **Back** to edit it. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
 
-Open **Use your own domain** to add a domain. If you can change both staff and guest
-addresses, choose which one to change. If you see **Stop using** followed by
+If you can change both staff and guest addresses, choose which one to change first. If you see **Stop using** followed by
 your domain, select it to return to the Waitron address before adding another domain.
 Check which address takes over before you confirm. Links and printed codes that use
 the old domain will stop working. The switch back needs no new records.
 
-Enter your domain, such as `menu.your-cafe.es`, and select **Continue**.
-In the guest address window, select **Back** to edit the address.
+Select **Use your own domain**, enter a name such as `menu.your-cafe.es` and select
+**Continue**. Select **Back** to edit the address.
 Use **Copy name** and **Copy target** to create the CNAME record at your domain
 provider. It points your name at the venue's assigned address so the gateway can serve
 traffic and answer the certificate authority's check on port 443. Keep this record while

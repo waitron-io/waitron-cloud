@@ -37,10 +37,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     for(const action of ['dns','apply']){
      billing=cause==='remote_plan_required'&&action==='dns';
      denied='';revoked=false;await page.goto('https://portal.test/account/venues/'+id+'/remote-access');
-     const section=page.locator('.remote-setup');await section.locator('input').fill('staff.cafe.example');
+     const section=page.locator('.remote-setup');await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();await page.locator('wt-modal.action-window').locator('input').fill('staff.cafe.example');
      code=cause;denied='remote-access/'+action;
-     await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
-     if(action==='apply')await section.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
+     await page.locator('wt-modal.action-window').getByRole('button',{name:c.remoteReview,exact:true}).click();
+     if(action==='apply')await page.locator('wt-modal.action-window').getByRole('button',{name:c.remoteConfirm,exact:true}).click();
      await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
      assert.equal(await section.locator('input').count(),0);assert.equal(await section.getByRole('group').count(),0);
      const expected={
@@ -71,8 +71,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       assert.equal(await section.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0,'the title already offers Refresh');
       if(action==='dns'){
        await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
-       await section.locator('input').fill('staff.cafe.example');
-       await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
+       await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();await page.locator('wt-modal.action-window').locator('input').fill('staff.cafe.example');
+       await page.locator('wt-modal.action-window').getByRole('button',{name:c.remoteReview,exact:true}).click();
        await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
       }
       await back.click();await page.getByRole('heading',{name:billing?c.billing:c.account,exact:true}).waitFor();

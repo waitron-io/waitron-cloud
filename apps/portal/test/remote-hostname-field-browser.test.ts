@@ -38,7 +38,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         return route.fulfill({status: 503, json: {error: 'unavailable'}});
       });
       await page.goto('https://portal.test/account/venues/'+id+'/remote-access'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      const section = page.locator('.remote-setup'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
+      await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+      const section = page.locator('wt-modal.action-window'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
       const review = section.getByRole('button', {name: c.remoteReview, exact: true});
       await input.fill('https://staff.example.es/till'); await review.click();
       await field.getByText(c.remoteInvalid, {exact: true}).waitFor();

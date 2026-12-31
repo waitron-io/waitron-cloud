@@ -41,18 +41,18 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     return route.fulfill({status:503,json:{error:'unavailable'}});
    });
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-   const section=page.locator('.remote-setup'),form=only?page.locator('wt-modal.action-window'):section,input=form.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
+   const section=page.locator('.remote-setup'),form=page.locator('wt-modal.action-window'),input=form.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
    const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
    const useAssigned=section.getByRole('button',{name:c.addressStop.replace('{a}',own),exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});
-   const open=section.getByRole('button',{name:c.remoteCustom,exact:true});
-   if(only)await open.click();
+   await section.waitFor();const open=section.getByRole('button',{name:c.remoteCustom,exact:true});
+   assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
    await input.waitFor();
    const shown=async(text:string)=>await section.getByText(text).count()>0;
    assert.equal(await chooser.count(),only?0:1);
    assert.equal(await form.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),'');
    assert.equal(await page.evaluate(()=>(window as any).app.remote.kind),only?'public':'staff');
    assert.equal(await shown(c.remoteLan),!only);assert.equal(await section.getByRole('status').getByText(c.serviceUnconfigured,{exact:true}).count(),1);
-   if(only)await form.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+   await form.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
    if(!only){
     const toggle=section.getByRole('button',{name:c.remoteLan,exact:true});
     const help=section.getByText(c.remoteLanHelp,{exact:true});
@@ -78,17 +78,17 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     return;
    }
    const kind=only?'public':'staff',hostname=only?'menu.cafe.example':own;
-   if(only)await open.click();
+   assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
    await input.fill(hostname);await form.getByRole('button',{name:c.remoteReview,exact:true}).click();
-   const preview=only?form.locator('.remote-confirmation'):confirmation;
+   const preview=form.locator('.remote-confirmation');
    await preview.waitFor();
    assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);
    assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),!only);
    await preview.getByRole('button',{name:c.remoteConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
    if(!only){
-    await chooser.selectOption('public');await input.fill('menu.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
-    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),false,'the local network help is about the staff address only');
+    await chooser.selectOption('public');await open.click();await input.fill('menu.cafe.example');await form.getByRole('button',{name:c.remoteReview,exact:true}).click();await preview.waitFor();
+    assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),false,'the local network help is about the staff address only');
    }
   }finally{await browser.close();}
  });

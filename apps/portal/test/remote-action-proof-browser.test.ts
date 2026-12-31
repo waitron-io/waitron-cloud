@@ -10,7 +10,7 @@ const id='12345678-1234-4234-8234-123456789abc';
 const view={installationId:id,revision:1,revoked:false,names:{staff:{assigned:'staff.venue.example',current:'staff.venue.example'},public:{assigned:'venue.example',current:'venue.example'}},service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}};
 const bundle=await build({stdin:{contents:`import {applyTokens} from '@waitron-io/ui-core/tokens';import {PortalApp} from './src/app.ts';applyTokens(document.body);new PortalApp(document.querySelector('#portal'));`,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
-for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: remote setup asks for enrollment and proof before applying`,async()=>{
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: remote setup asks for enrollment and proof before applying`,async t=>{
  const browser=await chromium.launch({headless:true});try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(3000);
   let release!:()=>void;
@@ -29,10 +29,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
   await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  const section=page.locator('.remote-setup');
+  const section=page.locator('wt-modal.action-window');
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();
-  const confirm=section.getByRole('button',{name:c.remoteConfirm,exact:true});await confirm.click();
-  await section.getByText(c.pairEnrollment,{exact:true}).waitFor();assert.equal(applies,0,'enrollment guidance precedes the write');
+  const confirm=section.getByRole('button',{name:c.remoteConfirm,exact:true});await section.getByText(c.pairEnrollment,{exact:true}).waitFor();assert.ok(await confirm.isDisabled());
+  assert.equal(applies,0,'enrollment guidance precedes the write');
   const capture=async(state:string)=>{await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.REMOTE_PROOF_RECEIPT_DIR){await mkdir(process.env.REMOTE_PROOF_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.REMOTE_PROOF_RECEIPT_DIR}/${locale}-${theme}-${width}-${state}.png`,fullPage:true});}};
   await section.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.remoteConfirm,exact:true})}).getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
   await capture('enroll');await section.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
@@ -42,6 +43,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   assert.equal(await section.locator('wt-input[name=remoteHostname] input').inputValue(),'','leaving the venue drops what was typed');
   assert.equal(await confirm.count(),0);
   assert.equal(await section.getByText(c.pairEnrollment,{exact:true}).count(),0);
@@ -64,10 +66,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(applies,0);
   await step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify,exact:true}).click();
   try {
-   await step.waitFor({state:'detached'});
-   assert.equal(await confirm.getAttribute('aria-busy'),'true');
+   await t.waitFor(()=>assert.equal(applies,1),{timeout:3000});
+   assert.equal(await step.locator('[data-confirm] button').getAttribute('aria-busy'),'true');
   } finally { release(); }
-  await section.getByText(c.remoteSaved,{exact:true}).waitFor();assert.equal(applies,1);
+  await page.locator('.remote-setup').getByText(c.remoteSaved,{exact:true}).waitFor();assert.equal(applies,1);
   assert.equal(await step.count(),0);await capture('ready');
  }finally{await browser.close();}
 });

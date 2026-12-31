@@ -200,7 +200,8 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
   [open the local network help with Enter and close it with Space](../apps/portal/test/remote-changeable-names-browser.test.ts).
   For either address, [Stop using](../apps/portal/test/remote-real-venue-browser.test.ts) names
   the active domain. You can cancel or confirm the return to the Waitron address.
-  The panel with both staff and guest choices still needs the domain window.
+  Choose Staff or Guests before opening **Use your own domain**. The window warns
+  about the local network only when you change the staff address.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.

@@ -281,23 +281,26 @@ test('a refused switch back keeps the domain and focuses the conflict',async()=>
 });
 
 test('both addresses require a confirmed return to Waitron before entering another domain',async()=>{
- const {browser,installation,view,applies,dns,load,button,field,panel}=await portal('en');
+ const {browser,installation,view,applies,dns,load,button,page,panel}=await portal('en');
  try{
   installation.environment='test';delete view.changeable;
+  const dialog=page.locator('wt-modal.action-window'),field=dialog.locator('wt-input[name=remoteHostname] input');
+  const action=(name:string)=>dialog.getByRole('button',{name,exact:true});
   const group=panel.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
   await load('/remote-access');
   for(const kind of ['staff','public'] as const){
    await panel.locator('#remote-kind').selectOption(kind);
+   await button(c.remoteCustom).click();
    assert.equal(await field.inputValue(),'');
-   assert.equal(await button(c.remoteReview).isDisabled(),true);
+   assert.equal(await action(c.remoteReview).isDisabled(),true);
    const back=button(c.addressStop.replace('{a}',kind+'.cafe.example'));
    assert.equal(await back.count(),0);
    const domain=kind+'.cafe.example',assigned=view.names[kind].assigned;
-   await field.fill(domain);await button(c.remoteReview).click();await group.waitFor();
-   assert.equal(await group.getByRole('button',{name:c.addressStopConfirm,exact:true}).count(),0);
-   await group.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
-   assert.ok(await focused(button(c.remoteReview)));
-   await button(c.remoteReview).click();await button(c.remoteConfirm).click();
+   await field.fill(domain);await action(c.remoteReview).click();await dialog.locator('.remote-confirmation').waitFor();
+   assert.equal(await dialog.getByRole('button',{name:c.addressStopConfirm,exact:true}).count(),0);
+   await action(c.addressBack).click();
+   assert.ok(await focused(field));
+   await action(c.remoteReview).click();await action(c.remoteConfirm).click();
    await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.equal(await field.count(),0);
    assert.equal(await back.count(),1);
@@ -314,8 +317,10 @@ test('both addresses require a confirmed return to Waitron before entering anoth
    await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual((applies.at(-1) as any).hostname,assigned);
    assert.equal(dns.length,lookups,'going back needs no record');
+   await button(c.remoteCustom).click();
    assert.equal(await field.inputValue(),'');
    assert.equal(await back.count(),0);
+   await action(c.billingBackupCancel).click();
   }
  }finally{await browser.close();}
 });

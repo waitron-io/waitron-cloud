@@ -114,7 +114,9 @@ for (const stopped of [false, true]) test(`a slow first reply for a ${stopped ? 
 test('settings read before the venue stopped are dropped and read again', async t => {
   const {page, state, reads, open, hostname, settings, refresh} = await portal(t), {held, release} = hold();
   await open(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   state.stopped = true; state.status = held;
   await refresh.click();
   await page.getByText(c.accessStopped, {exact: true}).waitFor();
@@ -181,18 +183,23 @@ test('a refusal showing when the venue stops stays, with one read for the Refres
 test('settings and typed text stay inside the venue and are dropped on leaving it', async t => {
   const {page, reads, open, at, hostname, settings} = await portal(t);
   await open(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await page.locator('main').getByRole('link', {name: 'Alba', exact: true}).click();
   await at(venuePage(alba));
   await page.goBack();
   await at(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   assert.equal(await hostname.inputValue(), 'typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   assert.deepEqual(reads, [alba]);
   await page.locator('#account-nav').getByRole('link', {name: c.venues, exact: true}).click();
   await at('/account');
   await page.goBack();
   await at(remote(alba));
   await settings(alba).waitFor();
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   assert.equal(await hostname.inputValue(), '');
   assert.deepEqual(reads, [alba, alba]);
 });
@@ -238,6 +245,7 @@ test('Refresh reads nothing while a code is asked, and the typed name stays', as
     records: [{type: 'CNAME', name: 'staff.cafe.example', value: staff(alba)}]}}));
   await open(remote(alba));
   await settings(alba).waitFor();
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('staff.cafe.example');
   await page.getByRole('button', {name: c.remoteReview, exact: true}).click();
   await page.getByRole('button', {name: c.remoteConfirm, exact: true}).click();
@@ -247,6 +255,8 @@ test('Refresh reads nothing while a code is asked, and the typed name stays', as
   await settle(page);
   assert.deepEqual([reads.length, lists()], [1, 1]);
   await code.waitFor();
+  await page.getByRole('button', {name: c.billingBackupCancel, exact: true}).click();
+  await page.getByRole('button', {name: c.remoteCustom, exact: true}).click();
   assert.equal(await hostname.inputValue(), 'staff.cafe.example');
 });
 

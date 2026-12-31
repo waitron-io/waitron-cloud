@@ -53,9 +53,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         return route.fulfill({status: 503, json: {error: 'unavailable'}});
       });
       await page.goto('https://portal.test/account/venues/'+id+'/remote-access'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      const section = page.locator('.remote-setup'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
+      await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+      const section = page.locator('wt-modal.action-window'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
       const review = section.getByRole('button', {name: c.remoteReview, exact: true});
-      const confirmation = section.getByRole('group', {name: c.remoteConfirmTitle, exact: true});
+      const confirmation = section.locator('.remote-confirmation');
+      if (width === 390 && theme === 'dark') assert.equal(await section.locator('#remote-review').evaluate(el => {
+        const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length;
+      }), 1, 'phone action fits on one line');
       await input.fill('staff.cafe.example');
       const reviewRequested = Promise.all([page.waitForRequest(request => request.url().endsWith('/remote-access/dns')), t.waitFor(() => {
         assert.equal(dnsRequests.length, 1, 'the DNS route handler must record the first review');
@@ -95,13 +99,15 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await mkdir(process.env.REMOTE_ENTER_RECEIPT_DIR, {recursive: true});
         await page.screenshot({path: `${process.env.REMOTE_ENTER_RECEIPT_DIR}/${locale}-${theme}-${width}${handler === 'ordinary' ? '' : `-${handler}`}.png`, fullPage: true});
       }
+      await confirmation.getByRole('button',{name:c.addressBack,exact:true}).click();
+      assert.ok(await input.evaluate(el=>el.matches(':focus')));
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/dns')), input.press('Enter')]);
       await confirmation.waitFor();
-      assert.equal(dnsRequests.length, 2, 'Enter still reviews when confirmation is visible');
+      assert.equal(dnsRequests.length, 2, 'Enter reviews again after Back');
       assert.deepEqual(applyRequests, [], 'Enter never applies a reviewed change');
       const confirm = confirmation.getByRole('button', {name: c.remoteConfirm, exact: true});
       if (width === 390 && theme === 'dark') {
-        for (const button of [section.locator('#remote-review'), confirmation.locator('wt-form-actions wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
+        for (const button of [confirmation.locator('wt-form-actions wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
           const range = document.createRange();
           range.selectNodeContents(el);
           return range.getClientRects().length;
@@ -113,8 +119,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
       assert.ok(await confirmation.getByRole('alert').evaluate(line => line.matches(':focus')));
       await confirm.click();
-      await section.getByText(c.remoteSaved, {exact: true}).waitFor();
+      await page.locator('.remote-setup').getByText(c.remoteSaved, {exact: true}).waitFor();
       assert.deepEqual(applyRequests, [{installationId: id, kind: 'staff', hostname: 'staff.cafe.example', expectedRevision: '1'}]);
+      await page.locator('#remote-kind').selectOption('public');
+      await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
       await input.fill('https://staff.example.es/path'); await input.press('Enter');
       await field.getByText(c.remoteInvalid, {exact: true}).waitFor();
       assert.equal(await input.getAttribute('aria-invalid'), 'true');

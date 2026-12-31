@@ -150,9 +150,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await article.getByRole('button', {name: c.addressStop.replace('{a}', 'old-staff.cafe.example'), exact: true}).click();
         } else {
           await article.locator('#remote-kind').selectOption('public');
-          await article.locator('wt-input[name=remoteHostname] input').fill('menu.cafe.example');
-          await article.getByRole('button', {name: c.remoteReview, exact: true}).click();
-          await article.getByRole('button', {name: c.remoteConfirm, exact: true}).waitFor();
+          await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+          await page.locator('wt-input[name=remoteHostname] input').fill('menu.cafe.example');
+          await page.getByRole('button', {name: c.remoteReview, exact: true}).click();
+          await page.getByRole('button', {name: c.remoteConfirm, exact: true}).waitFor();
         }
       }
       const visit=(section:string)=>page.evaluate(({second,section})=>{
@@ -171,7 +172,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       try {
         await holdRefresh();
         if (remote) {
-          await disabled(page, expanded ? result==='removed' ? [c.addressStopConfirm,c.billingBackupCancel] : [c.remoteReview, c.remoteConfirm] : [c.remoteSetup]);
+          await disabled(page, expanded ? result==='removed' ? [c.addressStopConfirm,c.billingBackupCancel] : [c.addressBack, c.remoteConfirm] : [c.remoteSetup]);
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}
@@ -186,7 +187,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await page.getByRole('heading', {name: /Second test venue/}).count(), 0);
         assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.backups.venueId ?? null, app.remote.installationId ?? null];}), [null, null]);
       } else if (remote) {
-        assert.equal(await article.getByRole('button', {name: expanded ? c.remoteConfirm : c.remoteSetup, exact: true}).isEnabled(), true);
+        assert.equal(await page.getByRole('button', {name: expanded ? c.remoteConfirm : c.remoteSetup, exact: true}).isEnabled(), true);
       } else {
         for(const [section,label] of actions){
           await visit(section);assert.equal(await article.getByRole('button',{name:label,exact:true}).isEnabled(),true);
