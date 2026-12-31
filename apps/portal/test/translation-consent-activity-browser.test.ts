@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {openAccountSettings, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -97,8 +97,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(reads, 2);
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
 
-      await openNavigation(page, c);
-      await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.accountLink, exact: true}).click();
+      await openAccountSettings(page, c);
       await page.locator('.credential-settings > summary').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();

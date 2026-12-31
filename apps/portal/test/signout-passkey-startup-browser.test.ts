@@ -52,7 +52,8 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
       const c = translations.en;
       if (delayed === '/installations') {
         await page.waitForFunction(() => (window as any).signoutStartupApp.installations.pending);
-        await page.getByRole('link', {name: c.accountLink, exact: true}).click();
+        await openAccountMenu(page);
+        await page.getByRole('link', {name: c.accountSettings, exact: true}).click();
       }
       await page.locator('.sessions summary').click();
       await page.getByText(c.currentSession, {exact: true}).waitFor();

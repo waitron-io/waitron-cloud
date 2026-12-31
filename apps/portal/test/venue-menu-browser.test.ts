@@ -78,8 +78,8 @@ const at = (path: string) => origin + path, page = (venueId: string) => '/accoun
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: the menu says Venue or Venues by what the list holds`, async t => {
   const word = locale === 'en' ? 'Venue' : 'Local', several = locale === 'en' ? 'Venues' : 'Locales';
-  const rest = locale === 'en' ? [['Account', '/account/settings'], ['Activity history', '/account/staff-history']]
-    : [['Cuenta', '/account/settings'], ['Historial de actividad', '/account/staff-history']];
+  const rest = locale === 'en' ? [['Business', '/account/business'], ['Activity history', '/account/staff-history']]
+    : [['Negocio', '/account/business'], ['Historial de actividad', '/account/staff-history']];
   for (const [owned, first, href] of [
     [[], word, '/account'], [one, word, page(alba)], [[...one, gone], word, page(alba)], [two, several, '/account'],
     [[one[0]!, venue(luna, 'Bar Luna', other, 'Luna SL')], several, '/account'],
@@ -96,7 +96,7 @@ test('Billing stays last in the menu of an account that may see it', async t => 
   const {open, words, menu} = await portal(t, {owned: two, billing: true});
   await open('/account/settings');
   await words('Venues', '/account');
-  assert.deepEqual((await menu()).map(link => link[0]), ['Venues', 'Account', 'Activity history', 'Billing']);
+  assert.deepEqual((await menu()).map(link => link[0]), ['Venues', 'Business', 'Activity history', 'Billing']);
 });
 
 test('a venue link shows its section heading while the list is pending', async t => {
@@ -214,14 +214,16 @@ test('a failed read of the businesses is passed over on the first page', async t
   assert.equal(calls.filter(call => call === '/businesses').length, 1);
 });
 
-test('the pages of a venue do not read the businesses', async t => {
+test('venue pages read businesses once and count even a business without venues', async t => {
   for (const [owned, path] of [[one, '/account'], [one, page(alba)], [two, page(alba)], [two, page(alba) + '/backups'], [two, page(alba) + '/remote-access']] as const) {
-    const {open, tab, calls} = await portal(t, {owned: [...owned]});
+    const {open, tab, calls, state, nav} = await portal(t, {owned: [...owned]});
+    state.businesses.push(['Luna SL', other]);
     await open(path);
     await tab.waitForURL(at(path === '/account' ? page(alba) : path));
     await tab.locator('header .business').filter({hasText: /^Sol SL$/}).waitFor();
     await tab.waitForLoadState('networkidle');
-    assert.ok(!calls.includes('/businesses'), path);
+    assert.equal(calls.filter(call => call === '/businesses').length, 1, path);
+    assert.equal(await nav.locator('a[href="/account/business"]').textContent(), 'Businesses');
   }
 });
 

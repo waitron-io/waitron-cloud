@@ -54,11 +54,11 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
 
 test('the account navigation opens distinct pages and restores the selection on Back and reload', async t => {
   const {page, calls} = await account(t);
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   const current = nav.locator('a[aria-current="page"]');
   await current.waitFor();
-  assert.equal(await current.textContent(), 'Account');
+  assert.equal(await current.textContent(), 'Business');
   assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
   assert.equal(await page.getByRole('heading', {name: 'Billing', exact: true}).count(), 0);
   assert.equal(calls.filter(call => call === '/installations').length, 1);
@@ -122,7 +122,7 @@ test('secondary account controls start collapsed and remain available', async t 
   await sessions.waitFor();
 });
 
-test('the Account page has one address under one menu link', async t => {
+test('Account settings is in the person menu only', async t => {
   const {page} = await account(t);
   await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
@@ -130,8 +130,10 @@ test('the Account page has one address under one menu link', async t => {
   assert.equal(await page.getByRole('heading', {level: 1}).textContent(), 'Your account');
   const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
     .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]));
-  assert.deepEqual(menu.filter(link => link[2]), [['Account', '/account/settings', 'page']]);
-  assert.equal(menu.filter(link => link[0] === 'Account').length, 1);
+  assert.deepEqual(menu.filter(link => link[2] || link[1] === '/account/settings'), []);
+  await openAccountMenu(page);
+  assert.equal(await page.getByRole('link', {name: 'Account settings', exact: true}).getAttribute('href'), '/account/settings');
+  assert.equal(menu.filter(link => link[0] === 'Account').length, 0);
 });
 
 const first='11111111-1111-4111-8111-111111111111';
@@ -430,7 +432,8 @@ test('venue links rank problems before names and open the selected box', async t
   await page.goBack();await openVenueSection(page,'translation');
   await page.getByRole('group',{name:'Menu translation'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Menu translation',exact:true}).count(),1);
-  await page.getByRole('link', {name: 'Account', exact: true}).click();
+  await openAccountMenu(page);
+  await page.getByRole('link', {name: 'Account settings', exact: true}).click();
   assert.equal(await page.locator('header .business').textContent(), 'Cloud Company SL');
 });
 
@@ -531,7 +534,7 @@ test('opening Billing again retries a read interrupted by leaving the page', asy
     assert.equal(await waiting.isVisible(), true);
     await page.clock.resume();
     const nav = page.getByRole('navigation', {name: 'Cloud account'});
-    await nav.getByRole('link', {name: 'Account', exact: true}).click();
+    await nav.getByRole('link', {name: 'Business', exact: true}).click();
     const secondRead = page.waitForResponse('**/api/account/billing/read');
     await nav.getByRole('link', {name: 'Billing', exact: true}).click();
     assert.equal((await secondRead).status(), 200);
@@ -629,7 +632,7 @@ test('staff history appends older activity and drops an outdated reply on Back',
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
   assert.deepEqual((await refresh).postDataJSON(), {organisationId, omitRenewals: true, limit: 50});
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
-  await nav.getByRole('link', {name: 'Account', exact: true}).click();
+  await nav.getByRole('link', {name: 'Business', exact: true}).click();
   await page.goBack();
   const empty = page.getByText('No recorded activity yet.', {exact: true});
   await empty.waitFor();
@@ -761,7 +764,7 @@ test('staff history explains the audit wait on Back and when the owner changes o
   await page.goto(origin + '/account/staff-history');
   const error = page.getByRole('alert').getByText('Too many requests.', {exact: true});
   await error.waitFor();
-  await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link', {name: 'Account', exact: true}).click();
+  await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link', {name: 'Business', exact: true}).click();
   await page.goBack();
   await error.waitFor();
   assert.deepEqual(reads, [first]);
@@ -926,7 +929,7 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await nav.waitFor();
   assert.equal(await nav.evaluate(el => el.getBoundingClientRect().bottom), 844);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY), 'hidden');
-  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Account');
+  assert.equal(await nav.locator('[aria-current=page]').count(), 0);
   assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
   await page.keyboard.press('Escape');
   await nav.waitFor({state: 'hidden'});

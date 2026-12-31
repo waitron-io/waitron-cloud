@@ -121,7 +121,7 @@ test('Refresh leaves the keyboard on the link the person moved to',async t=>{
  let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});
  await page.route('**/api/account/billing/read',async route=>{await promise;await route.fulfill({status:503,headers:{'retry-after':'1'},json:{error:'temporarily_unavailable'}});});
  await refresh.click();
- const link=page.getByRole('navigation').getByRole('link',{name:'Account',exact:true}).first();
+ const link=page.getByRole('navigation').getByRole('link',{name:'Business',exact:true}).first();
  try{await link.focus();}finally{resolve();}
  await page.getByRole('alert').waitFor();
  assert.ok(await link.evaluate(el=>el.matches(':focus')));

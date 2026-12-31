@@ -476,10 +476,7 @@ export class PortalApp {
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
-    const {page, venueId} = this.place ?? {};
-    // An open venue names its own business, and a sole venue is about to open.
-    const venueList = page === 'venues' && !venueId && this.installations.known && !this.#soleVenue;
-    if (page === 'account' || page === 'business' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
+    if (this.accountPage || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request();
   }
   #offerPasskeys() {

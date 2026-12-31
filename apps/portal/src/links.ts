@@ -56,13 +56,13 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
 /** The pages of the menu, in its order. */
 export const accountPages = {
   '/account/venues': 'venues',
-  '/account/settings': 'account',
+  '/account/business': 'business',
   '/account/staff-history': 'staffHistory',
   '/account/billing': 'billing',
 } as const;
 export interface AccountPlace {
   path: string;
-  page: typeof accountPages[keyof typeof accountPages] | 'remoteAccess' | 'business';
+  page: typeof accountPages[keyof typeof accountPages] | 'remoteAccess' | 'account';
   businessId?: string;
   venueId?: string;
   section?: string | undefined;
@@ -78,7 +78,7 @@ export function accountPlace(path: string, hash = ''): AccountPlace | undefined 
   if (['/', '/account', '/account/remote-access'].includes(path)) return {path: '/account', page: 'venues'};
   if (path === '/account/billing/paid-plan') return {path, page: 'billing', returns: true};
   if (Object.hasOwn(accountPages, path)) return {path, page: accountPages[path as keyof typeof accountPages], returns: true};
-  if (path === '/account/business') return {path, page: 'business', returns: true};
+  if (path === '/account/settings') return {path, page: 'account', returns: true};
   const [, area, id, opened] = accountAddress.exec(path) ?? [];
   if (area === 'business' && id) return opened ? undefined : {path, page: 'business', businessId: id, returns: true};
   const venueId = id;

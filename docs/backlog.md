@@ -176,6 +176,7 @@ while Cloud checks your email domain leaves your typing alone. The [venue menu t
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
 checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
+Choose **Business** or **Businesses** in the menu. Open **Account settings** from the person button.
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 
@@ -207,7 +208,7 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The account window needs its two tabs. The Business page will replace Account in the menu.
+- The account window needs its two tabs. Add business still needs its window and transfers need to move to Business.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.
