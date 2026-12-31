@@ -507,7 +507,7 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .billing-answers { display: grid; gap: .5rem; margin-block-start: .75rem; }
 .billing-step { color: var(--wt-color-text-muted); font-size: .875rem; }
 .billing-bank { height: 100%; box-sizing: border-box; padding-block-end: var(--wt-space-3); }
-.billing-bank iframe { display: block; width: 100%; height: 100%; border: 0; }
+.billing-bank iframe { color-scheme: light; background: Canvas; display: block; width: 100%; height: 100%; border: 0; }
 .billing-bank iframe:not([data-loaded]), .billing-bank iframe[data-loaded] ~ * { display: none; }
 .billing-done { margin: 0 0 1rem; font-size: .875rem; }
 .billing-methods .first-read-notice { margin-block-start: .75rem; }

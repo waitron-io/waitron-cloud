@@ -943,6 +943,7 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
  for(const step of ['bank','reopened']){
   await form.waitFor();
   assert.equal(await waiting.isVisible(),false);
+  assert.equal(await page.locator('iframe').evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 255, 255)');
   const frame=(await page.locator('iframe').boundingBox())!;
   const gap=(await page.locator('wt-modal wt-form-actions wt-button').boundingBox())!.y-frame.y-frame.height;
   assert.ok(gap>=0&&gap<60,'Space below the bank form '+gap);
