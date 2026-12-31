@@ -1,3 +1,4 @@
+import {businessLabels} from './business-labels.ts';
 import {AccountBusinessesController} from './account-businesses-controller.ts';
 import {OwnerRecoveryController} from './owner-recovery-controller.ts';
 import {offeredNames, type OwnerTransfer} from './owner-transfer-types.ts';
@@ -1653,7 +1654,7 @@ export class PortalApp {
         return 'done';
       }});
   }
-  askTransfer(opener:HTMLElement,choice?:string){
+  askTransfer(opener:HTMLElement|null){
     const t=this.transfers,organisationId=t.organisationId,venues=this.installations;
     const field=this.root.querySelector('wt-input[name=ownerTransferEmail]');
     const email=(field?.shadowRoot?.querySelector('input')?.value??t.email).trim().toLowerCase();
@@ -1671,6 +1672,13 @@ export class PortalApp {
     const loading=()=>!venues.loaded||venues.pending||this.businesses.pending;
     const complete=()=>!!listed&&!unmatched()&&!failure()&&!loading();
     void openAction(this,{name:'transfer-create',ask:true,proof:'any',danger:true,opener,
+      back:()=>{
+        dropAction(this);
+        t.email=email;
+        this.enteringRecipient=true;
+        this.draw();
+        void focusControl(this.root,'wt-input[name=ownerTransferEmail]');
+      },
       verifyHeading:()=>this.copy.verifySendTransfer,
       heading:()=>this.copy.transferQuestion.replace('{email}',()=>email),
       confirm:()=>this.copy.transferSend,ready:()=>complete()&&!t.pending,
@@ -1683,7 +1691,9 @@ export class PortalApp {
             <wt-button .disabled=${!!(venues.waiting||this.businesses.waiting)} @click=${load}>${c.retry}</wt-button>
           </wt-form-actions>`;
         listed??=ids();
-        return html`${choice?html`<p>${choice}</p>`:null}<ul>${businesses()?.map(b=>html`<li><strong>${b.legalName||c.unnamedBusiness}</strong>
+        const all=this.businesses.data!.businesses;
+        const labels=businessLabels(all.map(b=>b.legalName||c.unnamedBusiness));
+        return html`<ul>${businesses()?.map(b=>html`<li><strong>${labels[all.indexOf(b)]}</strong>
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</li>`)}</ul>
           <p>${c.transferLoss}</p>`;
       },

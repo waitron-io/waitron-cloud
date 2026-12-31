@@ -1548,7 +1548,7 @@ test('businesses with the same legal name keep their number through transfer con
   await page.getByLabel('Recipient email*',{exact:true}).fill('recipient@example.test');
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   const question = page.locator('.action-window');
-  await question.getByText('Sol SL',{exact:true}).waitFor();
+  await question.locator('li strong').filter({hasText:/^Sol SL · 2$/}).waitFor();
   assert.match(await question.innerText(),/Sol SL · 2/);
 });
 
@@ -1647,6 +1647,12 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await address.fill('new@example.test');
   await address.press('Enter');
   await dialog.getByText('Market Square', {exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Back',exact:true}).click();
+  await page.locator('wt-input[name=ownerTransferEmail] input:focus').waitFor();
+  assert.equal(await address.inputValue(),'new@example.test');
+  await address.fill('corrected@example.test');
+  await address.press('Enter');
+  await page.getByRole('dialog',{name:/corrected@example.test/}).waitFor();
   await dialog.getByText('Added Later SL',{exact:true}).waitFor();
   await dialog.getByText('Old Market (removed)',{exact:true}).waitFor();
   await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and email domain will be cleared.', {exact:true}).waitFor();

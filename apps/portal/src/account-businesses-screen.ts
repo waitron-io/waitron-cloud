@@ -125,7 +125,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
         <dl class="details">${detailRow(c.businessTaxNumber, selected.taxNumber ?? '—')}</dl>
         ${app.installations.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === selected.id)
           .map(v => html`<div>${link('/account/venues/' + v.venueId, app.venueTitle(v))}</div>`)}</div>`}
-    ${selected ? transferBusiness(app, selected.organisationId, choice) : nothing}
+    ${transferBusiness(app, selected?.organisationId)}
     ${groups.length || data?.canStartOrganisation ? html`
       <wt-button id="add-business" @click=${() => {
         app.addingBusiness = true;

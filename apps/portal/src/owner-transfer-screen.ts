@@ -61,10 +61,11 @@ function recipient(app:PortalApp){
     @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#owner-transfer-create'))}></wt-input>`;
 }
 
-export function transferBusiness(app:PortalApp,id:string,choice?:string){
+export function transferBusiness(app:PortalApp,selectedId?:string){
  const t=app.transfers,c=app.copy;
- if(!t.data.organisations.some(o=>o.id===id))return nothing;
- const businesses=app.businesses.data!.businesses;
+ const id=selectedId??(app.enteringRecipient?t.organisationId:undefined);
+ if(!id||!app.businesses.data||!t.data.organisations.some(o=>o.id===id))return nothing;
+ const businesses=app.businesses.data.businesses;
  const count=businesses.filter(b=>b.organisationId===id).length;
  const heading=count===1?c.transferOne:count===businesses.length?c.transferAll:c.transferSeveral.replace('{count}',String(count));
  const sent=t.data.offers.some(o=>!o.incoming&&o.organisationId===id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now());
@@ -75,19 +76,19 @@ export function transferBusiness(app:PortalApp,id:string,choice?:string){
   app.draw();
   void focusControl(app.root,'#transfer-business');
  };
- return html`<wt-button id="transfer-business" .disabled=${busy||sent} @click=${()=>{
+ return html`${!selectedId?nothing:html`<wt-button id="transfer-business" .disabled=${busy||sent} @click=${()=>{
   t.organisationId=id;t.email='';t.emailError=undefined;
   app.enteringRecipient=true;
   app.draw();
   void focusControl(app.root,'wt-input[name=ownerTransferEmail]');
- }}>${heading}</wt-button>
+ }}>${heading}</wt-button>`}
  ${app.enteringRecipient&&t.organisationId===id?html`
   <wt-modal class="action-window" size="compact" open .heading=${heading} @wt-close=${close}>
    ${recipient(app)}
    <wt-form-actions slot="footer">
     <wt-button slot="cancel" @click=${close}>${c.billingBackupCancel}</wt-button>
     <wt-button id="owner-transfer-create" variant="primary" .disabled=${busy}
-     @click=${()=>app.askTransfer(app.root.querySelector<HTMLElement>('#transfer-business')!,choice)}>${c.continue}</wt-button>
+     @click=${()=>app.askTransfer(app.root.querySelector<HTMLElement>('#transfer-business'))}>${c.continue}</wt-button>
    </wt-form-actions>
   </wt-modal>`:nothing}`;
 }
