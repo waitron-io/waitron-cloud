@@ -508,7 +508,7 @@ implementation or production evidence.
   cover hidden controls without a price. With a paid test venue, the [method checks](../apps/portal/test/billing-steps-browser.test.ts)
   cover changing cards and returning from direct debit setup with simulated providers.
   The [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover editing saved details.
-  The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover saving a trial choice for zero and refusing a changed amount before payment.
+  The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover paying for the month after a trial, keeping the free days on refusal and rejecting a changed price.
   Start and method changes work in local tests. Renewal and lapse also run only locally. The local portal checks cover Stop and Keep during the first debit and Stop during a trial. Account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).

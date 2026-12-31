@@ -38,20 +38,20 @@ test('Start requires a published price and a verified method',async()=>{
  assert.equal((await f.post(trial)).status,200);
  await f.saveTax();
  await f.saveMethod();
- assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'1210'})).status,409);
  assert.equal((await f.read())[0].planChosen,false);
 
  await publish();
- assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,200);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'1210'})).status,200);
  const other=await setup();
  assert.equal((await other.post(trial)).status,200);
  await other.saveTax();
  assert.equal((await other.post(start,{venueId:other.venueId,kind:'card'})).status,200);
- assert.equal((await other.post(choose,{venueId:other.venueId,dueNowCents:'0'})).status,409);
+ assert.equal((await other.post(choose,{venueId:other.venueId,dueNowCents:'1210'})).status,409);
  assert.equal((await other.read())[0].planChosen,false);
 });
 
-test('Start saves only the chosen trial venue and never bills, schedules or shortens the trial',async()=>{
+test('Start bills only the chosen venue once for the month after its trial',async()=>{
  await publish();
  const f=await setup(),sibling=randomUUID();
  const {venueId,organisationId,legalBusinessId,post,read}=f;
@@ -59,18 +59,22 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
  for(const id of [venueId,sibling])assert.equal((await post(trial,{venueId:id})).status,200);
  const before=await read();
  await f.saveMethod();
- assert.equal((await post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
+ assert.equal((await post(choose,{venueId:f.venueId,dueNowCents:'1210'})).status,409);
  await f.saveTax();
  const other=await owner();
- assert.equal((await request(app(other),other.session,choose,{dueNowCents:'0',venueId})).status,403);
- assert.equal((await post(choose,{dueNowCents:'0',venueId:other.venueId})).status,403);
+ assert.equal((await request(app(other),other.session,choose,{dueNowCents:'1210',venueId})).status,403);
+ assert.equal((await post(choose,{dueNowCents:'1210',venueId:other.venueId})).status,403);
  for(const row of await read()){
   assert.equal(row.planChosen,false);
   assert.equal(row.paymentMethods.lastFour,'0094');
  }
  const calls=f.p.calls.length;
+ const selected=before.find((v:{venueId:string})=>v.venueId===venueId);
+ assert.equal(selected.dueNowCents,1210);
+ assert.equal((await post(choose,{venueId,dueNowCents:'0'})).status,409);
+ f.p.setDebit('succeeded');
  for(let i=0;i<2;i++){
-  const result=await post(choose,{venueId:f.venueId,dueNowCents:'0'});
+  const result=await post(choose,{venueId:f.venueId,dueNowCents:'1210'});
   assert.equal(result.status,200);
   const saved=await result.json();
   assert.deepEqual(saved.venues,await read());
@@ -81,15 +85,23 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
   assert.equal(row.planChosen,row.venueId===venueId);
   assert.deepEqual(row.trial,before.find((v:{venueId:string})=>v.venueId===row.venueId).trial);
  }
+ const period=await db.pool.query(`SELECT venue_id,from_date::text AS first,(until_date-1)::text AS last,
+  until_date=(from_date+interval '1 month')::date AS full_month FROM billing_paid_periods WHERE organisation_id=$1`,[organisationId]);
+ const last=period.rows[0]?.last;
+ assert.deepEqual(period.rows,[{venue_id:venueId,first:selected.trial.endsOn,last,full_month:true}]);
+ assert.equal(after.find((v:{venueId:string})=>v.venueId===venueId).lastPaidDay,last);
  assert.equal((await post(stop,{venueId})).status,200);
  const cleared=(await read()).find((v:{venueId:string})=>v.venueId===venueId);
  assert.equal(cleared.planChosen,false);
  assert.deepEqual(cleared.trial,before.find((v:{venueId:string})=>v.venueId===venueId).trial);
- assert.equal((await post(keep,{venueId})).status,409);
- assert.equal((await post(choose,{venueId,dueNowCents:'0'})).status,200);
+ assert.equal(cleared.stoppingOn,last);
+ assert.equal((await post(keep,{venueId})).status,200);
+ assert.equal((await read()).find((v:{venueId:string})=>v.venueId===venueId).stoppingOn,undefined);
+ assert.deepEqual(f.p.debits,['collect']);
+ assert.equal((await post(choose,{venueId,dueNowCents:'1210'})).status,200);
  assert.equal(f.p.calls.length,calls);
  for(const table of ['billing_charges','billing_payment_attempts','billing_paid_periods'])
-  assert.equal((await db.pool.query('SELECT 1 FROM '+table+' WHERE organisation_id=$1',[organisationId])).rowCount,0);
+  assert.equal((await db.pool.query('SELECT 1 FROM '+table+' WHERE organisation_id=$1',[organisationId])).rowCount,1);
  assert.equal((await db.pool.query('SELECT 1 FROM billing_venues WHERE organisation_id=$1 AND scheduled_on IS NOT NULL',[organisationId])).rowCount,0);
 });
 
@@ -98,10 +110,10 @@ test('Start refuses a venue outside a trial and a business with a production ven
  const f=await setup();
  await f.saveTax();
  await f.saveMethod();
- assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,409);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'1210'})).status,409);
  assert.equal((await f.post(trial)).status,200);
  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'production')",[randomUUID(),f.organisationId,f.legalBusinessId]);
- assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'0'})).status,403);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:'1210'})).status,403);
  assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId).planChosen,false);
 });
 
@@ -111,7 +123,7 @@ test('ownership transfer clears the choice and method for both owners but preser
  await from.saveTax();
  await from.saveMethod();
  assert.equal((await from.post(trial)).status,200);
- assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'0'})).status,200);
+ assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'1210'})).status,200);
  const previous=(await from.read())[0];
  assert.equal(previous.planChosen,true);
  assert.equal(previous.paymentMethods.lastFour,'0094');
@@ -127,12 +139,12 @@ test('ownership transfer clears the choice and method for both owners but preser
  await store.decide(to.session.token,to.session.csrfToken,offer.id,'accept');
  assert.equal(await setups(),0);
  assert.deepEqual(await from.read(),[]);
- assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'0'})).status,403);
+ assert.equal((await from.post(choose,{venueId:from.venueId,dueNowCents:'1210'})).status,403);
  const received=(await to.read()).find((v:{venueId:string})=>v.venueId===from.venueId);
  assert.equal(received.planChosen,false);
  assert.deepEqual(received.paymentMethods,{selected:null,setup:null});
  assert.deepEqual(received.trial,previous.trial);
- assert.equal((await to.post(choose,{dueNowCents:'0',venueId:from.venueId})).status,409);
+ assert.equal((await to.post(choose,{dueNowCents:'1210',venueId:from.venueId})).status,409);
  assert.deepEqual(await history(),methods);
 });
 
@@ -143,7 +155,7 @@ for(const reason of ['already paid','leaving','removed','invalid Spanish tax num
   await f.saveTax();
   await f.saveMethod();
   assert.equal((await f.post(trial)).status,200);
-  let choosePlan=()=>f.post(choose,{venueId:f.venueId,dueNowCents:'0'});
+  let choosePlan=()=>f.post(choose,{venueId:f.venueId,dueNowCents:'1210'});
   switch(reason){
    case 'already paid':
     await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
@@ -158,7 +170,7 @@ for(const reason of ['already paid','leaving','removed','invalid Spanish tax num
     await db.pool.query("UPDATE legal_businesses SET country_code='ES',tax_number='invalid' WHERE id=$1",[f.legalBusinessId]);
     break;
    case 'changed provider account':
-    choosePlan=()=>request(app(f,f.p,true,db.pool,'stripe-test:acct_other'),f.session,choose,{dueNowCents:'0',venueId});
+    choosePlan=()=>request(app(f,f.p,true,db.pool,'stripe-test:acct_other'),f.session,choose,{dueNowCents:'1210',venueId});
     break;
   }
   assert.equal((await choosePlan()).status,409);
@@ -178,6 +190,29 @@ async function expiredTrial(days=31){
  await f.saveMethod();
  return f;
 }
+
+for(const pending of [false,true])test('refusal preserves trial and permits retry, debit sent '+pending,async()=>{
+ const f=await expiredTrial(3);
+ const before=(await f.read())[0];
+ f.p.setDebit(pending?'pending':'failed');
+ const first=await startQuotedPlan(f);
+ if(pending){
+  assert.ok(first.debitSentOn);
+  assert.equal((await f.post(stop)).status,200);
+  f.p.setDebit('failed');
+ }
+ const refused=(await f.read())[0];
+ assert.deepEqual(refused.firstPayment,{grossCents:1210,state:'failed'});
+ assert.equal(refused.planChosen,false);
+ assert.equal(refused.planEnded,undefined);
+ assert.deepEqual(refused.trial,before.trial);
+ assert.equal(refused.dueNowCents,1210);
+ assert.deepEqual((await db.pool.query('SELECT level,lapsed_on,scheduled_on FROM billing_venues WHERE venue_id=$1',[f.venueId])).rows,
+  [{level:'registered',lapsed_on:null,scheduled_on:null}]);
+ f.p.setDebit('succeeded');
+ assert.equal((await startQuotedPlan(f)).firstPayment.state,'succeeded');
+ assert.equal((await db.pool.query('SELECT 1 FROM billing_charges WHERE first_venue_id=$1',[f.venueId])).rowCount,1);
+});
 
 for(const state of ['succeeded','failed'] as const)
 test('Refresh resolves a missing debit reply once - '+state,async()=>{
@@ -260,8 +295,8 @@ test('Start at a second venue after the first payment is '+state,async()=>{
  if(state!=='failed')assert.equal((await f.read()).find((v:{venueId:string})=>v.venueId===second).planChosen,true);
 });
 
-async function expiredCard(){
- const f=await expiredTrial();
+async function expiredCard(days=31){
+ const f=await expiredTrial(days);
  assert.equal((await f.post(start,{venueId:f.venueId,kind:'card'})).status,200);
  f.p.setResult({state:'verified',methodId:randomUUID(),mandateId:null,lastFour:'0095'});
  assert.equal((await f.post(verify)).status,200);
@@ -515,15 +550,16 @@ for(const replace of [true,false])test('parallel Starts recheck the selected met
  assert.equal(writes,replace?0:1);
 });
 
-for(const state of ['current','pending','stopped','expired','cancelled while pending'] as const)
+for(const state of ['current','pending','stopped','expired','cancelled while pending','trial pending','before pending month','trial paid'] as const)
 test('Start at a second venue with the other venue '+state,async()=>{
- const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
+ const future=state.startsWith('trial');
+ const f=await expiredTrial(future||state==='before pending month'?25:31),{venueId,organisationId,legalBusinessId}=f,second=randomUUID();
  const store=new BillingStore(db.pool),scope={organisationId,legalBusinessId};
  const today=new Date().toISOString().slice(0,10);
  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[second,organisationId,legalBusinessId]);
- await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(today,-31)});
- const waiting=state.includes('pending'),separate=state==='stopped'||state==='expired';
+ await store.transition(scope,event(),{type:'start_trial',venueId:second,level:'connected',on:addDays(today,future?-25:-31)});
+ const waiting=state.includes('pending'),separate=state==='before pending month'||state==='stopped'||state==='expired';
  f.p.setDebit(waiting?'pending':'succeeded');
  assert.equal((await f.post(choose)).status,200);
  if(state==='stopped')await store.execute(scope,event(),{type:'set_venue',venueId,expectedRevision:(await store.venue(scope,venueId)).revision,
@@ -539,7 +575,7 @@ test('Start at a second venue with the other venue '+state,async()=>{
   const press=()=>request(target,f.session,choose,{dueNowCents:separate?'1210':'0',venueId:second});
   assert.equal((await press()).status,200);
   assert.deepEqual(f.p.debits,separate?['collect','collect']:['collect']);
-  if(waiting){
+  if(waiting&&!separate){
    assert.equal((await store.venue(scope,second)).level,'registered');
    if(state==='cancelled while pending')await new LifecycleStore(db.pool).request({venueId:second,operationId:randomUUID(),
     expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
@@ -549,7 +585,7 @@ test('Start at a second venue with the other venue '+state,async()=>{
   const joined=await store.venue(scope,second);
   if(state==='cancelled while pending'){assert.equal(joined.level,'registered');return;}
   assert.equal(joined.level,'connected');
-  assert.equal(joined.connectedFrom,state==='expired'?addDays(today,32):today);
+  assert.equal(joined.connectedFrom,future?addDays(today,5):state==='expired'?addDays(today,32):today);
   assert.equal((await press()).status,200);
   assert.deepEqual(await store.venue(scope,second),joined);
   assert.equal(f.p.debits.filter(action=>action==='collect').length,separate?2:1);
@@ -690,7 +726,12 @@ test('a saved choice can start for zero when its trial ends after another venue 
  for(const venueId of [f.venueId,second])assert.equal((await f.post(trial,{venueId})).status,200);
  await f.saveTax();await f.saveMethod();
  const chooseSecond=()=>f.post(choose,{venueId:second,dueNowCents:'0'});
- assert.equal((await chooseSecond()).status,200);
+ // The saved choice must still be outside the paying venue's month when the debit succeeds.
+ const trialEnd=(await f.read()).find((v:{venueId:string})=>v.venueId===second).trial.endsOn;
+ await new BillingStore(db.pool).execute({organisationId:f.organisationId,legalBusinessId:f.legalBusinessId},
+  {key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+  {type:'extend_trial',venueId:second,level:'connected',expectedEnd:trialEnd});
+ await db.pool.query('UPDATE billing_venues SET plan_chosen=true WHERE venue_id=$1',[second]);
  const expire=(id:string)=>db.pool.query("UPDATE billing_trials SET started_on=(now() AT TIME ZONE 'UTC')::date-31,ends_on=(now() AT TIME ZONE 'UTC')::date-1 WHERE venue_id=$1",[id]);
  await expire(f.venueId);f.p.setDebit('succeeded');
  const first=(await f.read()).find((v:{venueId:string})=>v.venueId===f.venueId);
@@ -724,7 +765,7 @@ test('a saved choice can start for zero when its trial ends after another venue 
  assert.deepEqual(f.p.debits,['collect']);
 });
 
-async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
+async function startQuotedPlan(f:Awaited<ReturnType<typeof expiredTrial>>){
  const dueNowCents=String((await f.read())[0].dueNowCents);
  const response=await f.post(choose,{venueId:f.venueId,dueNowCents});
  assert.equal(response.status,200);
@@ -734,12 +775,12 @@ async function startDebit(f:Awaited<ReturnType<typeof expiredTrial>>){
 test('only a debit refused after service started reports that the plan ended',async()=>{
  const immediate=await expiredTrial();
  immediate.p.setDebit('failed');
- const refused=await startDebit(immediate);
+ const refused=await startQuotedPlan(immediate);
  assert.equal(refused.firstPayment.state,'failed');
  assert.equal(refused.planEnded,undefined);
  const f=await expiredTrial();
  f.p.setDebit('pending');
- const sent=await startDebit(f);
+ const sent=await startQuotedPlan(f);
  assert.equal(sent.level,'connected');
  assert.equal(sent.lastPaidDay,undefined);
  const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
@@ -764,7 +805,7 @@ for(const outcome of ['failed','succeeded'] as const)
 test('Stop and Keep while the first debit is sent, then stopped when it '+outcome,async()=>{
  const f=await expiredTrial(),{venueId}=f;
  f.p.setDebit('pending');
- const sent=await startDebit(f);
+ const sent=await startQuotedPlan(f);
  const last=(await db.pool.query('SELECT (connected_until-1)::text AS day FROM billing_charges WHERE first_venue_id=$1',[venueId])).rows[0].day;
  assert.equal(sent.debitLastDay,last);
  assert.equal(sent.lastPaidDay,undefined);
@@ -803,7 +844,7 @@ test('Stop and Keep while the first debit is sent, then stopped when it '+outcom
 test('a scheduled stop reports the last day of the plan even when processed late',async()=>{
  const f=await expiredTrial(),{venueId,organisationId,legalBusinessId}=f;
  f.p.setDebit('succeeded');
- const paid=await startDebit(f);
+ const paid=await startQuotedPlan(f);
  const stopping=(await (await f.post(stop)).json()).venues[0];
  assert.equal(stopping.stoppingOn,paid.lastPaidDay);
  const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
@@ -830,11 +871,40 @@ test('a scheduled stop reports the last day of the plan even when processed late
 test('a cancelled venue hides Keep and refuses it',async()=>{
  const f=await expiredTrial();
  f.p.setDebit('succeeded');
- await startDebit(f);
+ await startQuotedPlan(f);
  assert.equal((await f.post(stop)).status,200);
  await new LifecycleStore(db.pool).request({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',fingerprint:'a'.repeat(64)});
  const cancelled=(await f.read())[0];
  assert.equal(cancelled.stoppingOn,undefined);
  assert.equal(cancelled.planChangeUnavailable,true);
  assert.equal((await f.post(keep)).status,409);
+});
+
+test('a pending trial card cannot be stopped and a refusal leaves the free days intact',async()=>{
+ const f=await expiredCard(4);
+ const before=(await f.read())[0];
+ const pending=await startQuotedPlan(f);
+ assert.equal(pending.firstPayment.state,'pending');
+ assert.equal((await f.post(stop)).status,409);
+ f.p.setCard('failed');
+ const failed=(await f.read())[0];
+ assert.equal(failed.firstPayment.state,'failed');
+ assert.deepEqual(failed.trial,before.trial);
+ assert.equal(failed.planChosen,false);
+ f.p.setCard('succeeded');
+ const paid=await startQuotedPlan(f);
+ assert.equal(paid.firstPayment.state,'succeeded');
+ assert.ok(paid.lastPaidDay>before.trial.endsOn);
+});
+
+test('the trial quote and charge use the price on the first paid day',async()=>{
+ const f=await expiredTrial(3);
+ const before=(await f.read())[0];
+ await new BillingPriceStore(db.pool).publish({revision:3,effectiveFrom:before.trial.endsOn,currency:'EUR',
+  prices:{connectedMonthlyCents:1500,hostedMonthlyCents:2000},vatRateBasisPoints:2100});
+ assert.equal((await f.read())[0].dueNowCents,1815);
+ assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:String(before.dueNowCents)})).status,409);
+ assert.deepEqual(f.p.debits,[]);
+ f.p.setDebit('succeeded');
+ assert.deepEqual((await startQuotedPlan(f)).firstPayment,{grossCents:1815,state:'succeeded'});
 });

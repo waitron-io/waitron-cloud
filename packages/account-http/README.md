@@ -1195,11 +1195,11 @@ returns 409. Show the updated amount and wait for another press.
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
-During the trial, Start saves only that venue’s choice. It creates no bill or payment
-schedule. During that trial, POST `{venueId}` to `/api/account/billing/stop` to clear
-that choice. The trial continues. Use Start to choose the plan again (see “Start saves
-only the chosen trial venue” in `test/billing-start.test.ts`).
-After the trial, Start can collect a first test payment by card or direct debit.
+During a trial, Start requests the first test payment now. The paid month begins
+on `trial.endsOn`, the first day after the free days. Stop keeps the paid month,
+and Keep undoes the stop without a second payment. After the trial, Start uses
+today as the first paid day. See “Start bills only the chosen venue” and “the
+trial quote” in `test/billing-start.test.ts`.
 While the payment is pending, pressing Start again keeps the same attempt.
 Use `billing/read` to check either payment. A card starts service on confirmation.
 Cloud looks up a missing card reply by checkout reference. For a missing debit reply, it
@@ -1215,7 +1215,9 @@ Refresh shares an 11-second limit across provider calls. If it runs out, the
 reply keeps the original pending view. A definite invalid request refusal
 before payment creation has no payment reference and you can retry it.
 If the venue has no recorded exit, service starts when the bank begins processing
-the first debit. A refusal ends service. For a failed first payment, `planEnded: true`
+the first debit. A refusal during the trial keeps your free days and clears the
+plan choice (“refusal preserves trial” in `test/billing-start.test.ts`).
+After the trial a refusal ends service. For a failed first payment, `planEnded: true`
 means that attempt had already started service before the refusal
 (`test/billing-start.test.ts`, “only a debit refused after service started”).
 During an active first billing period, the owner can POST `{venueId}` to
@@ -1225,16 +1227,16 @@ has taken effect, `stoppedLastDay` gives that day even if processing ran late
 (“a scheduled stop” in `test/billing-start.test.ts`, which calls the renewal
 operation directly). While the bank
 processes the first debit, `debitLastDay` is the last day the payment would cover
-if successful. A refusal still ends service. Neither action collects payment
+if successful. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
 If a second venue joins the business’s paid month for free, use `sharedLastDay`
 for the last day in the Stop question. The second venue has no paid day of its own.
 For Stop and Keep, that month still counts if the paying venue leaves. Stop and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
-`lastPaidDay` gives the last included day of the current Connected payment period.
+`lastPaidDay` gives the last included day of the Connected month, including one paid for during a trial.
 When `planChangeUnavailable` is true, omit Stop and Keep.
-If another venue is still on the plan and has paid for today, Start connects
+If another venue is still on the plan and has paid for your first paid day, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
 When another venue’s pending payment brings the amount due to zero,

@@ -84,6 +84,11 @@ export async function applyVenueCommand(context:BillingContext,command:VenueComm
  if(!row||row.state!=='active'||(command.type==='extend_trial'&&row.extended))throw new BillingError('billing_trial_unavailable');
  if(row.ends_on!==command.expectedEnd)throw new BillingError('billing_state_conflict');
  if(command.type==='extend_trial'){
+  const first=await client.query(`SELECT 1 FROM billing_charges c JOIN billing_payment_attempts a
+   ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
+   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3
+    AND (a.state='pending' OR a.succeeded_at IS NOT NULL)`,args);
+  if(first.rowCount)throw new BillingError('billing_trial_unavailable');
   const endsOn=billingDate(addDays(row.ends_on,TRIAL_EXTENSION_DAYS));
   await client.query('UPDATE billing_trials SET ends_on=$5,extended=true WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3 AND level=$4',[...args,command.level,endsOn]);
   return {...trialRow(row),endsOn,extended:true};

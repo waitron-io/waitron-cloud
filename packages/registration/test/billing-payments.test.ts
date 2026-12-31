@@ -604,3 +604,21 @@ test('retry a refused first payment - '+scenario,async()=>{
    [{charge_id:retry.chargeId,attempt_id:retry.attemptId}]);
  }finally{await f.close();}
 });
+
+test('a trial extension cannot overlap its first month while payment is pending or paid',async()=>{
+ const f=await fixture();try{
+  const [venueId,other]=f.venues;
+  for(const id of f.venues)await f.store.execute(f.scope,event(),{type:'start_trial',venueId:id,level:'connected',on:'2026-10-02'});
+  const extend=(id:string)=>f.store.execute(f.scope,event(),{type:'extend_trial',venueId:id,level:'connected',expectedEnd:'2026-11-01'});
+  const first=await charge(f,{...freeze(),firstVenueId:venueId});
+  const payment=await attempt(f,first.id);
+  const refused=await attempt(f,(await charge(f,{...freeze(),firstVenueId:other})).id);
+  await observe(f,refused.command.attemptId,'failed',0,randomUUID());
+  assert.equal((await extend(other!)).value.endsOn,'2026-12-01');
+  await noEffect(f,()=>extend(venueId!),'billing_trial_unavailable');
+  await observe(f,payment.command.attemptId,'succeeded',0);
+  await noEffect(f,()=>extend(venueId!),'billing_trial_unavailable');
+  assert.deepEqual((await f.pool.query('SELECT from_date::text,until_date::text FROM billing_paid_periods WHERE venue_id=$1',[venueId])).rows,
+   [{from_date:'2026-11-01',until_date:'2026-12-01'}]);
+ }finally{await f.close();}
+});
