@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {closeAccountSettings, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -37,11 +37,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(applies,0,'enrollment guidance precedes the write');
   const capture=async(state:string)=>{await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.REMOTE_PROOF_RECEIPT_DIR){await mkdir(process.env.REMOTE_PROOF_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.REMOTE_PROOF_RECEIPT_DIR}/${locale}-${theme}-${width}-${state}.png`,fullPage:true});}};
   await section.locator('wt-form-actions').filter({has:page.getByRole('button',{name:c.remoteConfirm,exact:true})}).getByRole('alert').filter({hasText:c.pairEnrollment}).waitFor();
-  await capture('enroll');await section.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
+  await capture('enroll');await section.getByRole('link',{name:c.accountSettings,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading','the account link focuses security');await capture('security-focus');
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
   enrolled=true;
+  await closeAccountSettings(page, c);
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.venueTitle,exact:true}).click();
   await page.locator('main').getByRole('link',{name:new RegExp('^'+c.remoteAccess)}).click();

@@ -98,7 +98,7 @@ export function venueMark(c: Copy, preparation: boolean | undefined) {
 }
 
 export function enrollmentError(app:import('./app.ts').PortalApp) {
-  return html`<span>${app.copy.pairEnrollment}</span> <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${app.copy.accountSecurity}</a>`;
+  return html`<span>${app.copy.pairEnrollment}</span> <a href="/account/settings" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${app.copy.accountSettings}</a>`;
 }
 
 export function retrySecurityRead(c: Copy, method: {

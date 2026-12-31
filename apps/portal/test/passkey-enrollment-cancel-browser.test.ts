@@ -51,7 +51,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys');
-      await section.getByText(locale === 'en' ? 'You have no passkeys.' : 'No tienes ninguna llave de acceso.', {exact: true}).waitFor();
+      await section.getByText(locale === 'en' ? 'None' : 'Ninguna', {exact: true}).waitFor();
 
       const button = section.getByRole('button', {name: c.passkeyAdd, exact: true});
       for (let attempt = 1; attempt <= 2; attempt++) {

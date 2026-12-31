@@ -83,12 +83,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.screenshot({path: `${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
       }
       api.proof(null,false);await approve.click();
-      await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+      await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSettings,exact:true}).waitFor();
       assert.equal(api.approvals(),0);
       if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-enroll.png`,fullPage:true});
-      await page.getByRole('link',{name:c.accountSecurity,exact:true}).click();
-      await page.getByRole('heading',{name:c.account,exact:true}).waitFor();
-      await page.goBack();await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+      await page.getByRole('link',{name:c.accountSettings,exact:true}).click();
+      await page.getByRole('dialog',{name:c.accountSettings,exact:true}).waitFor();
+      await page.goBack();await page.getByRole('alert').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSettings,exact:true}).waitFor();
       api.proof(null);await approve.click();
       const dialog=page.locator('.action-window');
       await dialog.getByRole('dialog',{name:locale==='en'?'Verify it’s you to approve this venue':'Verifica que eres tú para aprobar este local'}).waitFor();

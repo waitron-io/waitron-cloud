@@ -1,5 +1,5 @@
+import {windowButton} from './action-window-button.ts';
 import {openVenueSection} from './open-venue-section.ts';
-import {addVirtualAuthenticator} from './fixtures.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
@@ -105,20 +105,112 @@ test('secondary account controls start collapsed and remain available', async t 
   await page.goto(origin + '/account/settings');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
+  const tabs = page.getByRole('tablist');
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Sign-in', 'Email alerts']);
+  await tabs.getByRole('tab', {name: 'Email alerts'}).click();
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
+  assert.equal(await preferences.locator('.fact-label').first().innerText(), 'When a venue has a problem');
+  const save = (await page.getByRole('button', {name: 'Save', exact: true}).boundingBox())!;
+  const close = (await page.getByRole('button', {name: 'Close', exact: true}).boundingBox())!;
+  assert.ok(close.y - save.y - save.height < 80, 'the footer follows the shorter alerts tab');
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
     .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  await tabs.getByRole('tab', {name: 'Sign-in'}).click();
   assert.equal(await page.locator('#owner-transfer-section').count(), 0);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('This device', {exact: true});
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await sessions.isVisible(), false);
+  assert.deepEqual(await security.locator('#passkeys-heading, #authenticator-heading, #sessions-heading').allTextContents(),
+    ['Passkeys', 'Authenticator app', 'Signed-in devices']);
+  const rows = security.locator('.credential-settings .venue-fact');
+  assert.deepEqual(await rows.locator('.fact-label').allTextContents(), ['Email', 'Password']);
+  assert.equal(await rows.last().locator('.fact-value').innerText(), 'Set');
+  await rows.first().getByRole('button').click();
+  const step = page.getByRole('dialog', {name: 'Email', exact: true});
+  await step.waitFor();
+  await page.locator('#email-fields').getByLabel('New email', {exact: true}).waitFor();
+  assert.ok(await step.evaluate(el => el.matches(':modal')));
+  assert.ok(await page.locator('#email-fields').getByLabel('New email', {exact:true}).evaluate(el => el.matches(':focus')));
+  assert.equal(await credentials.isVisible(), false);
+  assert.equal(await security.getByRole('link', {name: 'Forgot your password?'}).count(), 0);
+  await page.locator('#email-fields [slot=cancel]').click();
+  assert.ok(await rows.first().getByRole('button').evaluate(el => el.matches(':focus')));
+  await rows.last().getByRole('button').click();
+  await security.getByRole('link', {name: 'Forgot your password?'}).waitFor();
+  await credentials.waitFor();
+  await page.getByRole('dialog', {name:'Password', exact:true}).waitFor();
+  assert.ok(await credentials.evaluate(el => el.matches(':focus')));
+  await page.keyboard.press('Escape');
+  assert.ok(await rows.last().getByRole('button').evaluate(el => el.matches(':focus')));
+  const devices = security.locator('summary').filter({hasText: 'Signed-in devices'});
+  assert.match(await devices.innerText(), /1 device\b/);
+  await devices.getByText('View', {exact: true}).click();
+  await sessions.waitFor();
+  await page.getByRole('button', {name: 'Close', exact: true}).click();
   await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
-  await security.locator('summary').filter({hasText: 'Password and email'}).click();
-  await credentials.waitFor();
-  await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
-  await sessions.waitFor();
+});
+
+test('an account without an app or passkey has one gap below Set up authenticator', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/authenticator', route => route.fulfill({json: {
+    active: false, version: 0, recoveryCodesRemaining: 0, available: true,
+  }}));
+  await page.goto(origin + '/account/settings');
+  const box = (await page.getByRole('button', {name: 'Set up authenticator', exact: true}).boundingBox())!;
+  const gap = (await page.locator('.sessions').boundingBox())!.y - box.y - box.height;
+  assert.ok(Math.abs(gap - 12) < 1, 'Set up authenticator gap ' + gap);
+});
+
+test('an active authenticator and a passkey share one recovery count and replacement action', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/authenticator', route => route.fulfill({json: {
+    active: true, version: 1, recoveryCodesRemaining: 7, available: true,
+  }}));
+  await page.route('**/api/account/passkeys', route => route.fulfill({json: {
+    passkeys: [{id: first, createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null}],
+  }}));
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
+  await page.goto(origin + '/account/settings');
+  await page.locator('.passkey-list li').waitFor();
+  for (const [button, next] of [['#edit-password', '.passkeys'], ['#passkey-add', '.passkey-list li']] as const) {
+    const box = (await page.locator(button).boundingBox())!;
+    const gap = (await page.locator(next).boundingBox())!.y - box.y - box.height;
+    assert.ok(Math.abs(gap - 12) < 1, button + ' gap ' + gap);
+  }
+  const key = (await page.locator('.passkey-list .fact-label').first().boundingBox())!;
+  const heading = (await page.locator('#passkeys-heading').boundingBox())!;
+  assert.ok(key.x > heading.x, 'the key is inset beneath Passkeys');
+  const details = page.locator('.passkey-list .fact-value');
+  assert.match(await details.innerText(), /^Added .+ · Never used$/);
+  assert.equal(await details.evaluate(el => getComputedStyle(el).fontSize), '14px');
+  assert.equal(await page.locator('.passkey-list li').evaluate(el => getComputedStyle(el).borderBlockStartWidth), '1px');
+  const factor = page.locator('.authenticator');
+  await factor.getByText('Set up', {exact: true}).waitFor();
+  assert.equal(await factor.locator('.venue-fact').filter({hasText: 'Set up'}).getByRole('button').count(), 1);
+  const change = factor.getByRole('button', {name: 'Change · Authenticator app', exact: true});
+  const remove = factor.getByRole('button', {name: 'Remove authenticator', exact: true});
+  assert.equal(await remove.count(), 0);
+  await change.click();
+  await factor.getByRole('button', {name: 'Replace authenticator', exact: true}).waitFor();
+  await remove.click();
+  await windowButton(page, 'Remove authenticator').waitFor();
+  await page.keyboard.press('Escape');
+  await remove.waitFor();
+  assert.ok(await remove.evaluate(el => el.matches(':focus')));
+  await page.keyboard.press('Escape');
+  assert.equal(await remove.count(), 0);
+  const replace = page.getByRole('button', {name: 'Replace recovery codes', exact: true});
+  await replace.waitFor();
+  assert.equal(await page.locator('.venue-fact').filter({has: replace}).getByText('Recovery codes 7 left', {exact: true}).count(), 1);
+  await replace.click();
+  await windowButton(page, 'Replace codes').waitFor();
+  const settings = page.getByRole('dialog', {name: 'Account settings'});
+  assert.equal(await settings.count(), 0);
+  await page.keyboard.press('Escape');
+  await settings.waitFor();
+  assert.ok(await replace.evaluate(el => el.matches(':focus')));
 });
 
 test('Account settings is in the person menu only', async t => {
@@ -126,10 +218,14 @@ test('Account settings is in the person menu only', async t => {
   await page.goto(origin + '/account/settings');
   await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
   assert.equal(new URL(page.url()).pathname, '/account/settings');
-  assert.equal(await page.getByRole('heading', {level: 1}).textContent(), 'Your account');
+  await page.getByRole('dialog', {name: 'Account settings', exact: true}).waitFor();
+  assert.deepEqual(await page.locator('#account-nav [aria-current=page]').allTextContents(), ['Venue']);
+  await page.keyboard.press('Escape');
+  await page.waitForURL(origin + '/account');
   const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')
     .evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]));
-  assert.deepEqual(menu.filter(link => link[2] || link[1] === '/account/settings'), []);
+  assert.deepEqual(menu.filter(link => link[1] === '/account/settings'), []);
+  assert.deepEqual(menu.filter(link => link[2]).map(link => link[0]), ['Venue']);
   await openAccountMenu(page);
   assert.equal(await page.getByRole('link', {name: 'Account settings', exact: true}).getAttribute('href'), '/account/settings');
   assert.equal(menu.filter(link => link[0] === 'Account').length, 0);
@@ -466,10 +562,10 @@ test('a removed venue link returns to the list without opening a different venue
   assert.doesNotMatch(await page.locator('main').innerText(), /Gone/);
 });
 
-test('one venue replaces the list address so Back returns to Account', async t => {
+test('one venue replaces the list address so Back returns to Business', async t => {
   const venue = installation('2', 'Alba');
   const {page} = await account(t, true, false, [venue]);
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('link', {name: 'Venue', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
   const length=await page.evaluate(()=>history.length);
@@ -477,7 +573,7 @@ test('one venue replaces the list address so Back returns to Account', async t =
   assert.equal(await page.evaluate(()=>history.length),length);
   assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
-  await page.waitForURL(origin + '/account/settings');
+  await page.waitForURL(origin + '/account/business');
 });
 
 test('connected venues rank service faults before backup trouble even without monitoring',async t=>{
@@ -636,6 +732,10 @@ test('a direct account subpage keeps required enrollment ahead of the navigation
   await page.getByRole('heading', {name: 'Account security', exact: true}).waitFor();
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
   assert.ok(!calls.includes('/installations'), calls.join(', '));
+  assert.deepEqual(await page.locator('.passkeys').evaluate(section => {
+    const style = getComputedStyle(section);
+    return [style.borderBlockStartWidth, style.marginBlockStart, style.paddingBlockStart];
+  }), ['1px', '20px', '8px'], 'required setup keeps its section divider and spacing');
 });
 
 test('the Venues page counts session activity and returns an expired session to sign-in', async t => {
@@ -663,7 +763,7 @@ test('Billing shows loading progress during the session check before the first r
   const {page,calls}=await account(t);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now()+60_000));
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/business');
   const link=page.getByRole('navigation',{name:'Cloud account'}).getByRole('link',{name:'Billing',exact:true});
   await link.waitFor();
   let release!:()=>void;
@@ -834,7 +934,7 @@ test('staff history makes no audit request without an owned organisation', async
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [], businesses: [], canStartOrganisation: true, countryCode: 'ES',
   }}));
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('link', {name: 'Activity history', exact: true}).click();
   await page.getByText('You have no businesses yet.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
@@ -1002,7 +1102,7 @@ test('activity history names the venue and actor without depending on billing or
   assert.equal(calls.filter(call => call === '/installations').length, 1);
 });
 
-for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
+for (const saving of [false, true]) test(`cancelling a handover ${saving ? 'preserves a pending alert save' : 'keeps discarded choices out'}`, async t => {
   const {page} = await account(t);
   let reads = 0;
   const id = '11111111-1111-4111-8111-111111111111';
@@ -1023,13 +1123,18 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     else reads++;
     await route.fulfill({json: {enabled: write, locale: 'en'}});
   });
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/settings/alerts');
   const choice = page.locator('#service-alerts-enabled');
-  await choice.check();
+  await choice.click();
   if (saving) {
     const sent = page.waitForRequest('**/api/account/alerts');
-    await page.getByRole('button', {name: 'Save alert preferences'}).click();
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
     await sent;
+  }
+  if (saving) await page.getByRole('button', {name: 'Close', exact: true}).click();
+  else {
+    await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await page.locator('.action-window').getByRole('button', {name: 'Discard changes', exact: true}).click();
   }
   await page.locator('#account-nav a[href="/account/business"]').click();
   const cancel = page.locator('#owner-transfer-section').getByRole('button', {name: 'Cancel transfer'});
@@ -1045,22 +1150,25 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await page.locator('#owner-transfer-heading:focus').waitFor();
   await page.getByText('Past transfers', {exact: true}).waitFor();
   await page.goBack();
+  await openAccountMenu(page);
+  await page.getByRole('link', {name: 'Account settings'}).click();
+  await page.getByRole('tab', {name: 'Email alerts'}).click();
   await choice.waitFor();
   assert.equal(await page.getByText('Past transfers', {exact: true}).count(), 0);
   release();
   if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(reads, 1);
-  assert.equal(await choice.isChecked(), true);
+  assert.equal(await choice.isChecked(), saving);
 });
 
 test('the service alert action stays below its language selector while scrolling', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 900});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/settings/alerts');
   const language = page.locator('#alert-language');
   await language.waitFor();
-  const save = page.getByRole('button', {name: 'Save alert preferences'});
+  const save = page.getByRole('button', {name: 'Save', exact: true});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
 });
@@ -1099,8 +1207,8 @@ test('account reload keeps the desktop column while checking without exposing ac
 test('phone Menu opens from the keyboard, dismisses and follows a page without extra reads', async t => {
   const {page, calls} = await account(t, false);
   await page.setViewportSize({width: 390, height: 844});
-  await page.goto(origin + '/account/settings');
-  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  await page.goto(origin + '/account/business');
+  await page.getByRole('heading', {name: 'Business', exact: true}).waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.locator('wt-icon[name=hamburger] svg').isVisible());
   assert.ok(await page.locator('.account-toggle wt-icon[name=account-person] svg').isVisible());
@@ -1116,7 +1224,7 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await nav.waitFor();
   assert.equal(await nav.evaluate(el => el.getBoundingClientRect().bottom), 844);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY), 'hidden');
-  assert.equal(await nav.locator('[aria-current=page]').count(), 0);
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Business');
   assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
   await page.keyboard.press('Escape');
   await nav.waitFor({state: 'hidden'});
@@ -1138,8 +1246,8 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
 for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
   const {page} = await account(t);
   await page.setViewportSize({width, height: 844});
-  await page.goto(origin + '/account/settings');
-  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  await page.goto(origin + '/account/business');
+  await page.getByRole('heading', {name: 'Business', exact: true}).waitFor();
   const accountButton = page.getByRole('button', {name: 'Account menu', exact: true});
   const language = page.getByRole('combobox', {name: 'Language', exact: true});
   assert.equal(await language.isVisible(), false);
@@ -1165,13 +1273,13 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
 for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 812});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.getByRole('button', {name: 'Menu', exact: true}).click();
   await page.getByRole('link', {name: 'Venue'}).click();
   await page.getByRole('button', {name, exact: true}).click();
   await page.locator(':popover-open').waitFor();
   await page.goBack();
-  await page.locator('h1:focus').filter({hasText: 'Your account'}).waitFor();
+  await page.locator('h1:focus').filter({hasText: 'Business'}).waitFor();
   assert.equal(await page.locator(':popover-open').count(), 0);
 });
 
@@ -1203,7 +1311,7 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 320, height: 256});
   await page.route(origin + '/api/account/logout', r => r.fulfill({status: 413}));
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await openAccountMenu(page);
   const signout = page.getByRole('button', {name: 'Sign out', exact: true});
   await signout.click();
@@ -1232,7 +1340,7 @@ test('the signed-in logo keeps the account frame until Home finishes checking', 
 test('the tablet boundary uses the full height drawer below the banner', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 768, height: 900});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/business');
   await page.locator('.account-toggle').waitFor();
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.isVisible());
@@ -1242,23 +1350,21 @@ test('the tablet boundary uses the full height drawer below the banner', async t
   assert.notEqual(await nav.evaluate(el => getComputedStyle(el, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
 });
 
-test('pressing the dimmed page dismisses the drawer without pressing Add a passkey', async t => {
-  const {page} = await account(t);
+test('pressing the dimmed page dismisses the drawer without opening the venue underneath', async t => {
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), installation('3', 'Sol')]);
   await page.setViewportSize({width: 390, height: 1100});
-  const authenticator = await addVirtualAuthenticator(page.context(), page);
-  t.after(() => authenticator.close());
-  await page.goto(origin + '/account/settings');
-  const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
-  await add.waitFor();
-  const box = (await add.boundingBox())!;
+  await page.goto(origin + '/account');
+  const venue = page.locator('main .venue-group a').filter({hasText: 'Alba'});
+  await venue.waitFor();
+  const box = (await venue.boundingBox())!;
   const x = box.x + box.width - 12, y = box.y + box.height / 2;
   assert.ok(x > 248 && y > 96 && y < 1100, JSON.stringify(box));
-  await add.click({trial: true, position: {x: box.width - 12, y: box.height / 2}});
-  await add.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
+  await venue.click({trial: true, position: {x: box.width - 12, y: box.height / 2}});
+  await venue.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
   await page.locator('.phone-menu').click();
   await page.mouse.click(x, y);
   await page.locator('#account-nav').waitFor({state: 'hidden'});
-  assert.equal(await add.getAttribute('data-pressed'), null);
+  assert.equal(await venue.getAttribute('data-pressed'), null);
 });
 
 test('More opens one venue section at a time without starting an action', async t => {
@@ -1382,7 +1488,7 @@ test('the sole venue takes focus from the loading heading',async t=>{
     await new Promise(resolve=>setTimeout(resolve,500));
     await route.fallback();
   });
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/business');
   await page.getByRole('link',{name:'Venue',exact:true}).click();
   await page.getByText('Please wait',{exact:false}).first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);
@@ -1663,8 +1769,8 @@ test('Refresh transfers reads names again and offers only the sets with business
   const businesses = organisations.slice(1).map(({id})=>({id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}));
   await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[pastTransfer]}}));
   await page.route('**/api/account/businesses',r=>r.fulfill({json:{organisations:organisations.slice(1),businesses,countryCode:'ES',canStartOrganisation:false}}));
-  await page.goto(origin+'/account/settings');
-  await page.locator('#alert-language').waitFor();
+  await page.goto(origin+'/account/settings/alerts');
+  await page.locator('#service-alerts-enabled').waitFor();
   await page.getByRole('link',{name:'Businesses',exact:true}).first().waitFor({state:'attached'});
   assert.equal(await page.locator('#account-businesses, #owner-transfer-section').count(),0);
   await page.goto(origin+'/account/business');
@@ -2075,4 +2181,139 @@ test('service setup ends with the first backup and distinguishes a switched-off 
   venue.services[2]!.state='unconfigured';
   Object.assign(venue,{menuBlockedByWaitron:true});
   assert.deepEqual(await details(),['Off','Blocked by Waitron']);
+});
+
+test('settings tabs keep edits and replace the address so reload opens Email alerts', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/settings');
+  await page.locator('#edit-password').click();
+  const password = page.getByLabel('New password', {exact: true});
+  await password.fill('unfinished');
+  await page.keyboard.press('Escape');
+  const signIn = page.getByRole('tab', {name: 'Sign-in'});
+  const alerts = page.getByRole('tab', {name: 'Email alerts'});
+  const length = await page.evaluate(() => history.length);
+  assert.deepEqual(await page.getByRole('tab', {selected: true}).allTextContents(), ['Sign-in']);
+  await signIn.press('ArrowRight');
+  assert.ok(await alerts.evaluate(el => el.matches(':focus')));
+  assert.equal(page.url(), origin + '/account/settings/alerts');
+  assert.equal(await password.isVisible(), false);
+  const panel = page.getByRole('tabpanel', {name: 'Email alerts'});
+  const toggle = panel.getByRole('switch', {name: 'When a venue has a problem'});
+  await page.emulateMedia({forcedColors: 'active'});
+  for (const checked of [false, true]) {
+    const colours = await toggle.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::before').backgroundColor]);
+    assert.notEqual(colours[0], colours[1], 'the switch thumb contrasts with its track in forced colours');
+    assert.equal(await toggle.isChecked(), checked);
+    await toggle.click();
+  }
+  await page.emulateMedia({forcedColors: 'none'});
+  await toggle.click();
+  assert.ok(await toggle.isChecked());
+  assert.equal(await page.locator('#alert-language').inputValue(), 'en');
+  await toggle.click();
+  assert.equal(await toggle.isChecked(), false);
+  assert.ok(await page.locator('#alert-language').isVisible());
+  await page.locator('#alert-language').selectOption('es');
+  await alerts.press('ArrowLeft');
+  assert.equal(page.url(), origin + '/account/settings');
+  assert.ok(await page.getByText('Unsaved changes', {exact:true}).isVisible());
+  await page.locator('#edit-password').click();
+  assert.equal(await password.inputValue(), '', 'Escape forgets the password');
+  await page.keyboard.press('Escape');
+  await alerts.click();
+  assert.equal(await page.locator('#alert-language').inputValue(), 'es');
+  assert.equal(await panel.locator('option:checked').textContent(), 'Español');
+  assert.equal(await page.evaluate(() => history.length), length);
+  await page.reload();
+  await page.getByRole('tabpanel', {name: 'Email alerts'}).waitFor();
+  assert.equal(await page.getByRole('tabpanel', {name: 'Sign-in'}).count(), 0);
+});
+
+test('Sign-in offers Add a passkey beside the Passkeys heading', async t => {
+  const {page} = await account(t);
+  await page.addInitScript(() => Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: async () => ({passkeyPlatformAuthenticator: true})}));
+  await page.goto(origin + '/account/settings');
+  const heading = await page.getByRole('heading', {name: 'Passkeys', exact: true}).boundingBox();
+  const add = await page.getByRole('button', {name: 'Add a passkey', exact: true}).boundingBox();
+  assert.ok(heading && add);
+  assert.ok(add.y <= heading.y + heading.height && add.y + add.height >= heading.y);
+  assert.ok(add.x >= heading.x + heading.width);
+  await page.getByText('None', {exact: true}).waitFor();
+  assert.ok((await page.getByText('None', {exact: true}).boundingBox())!.y < add.y + add.height);
+});
+
+for (const exit of ['Close', 'Escape']) for (const tab of ['Sign-in', 'Email alerts']) test(exit + ' from ' + tab + ' returns focus to the person menu', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/business');
+  await openAccountMenu(page);
+  await page.getByRole('link', {name: 'Account settings', exact: true}).click();
+  await page.getByRole('tab', {name: tab}).click();
+  assert.equal(await page.getByRole('dialog', {name: 'Account settings', exact: true}).count(), 1);
+  if (exit === 'Escape') await page.keyboard.press('Escape');
+  else await page.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.waitForURL(origin + '/account');
+  await page.getByRole('heading', {name: 'Connect your venue'}).waitFor();
+  assert.ok(await page.getByRole('button', {name: 'Account menu'}).evaluate(el => el.matches(':focus')));
+  await page.goBack();
+  assert.equal(page.url(), origin + '/account/business');
+});
+
+for (const count of [0, 1, 2]) test('settings opens over the first page with ' + count + ' venues', async t => {
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), installation('3', 'Sol')].slice(0, count));
+  await page.goto(origin + '/account/settings');
+  await page.getByRole('dialog', {name: 'Account settings'}).waitFor();
+  await page.locator('main h1').filter({hasText: ['Connect your venue', 'Alba', 'Venues'][count]}).waitFor();
+  assert.equal(await page.locator('main .installation').count(), count === 1 ? 1 : 0);
+  assert.equal(await page.locator('main .venue-group a').count(), count === 2 ? 2 : 0);
+  assert.equal(page.url(), origin + '/account/settings');
+});
+
+test('settings fills the phone and returns to a window on a wider screen', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(origin + '/account/settings');
+  const dialog = page.getByRole('dialog', {name: 'Account settings'});
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.boundingBox(), {x: 0, y: 0, width: 390, height: 844});
+  await page.locator('.account-settings #sessions-heading').click();
+  assert.ok(await page.locator('.account-settings .sessions details').evaluate(el => el.hasAttribute('open')));
+  await page.setViewportSize({width: 1280, height: 844});
+  await page.waitForFunction(() => document.querySelector('.account-settings')!.shadowRoot!
+    .querySelector('dialog')!.getBoundingClientRect().x > 0);
+  assert.ok((await dialog.boundingBox())!.width < 1280);
+});
+
+test('the settings tab strip stays in place on a wide screen', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 1280, height: 900});
+  await page.goto(origin + '/account/settings');
+  await page.locator('#edit-password').waitFor();
+  const tabs = page.getByRole('tablist');
+  const top = (await tabs.boundingBox())!.y;
+  await tabs.getByRole('tab', {name: 'Email alerts'}).click();
+  assert.equal((await tabs.boundingBox())!.y, top);
+});
+
+test('settings leaves browser Back shortcuts alone', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/settings');
+  const tab = page.getByRole('tab', {name: 'Sign-in'});
+  for (const modifier of ['altKey', 'metaKey']) {
+    assert.equal(await tab.evaluate((el, key) => el.dispatchEvent(new KeyboardEvent('keydown',
+      {key: 'ArrowLeft', [key]: true, bubbles: true, cancelable: true})), modifier), true);
+    assert.equal(page.url(), origin + '/account/settings');
+  }
+});
+
+test('email confirmation explains sign-out once and Cancel leaves an ordinary email change', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account#change=' + 'A'.repeat(43));
+  const step = page.locator('#email-fields');
+  await step.getByRole('button', {name: 'Confirm new email'}).waitFor();
+  assert.equal((await step.innerText()).match(/signs you out/g)?.length, 1);
+  await step.locator('[slot=cancel]').click();
+  await page.locator('#edit-email').click();
+  await page.locator('#email-fields').getByLabel('New email', {exact: true}).waitFor();
+  assert.equal(await step.getByRole('button', {name: 'Confirm new email'}).count(), 0);
 });

@@ -3,7 +3,7 @@ import {after, before, test, type TestContext} from 'node:test';
 import {chromium, type Browser} from 'playwright';
 import {loadPortalAssets, portalResponse} from '../../../packages/account-http/src/portal.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
-import {openAccountMenu} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu} from './open-account-menu.ts';
 import {translations} from '../src/locale.ts';
 
 const assets = await loadPortalAssets(new URL('../dist', import.meta.url).pathname);
@@ -149,7 +149,7 @@ test('a failed list keeps Venue and shows no steps, also while it is read again'
   await main.locator('ol').waitFor();
 });
 
-for (const [path, title] of [['/account/settings', 'Your account'], ['/account/billing', 'Billing'], ['/account/staff-history', 'Activity history']] as const)
+for (const [path, title] of [['/account/settings', 'Account settings'], ['/account/billing', 'Billing'], ['/account/staff-history', 'Activity history']] as const)
   test(`${title} reads the list once, and a failed read shows nothing there`, async t => {
     let alerts: number | undefined;
     for (const failed of [false, true]) {
@@ -158,14 +158,15 @@ for (const [path, title] of [['/account/settings', 'Your account'], ['/account/b
       const read = tab.waitForResponse('**/api/account/installations');
       await open(path);
       await read;
-      await main.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
+      if (path === '/account/settings') await main.getByRole('dialog', {name: title, exact: true}).waitFor();
+      else await main.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
       if (failed) await words('Venue', '/account'); else await words('Venues', '/account');
       if (!failed) assert.equal(await tab.locator('header .business').textContent(), 'Sol SL');
       await tab.keyboard.press('Tab');
       await tab.waitForLoadState('networkidle');
       assert.equal(calls.filter(call => call === '/installations').length, 1);
       assert.equal(calls.includes('/billing/read'), path === '/account/billing');
-      const shown = await main.getByRole('alert').count();
+      const shown = await (path === '/account/settings' ? main.getByRole('dialog') : main).getByRole('alert').count();
       assert.equal(shown, alerts ??= shown, 'the failed list adds no refusal');
     }
   });
@@ -255,11 +256,11 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the person button s
   assert.ok((await settings.boundingBox())!.height >= 44);
   await settings.click();
   await tab.waitForURL(at('/account/settings'));
-  await main.getByRole('heading', {level: 1, name: c.account, exact: true}).waitFor();
+  await main.getByRole('dialog', {name: c.accountSettings, exact: true}).waitFor();
   assert.equal(await menu.isVisible(), false);
   const length = await tab.evaluate(() => history.length);
-  await openAccountMenu(tab);
-  await settings.click();
+  await closeAccountSettings(tab, c);
+  await tab.waitForURL(at(page(alba)));
   await menu.waitFor({state: 'hidden'});
   assert.equal(await tab.evaluate(() => history.length), length);
 });
@@ -366,7 +367,7 @@ test('an incoming offer appears only on the first page', async t => {
   assert.equal(await main.getByText('Luna SL').count(), 0);
   await open('/account/settings');
   await tab.waitForLoadState('networkidle');
-  assert.equal(await main.getByText('Luna SL').count(), 0);
+  assert.equal(await main.getByRole('dialog').getByText('Luna SL').count(), 0);
   await open('/account/business');
   await tab.waitForLoadState('networkidle');
   assert.equal(await main.getByText('Luna SL').count(), 0);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, type Browser, type Page} from 'playwright';
 import {openScene, scenes, type SceneName} from './venue-pages.ts';
+import {openAccountSettings} from './open-account-menu.ts';
 
 let browser: Browser;
 before(async () => { browser = await chromium.launch({headless: true}); });
@@ -25,15 +26,23 @@ const faults = (page: Page) => page.evaluate(() => {
       if (!text.width) continue;
       const seen = getComputedStyle(element).textOverflow === 'ellipsis' ? element.getBoundingClientRect() : text;
       if (seen.left < -1 || seen.right > innerWidth + 1) wrong.add(`"${said}" runs off the page`);
+      let bounds = text;
       for (let box: Element | null = element; box; box = parent(box)) {
         const style = getComputedStyle(box), rect = box.getBoundingClientRect();
         // The business in the header ends in an ellipsis when its name is too long, and Waitron's own bar for ticked rows shortens the word after the number. So does its field with the label inside an empty box.
         if (box.matches('html, body, .business, .field-label-text') || (box.getRootNode() as ShadowRoot).host?.matches('wt-selecting-header')) break;
-        if ([style.overflowX, style.overflowY].some(value => ['hidden', 'clip'].includes(value)) && (text.left < rect.left - 1 || text.right > rect.right + 1 || text.top < rect.top - 1 || text.bottom > rect.bottom + 1)) wrong.add(`"${said}" is cut by ${box.tagName}`);
+        if (['auto', 'scroll'].includes(style.overflowY) && (box.getRootNode() as ShadowRoot).host?.matches('wt-modal')) {
+          const top = rect.top + box.clientTop - box.scrollTop;
+          if (bounds.top < top - 1 || bounds.bottom > top + box.scrollHeight + 1 ||
+              bounds.left < rect.left - 1 || bounds.right > rect.right + 1) wrong.add(`"${said}" runs outside its panel`);
+          // The dialog clips the panel, whose content can scroll past its edges.
+          bounds = rect;
+        }
+        if ([style.overflowX, style.overflowY].some(value => ['hidden', 'clip'].includes(value)) && (bounds.left < rect.left - 1 || bounds.right > rect.right + 1 || bounds.top < rect.top - 1 || bounds.bottom > rect.bottom + 1)) wrong.add(`"${said}" is cut by ${box.tagName}`);
       }
     }
     if (element.matches('button, a[href], select, summary, input:not([type=hidden]), textarea') && !element.matches('p a, dd a, li > a:not(nav a), .picking input')) {
-      const rect = element.matches('.tick input, .alert-choice input') ? element.closest('label, .alert-choice')!.getBoundingClientRect() : element.getBoundingClientRect();
+      const rect = element.matches('.tick input') ? element.closest('label')!.getBoundingClientRect() : element.getBoundingClientRect();
       const name = (element.getAttribute('aria-label') ?? element.textContent!.trim()) || element.getAttribute('name') || element.tagName;
       if (rect.height < 43.5 || rect.width < 43.5) wrong.add(`${name.slice(0, 50)} is only ${Math.round(rect.width)} × ${Math.round(rect.height)} to press`);
       const icon = element.querySelector('wt-icon')?.getBoundingClientRect();
@@ -53,6 +62,13 @@ for (const locale of ['en', 'es'] as const) for (const [size, width, text] of [[
     for (const name of names) {
       const {page} = await openScene(browser, name, {locale, width, text});
       const found = await faults(page);
+      if (name === 'account') {
+        await page.locator('#sessions-heading').click({timeout: 3000});
+        await page.locator('.session-list li').first().waitFor({timeout: 3000});
+        await page.locator('#alerts-tab').click();
+        await page.locator('#alert-language').waitFor({timeout: 3000});
+        found.push(...await faults(page));
+      }
       if (found.length) wrong[name] = found;
       await page.close();
     }
@@ -130,7 +146,7 @@ test('the keyboard follows a person into a page, back, out of a window and past 
 });
 
 for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and reach account actions', async () => {
-  const {page, c} = await openScene(browser, 'account', {locale, width: 1280});
+  const {page, c} = await openScene(browser, 'first-one', {locale, width: 1280});
   const address = page.url();
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', {name: locale === 'en' ? 'Skip to content' : 'Saltar al contenido'});
@@ -139,12 +155,15 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('main h1:focus').count(), 1);
   assert.equal(page.url(), address);
-  await page.locator('.credential-settings summary').click();
+  await openAccountSettings(page, c);
+  await page.locator('#edit-password').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
+  await page.keyboard.press('Escape');
   const finish = (element: Element) => {
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
     return {backgroundColor, borderRadius, boxShadow};
   };
+  await page.getByRole('tab', {name: c.emailAlerts}).click();
   const language=page.locator('#alert-language');
   const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});
@@ -219,8 +238,13 @@ test('Enter registers in the chosen group when several qualify', async () => {
 test('account headings at the same level share a size', async () => {
   const {page} = await openScene(browser, 'account');
   for (const tag of ['h2', 'h3']) {
-    const sizes = await page.locator('main ' + tag).evaluateAll(all => all.map(h => getComputedStyle(h).fontSize));
-    assert.equal(new Set(sizes).size, 1, sizes.join(', '));
+    const sizes = await page.locator('main ' + tag).evaluateAll(all => all.map(h => ({
+      settings: !!h.closest('.account-settings'), size: getComputedStyle(h).fontSize,
+    })));
+    const settings = sizes.filter(h => h.settings).map(h => h.size);
+    const venue = sizes.filter(h => !h.settings).map(h => h.size);
+    assert.equal(new Set(settings).size, 1, settings.join(', '));
+    assert.ok(new Set(venue).size <= 1, venue.join(', '));
   }
   await page.close();
 });

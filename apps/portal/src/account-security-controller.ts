@@ -7,6 +7,7 @@ import type {AccountSessionSummary} from './account-security-types.ts';
 type Request = <T>(path: string, body?: Record<string, unknown>) => Promise<ApiResult<T>>;
 
 export class AccountSecurityController {
+  editing = {email: false, password: false, authenticator: false};
   newPassword='';newEmail='';
   credentialFeedback:'password'|'email'|'verify'|undefined;
   fieldError: {password?:keyof Copy;email?:keyof Copy}={};
@@ -34,7 +35,7 @@ export class AccountSecurityController {
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
 
-  fence() { this.#generation++; this.fieldError={}; this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
+  fence() { this.editing = {email: false, password: false, authenticator: false}; this.#generation++; this.fieldError={}; this.sessionErrorId=undefined; this.credentialFeedback=undefined; this.newPassword='';this.newEmail='';this.pending = false; this.loaded = false; this.loadAttempted = false; this.error = undefined; this.notice = undefined; }
 
   account(id: string | undefined) {
     if (id === this.#account) return;
@@ -110,16 +111,16 @@ export class AccountSecurityController {
     const result=await this.#request<void>(`/security/${kind==='verify'?'email/verify':kind}`,body);
     if(generation!==this.#generation)return;
     // A retry can get 401 because the first password change or email confirmation ended the session.
-    if(!result.ok&&(
-      kind!=='email'&&result.status===401&&result.code==='unauthenticated'||
-      kind==='password'&&(result.status===0||result.status>=500&&result.code==='unexpected_response')
+    if(!result.ok&&kind!=='email'&&(
+      result.status===401&&result.code==='unauthenticated'||
+      result.status===0||result.status>=500&&result.code==='unexpected_response'
     )){
       const session=await this.#request<{accountId:string}>('/session');
       if(generation!==this.#generation)return;
       this.pending=false;
       if(session.ok&&session.value.accountId===this.#account)this.error='requestFailed';
       else{
-        this.newPassword='';
+        if(kind==='password')this.newPassword='';
         if(!session.ok&&session.status===401){this.notice='credentialChangeUncertain';this.#sessionEnded('signedOut');}
         else this.error='credentialChangeUncertain';
       }

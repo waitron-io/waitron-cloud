@@ -21,10 +21,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       page.setDefaultTimeout(4000);
       const c = translations[locale], other = locale === 'en' ? 'es' : 'en';
       const writes: unknown[] = [];
-      let uncertain = false;
-      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html',
+      let uncertain = false, saving = false;
+      const unsaved = page.getByText(locale === 'en' ? 'Unsaved changes' : 'Cambios sin guardar', {exact: true});
+      await page.route('https://portal.test/account/settings/alerts', route => route.fulfill({contentType: 'text/html',
         body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
-      await page.route('**/api/account/**', route => {
+      await page.route('**/api/account/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
         if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
@@ -35,6 +36,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/alerts') {
           if (route.request().method() === 'POST') {
             const body = route.request().postDataJSON() as {enabled: string; locale: string};
+            saving = await save.getAttribute('aria-busy') === 'true';
             writes.push(body);
             if (uncertain) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
             return route.fulfill({json: {enabled: body.enabled === 'on', locale: body.locale}});
@@ -43,52 +45,73 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         }
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account/settings');
+      await page.goto('https://portal.test/account/settings/alerts');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      const checkbox = page.getByRole('checkbox', {name: c.alertsReceive, exact: true});
+      const choice = page.getByRole('switch', {name: c.alertsEvent, exact: true});
       const language = page.getByLabel(c.alertsLanguage, {exact: true});
-      const save = page.getByRole('button', {name: c.alertsSave, exact: true});
-      await checkbox.waitFor();
-      assert.equal(await checkbox.isChecked(), true);
+      const footer = page.locator('.account-settings [slot=footer]');
+      const save = footer.getByRole('button', {name: c.alertsSave, exact: true});
+      await choice.waitFor();
+      assert.ok(await language.isVisible());
+      assert.equal(await choice.isChecked(), true);
       assert.equal(await language.inputValue(), locale);
       assert.equal(await save.isEnabled(), false, 'the loaded choices need no save');
       await save.evaluate(button => (button as HTMLButtonElement).click());
       assert.equal(writes.length, 0);
       assert.equal(await page.getByText(c.alertsSaved, {exact: true}).count(), 0);
-      await checkbox.uncheck();
-      assert.equal(await save.isEnabled(), true, 'changing the checkbox enables Save immediately');
-      await checkbox.check();
-      assert.equal(await save.isEnabled(), false, 'reverting the checkbox needs no save');
+      await choice.click();
+      assert.equal(await footer.locator('wt-button[variant=primary]').innerText(), c.alertsSave);
+      if (process.env.ALERT_SAVE_RECEIPT_DIR) {
+        await mkdir(process.env.ALERT_SAVE_RECEIPT_DIR, {recursive: true});
+        await page.screenshot({path: `${process.env.ALERT_SAVE_RECEIPT_DIR}/dirty-${locale}-${theme}-${width}.png`});
+      }
+      await page.keyboard.press('Escape');
+      const question = page.getByRole('dialog', {name: locale === 'en' ? 'Discard unsaved changes?' : '¿Descartar los cambios sin guardar?'});
+      await question.waitFor();
+      assert.equal(await page.locator('.action-window [variant=danger]').innerText(), locale === 'en' ? 'Discard changes' : 'Descartar cambios');
+      await page.locator('.action-window').getByRole('button', {name: locale === 'en' ? 'Keep editing' : 'Seguir editando'}).click();
+      assert.equal(await choice.isChecked(), false);
+      assert.equal(await save.isEnabled(), true, 'changing the alert choice enables Save immediately');
+      assert.ok(await unsaved.isVisible());
+      await choice.click();
+      assert.equal(await save.isEnabled(), false, 'reverting the alert choice needs no save');
       await language.selectOption(other);
       assert.equal(await save.isEnabled(), true, 'changing the email language enables Save');
       await language.selectOption(locale);
       assert.equal(await save.isEnabled(), false, 'reverting the email language needs no save');
-      await checkbox.uncheck();
+      await choice.click();
       await language.selectOption(other);
       await save.click();
       await page.getByText(c.alertsSaved, {exact: true}).waitFor();
+      assert.ok(saving);
+      assert.equal(await unsaved.isVisible(), false);
       assert.deepEqual(writes, [{enabled: 'off', locale: other}]);
       assert.equal(await save.isEnabled(), false, 'the server confirmed both choices');
       await save.evaluate(button => (button as HTMLButtonElement).click());
       assert.equal(writes.length, 1);
-      assert.equal(await checkbox.isChecked(), false);
+      assert.equal(await choice.isChecked(), false);
       assert.equal(await language.inputValue(), other);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.ALERT_SAVE_RECEIPT_DIR) {
         await mkdir(process.env.ALERT_SAVE_RECEIPT_DIR, {recursive: true});
-        await checkbox.scrollIntoViewIfNeeded();
+        await choice.scrollIntoViewIfNeeded();
         await page.screenshot({path: `${process.env.ALERT_SAVE_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});
       }
-      await checkbox.check();
+      await choice.click();
       uncertain = true;
       await save.click();
       await page.getByRole('alert').filter({hasText: c.alertsUncertain}).waitFor();
-      const error = page.locator('wt-form-actions').filter({has: save}).getByRole('alert');
+      const error = footer.getByRole('alert');
       assert.equal(await error.filter({hasText: c.alertsUncertain}).count(), 1);
+      assert.ok(await unsaved.isVisible());
       assert.ok(await error.evaluate(line => line.matches(':focus')));
       assert.equal(await save.isEnabled(), true, 'an unconfirmed save remains retryable');
-      await checkbox.uncheck();
+      await page.locator('#sign-in-tab').click();
+      assert.ok(await unsaved.isVisible());
+      assert.ok(await error.filter({hasText: c.alertsUncertain}).isVisible());
+      await page.locator('#alerts-tab').click();
+      await choice.click();
       assert.equal(await save.isEnabled(), true, 'reverting cannot confirm an unknown server outcome');
       uncertain = false;
       await save.click();

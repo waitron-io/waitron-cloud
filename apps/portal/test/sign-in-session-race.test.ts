@@ -52,7 +52,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       const codes = await page.locator('.factor-codes code').allTextContents(); assert.equal(codes.length, 10);
       await page.getByRole('button', {name: c.factorCodesSaved, exact: true}).click(); await login(); await page.getByText(c.factorLoginHelp, {exact: true}).waitFor();
       await page.getByLabel(c.factorProofType).selectOption('recovery'); await page.locator('input[name=factorProof]').fill(codes[0]!);
-      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page); await page.getByText(c.factorOn, {exact: true}).waitFor();
+      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page); await page.locator('.authenticator').getByText(c.factorSetUp, {exact: true}).waitFor();
       const lost = mode === 'passkey after lost regeneration'; let reads = 0;
       await page.route('**/api/account/session', async route => {
         reads++;
@@ -62,7 +62,8 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       });
       if (lost) f.loseAccountReply('/authenticator/regenerate');
 
-      await page.getByRole('button', {name: lost ? c.factorRegenerate : c.factorRemove, exact: true}).click(); await windowButton(page, lost ? c.factorReplaceCodes : c.factorRemove).click();
+      if (!lost) await page.locator('#edit-authenticator').click();
+      await page.getByRole('button', {name: lost ? c.codesReplaceLabel : c.factorRemove, exact: true}).click(); await windowButton(page, lost ? c.factorReplaceCodes : c.factorRemove).click();
       await page.getByText(lost ? c.factorChangeUncertain : c.factorRemoved, {exact: true}).waitFor(); await sessionEntered.promise;
       assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL', [owner.id])).rows[0].count, '0');
       const path = lost ? '/api/account/passkeys/authentication/options' : '/api/account/login';
@@ -195,7 +196,7 @@ for (const path of ['/account/settings', '/login', 'the page for a waiting box']
     await settled.waitFor();
     await Promise.all([page.waitForResponse(settings), reply.resolve()]);
     await page.waitForTimeout(300);
-    assert.deepEqual([await settled.isVisible(), await page.getByText(c.factorOn, {exact: true}).count()], [true, 0]);
+    assert.deepEqual([await settled.isVisible(), await page.getByText(path === '/account/settings' ? c.factorSetUp : c.factorOn, {exact: true}).count()], [true, 0]);
   });
 const codeList = '.factor-codes code';
 /** The next session check gets this answer. */
@@ -215,7 +216,7 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
   }
   if (action === 'remove') await page.route('**/api/account/authenticator', async route => { const response = await route.fetch(); await route.fulfill({response, json: {...await response.json() as object, active: true, version: 1}}); });
   await page.goto(f.origin + '/account/settings');
-  await page.getByText(action === 'remove' ? c.factorOn : c.factorOff, {exact: true}).waitFor();
+  await page.locator('.authenticator').getByText(action === 'remove' ? c.factorSetUp : c.factorOff, {exact: true}).waitFor();
   await prepareBrowserActionWindow(f, page);
   if (action === 'activate') {
     await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
@@ -228,7 +229,8 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
     const response = await route.fetch();
     committed.resolve(); await reply.promise; await route.fulfill({response});
   });
-  const name = {activate: c.factorActivate, regenerate: c.factorRegenerate, remove: c.factorRemove}[action];
+  if (action === 'remove') await page.locator('#edit-authenticator').click();
+  const name = {activate: c.factorActivate, regenerate: c.codesAddLabel, remove: c.factorRemove}[action];
   const opener = page.getByRole('button', {name, exact: true});
   if (action !== 'activate') {
     // The opener reports activity too. Its answer must not stand in for the confirmation's.
@@ -260,6 +262,62 @@ for (const action of ['activate', 'regenerate'] as const) for (const heard of ['
     assert.equal(await page.locator(codeList).count(), 10);
     assert.equal((await f.db.pool.query('SELECT 1 FROM cloud_factor_recovery_codes JOIN cloud_credentials USING(account_id) WHERE email=$1 AND consumed_at IS NULL', [email])).rowCount, 10);
   });
+for (const kind of ['password', 'email'] as const) for (const outcome of ['delayed', 'missing'] as const)
+  test(`${kind} confirmation stays open until a ${outcome} reply is resolved`, async t => {
+    const {f, email, open} = await setup(t), {context, page} = await open(), c = translations.en;
+    assert.equal((await contextSignIn(f, context, email, setupPassword)).status(), 200);
+    const passwordChange = kind === 'password';
+    await page.goto(f.origin + (passwordChange ? '/account/settings' : '/account#change=' + 'A'.repeat(43)));
+    if (passwordChange) {
+      await prepareBrowserActionWindow(f, page);
+      await page.locator('#edit-password').click();
+      await page.getByLabel(c.newPassword, {exact: true}).fill('A changed synthetic password');
+    }
+    const endpoint = '**/api/account/security/' + (passwordChange ? 'password' : 'email/verify');
+    const reply = latch();
+    t.after(async () => reply.resolve());
+    await page.route(endpoint, async route => {
+      await reply.promise;
+      await route.fulfill({status: 403, json: {error: 'forbidden'}});
+    });
+    const window = page.locator('#' + kind + '-fields');
+    const cancel = window.getByRole('button', {name: c.billingBackupCancel, exact: true});
+    await Promise.all([page.waitForRequest(endpoint), window.getByRole('button', {name: passwordChange ? c.savePassword : c.emailChangeVerify, exact: true}).click()]);
+    await page.keyboard.press('Escape');
+    assert.equal(await cancel.isVisible(), true);
+    assert.equal(await cancel.isDisabled(), true);
+    if (outcome === 'delayed') reply.resolve();
+    await window.getByText(outcome === 'delayed' ? c.staffHistoryUnverified : c.requestFailed, {exact: true}).waitFor({timeout: 22000});
+    await cancel.click();
+    await window.waitFor({state: 'detached'});
+    await page.locator('#edit-' + kind).waitFor();
+  });
+test('settings stays open for the activation reply carrying recovery codes', async t => {
+  const {page, c, sent, committed, answered, press} = await factorChange(t, 'activate');
+  sent.resolve();
+  await press();
+  await committed.promise;
+  const close = page.locator('.account-settings').getByRole('button', {name: c.close, exact: true});
+  await page.keyboard.press('Escape');
+  assert.equal(await close.isVisible(), true);
+  assert.equal(await close.isDisabled(), true);
+  const cancel = page.locator('.authenticator wt-modal').getByRole('button', {name: c.factorCancel, exact: true});
+  assert.equal(await cancel.isVisible(), true);
+  assert.equal(await cancel.isDisabled(), true);
+  await answered();
+  await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
+  assert.equal(await page.locator(codeList).count(), 10);
+});
+test('settings checks the ended session when the activation reply times out', async t => {
+  const {page, c, sent, committed, press} = await factorChange(t, 'activate');
+  sent.resolve();
+  await press();
+  await committed.promise;
+  const checked = await page.waitForResponse(sessionPath, {timeout: 22000});
+  assert.equal(checked.status(), 401);
+  await page.getByText(c.factorChangeUncertain, {exact: true}).waitFor();
+  await page.getByRole('button', {name: c.login, exact: true, disabled: false}).waitFor();
+});
 test('two presses at once on new recovery codes send one request, and its codes show although the page first hears that the session ended', async t => {
   const {page, c, sent, committed, answered, confirm} = await factorChange(t, 'regenerate');
   const requests: string[] = [];

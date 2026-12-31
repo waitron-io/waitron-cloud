@@ -51,7 +51,7 @@ test('portal serves only named documents and assets with host, method and securi
     const sections = ['backups', 'remote-access', 'details', 'email', 'translation', 'reports', 'requests', 'diagnostics', 'remove'];
     const business = '/account/business';
     for (const path of [business, business + '/' + id, venue, ...sections.map(section => venue + '/' + section), '/account/remote-access/' + id,
-      '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/venues', '/account/remote-access', '/account/billing', '/signup?token=old', '/reset-password?token=old']) {
+      '/', '/signup', '/login', '/connect-box', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/settings', '/account/settings/alerts', '/account/venues', '/account/remote-access', '/account/billing', '/signup?token=old', '/reset-password?token=old']) {
       const res = await send(running.port, path).result;
       assert.equal(res.status, 200, path); assert.match(res.headers['content-type']!, /text\/html/);
       assert.equal(res.headers['cache-control'], 'no-store'); assert.equal(res.headers['referrer-policy'], 'no-referrer');
@@ -67,7 +67,7 @@ test('portal serves only named documents and assets with host, method and securi
     }
     for (const path of [venue + '/unknown', venue + '/details/extra', venue + '/email/extra', venue + '/backup', venue + '/backups/', venue + '/remote-access/', venue + '/remote-access/details', '/account/venues/' + id.slice(1),
       '/account/remote-access/' + id + '/remove', '/account/remote-access/' + id + '/backups', '/account/backups',
-      business + '/', business + '/' + id.slice(1), business + '/' + id + '/details', '/account/unknown', '/account/venues/', '/account/settings/', '/account/settings/alerts', '/account/setting', '/index.html', '/package.json', '/%2e%2e/package.json', '/app.js.map'])
+      business + '/', business + '/' + id.slice(1), business + '/' + id + '/details', '/account/unknown', '/account/venues/', '/account/settings/', '/account/settings/alerts/extra', '/account/setting', '/index.html', '/package.json', '/%2e%2e/package.json', '/app.js.map'])
       assert.equal((await send(running.port, path).result).status, 404, path);
     const missing = await send(running.port, '/missing').result;
     assert.equal(missing.status, 404); assert.match(missing.headers['content-type']!, /text\/html/);

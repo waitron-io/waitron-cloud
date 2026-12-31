@@ -180,7 +180,7 @@ export class PortalApp {
       const credentialNotice=this.security.notice;
       if(credentialNotice==='credentialChangeUncertain'){
         this.session.dispose();this.session=this.#session();
-        // The password check has already read a 401 for this session.
+        // The credential check has already read a 401 for this session.
         this.session.state={kind:'anonymous'};
         this.#sessionChanged(this.session.state);
         this.notice=credentialNotice;this.draw();return;
@@ -572,12 +572,12 @@ export class PortalApp {
   }
   /** Every venue that was not removed, in any business. */
   get #venues() { return this.installations.installations.filter(i=>!i.portalRemovedAt); }
-  get #soleVenue() {
+  get soleVenue() {
     const available=this.#venues;
     return available.length===1&&!this.installations.error ? available[0] : undefined;
   }
   get venueWord() { return this.#venues.length > 1 ? this.copy.venues : this.copy.venueTitle; }
-  get venueLink() { return this.#soleVenue ? '/account/venues/' + this.#soleVenue.venueId : '/account'; }
+  get venueLink() { return this.soleVenue ? '/account/venues/' + this.soleVenue.venueId : '/account'; }
   /** Cloud has said that this account has no venue. An unread or failed list says nothing. */
   get withoutVenues() { return this.installations.known && !this.installations.error && !this.#venues.length; }
   /** The list, the steps, or the page of the only venue. */
@@ -628,7 +628,7 @@ export class PortalApp {
       return;
     }
     if(venueId&&(controller.error==='unavailable'||controller.error==='limited'))return;
-    const sole = !venueId && this.#soleVenue;
+    const sole = !venueId && this.soleVenue;
     const next = sole ? '/account/venues/' + sole.venueId : venueId ? '/account/venues' : this.path;
     if (next !== this.path) {
       dropAction(this);
@@ -825,7 +825,7 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false, hash = '') {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const venue=this.#soleVenue;
+    const venue=this.soleVenue;
     const soleVenue=!!venue&&this.path==='/account/venues/'+venue.venueId&&['/','/account','/account/venues'].includes(path);
     const shown=path===this.path||soleVenue||path==='/account'&&this.path==='/account/venues';
     if (path === '/' && (soleVenue || ['/account', '/login'].includes(this.path))) this.#replace(path);
@@ -834,6 +834,13 @@ export class PortalApp {
       this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
       this.focusHeading();
     }
+  }
+  get awaitingFactorReply() {
+    return this.#factorChange?.route === this.#route && this.#factorChange.session === this.session && this.authenticator.pending;
+  }
+  closeAccountSettings() {
+    this.#replace('/account');
+    this.root.querySelector<HTMLButtonElement>('[popovertarget="account-menu"]')?.focus();
   }
   openAccountSecurity(event: MouseEvent) {
     this.follow(event, '/account/settings');
@@ -1309,8 +1316,12 @@ export class PortalApp {
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){
+      if(action==='refresh')this.security.editing.authenticator=false;
       await this.authenticator[action]();
-      if(route===this.#route)this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
+      if(route===this.#route){
+        this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
+        if(action==='cancel'&&!this.authenticator.error)await focusControl(this.root,'#edit-authenticator');
+      }
       return;
     }
     if(await this.#changeFactor(action)||route!==this.#route||!this.authenticator.error)return;
@@ -1585,7 +1596,7 @@ export class PortalApp {
     this.draw();
     const section = failedSection && this.root.querySelector<HTMLElement>(failedSection);
     if (section) focusRedLine(section, true);
-    else this.focusHeading();
+    else (this.root.querySelector<HTMLElement>('#account-security-heading') ?? this.root.querySelector<HTMLElement>('h1'))?.focus();
   }
   get enrollmentCancelsTransfer(){
     return this.transfers.offerPending && (!!this.passkeys.passkeys.length || !!this.authenticator.status?.active ||

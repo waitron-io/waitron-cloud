@@ -28,7 +28,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const longest=Math.max(2,transferWait);
   let reads=0;const unexpected:string[]=[],pageErrors:string[]=[];
   page.on('pageerror',error=>pageErrors.push(error.message));
-  await page.route('https://portal.test/account/settings',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+  await page.route('https://portal.test/account/settings/alerts',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
     const proof=mockActionProof(route);if(proof)return proof;
    if(new URL(route.request().url()).pathname==='/api/account/owner-transfers')return transferWait
@@ -45,11 +45,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path.endsWith('/alerts')){reads++;return reads===1?route.fulfill({status:429,headers:{'Retry-After':'2'},json:{error:'rate_limited'}}):route.fulfill({json:{enabled:false,locale}});}
    unexpected.push(path);return route.fulfill({status:500,json:{error:'unexpected_fixture_request'}});
   });
-  await page.goto('https://portal.test/account/settings');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+  await page.goto('https://portal.test/account/settings/alerts');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.alerts.error==='limited');
   if(transferWait)await page.waitForFunction(seconds=>(window as any).app.transfers.waiting===seconds,transferWait);
   const section=page.getByRole('region',{name:translations[locale].serviceAlerts,exact:true});
-  const refresh=section.getByRole('button',{name:translations[locale].alertsLoad,exact:true});
+  const refresh=section.getByRole('button',{name:translations[locale].retry,exact:true});
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; });
   await page.evaluate(()=>(window as any).app.draw());
@@ -63,7 +63,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await refresh.click();await page.waitForFunction(()=>(window as any).app.alerts.loaded);
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-2);
   await page.evaluate(() => { (window as any).alertClock.elapsed = 3_000; (window as any).app.draw(); });
-  assert.equal(reads,2);assert.equal(await section.getByRole('checkbox',{name:translations[locale].alertsReceive,exact:true}).isChecked(),false);
+  assert.equal(reads,2);assert.equal(await section.getByRole('switch', {name: translations[locale].alertsEvent, exact: true}).isVisible(),true);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

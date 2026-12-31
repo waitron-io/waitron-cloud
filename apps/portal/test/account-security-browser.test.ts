@@ -1,5 +1,5 @@
 import {windowButton} from './action-window-button.ts';
-import {openAccountMenu} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -26,10 +26,12 @@ test('password and verified email changes work in both languages, themes and wid
     try{
       assert.equal((await contextSignIn(f,context,email,password)).status(),200);
       const page=await context.newPage();page.setDefaultTimeout(5000);page.on('response',r=>{if(r.status()>=400)t.diagnostic(`${locale} ${colorScheme} ${width}: ${new URL(r.url()).pathname} ${r.status()}`);});await page.goto(`${f.origin}/account/settings#lang=${locale}`);
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-email').click();
       await page.locator('wt-input[name=newAccountEmail]').waitFor();
       await prepareBrowserActionWindow(f,page);
       if(locale==='en'&&colorScheme==='light'&&width===390){
+        await page.keyboard.press('Escape');
+        await page.locator('#edit-password').click();
         const field=page.locator('wt-input[name=newAccountPassword]'),input=field.locator('input');
         await input.fill('Too short');
         await page.locator('#change-password').click();
@@ -45,14 +47,29 @@ test('password and verified email changes work in both languages, themes and wid
         assert.equal(await input.inputValue(),'Synthetic compromised password');
         await input.fill('');
         assert.equal(await input.getAttribute('aria-invalid'),'false');
-        await page.route('**/api/account/security/email',route=>route.fulfill({status:403,json:{error:'forbidden'}}),{times:1});
+        await page.keyboard.press('Escape');
+        await page.locator('#edit-email').click();
+        let locked=false;
+        await page.route('**/api/account/security/email',async route=>{
+          locked=await page.locator('#edit-email button').isDisabled() && await page.locator('#edit-password button').isEnabled();
+          await route.fulfill({status:403,json:{error:'forbidden'}});
+        },{times:1});
         await page.getByLabel(c.newEmail,{exact:true}).fill(next);
         await page.locator('#change-email').click();
-        await page.locator('wt-input[name=newAccountEmail] + wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        await page.locator('#email-fields wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        assert.equal(locked,true,'the email step cannot fold while saving');
         assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
+        await page.locator('#email-fields [slot=cancel]').click();
+        await page.locator('#edit-email').click();
+        assert.equal(await page.locator('#email-fields').getByRole('alert').count(),0);
+        assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),'');
       }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');
       await page.getByText(c.emailChangeSent,{exact:true}).waitFor();await f.drainMail();
+      await page.locator('#email-fields').getByRole('button',{name:c.close,exact:true}).click();
+      await page.locator('#edit-email').click();
+      assert.equal(await page.getByText(c.emailChangeSent,{exact:true}).count(),0);
+      await page.keyboard.press('Escape');
       const mail=await mailFor(next,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud',f.mailEvidence);
       const link=mail.match(/https?:\/\/\S+\/account#change=[A-Za-z0-9_-]{43}&lang=\w+/)?.[0];assert.ok(link);
       const trace=portalTrace(page);
@@ -81,9 +98,17 @@ test('password and verified email changes work in both languages, themes and wid
         }
         await page.screenshot({path:new URL(`../dist/credential-change-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname,fullPage:true});
         trace.stage('confirm new email');
+        if(holdReads){
+          await page.route('**/api/account/security/email/verify',async route=>{
+            assert.ok((await route.fetch()).ok());
+            assert.equal(await confirm.getAttribute('aria-busy'),'true');
+            await route.abort();
+          },{times:1});
+        }
         await confirm.click();
         trace.stage('wait for sign-in heading');
         await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
+        if(holdReads)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
       } catch(error) {
         await failPortalWait(page,trace,`changed-email sign-in ${locale} ${colorScheme} ${width}`,error,details=>t.diagnostic(details));
       } finally {
@@ -102,7 +127,7 @@ test('password and verified email changes work in both languages, themes and wid
         if(replay)await route.continue();
         else await route.abort();
       });
-      await page.locator('.credential-settings > summary').click();
+      await page.locator('#edit-password').click();
       await page.getByLabel(c.newPassword,{exact:true}).fill('A changed synthetic password');
       await page.getByLabel(c.newPassword,{exact:true}).press('Enter');
       if(lost||replay)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
@@ -251,8 +276,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         await page.locator('.sessions summary').click();
         // Startup work has its own sign-out guards; isolate the browser prompt after it settles.
-        await openAccountMenu(page);
-        await signOut.and(page.locator(':enabled')).waitFor();
+        await page.locator('#account-menu wt-button').filter({hasText: c.signout}).locator('button:enabled').waitFor({state: 'attached'});
 
         const options = page.waitForResponse('**/passkeys/registration/options');
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
@@ -261,7 +285,9 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const revokeCurrent = page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true});
         t.diagnostic(JSON.stringify({pending: [...pending.values()], trace}));
         assert.equal(await revokeCurrent.isDisabled(), false);
+        await closeAccountSettings(page, c);
         await openAccountMenu(page);
+        await signOut.and(page.locator(':enabled')).waitFor();
         assert.equal(await signOut.isDisabled(), false);
         await signOut.click();
         await page.getByRole('heading', {name: c.login, exact: true}).waitFor();

@@ -1,4 +1,4 @@
-import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -86,7 +86,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.evaluate(() => localStorage.getItem('cloud.passkeyFirst')), 'true');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const completed = verifications, beforeSignOut = optionRequests;
-      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+      await closeAccountSettings(page, c); await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
       await t.waitFor(() => assert.ok(optionRequests > beforeSignOut, 'signing out offers passkeys again'), {timeout: 4000});
       assert.ok((await page.getByRole('button', {name: c.passkeySignIn, exact: true}).boundingBox())!.y < (await page.locator('input[name=email]').boundingBox())!.y, 'same-tab sign-out picks up the newly saved preference');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: true});
@@ -96,7 +96,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(verifications, completed + 1, 'returning autofill completes verification without an explicit button click');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const beforeSecondSignOut = optionRequests;
-      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+      await closeAccountSettings(page, c); await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
       await t.waitFor(() => assert.ok(optionRequests > beforeSecondSignOut, 'sign-out after an autofill sign-in offers it again'), {timeout: 4000});
       signedIn = false;
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});

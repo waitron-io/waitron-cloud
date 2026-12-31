@@ -115,7 +115,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           return;
         }
         release();
-        await page.waitForFunction(() => document.querySelector('h1') === document.activeElement);
+        await page.waitForFunction(() => document.querySelector('#account-security-heading') === document.activeElement);
         assert.equal(await section.getByRole('alert').count(), 0); assert.equal(await refresh.count(), 0);
         assert.equal(await action.isEnabled(),true,'the existing proof window permits an explicit retry');
          await action.click(); if (flow === 'remove') await windowButton(page, c.passkeyRemove).click();

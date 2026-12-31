@@ -52,9 +52,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     const {browser, page} = await openSessions([session('1', 0, 'chrome/mac'), session('2', 12, 'safari/iphone'), session('3', 18, 'samsung/android'), session('4', 26)], {locale, theme, width});
     try {
       const [thisDevice, heading, signOut, iphone, android, mac, unknown, signedIn, lastUsed, expires] = words[locale];
-      assert.equal(await page.locator('.sessions summary').innerText(), heading);
+      assert.equal(await page.locator('.sessions #sessions-heading').innerText(), heading);
+      assert.equal(await page.locator('.sessions summary .fact-value').innerText(), locale === 'en' ? '4 devices' : '4 dispositivos');
       const rows = page.locator('.session-list li');
-      await page.locator('#alert-language').waitFor();
+      await page.locator('#alert-language').waitFor({state: 'attached'});
       assert.equal(await page.getByText(translations[locale].unavailable, {exact: true}).count(), 0);
       const lines = (await rows.allInnerTexts()).map(row => row.split('\n').map(line => line.trim()).filter(Boolean));
       assert.deepEqual(lines[0]!.slice(0, 2), [thisDevice, mac]);

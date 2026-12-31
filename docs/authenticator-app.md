@@ -3,8 +3,8 @@
 For a password-only account, a new browser needs an emailed code. If you choose
 **Remember this browser (30 days)**, that browser can then use your password alone.
 Keep the choice off on a shared browser. Password reset forgets every recognised browser. You can add an optional
-authenticator app from **Account**, then use its six-digit code or a saved recovery
-code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey, you can also create recovery codes under **Passkeys** after verifying your security changes. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this. While you connect a Waitron box, a recovery code does not replace the emailed code: if you have unused codes and no app, Cloud asks for one after it.
+authenticator app from **Account settings** → **Sign-in**, then use its six-digit code or a saved recovery
+code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey and no codes left, choose **Add** beside **Recovery codes** in **Sign-in**. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this. While you connect a Waitron box, a recovery code does not replace the emailed code: if you have unused codes and no app, Cloud asks for one after it.
 
 If your country service requires sign-in protection, you see **Set up sign-in
 protection** after signing in. Add a passkey or activate an authenticator app before
@@ -17,23 +17,24 @@ You can paste codes with spaces, such as `123 456`. The portal removes whitespac
 from authenticator and recovery codes, keeping recovery-code hyphens. Blank codes
 show “Enter your code.” without sending a request, so they do not spend a server
 attempt. The missing field is marked
-with the message under it. When you sign in, that is the only place it shows; on your
-account page the alert above the settings shows it too.
+with the message under it. When you sign in, that is the only place it shows; in
+**Account settings** the alert above the settings shows it too.
 Your other entries stay in the form so you can correct the missing value and try again.
 
-Any authenticator app works; the page links to Google Authenticator in both app stores.
+You can use any authenticator app. The setup window links to Google Authenticator in both app stores.
 Scan the QR code or enter the setup secret in your authenticator, then confirm with
 its current code within 15 minutes. The portal renders the QR locally. Save the ten recovery codes
 when they appear: each works once, and Cloud stores only their hashes. Setup secrets
-and recovery codes stay in the current tab; leaving or reloading clears them. Adding or replacing a method keeps your unused codes. If none remain when you activate an app, save the ten new codes shown. **New recovery codes** replaces an existing set. Removing your app keeps codes while a passkey remains. Removing your last method retires them.
+and recovery codes stay in the current tab; leaving or reloading clears them. Adding or replacing a method keeps your unused codes. If none remain when you activate an app, save the ten new codes shown. To replace your remaining codes, choose **Replace** beside **Recovery codes**. Removing your app keeps codes while a passkey remains. Removing your last method retires them.
 
 App activation, replacement, removal and code regeneration end every Cloud session,
 except that a first app that connects a box keeps the session that added it.
 Sign in again afterwards.
 
-On **Account**, you confirm before you remove a passkey or an authenticator app or
+In **Sign-in**, choose **Change** beside **Authenticator app** to replace or remove your app.
+You confirm before you remove a passkey or an authenticator app or
 request new recovery codes. When you add a passkey, set up an app or save a
-password or email, you start the change directly from the page.
+password or email, you start the change from **Sign-in**.
 
 If Cloud needs to check who you are, **Verify it’s you** opens next. Once you
 verify, Cloud continues the change automatically. If you have a passkey,
@@ -69,10 +70,14 @@ if you need another set.
 
 ## Change your password or email
 
-Open **Account** and expand **Password and email**. Enter a password of at least
-15 characters and choose **Save new password**, or enter your new email address
-and choose **Send verification link**. If Cloud asks you to verify
-your identity, complete the check in the window that opens.
+Open **Account settings** from the person button and select **Sign-in**.
+
+- Beside **Password**, choose **Change**. Enter at least 15 characters and choose
+  **Save new password**. If you need a reset link, choose **Forgot your password?**.
+- Beside **Email**, choose **Change**. Enter your new address and choose
+  **Send verification link**.
+
+If Cloud asks you to verify your identity, complete the check in the window that opens.
 
 A password change ends every session and forgets recognised browsers, so
 your next password-only sign-in needs its normal email check. Your enrolled methods

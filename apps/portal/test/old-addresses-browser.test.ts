@@ -65,7 +65,8 @@ async function portal(t: TestContext, {signedIn = true, owned = two as Venue[], 
   };
   const at = async (path: string, title?: string) => {
     await tab.waitForURL(origin + path);
-    if (title) await tab.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
+    if (title === c.accountSettings) await tab.getByRole('dialog', {name: title, exact: true}).waitFor();
+    else if (title) await tab.getByRole('heading', {level: 1, name: title, exact: true}).waitFor();
   };
   return {tab, state, calls, bodies, signIn, at, open: (path: string) => tab.goto(origin + path), nav: tab.getByRole('navigation', {name: 'Cloud account'})};
 }
@@ -75,8 +76,8 @@ const old = '/account/remote-access/' + alba, remote = page(alba, 'remote-access
 const rows: [string, string, string, string?][] = [
   ['/', '/account', c.venues],
   ['/account', '/account', c.venues],
-  ['/account#change=' + token, '/account/settings', c.account],
-  ['/account/settings', '/account/settings', c.account],
+  ['/account#change=' + token, '/account/settings', c.accountSettings],
+  ['/account/settings', '/account/settings', c.accountSettings],
   ['/account/venues', '/account/venues', c.venues],
   [page(alba), page(alba), 'Alba'],
   [page(alba, 'backups'), page(alba, 'backups'), c.snapshotHistory],
@@ -180,12 +181,12 @@ for (const address of ['/', '/account', '/account/venues', '/account/remote-acce
 });
 test('the logo opens the sole venue from another page, and Back returns there', async t => {
   const {tab, at, open, nav} = await portal(t, {owned: one});
-  await open('/account/settings');
+  await open('/account/business');
   await nav.waitFor();
   await tab.locator('header .brand').click();
   await at(page(alba), 'Alba');
   await tab.goBack();
-  await at('/account/settings', c.account);
+  await at('/account/business', c.pairBusiness);
 });
 test('without a venue the first page stays at its address', async t => {
   const {tab, at, open} = await portal(t, {owned: []});
@@ -265,5 +266,5 @@ test('invitations lead home and the person menu opens sign-in settings', async t
   await open('/account');
   await openAccountMenu(tab);
   await tab.getByRole('link', {name: c.accountSettings, exact: true}).click();
-  await at('/account/settings', c.account);
+  await at('/account/settings', c.accountSettings);
 });

@@ -34,6 +34,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(endpoint==='/session'||endpoint==='/session/activity')return login?route.fulfill({status:401,json:{error:'credentials_invalid'}}):route.fulfill({json:{accountId:'owner',expiresAt}});
      if(endpoint==='/authenticator')return route.fulfill({json:{active:flow.active,version:flow.active?1:0,recoveryCodesRemaining:flow.active?10:0,available:true}});
      if(request.method()==='POST')writes.push({path:endpoint,body:request.postDataJSON()});
+     if(endpoint==='/authenticator/cancel'&&theme==='light')return route.fulfill({status:204});
      if(endpoint==='/login')return route.fulfill({status:202,json:{factorRequired:true,challengeToken:token,expiresAt}});
      if(endpoint==='/authenticator/begin'&&flow.action==='activate')return route.fulfill({json:{pendingToken:token,secret:'JBSWY3DPEHPK3PXP',uri:'otpauth://totp/Cloud?secret=JBSWY3DPEHPK3PXP',expiresAt}});
      if(endpoint==='/login/factor'||endpoint.startsWith('/authenticator/'))return route.fulfill({status:403,json:{error:'credentials_invalid'}});
@@ -48,16 +49,33 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      if(flow.action==='activate'){
 
       if(login)await page.locator('input[name=factorProof]').fill('123456');
+      if(flow.active)await page.locator('#edit-authenticator').click();
+      else {
+       await page.getByText(c.factorOff,{exact:true}).waitFor();
+       assert.equal(await page.getByText(c.factorIntro,{exact:true}).isVisible(),false);
+      }
+      if(flow.active)assert.equal(await page.getByRole('button',{name:locale==='es'?'Reemplazar autenticador':'Replace authenticator',exact:true}).count(),1);
+      let release!:()=>void;
+      const hold=new Promise<void>(resolve=>{release=resolve;});
+      if(flow.active)await page.route('**/action-proof',async route=>{await hold;await route.fallback();});
       await page.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();
+      if(flow.active)try{
+       const cancel=page.locator('.authenticator wt-modal').getByRole('button',{name:c.billingBackupCancel,exact:true});
+       assert.ok(await cancel.isDisabled());await page.keyboard.press('Escape');assert.ok(await cancel.isVisible());
+      }finally{release();}
       await page.locator('input[name=factorConfirmation]').waitFor();
+      const dialog=page.locator('.authenticator wt-modal');
+      await dialog.getByText(c.factorSessions,{exact:true}).waitFor();
+      assert.equal(await dialog.getByText(c.factorIntro,{exact:true}).count(),0);
      }
 
      if(flow.action==='activate')await page.locator('input[name=factorConfirmation]').fill(flow.missing==='confirmation'?' \t ':'654 321');
     }
     if(login)await page.locator('input[name=factorProof]').fill(flow.missing==='proof'?' \t ':'123 456');
     writes.length=0;
-    const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.factorRegenerate:c.factorActivate;
-    await page.getByRole('button',{name:label,exact:true}).click();
+    const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.codesReplaceLabel:c.factorActivate;
+    if(flow.action==='activate'&&flow.active)await page.locator('input[name=factorConfirmation]').press('Enter');
+    else await page.getByRole('button',{name:label,exact:true}).click();
     const message=flow.missing==='password'?c.requiredPassword:locale==='en'?'Enter your code.':'Introduce tu código.';
     const feedback=login?page.locator('.form-message'):page.locator('.authenticator wt-form-actions [role=alert]');
     // Signing in marks the code's own field; the red line holds only what the server refused.
@@ -88,6 +106,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     for(const input of await page.locator('.authenticator wt-input, wt-input[name=factorProof]').all()){
      assert.equal(await input.evaluate(element=>(element as HTMLElement & {error:string}).error),'');
      assert.equal(await input.locator('input').getAttribute('aria-invalid'),'false');
+    }
+    if(flow.action==='activate'&&flow.active){
+     await page.keyboard.press('Escape');await page.locator('.factor-secret').waitFor({state:'detached'});
+     if(theme==='light')assert.ok(await page.locator('#edit-authenticator').evaluate(el=>el===document.activeElement));
+     await page.locator('#edit-authenticator').click();await page.getByRole('button',{name:c.factorReplace,exact:true}).waitFor();
     }
    }finally{await page.close();}
   });}finally{await browser.close();}

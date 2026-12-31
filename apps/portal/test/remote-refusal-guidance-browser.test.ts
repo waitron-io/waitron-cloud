@@ -75,7 +75,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
        await page.locator('wt-modal.action-window').getByRole('button',{name:c.remoteReview,exact:true}).click();
        await section.getByRole('alert').filter({hasText:c[key]}).waitFor();
       }
-      await back.click();await page.getByRole('heading',{name:billing?c.billing:c.account,exact:true}).waitFor();
+      await back.click();await page.getByRole(billing?'heading':'dialog',{name:billing?c.billing:c.accountSettings,exact:true}).waitFor();
       if(billing)await page.locator('#connected-trial').getByText(c.billingRegistered,{exact:true}).waitFor();
      }
     }

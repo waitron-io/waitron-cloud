@@ -78,8 +78,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await cancel.click();
   await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['email'],freshUntil:null}}));
   await newest.click();
-  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
-  await page.locator('.backup-list [role=alert]').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSecurity}).waitFor();
+  await page.getByRole('link',{name:c.accountSettings,exact:true}).waitFor();
+  await page.locator('.backup-list [role=alert]').filter({hasText:c.pairEnrollment}).getByRole('link',{name:c.accountSettings}).waitFor();
   assert.equal(await newest.isEnabled(),true);
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';

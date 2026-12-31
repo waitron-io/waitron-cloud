@@ -78,7 +78,7 @@ export function accountPlace(path: string, hash = ''): AccountPlace | undefined 
   if (['/', '/account', '/account/remote-access'].includes(path)) return {path: '/account', page: 'venues'};
   if (path === '/account/billing/paid-plan') return {path, page: 'billing', returns: true};
   if (Object.hasOwn(accountPages, path)) return {path, page: accountPages[path as keyof typeof accountPages], returns: true};
-  if (path === '/account/settings') return {path, page: 'account', returns: true};
+  if (path === '/account/settings' || path === '/account/settings/alerts') return {path, page: 'account', returns: true};
   const [, area, id, opened] = accountAddress.exec(path) ?? [];
   if (area === 'business' && id) return opened ? undefined : {path, page: 'business', businessId: id, returns: true};
   const venueId = id;

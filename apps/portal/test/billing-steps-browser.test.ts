@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {closeAccountSettings, openNavigation} from './open-account-menu.ts';
 import {translations} from '../src/locale.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -329,10 +329,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(process.env.BILLING_METHOD_RECEIPT_DIR){await mkdir(process.env.BILLING_METHOD_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.BILLING_METHOD_RECEIPT_DIR}/proof-${locale}-${theme}-${width}-${state}.png`,fullPage:true});}
   };
   assert.equal(await panel.locator('[data-error] a[href="/account/settings"]').count(),1);
-  await capture('enroll');await panel.getByRole('link',{name:c.accountSecurity,exact:true}).click();await page.waitForLoadState('networkidle');
+  await capture('enroll');await panel.getByRole('link',{name:c.accountSettings,exact:true}).click();await page.waitForLoadState('networkidle');
   assert.equal(new URL(page.url()).pathname,'/account/settings');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
   server.enrolled=true;
+  await closeAccountSettings(page, c);
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.billing,exact:true}).click();
   await panel.getByText(c.pairEnrollment,{exact:true}).waitFor({state:'hidden'});await start.click();

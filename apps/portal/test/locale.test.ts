@@ -17,6 +17,7 @@ test('a browser in Catalan, Galician or Basque gets Spanish, unless English come
 
 for(const locale of ['en','es'] as const)test(`${locale}: a refused request says only what failed, on every page`,()=>{
   const c=translations[locale];
+  assert.equal(c.emailChangeInvalid, locale === 'en' ? 'This email change is no longer available.' : 'Este cambio de correo ya no está disponible.');
   for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','factor','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','installations','recovery','recoveryInspect','pairing','pairingApprove','remote','translationConsent'] as const)
     for(const cause of ['Interrupted','Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],c[`requestBody${cause}`],context+cause);
 });
@@ -93,7 +94,7 @@ test('the plain wording the owner approved for D815', () => {
     recoveryReplacementCheck: ['Check the new box’s connection, remote access and backups. Being registered does not allow it to sell.', 'Comprueba la conexión, el acceso remoto y las copias de seguridad del servidor nuevo. Estar registrado no le permite vender.'],
     pairBusiness: ['Business', 'Negocio'],
     recoveryBusiness: ['Business', 'Negocio'],
-    alertsHelp: ['Choose email alerts for venues you own.', 'Elige las alertas por correo de los locales de los que eres titular.'],
+    alertsEvent: ['When a venue has a problem', 'Cuando un local tiene un problema'],
     activeSessions: ['Signed-in devices', 'Dispositivos con sesión iniciada'],
     currentSession: ['This device', 'Este dispositivo'],
     signout: ['Sign out', 'Cerrar sesión'],

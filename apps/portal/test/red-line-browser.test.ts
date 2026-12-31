@@ -306,7 +306,7 @@ for (const locale of ['en', 'es'] as const) {
       await page.locator('input[name=pairingCode]').fill('12345678');
       await press(page, c.pairInspect);
       await press(page, c.pairApprove);
-      await assertRedLine(page, c.pairEnrollment + ' ' + c.accountSecurity, c.pairApprove);
+      await assertRedLine(page, c.pairEnrollment + ' ' + c.accountSettings, c.pairApprove);
     } finally { await page.close(); }
   });
 
@@ -582,14 +582,15 @@ test('the password eye resets on a new visit even if the field was empty', async
 
 test('a late alert refusal leaves the keyboard in the transfer address', async () => {
   const replies: Replies = transferAccount();
-  const page = await open('/account/settings', 'en', replies);
+  const page = await open('/account/settings/alerts', 'en', replies);
   try {
-    const load = page.getByRole('button', {name: translations.en.alertsLoad});
-    const row = page.locator('wt-form-actions').filter({has: load});
+    const load = page.locator('#alerts-tab-panel').getByRole('button', {name: translations.en.retry, exact: true});
+    const row = page.locator('#alerts-tab-panel wt-form-actions');
     await row.locator('[data-error]').waitFor();
     const wait = held();
     replies['/alerts'] = wait.reply;
     await Promise.all([page.waitForRequest('**/api/account/alerts'), load.click()]);
+    await press(page, translations.en.close);
     await openBusiness(page, translations.en);
     await page.locator('#transfer-business').click();
     const field = page.locator('input[name=ownerTransferEmail]');
@@ -606,7 +607,7 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
   try {
     const retry = page.locator('.sessions').getByRole('button', {name: translations.en.retry});
     await retry.waitFor();
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-email').click();
     await page.locator('input[name=newAccountEmail]').fill('new@example.test');
     await page.locator('#change-email').click();
     await page.locator('.credential-settings').getByRole('alert').waitFor();

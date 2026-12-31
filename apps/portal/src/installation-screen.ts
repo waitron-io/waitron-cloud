@@ -217,9 +217,8 @@ function verifiedBackup(app:PortalApp,i:AccountInstallation){
  return listed&&(!known||Date.parse(listed)>Date.parse(known))?listed:known;
 }
 
-export function installationScreen(app:PortalApp){
+export function installationScreen(app:PortalApp,venueId=app.place?.venueId){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
- const venueId=app.place?.venueId;
  const list=!venueId;
  const byName=(a:AccountInstallation,b:AccountInstallation)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId);
  const venues=list?controller.installations.filter(i=>!i.portalRemovedAt):controller.visible.filter(i=>!venueId||i.venueId===venueId).sort(byName);

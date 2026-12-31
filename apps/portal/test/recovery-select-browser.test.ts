@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {closeAccountSettings, openNavigation} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -59,11 +59,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     const c = translations[locale], organisation = page.getByLabel(c.recoveryOrganisation, {exact: true}), venue = page.getByLabel(c.recoveryVenue, {exact: true});
     const openVenues = async () => {
       await page.getByRole('link', {name: c.account, exact: true}).click();
+      await closeAccountSettings(page, c);
       await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venues, exact: true}).click();
     };
     const returnToRecovery = async () => {
-      await page.goBack();
       await page.goBack();
       await venue.waitFor();
     };

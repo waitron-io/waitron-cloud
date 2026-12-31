@@ -27,7 +27,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       const c = translations[locale];
       const remote = '/account/venues/'+id+'/remote-access', backups = '/account/venues/'+id+'/backups';
       const headings: Record<string, string> = {
-        '/account/settings': c.account, '/account/business': 'Sol SL', '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
+        '/account/settings': c.venueTitle+' · '+id.slice(0,8), '/account/business': 'Sol SL', '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);
@@ -37,12 +37,16 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
           if (route === backups) await page.locator('.backup-list').waitFor();
+          if (route === '/account/settings') {
+            await page.getByRole('dialog', {name: c.accountSettings}).waitFor();
+            assert.deepEqual(await page.locator('#account-nav [aria-current=page]').allTextContents(), [c.venueTitle]);
+            await page.getByRole('button', {name: c.close, exact: true}).click();
+          }
           await openNavigation(page, c);
           const nav = page.getByRole('navigation', {name: c.accountNav});
           await nav.waitFor();
           const current = nav.locator('a[aria-current="page"]');
-          if (route === '/account/settings') assert.equal(await current.count(), 0);
-          else await current.waitFor();
+          await current.waitFor();
           await page.evaluate(axe.source);
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -50,11 +54,15 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-          await page.keyboard.press('Escape');
+          if (route === '/account/settings') await page.getByRole('link', {name: c.accountSettings}).click();
+          else await page.keyboard.press('Escape');
         }
         if (route === '/account/settings') {
           await page.getByRole('heading', {name: c.accountSecurity, exact: true}).waitFor();
-          await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
+          await page.getByRole('tab', {name: c.emailAlerts}).click();
+          await page.getByRole('switch', {name: c.alertsEvent, exact: true}).waitFor();
+          assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+          await page.getByRole('tab', {name: c.signInTab}).click();
           await page.getByRole('button', {name: c.passkeyRemove + ' · Office', exact: true}).click();
           const dialog = page.locator('.action-window');
           await dialog.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();

@@ -8,8 +8,8 @@ local behaviour below remain the implemented baseline; publication does not enab
 production monitoring.
 
 Use the account portal to see contact and snapshot problems without opening the venue's
-server. **Service alerts** start on in the language you use when you set your password at sign-up.
-You can switch them off or change the language in your account. Your choice covers every venue you own.
+server. **Email alerts** start on in the language you use when you set your password at sign-up.
+You can switch them off or change the language in **Account settings** under **Email alerts**. Your choice covers every venue you own.
 If you saved the form with alerts off, they stay off, even if you only changed the language.
 Turning alerts on does not resend older alerts.
 
@@ -44,7 +44,7 @@ The [one-host email profile](../deploy/one-host/README.md#check-quiet-box-warnin
 sets `CLOUD_SILENT_BOX_ALERTS=1` on both workers and excludes Preparation and test
 venues with `CLOUD_SKIP_TEST_ALERTS=1`. The general local stack leaves both unset.
 Use synthetic restaurants for rehearsals.
-The verified owner must have **Service alerts** on when the warning becomes due
+The verified owner must have **Email alerts** on when the warning becomes due
 and still qualify at delivery. This works without a paid service. Cloud queues one
 warning per silence, with the last contact in Madrid time. If contact returns before
 delivery, the warning is cancelled. There is no reminder, recovery email or portal

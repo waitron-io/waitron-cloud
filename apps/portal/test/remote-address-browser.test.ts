@@ -433,7 +433,7 @@ for(const entry of ['expired save','plan ended','email permission','ineligible d
         }
       }
       if(entry==='email only'){
-        await dialog.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSecurity}).waitFor();
+        await dialog.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSettings}).waitFor();
         assert.equal(await page.getByText(c.actionProofEmail).count(),0);
         await dialog.getByRole('button',{name:'Back'}).click();
         await field.waitFor();

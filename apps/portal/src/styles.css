@@ -143,14 +143,33 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
-.account-settings > section + section {
-  border-block-start: 1px solid var(--wt-color-border);
-  margin-block-start: var(--wt-space-6);
-  padding-block-start: var(--wt-space-6);
+.account-settings:not([full-screen])::part(dialog) { height: fit-content; }
+.account-settings[full-screen]::part(body) {
+  overflow: auto; padding: var(--wt-space-3) var(--wt-modal-inline-padding);
 }
-.account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
+.account-settings [role=tablist] {
+  display: flex; gap: var(--wt-space-2); border-block-end: 1px solid var(--wt-color-border);
+  margin-block-end: var(--wt-space-3);
+}
+.account-settings [role=tab] {
+  font: inherit; font-size: .9375rem; font-weight: 600; min-height: 44px; padding: 0 var(--wt-space-2);
+  background: none; border: 0; border-block-end: 3px solid transparent; color: var(--wt-color-text-muted);
+  cursor: pointer;
+}
+.account-settings [aria-selected=true] { color: var(--wt-color-text); border-color: var(--wt-color-primary); }
+#account-security-heading { position: absolute; clip-path: inset(50%); margin: 0; }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
-.account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
+.account-settings .authenticator > .venue-fact > wt-button { margin-inline-start: auto; }
+.account-settings .venue-fact h3 { font: inherit; margin: 0; }
+.account-settings :is(.passkeys, .authenticator) > .venue-fact { --wt-form-actions-in-place: true; flex-wrap: wrap; gap: var(--wt-space-2); }
+:is(.passkeys, .authenticator) > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }
+:is(.passkeys, #alerts-tab-panel) .fact-value:empty { display: none; }
+.sessions summary::-webkit-details-marker { display: none; }
+.sessions summary > :is(.view-devices, .hide-devices) {
+  padding: .625rem 1rem; border: 1px solid var(--wt-color-border); border-radius: var(--wt-radius-md); font-weight: 600;
+}
+.sessions details[open] .view-devices, .sessions details:not([open]) .hide-devices { display: none; }
+.account-settings .help { font-size: var(--wt-font-size-md); }
 #owner-transfer-section { overflow-wrap: anywhere; margin-block-start: 1.5rem; }
 #account-businesses h2, #owner-transfer-heading { margin-block: 0 .75rem; font-size: 1rem; }
 #owner-transfer-section ul { list-style: none; padding: 0; margin-block: 0; }
@@ -180,7 +199,6 @@ button:disabled { cursor: default; opacity: .6; }
 .backup-list > wt-banner { display: block; margin-block: 1rem; }
 .backup-list > :is(wt-banner, wt-banner + wt-selecting-header:not([open])) + .backup-file { border-top: 0; }
 .installation h3 { overflow-wrap: anywhere; }
-.credential-settings { margin-block: 0 1rem; }
 summary { cursor: pointer; padding-block: .75rem; }
 .installation dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 
@@ -203,8 +221,6 @@ summary { cursor: pointer; padding-block: .75rem; }
 .feature-comment-form { display: grid; gap: .25rem; }
 .feature-comment-form button { justify-self: start; }
 
-.alert-choice { display: flex; align-items: flex-start; gap: .75rem; margin-block: .25rem; padding-block: .75rem; }
-.alert-choice input { flex: none; width: auto; margin-top: .25rem; }
 
 .remote-setup { overflow-wrap: anywhere; margin-block: 1rem; }
 .remote-closed { display: flex; align-items: center; gap: .75rem; }
@@ -226,13 +242,17 @@ summary { cursor: pointer; padding-block: .75rem; }
 .separator { align-items: center; display: flex; gap: .75rem; margin: 1.25rem 0; }
 .separator::before, .separator::after { background: var(--wt-color-border); content: ""; flex: 1; height: 1px; }
 .passkey-signin wt-button { width: 100%; }
-.account-security { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.5rem; padding-block-start: .5rem; }
-.sessions, .passkeys { margin-block-start: 1.25rem; }
-.passkeys { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .5rem; }
+.account-security > :is(.passkeys, .authenticator, .sessions) {
+  border-block-start: 1px solid var(--wt-color-border); padding-block: var(--wt-space-3);
+}
+.credential-settings > .venue-fact:last-of-type { padding-block-end: var(--wt-space-3); }
+.account-security .passkeys > .venue-fact { padding-block-end: 0; }
+.account-security .authenticator > .venue-fact:only-of-type { padding-block-end: 0; }
+.account-security .passkey-list { padding-inline-start: var(--wt-space-4); margin-block: var(--wt-space-3) 0; }
+.account-security .passkey-list li { border-block-start: 1px solid var(--wt-color-border); padding-block-start: var(--wt-space-3); }
 .session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
 .sent-reports ul:first-child, .sent-reports ul:first-child > li:first-child { margin-block-start: 0; }
-.session-list li, .passkey-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
-.session-list li { margin: 0; padding-block: 1rem; }
+.session-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: 0; padding-block: 1rem; }
 .session-list li + li { border-block-start: 1px solid var(--wt-color-border); }
 .staff-history > .business-choice { margin-block-end: 1.5rem; }
 .history-denied { margin-block: 0 var(--wt-space-3); }
@@ -250,16 +270,18 @@ summary { cursor: pointer; padding-block: .75rem; }
 .session-list wt-form-actions { flex: 1 1 0%; min-width: 0; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
-.passkey-list span { min-width: 0; }
-.passkey-list li > wt-button { flex-shrink: 0; }
+.passkey-list li + li { margin-block-start: var(--wt-space-3); }
+.passkey-list .fact-label { color: inherit; font-size: 1rem; }
+.passkey-list .fact-value { font-size: .875rem; color: var(--wt-color-text-muted); font-weight: normal; }
+.passkey-list wt-button { flex-shrink: 0; }
 @media (max-width: 480px) {
-  .session-list li, .passkey-list li { align-items: stretch; flex-direction: column; }
+  .session-list li { align-items: stretch; flex-direction: column; }
   /* The button's own row already leaves .5rem above and below it. */
   .session-list li { gap: .5rem; padding-block-end: .5rem; }
-  .session-list wt-button, .passkey-list wt-button { align-self: start; }
+  .session-list wt-button { align-self: start; }
 }
 
-.authenticator { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
+[aria-labelledby="enrollment-security-heading"] > :is(.passkeys, .authenticator) { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
 .factor-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
 .factor-proof-type { display: grid; gap: .3rem; }
 .authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
@@ -486,3 +508,24 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .billing-step { color: var(--wt-color-text-muted); font-size: .875rem; }
 .billing-done { margin: 0 0 1rem; font-size: .875rem; }
 .billing-methods .first-read-notice { margin-block-start: .75rem; }
+#service-alerts-enabled {
+  appearance: none; flex: none; width: 44px; height: 44px; border-radius: 13px / 22px;
+  border-block: 9px solid transparent; background-clip: padding-box;
+  background-color: var(--wt-color-text-muted); padding: 3px; cursor: pointer;
+}
+#service-alerts-enabled::before {
+  content: ""; display: block; background: var(--wt-color-bg); border-radius: 50%; width: 20px; height: 20px;
+}
+#service-alerts-enabled:checked { background-color: var(--wt-color-primary); }
+#service-alerts-enabled:checked::before { transform: translateX(18px); }
+@media (forced-colors: active) {
+  #service-alerts-enabled {
+    forced-color-adjust: none;
+    border-color: transparent;
+    background-color: CanvasText;
+  }
+  #service-alerts-enabled:checked { background-color: Highlight; }
+  #service-alerts-enabled::before { background: Canvas; }
+  #service-alerts-enabled:checked::before { background: HighlightText; }
+}
+#alert-language { min-height: var(--wt-field-height); }

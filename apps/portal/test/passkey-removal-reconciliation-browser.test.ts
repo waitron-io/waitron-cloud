@@ -61,7 +61,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await rows.count(), 2, 'a lost reply cannot establish which key remains');
       assert.equal(await section.getByText(c.passkeyRemoved, {exact: true}).count(), 0, 'confirmation waits for the follow-up list');
       assert.equal(await field.count(),0);
-      const removalButtons = await rows.getByRole('button').all();
+      const removalButtons = await rows.locator('wt-button button').all();
       assert.equal(removalButtons.length, 2);
       for (const button of removalButtons) assert.equal(await button.isDisabled(), true);
       release();

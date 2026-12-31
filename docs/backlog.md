@@ -188,6 +188,13 @@ You can check the deadline of an offer you sent and cancel it on **Business** or
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
 The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
 
+- In [Account settings](../apps/portal/test/account-pages-browser.test.ts), switch between
+  **Sign-in** and **Email alerts** with the arrow keys. The window fills the screen on a phone.
+  The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return
+  to the alerts tab after signing in at `/account/settings/alerts`.
+  Choose **View** beside **Signed-in devices** to see your active sign-ins. The
+  [device count](../packages/identity/src/sessions.ts#L152) includes each sign-in separately,
+  even when you use two browsers on the same device.
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
   cover copying the current link and an older address that Cloud has yet to open.
@@ -216,7 +223,6 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The account window needs its two tabs.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

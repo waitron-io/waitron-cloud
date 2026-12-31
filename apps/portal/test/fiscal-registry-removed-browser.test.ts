@@ -26,7 +26,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       page.on('request', request => {if (request.url().includes('/api/') && request.url().includes('fiscal-allocations')) registryRequests.push(request.url());});
       const c = translations[locale];
       let ended = false;
-      await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html',
+      await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html',
         body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -42,7 +42,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/translation-consent') return route.fulfill({json: {consents: []}});
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
-      await page.goto('https://portal.test/account/settings');
+      await page.goto('https://portal.test/account');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
@@ -51,7 +51,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.screenshot({path: `${process.env.REGISTRY_REMOVAL_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
       }
       assert.equal(await page.locator('a[href="/fiscal-allocations"]').count(), 0);
-      await page.locator('.credential-settings > summary').click();
+      await page.getByRole('link', {name: c.accountSettings, exact: true}).click();
+      await page.locator('#edit-password').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);

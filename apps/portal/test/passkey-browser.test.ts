@@ -1,4 +1,4 @@
-import {openAccountMenu, openAccountSettings, openBusiness} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu, openAccountSettings, openBusiness} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -76,7 +76,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         assert.equal((options.at(-1) as {options: {rp: {id: string}}}).options.rp.id, new URL(f.origin).hostname);
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '1');
 
-        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
         await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
@@ -124,7 +124,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click();await windowButton(page,c.passkeyRemove).click();
         await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '0');
-        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByLabel(c.email).fill(owner.email);
         await page.locator('input[name=password]').fill(password);
@@ -181,11 +181,30 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
-  return {page, c, cloud, writes, dialog, removeKey, removeApp: page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}),
-    newCodes: page.getByRole('button', {name: c.factorRegenerate, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
+  const edit = page.locator('#edit-authenticator');
+  return {page, c, cloud, writes, dialog, removeKey, removeApp: {click: async () => { await edit.click(); await page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}).click(); }},
+    newCodes: page.getByRole('button', {name: codes === 0 ? c.codesAddLabel : c.codesReplaceLabel, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
     /** What the window says once it has read everything again. */
     says: async () => { await page.getByRole('dialog').waitFor(); await page.waitForFunction(() => (window as any).app.action?.request.ready()); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); }};
 }
+
+test('Escape and Cancel leave the authenticator window without closing settings or changing the app', () =>
+  account({keys: [], app: true, offers: [offer('pending')]}, async ({page, c, writes}) => {
+    const edit = page.locator('#edit-authenticator'), modal = page.locator('.authenticator wt-modal');
+    for (const escape of [true, false]) {
+      await edit.click();
+      await modal.getByRole('dialog', {name: c.factorApp, exact: true}).waitFor();
+      const foot = modal.locator('[slot=footer] wt-form-actions');
+      assert.deepEqual(await foot.locator('wt-button').allTextContents().then(labels => labels.map(text=>text.trim())), [c.billingBackupCancel, 'Remove', 'Replace']);
+      await modal.getByText(c.factorSessions, {exact: true}).waitFor();
+      assert.equal(await modal.getByText(c.factorTransferWarning, {exact: true}).isVisible(), true);
+      if (escape) await page.keyboard.press('Escape');
+      else await modal.getByRole('button', {name: c.billingBackupCancel, exact: true}).click();
+      await modal.waitFor({state: 'detached'});
+      assert.equal(await edit.evaluate(el => el === document.activeElement), true);
+    }
+    assert.deepEqual(writes, []);
+  }));
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: one press on Remove asks first and sends nothing`, () =>
   account({locale, keys: [key(1, 'Apple Passwords'), key(2)], app: false, offers: []}, async ({page, c, writes, dialog, removeKey, press}) => {
@@ -260,14 +279,16 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns th
     {offers: [offer('pending')], warned: true}, {offers: [offer('pending', true)], warned: true}, {offers: [offer('cancelled')], warned: false},
     {offers: [offer('pending', false, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: [offer('pending', true, '2026-01-01T00:00:00.000Z')], warned: false}, {offers: undefined, warned: false},
   ]) await account({locale, keys: [key(1, 'Office'), key(2)], app: true, offers}, async ({page, c, removeKey, removeApp, newCodes, press, says, dialog}) => {
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-email').click();
     assert.equal(await page.locator('.credential-settings').getByText(locale === 'en' ? 'Changing either will cancel your pending transfer.' : 'Cambiar cualquiera de los dos cancelará tu traspaso pendiente.', {exact: true}).isVisible(), warned, JSON.stringify(offers));
     assert.equal(await page.locator('#change-email').innerText().then(text => text.trim()), locale === 'en' ? 'Send verification link' : 'Enviar enlace de verificación');
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('.passkeys').getByText(locale === 'en' ? 'Adding a passkey will cancel your pending transfer.' : 'Añadir una llave de acceso cancelará tu traspaso pendiente.').isVisible(), warned);
     assert.equal(await page.locator('.authenticator').getByText(locale === 'en' ? 'Changing your authenticator will cancel your pending transfer.' : 'Cambiar el autenticador cancelará tu traspaso pendiente.').isVisible(), warned);
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
       await open.click(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
       await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
+      if (open === removeApp) await page.keyboard.press('Escape');
     }
   });
 });
@@ -293,8 +314,11 @@ test('the window waits until everything it says has been read again', () => acco
   release(); assert.deepEqual(await says(), [`${signIn.en.neither} ${signIn.en.codesEnd}`]);
   await page.waitForFunction(() => document.querySelector('.action-window [slot=cancel]')?.matches(':focus-within')); assert.deepEqual(writes, []);
   // The page behind is right again too.
-  assert.equal(await page.locator('.passkey-list li').count(), 1); await page.getByText(c.factorOff, {exact: true}).waitFor();
+  assert.equal(await page.locator('.passkey-list li').count(), 1);
+  const off = page.locator('.authenticator').getByText(c.factorOff, {exact: true});
+  assert.equal(await off.count(), 1);
   await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
+  await off.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label')?.endsWith('Office') || document.activeElement?.shadowRoot?.activeElement?.getAttribute('aria-label')?.endsWith('Office'));
 }));
 
@@ -389,11 +413,18 @@ test('removing a passkey cancels a transfer on the server, and the page and the 
   const sent = await f.db.pool.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,recipient_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
     VALUES($1,$2,$3,$4,$5,$6,false,'en')`, [randomUUID(), owner.organisationId, id, next.accountId, owner.email, next.email]); assert.equal(sent.rowCount, 1);
   const states = async () => (await f.db.pool.query('SELECT state FROM owner_transfers WHERE sender_id=$1', [id])).rows.map(row => row.state);
-  await go(); await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
-  await openAccountSettings(page, c);
+  await go(); await closeAccountSettings(page, c);await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/account/session', async route => { await held; await route.fallback(); }, {times: 1});
+  const check = page.waitForRequest('**/api/account/session');
+  try {
+    await openAccountSettings(page, c); await check;
+    assert.equal(await page.getByRole('button', {name: c.passkeyRemove + ' · Passkey 1', exact: true}).isDisabled(), true);
+  } finally { release(); }
   assert.deepEqual(await ask(1), [signIn.en.others, signIn.en.transfer]); assert.deepEqual(await states(), ['pending']);
   await confirm(); assert.deepEqual(await states(), ['cancelled']);
-  await openBusiness(page, c);
+  await closeAccountSettings(page, c);await openBusiness(page, c);
   await page.getByText(c.transferHistory, {exact: true}).click();
   await section.getByText(c.transferCancelled, {exact: true}).waitFor(); assert.equal(await section.getByText(c.transferPending, {exact: true}).count(), 0);
   await openAccountSettings(page, c);
@@ -413,7 +444,9 @@ test('a passkey removed in another browser is not counted as one of the others',
 }));
 
 test('an app removed elsewhere is not offered as the way in, and the loss of the codes is said', () => realOwner(async ({f, id, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
-  await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText(`${translations.en.factorRemaining} 10`, {exact: true}).waitFor();
+  await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText('Recovery codes 10 left', {exact: true}).waitFor();
+  await page.locator('#edit-authenticator').click();
+  await page.keyboard.press('Escape');
   // The app's own removal ends every session; its row alone leaves this page open.
   await f.db.pool.query('UPDATE cloud_authenticator_factors SET version=version+1,secret_envelope=NULL,secret_generation=NULL WHERE account_id=$1', [id]);
   assert.deepEqual(await ask(1), [`${signIn.en.neither} ${signIn.en.codesEnd}`]); await confirm();
@@ -421,23 +454,30 @@ test('an app removed elsewhere is not offered as the way in, and the loss of the
   assert.equal(await page.locator('.authenticator').getByRole('button', {name: translations.en.factorRemove, exact: true}).count(), 0);
 }));
 
-test('removing a passkey drops the app set-up that the server has cancelled, and rereads the codes left', () => realOwner(async ({f, c, id, context, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
+// Cancellation in another tab cannot exercise this page's removal callback.
+async function removeDuringSetup(page: import('playwright').Page) {
+  await page.locator('.passkey-list wt-button[aria-label$=" · Passkey 1"]').dispatchEvent('click');
+}
+
+test('removing a passkey drops the app set-up that the server has cancelled, and rereads the codes left', () => realOwner(async ({f, c, id, context, page, passkeys, app, recoveryCodes, go, confirm, count}) => {
   await passkeys(2); await app(); await recoveryCodes(); await go();
+  await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click(); await page.locator('.factor-secret').waitFor();
   assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 1); await prepareBrowserActionWindow(f, context);
-  await ask(1);
+  await removeDuringSetup(page);
   await f.db.pool.query('UPDATE cloud_factor_recovery_codes SET consumed_at=clock_timestamp() WHERE account_id=$1 AND code_hash=(SELECT min(code_hash) FROM cloud_factor_recovery_codes WHERE account_id=$1)', [id]);
   await confirm(); assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 0);
   await page.locator('.factor-secret').waitFor({state: 'detached'}); assert.equal(await page.locator('.authenticator canvas').count(), 0);
-  await page.locator('.authenticator').getByText(`${c.factorRemaining} 9`, {exact: true}).waitFor();
+  await page.locator('.authenticator').getByText('Recovery codes 9 left', {exact: true}).waitFor();
 }));
 
-test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go, ask}) => {
+test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go}) => {
   await passkeys(2); await app(); await go();
+  await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click();
   await page.locator('.factor-secret').waitFor();
   await prepareBrowserActionWindow(f, context);
-  await ask(1);
+  await removeDuringSetup(page);
   let writes = 0;
   await page.route('**/api/account/passkeys/remove', async route => {
     writes++;
@@ -449,7 +489,7 @@ test('after losing both replies the next removal check clears the cancelled app 
   await dialog.getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
   await windowButton(page, c.billingBackupCancel).click();
   await dialog.waitFor({state: 'detached'});
-  await page.getByRole('button', {name: c.passkeyRemove + ' · Passkey 1', exact: true}).click();
+  await removeDuringSetup(page);
   await page.locator('.passkey-list li').nth(1).waitFor({state: 'detached'});
   assert.equal(await page.locator('.factor-secret').count(), 0);
   await page.locator('#passkey-feedback').getByText(c.passkeyRemoved, {exact: true}).waitFor();
@@ -508,7 +548,7 @@ test('Try again shows the cancelled transfer after a lost removal and list reply
     page.on("request", request => reads.push(new URL(request.url()).pathname));
     await page.locator('.passkeys').getByRole('button', {name: c.retry}).click();
     await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
-    await openBusiness(page, c);
+    await closeAccountSettings(page, c);await openBusiness(page, c);
     await page.getByText(c.transferHistory, {exact: true}).click();
     await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
     assert.ok(reads.includes("/api/account/session"));
@@ -566,7 +606,7 @@ test('a lost password leaves the new sign-in session anonymous after Cloud confi
   account({keys: [], app: false, offers: []}, async ({page,c}) => {
     await page.route('**/api/account/security/password',route=>route.abort());
     await page.route('**/api/account/session',route=>route.fulfill({status:401,json:{error:'unauthenticated'}}));
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
     await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
     await page.locator('#change-password').click();
     await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
@@ -577,17 +617,21 @@ for (const locale of ['en', 'es'] as const) test(locale + ': verification names 
   account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
     const en = locale === 'en';
     await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
-    await page.locator('.credential-settings > summary').click();
-    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
-    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
-    for (const [button, name] of [
-      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña'],
-      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo'],
+    for (const [button, name, kind, editApp] of [
+      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña', 'password'],
+      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo', 'email'],
       [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
-      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
+      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador', undefined, !en],
     ] as const) {
-      await button.click(); await page.getByRole('dialog').waitFor();
+      if (kind) {
+        await page.locator('#edit-' + kind).click();
+        if (kind === 'password') await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+        else await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+      }
+      if (editApp) await page.locator('#edit-authenticator').click();
+      await button.click(); await dialog.getByRole('dialog').waitFor();
       assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
       await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
+      if (kind) await page.keyboard.press('Escape');
     }
   }));

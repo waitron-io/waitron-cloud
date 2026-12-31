@@ -29,11 +29,12 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='factorConfirmation');
   await page.locator('.factor-secret').waitFor();await page.getByRole('button',{name:c.factorCancel,exact:true}).click();await page.locator('.factor-secret').waitFor({state:'hidden'});
   await page.locator('#factor-enable').click();await page.locator('.factor-secret').waitFor();
-  await page.getByRole('button',{name:c.passkeyAdd,exact:true}).focus();await page.keyboard.press('Enter');await page.getByText(c.passkeyAdded,{exact:true}).waitFor();
+  // Only this tab's Add handler can clear its unfinished setup while the dialog holds focus.
+  await page.locator('#passkey-add').dispatchEvent('click');await page.getByText(c.passkeyAdded,{exact:true}).waitFor();
   assert.equal(await page.locator('.factor-secret').count(),0,'adding the passkey ends the unfinished setup');
   assert.equal((await f.db.pool.query('SELECT action_proved_at IS NOT NULL AS fresh FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[id])).rows[0].fresh,true,'adding a key preserves this session window');
   await f.db.pool.query("UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '11 minutes' WHERE account_id=$1",[id]);await page.reload();
-  await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();
+  await page.getByRole('button',{name:c.codesAddLabel,exact:true}).click();
   const confirm=windowButton(page,c.factorAddCodes);
   await page.route('**/api/account/action-proof/passkey/verify',route=>route.fulfill({status:403,json:{error:'proof_required'}}));
   await confirm.click();await dialog.locator('[role=alert]').waitFor();
@@ -48,6 +49,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   await context.addCookies([{name:'cloud_session',value:actor.token,url:f.origin,httpOnly:true},{name:'cloud_csrf',value:actor.csrfToken,url:f.origin}]);
   await page.goto(f.origin+`/account/settings#lang=${locale}`);
   await page.evaluate(()=>{navigator.credentials.get=async()=>{throw new DOMException('Cancelled','NotAllowedError');};});
+  await page.locator('#edit-authenticator').click();
   const replace=async(code:string)=>{
    await page.getByRole('button',{name:c.factorReplace,exact:true}).click();
    await windowButton(page,c.useProofCode).click();
@@ -78,7 +80,8 @@ test('email verification continues the Add request once', async () => {
     const actor = await transaction(f.db.pool, client => createSession(client, id));
     await context.addCookies([{name: 'cloud_session', value: actor.token, url: f.origin}, {name: 'cloud_csrf', value: actor.csrfToken, url: f.origin}]);
     await page.goto(f.origin + '/account/settings');
-    await page.getByRole('button', {name: 'Add a passkey', exact: true}).click();
+    await page.getByRole('button', {name: 'Add a passkey', exact: true}).focus();
+    await page.keyboard.press('Enter');
     const dialog = page.locator('.action-window');
     await page.getByRole('dialog', {name: translations.en.actionProofTitle}).waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('.action-window [data-email]'));

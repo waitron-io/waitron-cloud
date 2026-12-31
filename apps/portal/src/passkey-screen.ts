@@ -1,10 +1,11 @@
-import {retrySecurityRead} from './page-parts.ts';
+import {factRow, retrySecurityRead} from './page-parts.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import type {PortalApp} from './app.ts';
-import {formatDate, formatDateTime, formatSentenceDate} from './dates.ts';
+import {formatRecentMinute} from '@waitron-io/ui-core';
+import {formatDate, formatSentenceDate} from './dates.ts';
 
 export function passkeySignInScreen(app: PortalApp, refusal: string) {
   const c = app.copy;
@@ -59,33 +60,39 @@ export function passkeyAccountScreen(app: PortalApp) {
   const addError = app.passkeys.addFailed && app.passkeys.error && app.passkeys.supported !== false
     ? app.passkeys.error === 'forbidden' ? c.staffHistoryUnverified : c[app.passkeys.error] : '';
   const retry = app.passkeys.loaded && !app.passkeys.listLoaded && !check;
+  const add = app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place" .error=${retry ? '' : addError}>
+      <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
+        @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
+    </wt-form-actions>`;
+  const warning = app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing;
+  const heading = html`<h3 id="passkeys-heading">${c.passkeys}</h3>`;
+  const empty = app.passkeys.listLoaded && !app.passkeys.passkeys.length;
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
-    <h3 id="passkeys-heading">${c.passkeys}</h3>
-    <p>${c.passkeyIntro}</p>
+    ${app.enrollmentPage ? nothing : warning}
+    ${app.enrollmentPage ? html`${heading}<p>${c.passkeyIntro}</p>`
+      : factRow(app, undefined, heading, false, empty ? c.passkeyNone : nothing, undefined, add)}
     ${message && !check && (!retry || !app.passkeys.error) && !addError ? html`<p id="passkey-feedback" tabindex="-1" role=${app.passkeys.error ? 'alert' : 'status'}>${message==='forbidden'?c.staffHistoryUnverified:c[message]}</p>` : nothing}
     ${check ? html`<wt-form-actions class="in-place" .error=${message && !addError ? c[message] : ''}>
       <wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
       @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button></wt-form-actions>` : nothing}
-    ${app.passkeys.listLoaded && !app.passkeys.passkeys.length ? html`<p>${c.passkeyNone}</p>` : nothing}
+    ${app.enrollmentPage && empty ? html`<p>${c.passkeyEmptyMessage}</p>` : nothing}
     ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
-      return html`<li>
-        <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
-          <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
-        <wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
-      </li>`;
+      const remove = html`<wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.routeEntrySessionPending || app.passkeys.pending || !!app.passkeys.waiting}
+          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.confirmRemove}</wt-button>`;
+      const used = passkey.lastUsedAt
+        ? html`<span>${c.passkeyLastUsed}</span> ${formatRecentMinute(passkey.lastUsedAt, app.locale)}`
+        : c.passkeyNeverUsed;
+      const details = html`<span>${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)} · ${used}`;
+      return html`<li>${factRow(app, undefined, html`<strong>${name}</strong>`, false, details, undefined, remove)}</li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
-    ${app.passkeys.passkeys.length&&app.authenticator.loaded&&!app.authenticator.status?.active?html`<p>${c.accountRecoveryHelp}</p>
+    ${app.enrollmentPage&&app.passkeys.passkeys.length&&app.authenticator.loaded&&!app.authenticator.status?.active?html`<p>${c.accountRecoveryHelp}</p>
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>
       <wt-button .disabled=${app.passkeys.pending||app.authenticator.pending||!!app.authenticator.waiting} .loading=${app.authenticator.pending}
         @click=${(event:Event)=>{app.askFactor('regenerate',true,event.currentTarget as HTMLElement);}}>${c.factorRegenerate}</wt-button>`:nothing}
-    ${app.passkeys.supported !== false && app.enrollmentCancelsTransfer ? html`<p>${c.passkeyTransferWarning}</p>` : nothing}
-    ${app.passkeys.supported === false ? nothing : html`<wt-form-actions class="in-place" .error=${retry ? '' : addError}>
-      <wt-button id="passkey-add" .disabled=${app.passkeys.actionPending || !!app.passkeys.waiting} .loading=${app.passkeys.actionPending}
-        @click=${(event:Event) => {void app.addPasskey(event.currentTarget as HTMLElement);}}>${app.passkeys.actionPending ? c.wait : c.passkeyAdd}</wt-button>
-    </wt-form-actions>`}
+    ${app.enrollmentPage ? warning : nothing}
+    ${app.enrollmentPage ? add : nothing}
   </section>`;
 }

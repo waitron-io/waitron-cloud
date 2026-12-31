@@ -1,4 +1,4 @@
-import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu, openAccountSettings} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -62,25 +62,27 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await login();await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();assert.equal((await context.cookies()).filter(v=>v.name==='cloud_session').length,0);await look('challenge');assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('h1')),true);await page.keyboard.press('Tab');assert.equal(await page.getByLabel(c.factorProofType).evaluate(e=>e===document.activeElement),true);
     await page.locator('input[name=factorProof]').fill(signInCode(secret));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('recovery sign-in');
-    await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await look('active');
+    await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await look('active');
     stage('replace authenticator');
+    await page.locator('#edit-authenticator').click();
     await authority(codes[1]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorReplace,exact:true}).click();const replacement=await page.locator('.factor-secret').textContent();assert.ok(replacement);
     await authority(codes[2]);await page.locator('input[name=factorConfirmation]').fill(totp(replacement));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.getByText(c.factorChanged,{exact:true}).waitFor();assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('regenerate recovery codes');
-    await login();await recovery(codes[3]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
-    stage('check recovery code reuse');
-    // A consumed recovery proof cannot complete a fresh password challenge.
-    await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();
-    await login();await recovery(codes[0]!);await page.getByText(c.credentials,{exact:true}).first().waitFor();await login();await recovery(codes[1]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
+    await login();await recovery(codes[3]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     // Expire only the fixture’s minute windows to continue the long journey under unchanged budgets.
     const expireRateWindows=async()=>{
       const expiredRateKeys=['all-ip','login-ip'].map(scope=>createHmac('sha256',Buffer.from(f.db.rateKey,'hex')).update(JSON.stringify([scope,'127.0.0.1'])).digest('hex'));
       await f.db.pool.query("UPDATE account_rate_limits SET expires_at=clock_timestamp()-interval '1 second' WHERE key=ANY($1::text[])",[expiredRateKeys]);
     };
+    await expireRateWindows();
+    stage('check recovery code reuse');
+    // A consumed recovery proof cannot complete a fresh password challenge.
+    await login();await recovery(codes[0]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();
+    await login();await recovery(codes[0]!);await page.getByText(c.credentials,{exact:true}).first().waitFor();await login();await recovery(codes[1]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('request password reset');
     await expireRateWindows();
     const newPassword='A changed authenticator account password';
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
     await page.getByRole('link',{name:c.forgot,exact:true}).click();await page.locator('input[name=email]').fill(owner.email);await page.getByRole('button',{name:c.sendReset,exact:true}).click();await page.getByText(c.emailSent,{exact:true}).waitFor();await f.drainMail();
     const resetText=await mailFor(owner.email,locale==='en'?'Reset your Waitron Cloud password':'Restablece tu contraseña de Waitron Cloud',f.mailEvidence);
     const resetUrl=resetText.match(/http:\/\/localhost:[^\s]+/)?.[0];assert.ok(resetUrl,'password reset link missing');
@@ -89,24 +91,25 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await login(newPassword);await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();await recovery(codes[2]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('passkey sign-in');
     await expireRateWindows();
-    await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
+    await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('lose regeneration reply');
     // Losing the committed reply never fetches old raw codes; fresh authority can regenerate them.
-    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
+    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
     await page.getByText(c.factorChangeUncertain,{exact:true}).waitFor().catch(async error=>{throw new Error(JSON.stringify({factor:(await f.db.pool.query('SELECT version FROM cloud_authenticator_factors WHERE account_id=$1',[owner.id])).rows,endedSessions:(await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[owner.id])).rows,outcomes:outcomes.slice(-8),heading:await page.locator('h1').textContent(),alerts:await page.locator('[role=alert]').allTextContents()}),{cause:error});});assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('sign in and regenerate again');
-    await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await page.getByText(c.factorOn,{exact:true}).waitFor();
-    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
+    await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
+    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     for(const loss of ['whole','body'] as const){
       stage(`lose login reply: ${loss}`);
       await login(newPassword);await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();f.loseAccountReply('/login/factor',loss);await recovery(codes[loss==='whole'?0:1]!);
       if(loss==='whole'){await page.getByRole('heading',{name:c.login,exact:true}).waitFor();await login(newPassword);await recovery(codes[2]!);}await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
       if(loss==='whole'){
-        await openAccountMenu(page);
+        await closeAccountSettings(page, c);await openAccountMenu(page);
         await page.getByRole('button',{name:c.signout,exact:true}).click();
       }
     }
     stage('remove authenticator');
+    await page.locator('#edit-authenticator').click();
     await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.factorRemove).click();await page.getByText(c.factorRemoved,{exact:true}).waitFor();await login(newPassword);
     await page.getByText(c.emailOrRecoveryHelp,{exact:true}).waitFor();assert.equal((await context.cookies()).some(cookie=>cookie.name==='cloud_session'),false);
     stage('verify email after removal');
@@ -181,7 +184,8 @@ for(const locale of ['en','es'] as const){
    await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
    await f.db.pool.query(`INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)
     ON CONFLICT(account_id) DO UPDATE SET version=1,secret_generation=excluded.secret_generation,secret_envelope=excluded.secret_envelope`,[id,randomUUID(),encryptFactorSecret('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',keys,{accountId:id,version:1,purpose:'active'})]);
-   await prepareBrowserActionWindow(f,page);await page.reload();await page.getByText(c.factorOn,{exact:true}).waitFor();
+   await prepareBrowserActionWindow(f,page);await page.reload();await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
+   await page.locator('#edit-authenticator').click();
    page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/authenticator/'))posts.push(new URL(r.url()).pathname);});
    await run({page,posts,active:async()=>(await f.db.pool.query('SELECT secret_envelope IS NOT NULL AS active FROM cloud_authenticator_factors WHERE account_id=$1',[id])).rows[0].active});
   }finally{await context.close();await f.close();}
@@ -196,7 +200,7 @@ for(const locale of ['en','es'] as const){
  }));
  test(`${locale}: Cancel leaves the authenticator on`,()=>withApp(async({page,posts,active})=>{
   await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.billingBackupCancel).click();
-  await page.locator('.action-window').waitFor({state:'detached'});await page.getByText(c.factorOn,{exact:true}).waitFor();
+  await page.locator('.action-window').waitFor({state:'detached'});await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
   assert.deepEqual(posts,[]);assert.equal(await active(),true);
  }));
 }

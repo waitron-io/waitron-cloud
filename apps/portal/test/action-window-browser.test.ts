@@ -627,7 +627,7 @@ test('an emailed code works where it is enough, and is not offered where it is n
     assert.deepEqual([await email.count(), await field.count(), await confirm.isDisabled()], [0, 0, true]);
     await app.keyboard(c.billingBackupCancel);
     await page.evaluate(() => { const {app, submitAction} = window as any; return submitAction(app); });
-    await dialog.getByRole('link', {name: c.accountSecurity, exact: true}).click(); await dialog.waitFor({state: 'detached'});
+    await dialog.getByRole('link', {name: c.accountSettings, exact: true}).click(); await dialog.waitFor({state: 'detached'});
     assert.deepEqual([await runs(), sent('email'), new URL(page.url()).pathname], [0, [], '/account/settings']);
     await app.close();
   }
@@ -961,7 +961,7 @@ test('Save new password shows the wait and keeps the submitted value while Cloud
   const hold = new Promise<void>(resolve => { release = resolve; });
   try {
     await page.evaluate(() => (window as any).app.follow(new MouseEvent('click'), '/account/settings'));
-    await page.locator('.credential-settings > summary').click();
+    await page.locator('#edit-password').click();
     const input = page.locator('wt-input[name=newAccountPassword] input');
     await input.fill('A new synthetic account password');
     await page.route('**/action-proof', async route => { await hold; await route.fallback(); });
@@ -969,6 +969,10 @@ test('Save new password shows the wait and keeps the submitted value while Cloud
     await save.click();
     assert.equal(await save.getByRole('button').getAttribute('aria-busy'), 'true');
     assert.equal(await input.isDisabled(), true);
+    const cancel = page.locator('#password-fields [slot=cancel]').getByRole('button');
+    assert.equal(await cancel.isDisabled(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await cancel.isVisible(), true);
     release(); await app.email.waitFor(); await app.cancel.click();
     assert.equal(await input.isEditable(), true);
   } finally { release(); await app.close(); }
