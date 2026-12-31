@@ -179,6 +179,8 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
 Choose **Business** or **Businesses** in the menu. Open **Account settings** from the person button.
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
+The same test checks that closing **Add business** discards your entries and Enter saves them.
+The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
 
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
   before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
@@ -208,7 +210,7 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- The account window needs its two tabs. Add business still needs its window and transfers need to move to Business.
+- The account window needs its two tabs. Transfers need to move to Business. Remove the inline registration form from settings with that move.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

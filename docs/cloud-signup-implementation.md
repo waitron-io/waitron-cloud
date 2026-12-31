@@ -12,8 +12,8 @@ bilingual portal to verify your email and set your password.
    No account or password exists yet.
 2. Open the link and set your password. The link lasts 30 minutes and works
    once. Opening it displays the form. Submitting it creates your verified account.
-3. Sign in and enter the code sent to your email. Open **Account** to register
-   a business or accept a transfer sent to your verified email.
+3. Sign in and enter the code sent to your email. Open **Business** to register
+   a business. You can also accept a transfer sent to your verified email.
 
 Do not accept a password before proving email ownership. This prevents a third party
 from supplying a password for someone else's signup. Existing email accounts are
@@ -69,15 +69,16 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 
 ## Manage your businesses
 
-Open **Account** to see each business’s legal name, tax ID and country, even if
-you haven’t connected a venue yet. Under **Add business**, enter the legal name
-and tax ID. The form shows the country this Cloud serves.
+Open **Business** to see your tax ID and the venues that belong to your
+business. If you have more than one business, open **Businesses** and choose
+one from the list.
 
-If you’ve received businesses through a transfer, you may own several sets of
-businesses that transfer together. Cloud adds a new business to the first set
-where you can register one. Under **Transfer ownership**, you see the
-names together. If you have more than one set, **Businesses to transfer**
-shows your choices.
+You can register a business before you connect a venue. Choose **Add business**
+and enter its legal name and tax ID. The window shows the country this Cloud serves.
+
+Businesses in the same group transfer together. If you can add a business to
+more than one group, choose which group it joins. Each choice lists the
+businesses already in that group.
 
 Retrying the same details keeps one business. Cloud refuses conflicting details
 for an existing tax ID. If your account has just one business with no venues

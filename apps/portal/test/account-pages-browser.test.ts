@@ -148,6 +148,38 @@ const installation=(digit:string,venueName?:string)=>{
     }))};
 };
 
+test('Add business discards cancelled edits and shows the saved business after Enter', async t => {
+  const {page} = await account(t);
+  const business = {id: first, organisationId: first, legalName: 'Market SL', countryCode: 'ES', taxNumber: 'B87654321'};
+  const writes: unknown[] = [];
+  await page.route('**/api/account/businesses', route => {
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    return route.fulfill({json: {organisations: [], businesses: writes.length ? [business] : [],
+      canStartOrganisation: true, countryCode: 'ES'}});
+  });
+  await page.goto(origin + '/account/business');
+  const open = page.getByRole('button', {name: 'Add business', exact: true});
+  await open.waitFor();
+  assert.equal(await page.locator('#business-name').count(), 0);
+  await open.click();
+  await page.getByRole('dialog', {name: 'Add business'}).waitFor();
+  const dialog = page.locator('.action-window');
+  const name = dialog.getByRole('textbox', {name: 'Legal business name'});
+  await name.fill('Discard me');
+  await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+  await dialog.waitFor({state: 'hidden'});
+  assert.deepEqual(writes, []);
+  await open.click();
+  assert.equal(await name.inputValue(), '');
+  await name.fill('Market SL');
+  const tax = dialog.getByRole('textbox', {name: 'Tax ID'});
+  await tax.fill('B87654321');
+  await tax.press('Enter');
+  await dialog.waitFor({state: 'hidden'});
+  await page.locator('#account-businesses').getByText('Market SL', {exact: true}).waitFor();
+  assert.deepEqual(writes, [{legalName: 'Market SL', taxNumber: 'B87654321', countryCode: 'ES'}]);
+});
+
 test('Business links show the selected tax number and only its venues, never a fallback for an unknown ID', async t => {
   const cafe = installation('2', 'Market Café'), bar = installation('3', 'Old Bar');
   bar.legalBusinessId = bar.venueId;

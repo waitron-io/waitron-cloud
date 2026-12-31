@@ -47,6 +47,7 @@ const operatorVenuesPath='/operator/venues';
 export class PortalApp {
   root: HTMLElement;
   path = location.pathname;
+  addingBusiness = this.path === '/account/business' && location.hash === '#add';
   link: Omit<CapturedLink, 'pairingCode'>;
   setupPairing: SetupPairingLink | undefined;
   /** This page forgot the record itself when it left for the box, so a record without the box says nothing about this page. */
@@ -719,7 +720,9 @@ export class PortalApp {
   }
   navigate(path: string, push = true, hash = '') {
     // Only the browser moving by itself, as Back does, can bring a # with it.
-    const place = accountPlace(path, push ? hash : location.hash);
+    const fragment = push ? hash : location.hash;
+    const place = accountPlace(path, fragment);
+    this.addingBusiness = path === '/account/business' && fragment === '#add';
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (path === '/connect-box' || this.path === '/connect-box') {
