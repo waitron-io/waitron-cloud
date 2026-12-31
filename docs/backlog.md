@@ -184,7 +184,8 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
 **Online booking (D826).** The [guest gateway](waitron-integration-contract.md#online-booking-version-1)
-passes booking requests in local tests with a stand-in box. The box pages,
+passes booking requests in local tests with a stand-in box, including a booking's key when a guest
+asks for days and times. The box pages,
 live booking email and a check together before launch remain open. Booking is included at no extra charge in the trial and paid plans.
 
 **Gateway limits, warnings and staff access (D761, D792, D827, A2407).** Built and tried locally, with no production

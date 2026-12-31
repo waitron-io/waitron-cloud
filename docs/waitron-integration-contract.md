@@ -5356,8 +5356,8 @@ internal hyphens. Page keys use 16–512 ASCII letters, digits, dots, underscore
 or hyphens. Use existing menu assets. There is no session exchange or HEAD.
 A guest's page sends the key for days and times only while changing that booking.
 Cloud strips cookies. It passes a bearer key only when reading, changing or
-cancelling a booking, or asking for days and times. It never logs, keeps or
-shares the key. Sends require same-origin JSON with a stated size up to 65,536
+cancelling a booking, or asking for days and times. The guest gateway never logs
+or keeps the key, and never gives one guest's reply to another. Sends require same-origin JSON with a stated size up to 65,536
 bytes. Replies have a 2 MiB limit and use `no-store`.
 
 Booking has separate limits per source of 1,200 reads and 240 sends per minute,
