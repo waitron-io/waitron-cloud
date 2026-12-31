@@ -896,7 +896,10 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
   await form.waitFor({state:'detached'});
   if(step==='bank'){
    await page.getByText(c.billingPaymentPending,{exact:true}).waitFor();
-   await button(locale==='en'?'Confirm payment':'Confirmar pago').click();
+   const confirm=button(locale==='en'?'Confirm payment':'Confirmar pago');
+   const box=(await confirm.boundingBox())!;
+   assert.ok((await page.locator('#connected-trial').locator('..').boundingBox())!.y>box.y+box.height);
+   await confirm.click();
   }else{
    if(!approved){
     await button(locale==='en'?'Confirm payment':'Confirmar pago').waitFor();
@@ -909,4 +912,24 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
  }
  assert.equal(starts,1);
  assert.deepEqual(posts,Array(2).fill('POST https://eu-test.oppwa.com/challenge token=test+%2B+%26'));
+});
+
+test('a trial venue can pay when the other venue’s debit fails',async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale:'en'});page.setDefaultTimeout(3000);
+ await fixture(page);
+ let pending=true;
+ await page.route('**/billing/read',route=>route.fulfill({json:{venues:[{
+  venueId:first,level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},
+  lastTrialWeek:true,canStartTrial:false,planChosen:true,dueNowCents:pending?0:1210,...pending?{paymentPending:true}:{},
+  connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},taxProfile:{legalName:'Test business',address:'Venue street',taxNumber:'B12345674'},
+  paymentMethods:{selected:'card',setup:null,lastFour:'7316'}
+ }]}}));
+ await page.goto('https://portal.test/account/billing');await page.locator('#connected-trial').waitFor();
+ const move=page.getByRole('button',{name:'Move to the paid plan'});
+ assert.equal(await move.count(),0);
+ pending=false;
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await move.click();
+ await page.getByRole('button',{name:'Pay €12.10 and start'}).waitFor();
 });

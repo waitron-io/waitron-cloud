@@ -110,7 +110,7 @@ export function billingScreen(app:PortalApp){
   if(frame.isConnected)HTMLFormElement.prototype.submit.call(form);
   form.remove();
  };
- const success=venue.planChosen&&trial&&!paid?c.billingChoiceSaved
+ const success=venue.planChosen&&trial&&!paid&&!controller.offersPlan?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const last=venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay??end;
  const stopping=()=>!last?'':(venue.debitSentOn?app.copy.billingStopDebit:trial&&!venue.stoppingOn&&!venue.lastPaidDay?app.copy.billingStopTrial:app.copy.billingStopping)
@@ -135,7 +135,7 @@ export function billingScreen(app:PortalApp){
   <wt-modal class="action-window" open .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
    <iframe name="billing-confirmation" title=${c.billingConfirmPayment} style="width:100%;height:50vh;border:0" @load=${submitBank}></iframe>
    <wt-form-actions slot="footer"><wt-button @click=${closeBank}>${c.close}</wt-button></wt-form-actions>
-  </wt-modal>`:bank?html`<wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>controller.openBank()}>${c.billingConfirmPayment}</wt-button>`:nothing}
+  </wt-modal>`:bank?html`<div class="billing-done"><wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>controller.openBank()}>${c.billingConfirmPayment}</wt-button></div>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
   <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?c.billingOnTrial:levels[venue.level]}</b></div>
   ${ended}
@@ -153,7 +153,7 @@ export function billingScreen(app:PortalApp){
     :venue.stoppingOn||venue.planChosen&&!controller.offersPlan?nothing:end&&venue.lastTrialWeek?html`<p>${(controller.offersPlan?c.billingWithoutPlan:c.billingLastWeek).replace('{day}',formatDate(end,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
     :trial?html`<p>${c.billingNoCharge}</p>`
     :venue.level==='registered'&&!venue.endedTrialLastDay?html`<p>${c.billingIneligible}</p>`:nothing}</div>
-  ${venue.level==='connected'&&(!pending||venue.debitSentOn)&&!venue.planChangeUnavailable&&last&&(venue.planChosen||venue.stoppingOn)?html`
+  ${venue.level==='connected'&&!controller.offersPlan&&(!pending||venue.debitSentOn)&&!venue.planChangeUnavailable&&last&&(venue.planChosen||venue.stoppingOn)?html`
    <wt-form-actions class="in-place" .error=${controller.errorAction==='keep'&&controller.error?c.requestFailed:''}>
     ${venue.stoppingOn?html`<wt-button .disabled=${disabled||failed} .loading=${controller.pending} @click=${async()=>{
      await controller.changeChoice('keep');
@@ -172,7 +172,7 @@ export function billingScreen(app:PortalApp){
    `:nothing}
   </wt-form-actions>`:nothing}
  </section></wt-card>`;
- return html`${choice}${keptRead(notice,html`${content}${(venue.planChosen||venue.stoppingOn)&&venue.level==='connected'&&(!pending||venue.debitSentOn)?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
+ return html`${choice}${keptRead(notice,html`${content}${(venue.planChosen||venue.stoppingOn)&&venue.level==='connected'&&!controller.offersPlan&&(!pending||venue.debitSentOn)?html`${methodCard(app,disabled||failed)}${taxCard(app,disabled||failed)}`:nothing}`)}`;
 }
 
 function taxCard(app:PortalApp,disabled:boolean){

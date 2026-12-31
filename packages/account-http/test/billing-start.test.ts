@@ -809,12 +809,21 @@ test('only a debit refused after service started reports that the plan ended',as
  const sent=await startQuotedPlan(f);
  assert.equal(sent.level,'connected');
  assert.equal(sent.lastPaidDay,undefined);
+ const early=await expiredTrial(27);
+ early.p.setDebit('pending');
+ await startQuotedPlan(early);
+ early.p.setDebit('failed');
+ assert.equal((await early.read())[0].planEnded,undefined);
  const clock=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${db.schema},pg_catalog`});
  try{
   await clock.query(`CREATE FUNCTION ${db.schema}.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$SELECT pg_catalog.clock_timestamp()+interval '4 days'$$`);
   await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[f.accountId]);
   f.p.setDebit('failed');
   const read=async()=> (await (await request(app(f,f.p,true,clock),f.session,'/api/account/billing/read',{})).json()).venues[0];
+  await clock.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp(),absolute_expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=$1",[early.accountId]);
+  const later=(await (await request(app(early,early.p,true,clock),early.session,'/api/account/billing/read',{})).json()).venues[0];
+  assert.equal(later.trial,null);
+  assert.equal(later.planEnded,undefined);
   const ended=await read();
   assert.equal(ended.firstPayment.state,'failed');
   assert.equal(ended.level,'registered');
