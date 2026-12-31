@@ -7,7 +7,7 @@ import {isPairingUuid, PairingError, type PairingV4Claims} from './pairing-proof
 import {requireMovableVenue, requireNoTransfer, transferPending} from './pairing.ts';
 import {BillingStore} from './billing-store.ts';
 import {RegistrationError, RegistrationStore, type Registration} from './index.ts';
-import {recordSecurityAuditEvent} from './security-audit.ts';
+import {recordSecurityAuditEvent, securityAuditSourceId} from './security-audit.ts';
 import {transaction} from './transaction.ts';
 
 const demoIntent = 'waitron-cloud-pair-demo-v1';
@@ -397,6 +397,18 @@ export class SetupPairingStore {
           await client.query('UPDATE venue_mail_signing SET organisation_id=$2 WHERE venue_id=$1 AND organisation_id=$3',
             [provisional.venueId, match.organisation_id, provisional.organisationId]);
           result = {...provisional, organisationId: match.organisation_id, legalBusinessId: match.id};
+          await recordSecurityAuditEvent(client, {organisationId: result.organisationId, venueId: result.venueId,
+            type: 'pairing.local_approved', actorKind: 'local_authority', actorId: requestId,
+            subjectKind: 'pairing_request', subjectId: requestId,
+            sourceId: securityAuditSourceId('pairing.local_approved', requestId, result.organisationId)});
+          // Keep the setup history, but remove access to its abandoned, unnamed placeholder.
+          await client.query(`DELETE FROM organisation_memberships m USING organisations o, legal_businesses b
+            WHERE m.organisation_id=$1 AND m.account_id=$2 AND m.is_owner
+              AND o.id=m.organisation_id AND o.name IS NULL
+              AND b.organisation_id=o.id AND b.name IS NULL AND b.tax_number IS NULL
+              AND NOT EXISTS (SELECT 1 FROM venues WHERE organisation_id=o.id)
+              AND NOT EXISTS (SELECT 1 FROM organisation_memberships WHERE organisation_id=o.id AND account_id<>$2)`,
+          [provisional.organisationId, binding.cloud_account_id]);
         } else {
           const number = business.tax_number ?? taxNumber;
           if (number && await taxNumberInUse(client, binding.cloud_account_id, provisional.organisationId, countryCode, number))

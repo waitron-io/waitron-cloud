@@ -1716,7 +1716,7 @@ export class PortalApp {
         listed??=ids();
         const all=this.businesses.data!.businesses;
         const labels=businessLabels(all.map(b=>b.legalName||c.unnamedBusiness));
-        return html`${businesses()?.map(b=>html`<div><strong>${labels[all.indexOf(b)]}</strong>
+        return html`${businesses()?.map(b=>html`<div class="transfer-business"><strong>${labels[all.indexOf(b)]}</strong>
           ${venues.installations.filter(v=>v.legalBusinessId===b.id).map(v=>html`<div>${this.venueTitle(v)}${v.portalRemovedAt?c.transferRemoved:''}</div>`)}</div>`)}
           <p>${c.transferLoss}</p>`;
       },

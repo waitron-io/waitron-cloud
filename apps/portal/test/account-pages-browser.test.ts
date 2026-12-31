@@ -372,6 +372,8 @@ test('Business transfers only the selected business and its venues and Enter can
   await dialog.getByText('Olive SL', {exact: true}).waitFor();
   assert.equal(await dialog.locator("li").count(), 0);
   assert.doesNotMatch(await dialog.innerText(), /Solo SL|Private group|Market SL|Market Café/);
+  const gap = await dialog.locator('p').evaluate(p => p.getBoundingClientRect().top - p.previousElementSibling!.getBoundingClientRect().bottom);
+  assert.ok(gap >= 12, 'the warning is separate from the last venue');
   await dialog.getByText(/lose access and each venue’s email address and email domain will be cleared/).waitFor();
   await page.keyboard.press('Enter');
   await dialog.waitFor({state: 'hidden'});

@@ -602,7 +602,11 @@ organisation and business names from the legal name on the box, and fills a
 missing tax number. Names and a tax number already on file take precedence. The venue and installation IDs stay the same. If the provisional business still
 has no tax number and another business you own now matches, both complete and
 status return that business and its organisation. Earlier usage stays with the
-original business. A venue with a billing plan or service authority cannot move
+original business. Cloud keeps the original approval and records the local
+approval under the matching business too. You lose access to the temporary
+setup group only if neither the group nor the business has a name and it has
+no tax number, venues or other members. See the [two setup cases](../packages/account-http/test/pairing.test.ts).
+A venue with a billing plan or service authority cannot move
 (`billing_business_change`). Setup refuses a business with a pending transfer
 offer (`transfer_pending`).
 

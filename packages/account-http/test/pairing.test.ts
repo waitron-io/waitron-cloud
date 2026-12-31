@@ -1979,7 +1979,8 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
 const finishSetup = (box: ReturnType<typeof setupBox>) => request('/api/pairing/complete',
   box.signed('complete',['ES','Sol',demoDetails[2],'b-1234567 4','Sol SL']),{},box.target);
 
-for (const reversed of [false,true]) test('two setups share one business, reversed completion: '+reversed,async()=>{
+for (const [reversed,named] of [[false,true],[true,true],[true,false]]) test('two setups share one business, reversed completion: '+reversed+', named: '+named,async()=>{
+  if (!named) await db.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[owner.accountId]);
   const first=setupBox(5), second=setupBox(5);
   const {bound}=await bindSetupBox(first,first.target);
   await bindSetupBox(second,second.target,1);
@@ -1991,6 +1992,10 @@ for (const reversed of [false,true]) test('two setups share one business, revers
   assert.equal(last.registration.legalBusinessId,initial.registration.legalBusinessId);
   assert.notEqual(last.registration.venueId,initial.registration.venueId);
   const {organisationId,legalBusinessId}=last.registration;
+  const account=await (await request('/api/account/businesses',undefined,{origin,cookie})).json();
+  assert.equal(account.businesses.length,named&&reversed?2:1);
+  const approvals=await db.pool.query("SELECT organisation_id FROM security_audit_events WHERE venue_id=$1 AND event_type='pairing.local_approved'",[bound.provisionalRegistration.venueId]);
+  assert.deepEqual(new Set(approvals.rows.map(row=>row.organisation_id)),new Set([bound.provisionalRegistration.organisationId,organisationId]));
   assert.deepEqual((reversed?last:initial).registration,{...bound.provisionalRegistration,organisationId,legalBusinessId});
   assert.deepEqual(await (await finishSetup(b)).json(),last);
   assert.deepEqual(await (await request('/api/pairing/status',b.signed('status',[]),{},b.target)).json(),last);
@@ -2024,4 +2029,10 @@ test('setup leaves a blank business on offer without a new venue',async()=>{
   assert.equal(bound.provisionalRegistration,undefined);
   await answer(await finishSetup(box),409,'transfer_pending');
   assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1',[owner.organisationId])).rowCount,0);
+});
+
+test('an offer after binding stops setup of the provisional business',async()=>{
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  await pendingTransfer(bound.provisionalRegistration.organisationId);
+  await answer(await finishSetup(box),409,'transfer_pending');
 });
