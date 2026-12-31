@@ -31,7 +31,7 @@ export function matchBookingPath(target:string):OrderPath|undefined{
  const read={path,shareSeconds:0,send:false,sendsPass:false,api:false};
  const availability=/^\/_book\/api\/(days|times)\/([^/]+)$/.exec(page!);
  if(availability&&address.test(availability[2]!)&&availabilityQuery(query,availability[1]==='days'))
-  return {...read,api:true};
+  return {...read,api:true,sendsPass:true};
  if(query!==undefined)return;
  if(readable.test(path)){
   const rest=path.replace(readable,'');
