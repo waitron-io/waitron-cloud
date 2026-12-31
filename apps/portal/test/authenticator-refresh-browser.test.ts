@@ -65,6 +65,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const refresh=factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar autenticador',exact:true});
     assert.equal(await refresh.isDisabled(),true,'status checks respect the response retry delay');
     const after=writes.length;await refresh.evaluate(el=>(el as HTMLButtonElement).click());assert.equal(reads,2+windowReads);assert.equal(writes.length,after);
+    await page.keyboard.press('Escape');
+    const countdown=factor.locator('wt-modal').getByRole('status').filter({hasText:c.cooldown});
+    await countdown.waitFor();
+    assert.equal(await countdown.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),true);
 
    }finally{await page.close();}
   });}finally{await browser.close();}

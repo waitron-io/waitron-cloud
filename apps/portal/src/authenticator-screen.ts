@@ -1,5 +1,5 @@
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
-import {factRow,retrySecurityRead} from './page-parts.ts';
+import {cooldown,factRow,retrySecurityRead} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {ref} from 'lit/directives/ref.js';
 import QRCode from 'qrcode';
@@ -79,11 +79,12 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ${factRow(app, undefined, heading, false, nothing, undefined, f.readFailed ? retrySecurityRead(c, f) : nothing)}
   </section>`;
   const compact = !app.enrollmentPage && (editable && open || !!f.enrolment);
+  const locked = f.pending || app.awaitingFactorReply || (!!f.enrolment && !!f.waiting);
   const close = (event: Event) => {
     event.stopPropagation();
-    if (f.pending || app.awaitingFactorReply || (app.action && !app.action.hidden)) return;
-    if (f.enrolment) { void app.manageFactor('cancel'); return; }
+    if (locked || (app.action && !app.action.hidden)) return;
     app.security.editing.authenticator = false;
+    if (f.enrolment) { void app.manageFactor('cancel'); return; }
     app.draw();
     app.root.querySelector<HTMLElement>('#edit-authenticator')?.focus();
   };
@@ -100,6 +101,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ${f.status?.available?html`${open?html`<p class="help">${c.factorSessions}</p>${app.enrollmentPage?html`<p class="help">${c.factorRecoveryHelp}</p>`:nothing}`:nothing}
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
 
+      ${compact ? cooldown(c, f.waiting, false) : nothing}
       ${app.enrollmentCancelsTransfer?html`<p>${c.factorTransferWarning}</p>`:nothing}
       <div id="authenticator-actions" ?hidden=${!open}>${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${setupError}>${button(c.factorCancel,'cancel')}${button(c.factorActivate,'activate')}</wt-form-actions>`
         :off?nothing:!f.status.active?enable
@@ -112,7 +114,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
         @click=${() => { app.security.editing.authenticator = true; app.draw(); }}>${c.changeSetting}</wt-button>`) : heading}
     ${app.enrollmentPage ? html`<p>${c.factorIntro}</p>` : nothing}
     ${compact ? html`<wt-modal size="compact" .heading=${c.factorTitle} .open=${!app.action || app.action.hidden}
-      .dismissible=${!f.pending && !app.awaitingFactorReply} @wt-close=${close}>${content}</wt-modal>` : content}
+      .dismissible=${!locked} @wt-close=${close}>${content}</wt-modal>` : content}
     ${recoveryRow(app)}
     </section>`;
 }

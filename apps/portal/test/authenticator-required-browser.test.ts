@@ -98,6 +98,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      assert.equal(await input.evaluate(element=>(element as HTMLElement & {error:string}).error),'');
      assert.equal(await input.locator('input').getAttribute('aria-invalid'),'false');
     }
+    if(flow.action==='activate'&&flow.active){
+     await page.keyboard.press('Escape');await page.locator('.factor-secret').waitFor({state:'detached'});
+     await page.locator('#edit-authenticator').click();await page.getByRole('button',{name:c.factorReplace,exact:true}).waitFor();
+    }
    }finally{await page.close();}
   });}finally{await browser.close();}
  });

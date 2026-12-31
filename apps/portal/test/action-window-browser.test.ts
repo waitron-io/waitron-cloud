@@ -969,6 +969,10 @@ test('Save new password shows the wait and keeps the submitted value while Cloud
     await save.click();
     assert.equal(await save.getByRole('button').getAttribute('aria-busy'), 'true');
     assert.equal(await input.isDisabled(), true);
+    const cancel = page.locator('#password-fields [slot=cancel]').getByRole('button');
+    assert.equal(await cancel.isDisabled(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await cancel.isVisible(), true);
     release(); await app.email.waitFor(); await app.cancel.click();
     assert.equal(await input.isEditable(), true);
   } finally { release(); await app.close(); }

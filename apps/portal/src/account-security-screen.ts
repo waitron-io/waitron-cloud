@@ -13,7 +13,8 @@ export function accountSecurityScreen(app: PortalApp) {
   const c = app.copy;
   const message = app.security.error ?? app.security.notice;
   const saving=app.action?.hidden?app.action.request.name:undefined;
-  const busy=app.security.pending||!!app.security.waiting||saving==='change-password'||saving==='change-email';
+  const checking = saving === 'change-password' || saving === 'change-email';
+  const busy = app.security.pending || !!app.security.waiting || checking;
   const {fieldError,credentialFeedback}=app.security;
   const sessionError = !credentialFeedback && app.security.error ? c[app.security.error] : '';
   const sessionAction = async (event: Event, id?: string) => {
@@ -28,7 +29,7 @@ export function accountSecurityScreen(app: PortalApp) {
   const emailOpen = editing.email || !!app.link.emailChangeToken;
   const kind = emailOpen ? 'email' : editing.password ? 'password' : undefined;
   const verify = !!app.link.emailChangeToken;
-  const locked = app.security.pending && !!credentialFeedback;
+  const locked = checking || (app.security.pending && !!credentialFeedback);
   const close = (event: Event) => {
     event.stopPropagation();
     if (!kind || locked || (app.action && !app.action.hidden)) return;
