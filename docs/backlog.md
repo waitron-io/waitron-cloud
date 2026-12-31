@@ -382,6 +382,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    in the question. The card journey continues through Stop, Keep and a second Stop.
    After the stop takes effect the page shows the plan’s last day. The API test
    processes the stop manually. Automatic endings remain open.
+   Keep live card payments off. The portal’s [form policy](../packages/account-http/src/portal.ts)
+   does not list real banks’ confirmation addresses. The [local card test](../packages/account-http/test/billing-method-client.test.ts)
+   checks the customer flag and return address against a substitute.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
