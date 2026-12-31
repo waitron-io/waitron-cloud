@@ -226,6 +226,7 @@ export class OwnerRecoveryStore {
    const claims=await this.#machineProof(client,'owner-recovery-approve',envelope,verifiedAt);
    if(claims.operationId!==request.requestId||digest(JSON.stringify(['owner-recovery-approve',claims.body]))!==row.recovery_decision_digest)unavailable();
    await cancelOwnerTransfers(client,row.account_id,this.#outbox);
+   await client.query('UPDATE cloud_accounts SET recovery_organisation_id=NULL WHERE id=$1 AND recovery_organisation_id IS NOT NULL',[row.account_id]);
    const session=await this.#replaceCredentials(client,row,passwordHash,locale);
    await this.#machineProof(client,'owner-recovery-approve',envelope,verifiedAt);
    if(row.expires_at.getTime()<=await time(client))unavailable();return session;

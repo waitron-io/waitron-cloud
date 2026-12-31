@@ -302,9 +302,9 @@ then installation-key limits. Recorded approvals retain their signature and leas
 verification at acceptance time; completion still checks the current live pairing
 and unchanged deadline. A different recorded decision returns 409 `conflict`.
 An unavailable browser request returns 404 `recovery_unavailable`; an A-limited
-account choosing B receives 403 `recovery_scope_limited`. After approval, you must enrol again
-before you can use the businesses you had access to. You keep your permissions
-in each one. See the [recovery checks](../registration/test/owner-recovery.test.ts).
+account choosing B receives 403 `recovery_scope_limited`. Completing box recovery lifts that
+limit. After fresh enrolment, your memberships determine which businesses you
+can use and what you can do in each. See the [recovery checks](../registration/test/owner-recovery.test.ts).
 
 Run `node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/owner-recovery.test.ts`
 for the route/cookie checks, and the portal’s `test/owner-recovery-browser.test.ts`

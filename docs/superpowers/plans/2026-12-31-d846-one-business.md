@@ -22,7 +22,7 @@ Cloud `758c2cd5f`. Server filenames default to `packages/registration/src`.
 - Round seven `portal-mockups-7.html:22`, **5 Business**, and [Business](../specs/2026-12-28-portal-layout-design.md#business), portal design approved 28 December 2026. Written scope excludes the drawing’s venue transfers.
 - Lane K `queue.md` D846, owner 31 December 15:20, “Yes to both (Recommended)” replaces the temporary group rules.
 - The watcher cleared `34644528e` with changes on 31 December at 20:00 and confirmed the release check and wording at 20:08. Land Waitron, then Cloud (a), then Cloud (b). Keep all three changes together within 400 product and 600 test lines.
-- **Owner decision, 31 December 20:42.** “Both businesses (Recommended)” (Lane K, watcher’s recovery note). Keep the email link and box approval. After fresh enrolment the person keeps their previous rights across businesses.
+- **Owner decision, 31 December 20:42.** “Both businesses (Recommended)” (Lane K, watcher’s recovery note). Keep the email link and box approval. Box recovery clears an earlier restriction and restores the rights of current memberships after fresh enrolment. Existing limits stay until then (watcher 20:56).
 
 ## Pieces used
 

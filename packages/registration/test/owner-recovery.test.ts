@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomUUID,sign,createHash} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {database} from '../../account-http/test/fixtures.ts';
+import {setRecoveryScope} from './fixtures/recovery-scope.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import {RegistrationStore,SignupStore,transaction} from '../src/index.ts';
 import {PasswordRecoveryStore} from '../src/password-recovery.ts';
@@ -18,7 +19,7 @@ import {AuthenticatorFactorStore} from '../src/authenticator-factor.ts';
 import {actionTestTotp} from './fixtures/action-proof.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
-import {login,resolveSession,withEnrollmentPolicy} from '@waitron-cloud/identity';
+import {createSession,login,resolveSession,withEnrollmentPolicy} from '@waitron-cloud/identity';
 const origin='https://cloud.example.test',password='An original long recovery password',replacement='A new screened recovery password';
 const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
 let db:Awaited<ReturnType<typeof database>>,store:OwnerRecoveryStore,reset:PasswordRecoveryStore;
@@ -255,7 +256,8 @@ test('approved recovery replaces lost authority once and issues enrollment-only 
   const pending=await factor.begin(result);
   await factor.activate(result,pending.pendingToken,actionTestTotp(pending.secret));
  });
- const visible=await new AccountBusinessStore(db.pool,'ES').list(result.token);
+ const fresh=await transaction(db.pool,c=>createSession(c,result.accountId));
+ const visible=await new AccountBusinessStore(db.pool,'ES').list(fresh.token);
  assert.deepEqual(visible.businesses.map(b=>b.id).sort(),[owner.legalBusinessId,business].sort());
  assert.equal(visible.organisations.find(o=>o.id===other)?.canRegister,false);
 });
@@ -283,6 +285,16 @@ test('machine approval needs the exact frozen binding, decision id, signature an
  assert.equal((await db.pool.query('SELECT recovery_decision FROM password_reset_requests WHERE token_hash=$1',[digest(token)])).rows[0].recovery_decision,null);
  assert.deepEqual(await store.machine('owner-recovery-approve',signed),{requestId:request.requestId,state:'approved'});
  assert.deepEqual(await store.machine('owner-recovery-approve',signed),{requestId:request.requestId,state:'approved'});
+});
+
+test('only completing a fresh box recovery lifts an earlier business restriction',async()=>{
+ await setRecoveryScope(db.pool,owner.accountId,owner.organisationId);
+ const restriction=async()=>(await db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[owner.accountId])).rows[0].recovery_organisation_id;
+ await approve(await selected());
+ assert.equal(await restriction(),owner.organisationId);
+ const result=await store.complete(token,replacement);
+ assert.equal(await restriction(),null);
+ await assert.rejects(transaction(db.pool,c=>resolveSession(c,result.token)),/enrollment_required/);
 });
 
 test('scope-limited A account refuses B selection and completion without recovery effects',async()=>{

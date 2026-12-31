@@ -132,9 +132,10 @@ administrator approves or refuses the exact request in that box’s Cloud servic
 screen. Check the approval, set a new password and enroll a new app or passkey.
 The original link’s 30-minute deadline includes finding the administrator.
 
-After you enrol again, you can use every business you had access to before
-recovery. Your rights in each business stay the same. The administrator who
-approves the request gains no access to your account.
+After you enrol again, you can use every business where you still have a
+membership, with the permissions that membership gives you. If an earlier
+recovery limited you to one business, completing a new recovery with the
+email link and box approval lifts that limit.
 
 If no box in your account's allowed scope has contacted Cloud in the last 15
 minutes, choose **Start email recovery**. Cloud sends a warning to your verified
