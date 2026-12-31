@@ -148,7 +148,7 @@ test('ownership transfer clears the choice and method for both owners but preser
  assert.deepEqual(await history(),methods);
 });
 
-for(const reason of ['already paid','leaving','removed','invalid Spanish tax number','changed provider account'])
+for(const reason of ['already paid','leaving','scheduled exit','removed','invalid Spanish tax number','changed provider account'])
  test('Start refuses the request for this reason - '+reason,async()=>{
   await publish();
   const f=await setup(),venueId=f.venueId;
@@ -159,6 +159,10 @@ for(const reason of ['already paid','leaving','removed','invalid Spanish tax num
   switch(reason){
    case 'already paid':
     await db.pool.query("UPDATE billing_venues SET level='connected' WHERE venue_id=$1",[venueId]);
+    break;
+   case 'scheduled exit':
+    await new LifecycleStore(db.pool).request({venueId,operationId:randomUUID(),expectedRevision:0,kind:'cancel',
+     effectiveEndAt:new Date(Date.now()+86400000).toISOString(),fingerprint:'b'.repeat(64)});
     break;
    case 'leaving':
     await new LifecycleStore(db.pool).request({venueId,operationId:randomUUID(),expectedRevision:0,kind:'delete',fingerprint:'b'.repeat(64)});
@@ -328,7 +332,7 @@ test('a refused card stops service and a same-day retry pays the same bill once'
 
 test('Start and Refresh offer the same bank form until payment without processing twice',async()=>{
  const f=await expiredCard(25);
- const step={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
+ const step={mechanism:['iframe','browser'],method:'POST',redirect_url:'https://cloud.example.test/account/billing/bank-return',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
  let checkout={},paid=false,writes=0;
  const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
   fetcher:async(input,init)=>{
@@ -338,7 +342,7 @@ test('Start and Refresh offer the same bank form until payment without processin
     checkout={...JSON.parse(String(init.body)),id:'bank_checkout',status:'PENDING'};
     return Response.json(checkout);
    }
-   if(init?.method==='PUT')writes++;
+   if(init?.method==='PUT'){writes++;return Response.json({next_step:step});}
    return Response.json(paid?{...checkout,status:'PAID'}:{...checkout,next_step:step});
   }});
  const target=app(f,f.p,true,db.pool,undefined,client);

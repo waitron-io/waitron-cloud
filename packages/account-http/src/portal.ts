@@ -7,7 +7,7 @@ export const securityHeaders = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
 };
 export function portalSecurityHeaders(testBillingMethods=false, turnstile=false){
-  const headers = testBillingMethods ? {...securityHeaders,'Content-Security-Policy':"default-src 'none'; script-src 'self' https://gateway.sumup.com; connect-src 'self' https://api.sumup.com https://gateway.sumup.com https://js.sumup.com; frame-src https://gateway.sumup.com https://api.sumup.com https://eu-test.oppwa.com https://test.oppwa.com https://test.ppipe.net; style-src 'self' 'unsafe-inline'; img-src 'self' https://static.sumup.com; base-uri 'none'; form-action 'self' https://eu-test.oppwa.com; frame-ancestors 'none'; object-src 'none'"} : securityHeaders;
+  const headers = testBillingMethods ? {...securityHeaders,'Content-Security-Policy':"default-src 'none'; script-src 'self' https://gateway.sumup.com; connect-src 'self' https://api.sumup.com https://gateway.sumup.com https://js.sumup.com; frame-src 'self' https://gateway.sumup.com https://api.sumup.com https://eu-test.oppwa.com https://test.oppwa.com https://test.ppipe.net; style-src 'self' 'unsafe-inline'; img-src 'self' https://static.sumup.com; base-uri 'none'; form-action 'self' https://eu-test.oppwa.com; frame-ancestors 'none'; object-src 'none'"} : securityHeaders;
   if (!turnstile) return headers;
   const source = 'https://challenges.cloudflare.com';
   let policy = headers['Content-Security-Policy'].replace(/script-src [^;]+/, directive => `${directive} ${source}`);
@@ -105,6 +105,14 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
     && url.searchParams.get('code_challenge_method') === 'S256';
   if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
+  if(testBillingMethods && ['/account/billing/bank-return','/account/billing/bank-return.js'].includes(url.pathname)){
+    const script=url.pathname.endsWith('.js');
+    const body=script ? "if(window===window.top)location.replace('/account/billing')"
+      : '<!doctype html><meta charset="utf-8"><script src="/account/billing/bank-return.js"></script>';
+    return new Response(request.method==='HEAD'?null:body,{headers:{...securityHeaders,
+      'Content-Type':script?'text/javascript':'text/html; charset=utf-8',
+      'Content-Security-Policy':script?securityHeaders['Content-Security-Policy']:"default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"}});
+  }
   const form = forms?.get(url.pathname);
   const document=documents.has(url.pathname)||accountDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues'
     || testBillingMethods && url.pathname === '/account/billing/paid-plan';

@@ -192,7 +192,7 @@ test('Start sends the customer charge back to Billing after bank confirmation',a
  await checkout.process(await checkout.create());
  assert.deepEqual(f.requests.slice(1).map(r=>[r.method,r.path,r.body]),[
   ['POST','/v0.1/checkouts',{checkout_reference:intent.id,amount:12.10,currency:'EUR',merchant_code:'MSYNTHETIC',
-   description:'Synthetic Cloud billing',customer_id:'cloud-test-customer',redirect_url:'http://localhost:3000/account/billing'}],
+   description:'Synthetic Cloud billing',customer_id:'cloud-test-customer',redirect_url:'http://localhost:3000/account/billing/bank-return'}],
   ['PUT',paymentPath,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer',credentials_on_file:{initiator:'customer'}}],
  ]);
 });
@@ -337,14 +337,17 @@ test('a debit needing payer action is not evidence that the bank is processing i
 });
 
 test('an unsupported bank step stays pending without passing a form to the browser',async t=>{
- const step={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
- let next_step:unknown=step;
- const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,next_step}:value);
+ const step={mechanism:['iframe','browser'],method:'POST',redirect_url:'http://localhost:3000/account/billing/bank-return',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
+ let next_step:unknown={...step,extra:'ignored'},id='checkout_payment';
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,id,next_step}:value);
  const checkout=await (await f.make().prepare(savedPayment.method)).card(savedPayment);
  assert.deepEqual(await checkout.read('checkout_payment'),step);
- for(const bad of [{mechanism:'redirect'},{method:'GET'},{url:'https://eu-test.oppwa.com.example.org/'},{payload:{creq:5}}]){
+ id='another_checkout';
+ await assert.rejects(checkout.process('checkout_payment'),/provider_mismatch/);
+ id='checkout_payment';
+ for(const bad of [{redirect_url:'https://other.test/account/billing/bank-return'},{mechanism:'redirect'},{method:'GET'},{url:'https://eu-test.oppwa.com.example.org/'},{payload:{creq:5}}]){
   next_step={...step,...bad};
-  assert.equal(await checkout.process('checkout_payment'),true);
-  assert.equal(await checkout.read('checkout_payment'),'pending');
+  assert.equal(await checkout.process('checkout_payment'),'unavailable');
+  assert.equal(await checkout.read('checkout_payment'),'unavailable');
  }
 });

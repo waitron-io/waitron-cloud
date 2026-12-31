@@ -1210,7 +1210,12 @@ A pending attempt can still be waiting for the provider's first reply.
 For a pending card, Start and Refresh can return `firstPayment.bankStep`.
 The local “Start and Refresh offer the same bank form” test in
 `test/billing-start.test.ts` uses a simulated bank. Refresh reads the checkout
-again and drops the form when payment succeeds.
+again and drops the form when payment succeeds. An unsupported form gives
+`bankStep: "unavailable"` while the payment stays pending. The portal uses the
+embedded form when offered and otherwise opens a browser-only form in the same
+tab. Only the test return page at `/account/billing/bank-return` allows the
+portal to frame it. The [browser checks](../../apps/portal/test/billing-steps-browser.test.ts)
+exercise both returns offline.
 For a pending direct debit with a provider reference, `debitSentOn` gives
 the UTC date of the original attempt, even if Refresh found the payment later.
 It adds no paid days (see “Refresh resolves a missing debit reply” in
@@ -1287,8 +1292,8 @@ See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.
 
-With test methods enabled, every portal document and asset, including error replies,
-uses the same policy with exact sandbox hosts. Script loading is restricted to
+With test methods enabled, the Billing page and portal error replies allow
+the same test hosts. Script loading is restricted to
 `gateway.sumup.com`; frames can also use `api.sumup.com`, `eu-test.oppwa.com`,
 `test.oppwa.com` and `test.ppipe.net`. Connections can reach `api.sumup.com`,
 `gateway.sumup.com` and `js.sumup.com`; images can use `static.sumup.com`. The sandbox run in the receipt observed these hosts through card confirmation.

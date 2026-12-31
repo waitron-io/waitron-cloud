@@ -383,7 +383,10 @@ order. Remote access matters most because Waitron's customer-facing features wai
    After the stop takes effect the page shows the plan’s last day. The API test
    processes the stop manually. Automatic endings remain open.
    Keep live card payments off. The portal’s [form policy](../packages/account-http/src/portal.ts)
-   does not list real banks’ confirmation addresses. The [local card test](../packages/account-http/test/billing-method-client.test.ts)
+   does not list real banks’ confirmation addresses. The test form follows the
+   [documented 202 response](https://developer.sumup.com/api/checkouts/process)
+   as reported by the watcher on 31 December at 21:08. A real response and bank
+   return still need checking. The [local card test](../packages/account-http/test/billing-method-client.test.ts)
    checks the customer flag and return address against a substitute.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.

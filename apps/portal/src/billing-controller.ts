@@ -69,6 +69,11 @@ export class BillingController{
   try{
    const note=JSON.parse(sessionStorage.getItem('billing-debit')??'null');
    sessionStorage.removeItem('billing-debit');
+   if(note?.account===this.#account&&note.kind==='card'&&this.venues.some(v=>v.venueId===note.venue)){
+    this.selected=note.venue;
+    if(this.venue?.firstPayment?.state==='succeeded')this.planSaved='payment';
+    return false;
+   }
    if(note?.account===this.#account&&note.kind==='direct_debit'&&this.venues.some(v=>v.venueId===note.venue)){
     this.selected=note.venue;
     const venue=this.venue;
@@ -113,6 +118,9 @@ export class BillingController{
   await this.#changePlan(this.venue.venueId,'trial');
  }
  bankPayment:BillingVenue['firstPayment'];
+ rememberCardReturn(){
+  try{sessionStorage.setItem('billing-debit',JSON.stringify({account:this.#account,venue:this.selected,kind:'card'}));}catch{ /* Storage is optional. */ }
+ }
  openBank(){
   this.bankPayment=this.venue?.firstPayment;this.#changed();
  }

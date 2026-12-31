@@ -93,21 +93,28 @@ export function billingScreen(app:PortalApp){
  const ended=venue.level==='registered'&&lastDay?html`<p>${(venue.stoppedLastDay?c.billingStopped:c.billingEnded).replace('{day}',formatDate(lastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
- const bank=paid?.bankStep;
+ const unavailable=paid?.bankStep==='unavailable';
+ const bank=paid?.bankStep==='unavailable'?undefined:paid?.bankStep;
  const closeBank=()=>controller.closeBank();
  const submitBank=(event:Event)=>{
   const frame=event.currentTarget as HTMLIFrameElement;
   // Only the initial blank frame submits. The bank's own navigations also fire load.
-  if(!bank||frame.dataset.sent)return;
+  if(!bank||!frame.isConnected)return;
+  if(frame.dataset.sent){
+   if(frame.contentDocument?.location.pathname==='/account/billing/bank-return')void closeBank();
+   return;
+  }
   frame.dataset.sent="yes";
   const form=document.createElement('form');
-  form.method=bank.method;form.action=bank.url;form.target=frame.name;
+  const embedded=bank.mechanism.includes('iframe');
+  if(!embedded)controller.rememberCardReturn();
+  form.method=bank.method;form.action=bank.url;form.target=embedded?frame.name:'_self';
   for(const [name,value] of Object.entries(bank.payload)){
    const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;
    form.append(input);
   }
   document.body.append(form);
-  if(frame.isConnected)HTMLFormElement.prototype.submit.call(form);
+  HTMLFormElement.prototype.submit.call(form);
   form.remove();
  };
  const success=venue.planChosen&&trial&&!paid&&!controller.offersPlan?c.billingChoiceSaved
@@ -131,6 +138,7 @@ export function billingScreen(app:PortalApp){
  });
  const content=html`${pending&&!(venue.debitSentOn&&venue.level==='connected')?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
+ ${unavailable?html`<p role="alert">${c.requestFailed}</p>`:nothing}
  ${bank&&controller.bankPayment===paid?html`
   <wt-modal class="action-window" open .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
    <iframe name="billing-confirmation" title=${c.billingConfirmPayment} style="width:100%;height:50vh;border:0" @load=${submitBank}></iframe>

@@ -138,7 +138,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   return value;
  }
  function collection(checkedAccount?:string){return {
-  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount,returnUrl).open,
+  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount,returnUrl+'/bank-return').open,
   async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
    action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
    check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
@@ -232,6 +232,11 @@ type SandboxPayment={
 export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupKey:string;fetcher?:typeof fetch}){
  return sumupPaymentClient(sumupKey,fetcher);
 }
+function bankForm(value:unknown,expectedReturn:string):BankStep{
+ if(!validBankStep(value)||value.redirect_url!==expectedReturn)return 'unavailable';
+ const {mechanism,method,url,payload,redirect_url}=value;
+ return {mechanism,method,url,payload,redirect_url};
+}
 function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string,customerReturnUrl?:string){
  if(!sumupKeyValid(sumupKey))throw new Error('billing_methods.invalid_config');
  const request=(path:string,body?:Record<string,unknown>,method?:'PUT')=>
@@ -266,9 +271,9 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
     async process(id:string){
      const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId,
       credentials_on_file:customerReturnUrl?{initiator:'customer'}:undefined},'PUT'));
-     if(customerReturnUrl&&validBankStep(result.next_step)){
-      match(result,id);
-      return result.next_step;
+     if(customerReturnUrl&&result.next_step!=null){
+      if(Object.hasOwn(result,'id')||Object.hasOwn(result,'checkout_reference'))match(result,id);
+      return bankForm(result.next_step,customerReturnUrl);
      }
      return result.next_step!=null;
     },
@@ -280,7 +285,8 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
     },
     async read(id:string):Promise<'pending'|'succeeded'|'failed'|BankStep>{
      const checkout=match(await request('/checkouts/'+checkoutId(id)),id);
-     if(customerReturnUrl&&validBankStep(checkout.next_step))return checkout.next_step;
+     if(customerReturnUrl&&checkout.next_step!=null)
+      return bankForm(checkout.next_step,customerReturnUrl);
      if(checkout.next_step!=null||checkout.status==='PENDING')return 'pending';
      if(checkout.status==='PAID')return 'succeeded';
      check(checkout.status==='FAILED'||checkout.status==='EXPIRED');

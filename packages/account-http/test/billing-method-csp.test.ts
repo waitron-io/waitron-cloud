@@ -83,3 +83,15 @@ test('a live merchant cannot start a server with the test payment policy',async(
    billingMethods:{stripeAccount:'stripe-test:acct_synthetic',sumupAccount:'sumup-live:MSYNTHETIC',client:{async start(){throw new Error('not called');},async verify(){throw new Error('not called');}}}});},/billing_methods.invalid_config/);
  }finally{await running?.close();await pool.end();}
 });
+
+test('only the test bank return allows a same-origin parent',async()=>{
+ const get=(path:string,enabled=true)=>portalResponse(new Request('https://portal.test'+path),assets,enabled);
+ const path='/account/billing/bank-return';
+ assert.equal(get(path,false).status,404);
+ const returned=get(path);
+ assert.equal(returned.status,200);
+ assert.match(policy(returned),/frame-ancestors 'self'(;|$)/);
+ assert.doesNotMatch(await returned.text(),/Synthetic portal/);
+ for(const other of ['/account/billing','/account/billing/paid-plan',path+'.js','/missing'])
+  assert.match(policy(get(other)),/frame-ancestors 'none'/);
+});

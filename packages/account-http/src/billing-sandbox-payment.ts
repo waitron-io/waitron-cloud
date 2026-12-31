@@ -87,7 +87,7 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
     // Only the caller with both committed receipts may issue the processing request.
     const step=await providerReply(()=>checkout.process(created));
     if(step){
-     if(typeof step==='object')offer?.(step);
+     if(step!==true)offer?.(step);
      return attempt;
     }
    }
@@ -99,7 +99,7 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
  const checkoutId=id;
  const state=await providerReply(()=>checkout.read(checkoutId));
  if(!state||state==='pending')return attempt;
- if(typeof state==='object'){offer?.(state);return attempt;}
+ if(typeof state==='object'||state==='unavailable'){offer?.(state);return attempt;}
  try{return await observe(attempt,id,state);}catch(error){
   if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
   const latest=await existing();

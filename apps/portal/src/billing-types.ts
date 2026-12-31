@@ -71,7 +71,7 @@ export function validBillingView(value:unknown):value is BillingView{
    const p=venue.firstPayment;
    if(!object(p))return false;
    const bank=Object.hasOwn(p,'bankStep');
-   if(bank&&(p.state!=='pending'||Object.hasOwn(venue,'debitSentOn')||!validBankStep(p.bankStep)))return false;
+   if(bank&&(p.state!=='pending'||Object.hasOwn(venue,'debitSentOn')||p.bankStep!=='unavailable'&&!validBankStep(p.bankStep)))return false;
    if(!exact(p,bank?['grossCents','state','bankStep']:['grossCents','state'])||typeof p.grossCents!=='number'||!Number.isSafeInteger(p.grossCents)
     ||p.grossCents<=0||typeof p.state!=='string'||!['pending','failed','succeeded','refunded'].includes(p.state))return false;
   }
