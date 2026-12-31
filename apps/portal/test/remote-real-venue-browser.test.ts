@@ -306,6 +306,32 @@ test('both addresses require a confirmed return to Waitron before entering anoth
  }finally{await browser.close();}
 });
 
+test('the domain window waits for the venue list before preview and confirmation',async()=>{
+ const {browser,page,view,load,list,panel,dns,applies}=await portal('en');
+ try{
+  view.venueName={eligible:true};
+  await load('/remote-access');
+  await panel.getByText(c.remoteCustom,{exact:true}).click();
+  const dialog=page.locator('wt-modal.action-window');
+  await dialog.getByRole('textbox').fill(own);
+  for(const name of [c.remoteReview,c.remoteConfirm]){
+   const action=dialog.getByRole('button',{name,exact:true});
+   await action.waitFor();
+   assert.ok(await action.isEnabled());
+   let release!:()=>void;
+   list.held=new Promise<void>(resolve=>{release=resolve;});
+   try{
+    await Promise.all([page.waitForRequest('**/installations'),page.evaluate(()=>{void (window as any).app.installations.load();})]);
+    assert.ok(await action.isDisabled(),name);
+   }finally{release();}
+   await action.click();
+  }
+  await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
+  assert.deepEqual(dns,[{installationId:id,kind:'public',hostname:own}]);
+  assert.deepEqual(applies,[{installationId:id,kind:'public',hostname:own,expectedRevision:'1'}]);
+ }finally{await browser.close();}
+});
+
 test('a customer’s domain window field is empty on the Waitron address, also after going back to it',async()=>{
  const {browser,page,view,load,button,applies,panel}=await portal('en');
  try{

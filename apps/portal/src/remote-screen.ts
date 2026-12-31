@@ -152,19 +152,20 @@ function domainInput(app:PortalApp,disabled:boolean){
 }
 function openDomain(app:PortalApp,opener:HTMLElement){
  const r=app.remote,id=r.installationId;
+ const busy=()=>app.installations.pending||r.pending||!!r.waiting;
  let checked:typeof r.confirmation;
  void openAction(app,{
   name:'remote-domain',ask:true,proof:'enrolled',opener,
   heading:()=>app.copy.remoteCustom,verifyHeading:()=>app.copy.verifyDomain,confirm:()=>app.copy.remoteConfirm,
   valid:()=>r.installationId===id&&!!r.view?.names&&!r.view.revoked&&!r.view.connectedRequired&&!r.ownDomain(r.kind),
-  ready:()=>!!checked&&checked===r.confirmation&&!r.pending&&!r.waiting,
+  ready:()=>!!checked&&checked===r.confirmation&&!busy(),
   closed:()=>{if(r.installationId===id)r.edit(r.hostname);},
   after:()=>app.root.querySelector('#remote-name-'+r.kind),
   question:{
    restoreFocus:()=>true,
    focusRetry:async()=>focusRedLine(app.root),
    render:()=>{
-    const c=app.copy,disabled=r.pending||!!r.waiting||!!app.action?.sending;
+    const c=app.copy,disabled=busy()||!!app.action?.sending;
     const unenrolled=app.action?.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email');
     const back=async()=>{
      if(app.action)app.action.error=undefined;
