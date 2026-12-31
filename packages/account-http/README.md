@@ -160,6 +160,10 @@ portal Origin and CSRF header. Both successful responses return
 An exact retry keeps the business in its original group even if the portal
 now sends a different eligible ID.
 
+Acceptance returns 409 with `transfer_businesses_changed` if a business in the
+group has an `added_at` later than the invitation. Migration 153 records this
+time on new businesses only. Earlier rows count as present at invitation time.
+
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also
 requires an enrolled app or passkey. Read the offer’s parties and expiry before

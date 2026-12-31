@@ -149,6 +149,10 @@ if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-brows
 cover skipping the menu and adding a business to the first eligible group with Enter.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
+The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
+at acceptance after a new business joins through Account, setup or pairing.
+Migration 153 leaves earlier businesses undated. The check cannot detect additions
+made before that migration.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
 the businesses that transfer together. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or business name and who acted in each entry. The local
