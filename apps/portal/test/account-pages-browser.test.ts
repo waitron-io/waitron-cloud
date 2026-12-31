@@ -1469,7 +1469,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.getByText('Another SL',{exact:true}).waitFor();
   organisations[0] = {id:first.slice(0,-1)+'2', name:'Second Company', canRegister:true};
   businesses.splice(0,businesses.length,{...business,organisationId:organisations[0]!.id,legalName:'Second SL'});
-  await page.locator('#owner-transfer-section > p wt-button').dispatchEvent('click');
+  await page.locator('#owner-transfer-section .transfer-heading wt-button').dispatchEvent('click');
   await page.locator('#owner-transfer-section').getByText(/they take over Second SL/).waitFor();
   assert.equal(await dialog.count(), 0, 'a changed organisation must dismiss the original question');
   assert.ok(!calls.includes('/owner-transfers/create'));
@@ -1494,20 +1494,24 @@ test('incoming transfers precede the send form and history names the other party
   const section=page.locator('#owner-transfer-section');
   await section.getByText('New Co',{exact:true}).waitFor();
   await section.getByText(/they take over Own Co/).waitFor();
-  assert.deepEqual(await section.locator('li.installation ul li').allTextContents(),['New Co']);
+  assert.deepEqual(await section.locator('li.installation strong').allTextContents(),['New Co']);
   assert.equal(await section.locator('li.installation').first().evaluate(row=>getComputedStyle(row).listStyleType),'none');
   assert.deepEqual(await section.locator('li.installation time').evaluateAll(times=>times.map(t=>t.parentElement!.textContent?.trim())),
     ['From sender@example.test · 30 Dec 2026','To administracion.contabilidad@restaurantesolhosteleria.example · 30 Dec 2026','From sender@example.test · 30 Dec 2026']);
   assert.deepEqual(await section.locator(':scope > ul, :scope > wt-input').evaluateAll(nodes=>nodes.map(n=>n.localName)),['ul','wt-input','ul']);
   assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.doesNotMatch(await section.innerText(), /Hidden|Old Co/);
-  assert.deepEqual(await section.locator('li.installation p').allTextContents().then(lines=>lines.map(line=>line.split(' ')[0])),
-    ['Pending','Expires','Accepted','Cancelled','Expired']);
-  assert.match(await section.getByText(/^Expired /).innerText(),/2020/);
+  assert.deepEqual(await section.locator('dt').allTextContents(),['From','Status','Expires']);
+  assert.deepEqual((await section.locator('dd').allTextContents()).slice(0,2),['sender@example.test','Pending']);
+  assert.match(await section.locator('dd').last().innerText(),/2099/);
+  assert.deepEqual(await section.locator('h3').allTextContents(),['Past transfers']);
+  assert.deepEqual(await section.locator('li.installation span').allTextContents(),['Accepted','Cancelled','Expired']);
+  assert.equal(await section.locator('wt-button[aria-label="Refresh transfers"]').getAttribute('shape'),'round');
+  assert.ok(await section.evaluate(el=>el.querySelector('h2')!.getBoundingClientRect().bottom>=el.querySelector('button,wt-button')!.getBoundingClientRect().top));
   await section.getByRole('button',{name:'Refuse'}).click();
   await page.getByRole('dialog').waitFor();
   offers.pop();
-  await section.locator('p wt-button').first().dispatchEvent('click');
+  await section.locator('.transfer-heading wt-button').dispatchEvent('click');
   await page.getByRole('dialog').waitFor({state:'detached'});
 });
 
@@ -1521,7 +1525,7 @@ test('a recipient without a business sees no warning about losing access', async
   await page.goto(origin+'/account/settings');
   const section=page.locator('#owner-transfer-section');
   await section.getByText('Gift Co',{exact:true}).waitFor();
-  assert.deepEqual(await section.locator('li.installation ul li').allTextContents(),['Gift Co','Unnamed business']);
+  assert.deepEqual(await section.locator('li.installation strong').allTextContents(),['Gift Co','Unnamed business']);
   assert.doesNotMatch(await section.innerText(),/lose access/);
   const buttons=section.locator('.snapshot-actions wt-button');
   await buttons.first().click();

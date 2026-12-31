@@ -1,3 +1,4 @@
+import {detailRow} from '@waitron-io/ui-core';
 import {businessLabels} from './business-labels.ts';
 import {focusRedLine} from './page-parts.ts';
 import {html,nothing} from 'lit';
@@ -14,15 +15,21 @@ function transferList(app:PortalApp,incoming:boolean){
    offer,state:offer.state==='pending'&&Date.parse(offer.expiresAt)<=now?'expired':offer.state,
  }));
  const rows=offers.filter(({offer,state})=>(offer.incoming&&state==='pending')===incoming);
- return rows.length?html`<ul>${rows.map(({offer,state})=>{
-   return html`<li class="installation">
-    ${state!=='pending'?html`<div>${offer.incoming?c.transferFrom:c.transferTo} ${offer.incoming?offer.senderEmail:offer.recipientEmail}${offer.createdAt?html` · <time datetime=${offer.createdAt}>${formatDate(offer.createdAt,app.locale)}</time>`:nothing}</div>`
-      :html`${offer.businessNames?.length?html`<ul>${offer.businessNames.map(name=>html`<li>${name||c.unnamedBusiness}</li>`)}</ul>`:nothing}<dl><dt>${c.transferFrom}</dt><dd>${offer.senderEmail}</dd><dt>${c.transferTo}</dt><dd>${offer.recipientEmail}</dd></dl>`}
-    ${state==='expired'?nothing:html`<p>${c[state==='pending'?'transferPending':state==='accepted'?'transferAccepted':'transferCancelled']}</p>`}
-    ${state==='pending'||state==='expired'?html`<p>${state==='pending'?c.transferExpiry:c.transferExpired} ${formatDateTime(offer.expiresAt,app.locale)}</p>`:nothing}
-    ${state==='pending'?html`<div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'accept')}>${c.transferAccept}</wt-button>`:nothing}
-     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${offer.incoming?c.transferRefuse:c.transferCancel}</wt-button></div>`:nothing}</li>`;
-  })}</ul>`:nothing;
+ const pending=rows.filter(row=>row.state==='pending'),past=rows.filter(row=>row.state!=='pending');
+ return html`${pending.length?html`<ul>${pending.map(({offer})=>html`<li class="installation">
+    ${offer.businessNames?.map(name=>html`<strong>${name||c.unnamedBusiness}</strong>`)}
+    <dl class="details">
+     ${offer.incoming?detailRow(c.transferFrom,offer.senderEmail):detailRow(c.transferTo,offer.recipientEmail)}
+     ${detailRow(c.transferStatus,c.transferPending)}
+     ${detailRow(c.transferExpiry,formatDateTime(offer.expiresAt,app.locale))}
+    </dl>
+    <div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'accept')}>${c.transferAccept}</wt-button>`:nothing}
+     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${offer.incoming?c.transferRefuse:c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
+  ${past.length?html`<h3>${c.transferHistory}</h3>
+   <ul class="past-transfers">${past.map(({offer,state})=>html`<li class="installation">
+    <div>${offer.incoming?c.transferFrom:c.transferTo} ${offer.incoming?offer.senderEmail:offer.recipientEmail}${offer.createdAt?html` · <time datetime=${offer.createdAt}>${formatDate(offer.createdAt,app.locale)}</time>`:nothing}</div>
+    <span>${state==='expired'?c.transferExpired:state==='accepted'?c.transferAccepted:c.transferCancelled}</span>
+   </li>`)}</ul>`:nothing}`;
 }
 /** Until when an offer can be accepted, which is never more than a day away. */
 function acceptBy(app:PortalApp,time:string){
@@ -54,14 +61,14 @@ export function ownerTransferScreen(app:PortalApp){
  const labels=businessLabels(names);
  const index=Math.max(0,groups.findIndex(o=>o.id===t.organisationId));
  const selected=groups[index];
- return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
-  <p><wt-form-actions class="in-place" .error=${error?c[error]:''}>
-   <wt-button .disabled=${busy||!!app.businesses.waiting} @click=${async(event:Event)=>{
+ return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><div class="transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
+  <wt-form-actions class="in-place" .error=${error?c[error]:''}>
+   <wt-button shape="round" icon="menu-retry" aria-label=${c.transferRefresh} .disabled=${busy||!!app.businesses.waiting} @click=${async(event:Event)=>{
     const section=(event.currentTarget as HTMLElement).closest('section');
     await Promise.all([t.load(),app.businesses.request()]);
     if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
-   }}>${c.transferRefresh}</wt-button>
-  </wt-form-actions></p>
+   }}></wt-button>
+  </wt-form-actions></div>
   ${transferList(app,true)}
   ${selected?html`<p>${c.transferIntro.replace('{businesses}',()=>labels[index]!)}</p>
    ${groups.length>1?html`<label class="business-choice">${c.transferBusiness}<select name="ownerTransferOrganisation" aria-label=${c.transferBusiness} ?disabled=${busy}
