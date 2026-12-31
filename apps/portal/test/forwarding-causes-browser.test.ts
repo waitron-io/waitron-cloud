@@ -42,9 +42,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path==='/remote-access/status'){reads++;return route.fulfill({json:saved});}
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
-  await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});await page.locator('.remote-setup dl').first().waitFor();
+  await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});await page.locator('.remote-setup .fact-value').first().waitFor();
   const state=page.locator('.remote-setup > [role=status]'),word=locale==='en'?'Not working':'No funciona';
-  const says=async(...lines:string[])=>{await page.waitForFunction(wanted=>[...document.querySelectorAll('.remote-setup > [role=status] > p')].map(p=>p.textContent).join('|')===wanted,lines.join('|'));assert.equal(await state.count(),1);};
+  const says=async(...lines:string[])=>{
+   await page.waitForFunction(wanted=>document.querySelector('.remote-setup > [role=status] > p')?.textContent===wanted,lines.join(' · '));
+   assert.equal(await state.count(),1);
+   assert.deepEqual(await state.locator('p').allInnerTexts(),[lines.join(' · ')]);
+  };
   for(const [category,text] of Object.entries(outcomes)){
    saved={...original,publicForward:category==='unknown'?null:{category:category==='success'?null:category as any,observedAt:new Date(now-1000).toISOString(),expiresAt:new Date(now+10000).toISOString()}};
    await page.evaluate(id=>(window as any).app.remote.open(id),id);

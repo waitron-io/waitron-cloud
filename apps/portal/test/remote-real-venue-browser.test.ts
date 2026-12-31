@@ -75,11 +75,11 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
   await load('');
   const row=await page.locator('main a.venue-fact[href$="/remote-access"] .fact-value').innerText();
   await load('/remote-access');
-  const [word,...rest]=await page.locator('.remote-setup > [role=status] > p').allInnerTexts();
+  const [word,...rest]=await page.locator('.remote-setup > [role=status] > p > span').allInnerTexts();
   assert.equal(word,row.trim(),'the page and the venue row use the same word');
   return [word,...rest];
  };
- const words=()=>page.locator('.remote-setup > [role=status] > p').allInnerTexts();
+ const words=()=>page.locator('.remote-setup > [role=status] > p > span').allInnerTexts();
  const panel=page.locator('.remote-setup');
  const button=(name:string)=>panel.getByRole('button',{name,exact:true});
  return {browser,page,installation,view,dns,applies,list,settings,load,says,words,panel,button,field:panel.locator('wt-input[name=remoteHostname] input'),remote:installation.services[1]};

@@ -65,7 +65,6 @@ test('the plain wording the owner approved for D815', () => {
     remoteNameSaved: ['Address saved.', 'Dirección guardada.'],
     remoteSaved: ['Address saved. It will work when setup is finished.', 'Dirección guardada. Funcionará cuando termine la configuración.'],
     remoteNameTaken: ['This address is unavailable.', 'Esta dirección no está disponible.'],
-    remoteBoxSwitch: ['Remote access can be turned off in the Dashboard.', 'El acceso remoto se puede desactivar en el panel de Waitron.'],
     remoteRevoked: ['Cloud access stopped.', 'Acceso a Cloud detenido.'],
     remoteNoAnswer: ['The box did not answer.', 'El servidor no ha respondido.'],
     remoteAnswerError: ['The box answered with an error.', 'El servidor ha respondido con un error.'],

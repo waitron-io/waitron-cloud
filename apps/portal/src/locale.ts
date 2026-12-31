@@ -364,7 +364,6 @@ const enBase = {
   remoteConflict:"The setup changed while you were editing.",
   remoteInvalid:"This address is not valid.",
   remoteUncertain:"We could not confirm the change.",
-  remoteBoxSwitch:"Remote access can be turned off in the Dashboard.",
 
   serviceAlerts:"Service alerts",
   alertsHelp:"Choose email alerts for venues you own.",
@@ -966,7 +965,6 @@ const esBase: typeof enBase = {
   remoteConflict:"La configuración cambió mientras editabas.",
   remoteInvalid:"Esta dirección no es válida.",
   remoteUncertain:"No hemos podido confirmar el cambio.",
-  remoteBoxSwitch:"El acceso remoto se puede desactivar en el panel de Waitron.",
 
   serviceAlerts:"Alertas de servicio",
   alertsHelp:"Elige las alertas por correo de los locales de los que eres titular.",

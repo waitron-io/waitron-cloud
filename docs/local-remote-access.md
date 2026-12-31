@@ -115,7 +115,7 @@ challenge record is absent. Pebble images are pinned by digest in
 
 Open your venue in Cloud and choose **Remote access**. You must be an
 owner. The first line says how remote access is now, in the same word as on the venue's page.
-Under **Not working** it adds the reason when Cloud knows one. A live venue, or one in
+When Cloud knows why, it shows the reason beside **Not working**. A live venue, or one in
 Preparation, shows only its guest address. **Staff** shows there only while you still use
 your own domain for it, so that you can stop. A test venue shows **Staff** and **Guests**.
 Select **Copy** beside an address to copy the full URL, including `https://`.
