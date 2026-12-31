@@ -127,9 +127,10 @@ Edit the suggested name and select **Check address**. Read the full address befo
 you select **Choose address**. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
 
-Open **Use your own domain** to add a domain. To remove it, open **Your own domain**
-and select **Stop using** beside the domain name. Check which address takes over
-before you confirm. Links and printed codes that use the domain will stop working.
+Open **Use your own domain** to add a domain. If you see **Stop using** followed by
+your domain, select it to return to the Waitron address before adding another domain.
+Check which address takes over before you confirm. Links and printed codes that use
+the old domain will stop working.
 
 If the panel offers both staff and guest addresses, choose which one to change.
 **Address on your domain** is empty until you use a domain of your own.

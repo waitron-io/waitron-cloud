@@ -1001,7 +1001,7 @@ export class PortalApp {
         const panel=this.root.querySelector<HTMLElement>('.remote-setup');
         if(panel&&r.failedAction){
           if(r.previewFailed&&document.activeElement===document.body){
-            const row=panel.querySelector('#remote-review')?.closest('wt-form-actions');
+            const row=panel.querySelector('#remote-review, #stop-domain-button')?.closest('wt-form-actions');
             return redLineTarget(row)??null;
           }
           focusRedLine(opener);

@@ -216,7 +216,6 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await page.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
       await step.getByRole('button',{name:c.billingBackupCancel}).click();
-      await panel.getByText(c.addressDomain,{exact:true}).click();
       await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
       await panel.getByRole('button',{name:c.addressStopConfirm}).click();
       await step.getByRole('dialog',{name:'Verify it’s you to stop using your domain'}).waitFor();
@@ -279,22 +278,17 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         await panel.getByText('New links and QR codes will keep using '+own+'.').waitFor();
         await panel.getByRole('button',{name:c.billingBackupCancel}).click();
       }
-      await panel.getByText('Your own domain',{exact:true}).click();
-      assert.equal(await input.inputValue(),own);
-      assert.ok(await panel.getByRole('button',{name:c.remoteReview}).isDisabled());
+      assert.equal(await input.count(),0);
+      assert.equal(await panel.getByRole('button',{name:c.remoteReview}).count(),0);
       const stop=panel.getByRole('button',{name:'Stop using '+own});
       if(entry==='domain'){
-        await page.route('**/remote-access/dns',route=>route.fulfill({json:{installationId,kind:'public',hostname:'other.example',records:[{type:'CNAME',name:'other.example',value:assigned}]}}));
-        await input.fill('other.example');
-        await panel.getByRole('button',{name:c.remoteReview}).click();
-        await page.route('**/action-proof',route=>route.abort(),{times:1});
-        await panel.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
-        await panel.getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
         await stop.click();
-        assert.equal(await panel.getByText(c.requestFailed,{exact:true}).count(),0);
+        await page.route('**/action-proof',route=>route.abort(),{times:1});
+        await panel.getByRole('button',{name:c.addressStopConfirm}).click();
+        await panel.getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
         await panel.getByRole('button',{name:c.billingBackupCancel}).click();
-        assert.equal(await input.inputValue(),'other.example');
-        await input.fill(own);
+        assert.equal(await panel.getByText(c.requestFailed,{exact:true}).count(),0);
+        assert.deepEqual(applies,[]);
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await stop.click();
@@ -303,14 +297,14 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'16px');
       assert.equal(await heading.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
       assert.equal(await input.count(),0);
-      const confirmation=panel.locator('wt-disclosure.own-domain');
+      const confirmation=panel.locator('.own-domain');
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
       if(entry==='domain conflict'){
         await page.route('**/remote-access/apply',route=>route.fulfill({status:409,json:{error:'revision_conflict'}}));
         await confirmation.getByRole('button',{name:c.addressStopConfirm}).click();
-        const line=panel.locator('wt-form-actions').filter({has:page.locator('#remote-review')}).getByRole('alert');
+        const line=panel.locator('wt-form-actions').filter({has:page.locator('#stop-domain-button')}).getByRole('alert');
         await line.filter({hasText:c.remoteConflict}).waitFor();
         assert.ok(await line.evaluate(el=>el.matches(':focus')));
         return;
@@ -323,7 +317,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       }
       await confirmation.getByRole('button',{name:c.billingBackupCancel}).click();
       releaseRead();
-      assert.equal(await input.inputValue(),own);
+      assert.equal(await input.count(),0);
       assert.ok(await stop.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(applies,[]);
       await stop.click();
@@ -331,6 +325,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await panel.getByText(c.remoteSaved).waitFor();
       assert.deepEqual(applies,[{installationId,kind:'public',hostname:replacement,expectedRevision:'1'}]);
       assert.equal(await values.first().textContent(),replacement);
+      await panel.getByText(c.remoteCustom,{exact:true}).click();
       assert.equal(await input.inputValue(),'');
       assert.ok(await panel.locator('#remote-review button').isDisabled());
       return;

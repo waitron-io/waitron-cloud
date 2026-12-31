@@ -298,9 +298,9 @@ test('a customer’s folded field is empty on the Waitron address, also after go
   assert.equal(await panel.getByRole('button',{name:/Stop using|Use the Waitron address/}).count(),0);
   await field.fill(own);await button(c.remoteReview).click();await button(c.remoteConfirm).click();
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
-  assert.equal(await field.inputValue(),own);
+  assert.equal(await field.count(),0,'stop using the active domain before choosing another');
   await button('Stop using '+own).click();await button(c.addressStopConfirm).click();
-  await panel.getByText(c.remoteCustom,{exact:true}).waitFor();
+  await panel.getByText(c.remoteCustom,{exact:true}).click();
   assert.equal(await field.inputValue(),'');
   assert.equal(await button(c.remoteReview).isDisabled(),true);
  }finally{await browser.close();}
@@ -343,14 +343,14 @@ test('the Waitron address stands beside an own domain only',async()=>{
  }finally{await browser.close();}
 });
 
-for(const locale of ['en','es'] as const)test(`${locale}: Continue stays on one line beside a long own domain`,async()=>{
+for(const locale of ['en','es'] as const)test(`${locale}: Stop using names the long domain on one desktop line`,async()=>{
  const {browser,view,load,panel}=await portal(locale,1280);
  try{
   const c=translations[locale],long='carta.restaurante-terraza-del-mediterraneo-valencia.alboraya.example.es';
   view.venueName={eligible:true};view.names.public={assigned:'venue.example',current:long,recordMoved:false};
   await load('/remote-access');
-  await panel.getByText(c.addressDomain,{exact:true}).click();
-  assert.equal(await panel.locator('#remote-review').evaluate(el=>{
+  assert.equal(await panel.getByRole('button',{name:c.addressStop.replace('{a}',long),exact:true}).count(),1);
+  assert.equal(await panel.locator('#stop-domain-button').evaluate(el=>{
    const range=document.createRange();range.selectNodeContents(el);return range.getClientRects().length;
   }),1);
  }finally{await browser.close();}
