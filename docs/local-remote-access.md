@@ -122,9 +122,9 @@ Select **Copy** beside an address to copy the full URL, including `https://`.
 Once you use a chosen name or your own domain, expand **Older addresses** to see
 and copy the addresses you used before.
 
-For a live or preparation venue with customer menus, go to **Guests**.
-Edit the suggested name and select **Check address**. Read the full address before
-you select **Choose address**. You can choose only once. The generated address
+For a live or preparation venue with customer menus, go to **Guests** and select **Choose name**.
+Edit the suggested name and select **Check name**. Read the full address before
+you confirm with **Choose name**. Select **Back** to edit it. You can choose only once. The generated address
 keeps working. Your own domain stays on new links and QR codes while you use it.
 
 Open **Use your own domain** to add a domain. If you see **Stop using** followed by

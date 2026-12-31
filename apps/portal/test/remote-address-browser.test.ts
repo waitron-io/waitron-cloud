@@ -9,16 +9,17 @@ const remote='/account/venues/'+venueId+'/remote-access';
 const emailPage='/account/venues/'+venueId+'/email';
 const c=translations.en;
 
-for(const entry of ['late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['ineligible during claim','late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
     const page=await browser.newPage({locale:'en',viewport:{width:390,height:900}});
     page.setDefaultTimeout(3000);
+    const errors:Error[]=[];page.on('pageerror',error=>errors.push(error));
     const login=entry.startsWith('login');
     let signedIn=!login;
     const passkey=entry==='passkey'||entry==='no passkey support';
-    const save=passkey||['verify','leave','email only','lost','taken','unsaved'].includes(entry);
+    const save=passkey||['ineligible during claim','verify','leave','email only','lost','taken','unsaved'].includes(entry);
     const domain=entry.startsWith('domain');
     const chosen='casa-nandu-cia.es.waitron.io';
     const own='a'.repeat(49)+'.example';
@@ -64,6 +65,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       }
       if(endpoint==='/remote-access/claim-name'){
         claims.push(route.request().postDataJSON());
+        if(entry==='ineligible during claim')return route.fulfill({status:403,json:{error:'forbidden'}});
         if(entry==='taken')return route.fulfill({status:409,json:{error:'hostname_conflict'}});
         if(entry!=='verify'&&entry!=='passkey')return route.abort();
       }
@@ -133,7 +135,10 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await page.locator('input[name=password]').fill('Correct account password');
       await page.getByRole('button',{name:c.login,exact:true}).click();
     }
+    const opener=page.locator('.remote-setup').getByRole('button',{name:'Choose name',exact:true});
+    const dialog=page.locator('wt-modal.action-window');
     if(entry==='slow mail'){
+      await opener.click();
       const input=page.getByRole('textbox',{name:c.addressLabel});
       try{await input.fill('editing');}finally{releaseRead();}
       await page.waitForLoadState('networkidle');
@@ -149,17 +154,30 @@ for(const entry of ['late verification','domain conflict','limited check','limit
     assert.deepEqual(reads,fromEmail?[{installationId},{installationId}]:opens?[{installationId}]:[]);
     assert.equal(await page.locator('.remote-setup').count(),opens?1:0);
     const field=page.getByRole('textbox',{name:'Name for your address'});
-    assert.equal(await field.count(),check&&(!details||entry==='domain without choice')?1:0);
+    assert.equal(await field.count(),0);
+    assert.equal(await opener.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry==='cursor')assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
+    if(entry==='check and cancel'){
+      await page.getByText(c.remoteCustom,{exact:true}).click();
+      await page.locator('wt-input[name=remoteHostname] input').fill('draft.cafe.example');
+    }
+    if(passkey||entry==='late verification')await page.route('**/action-proof',async route=>{
+      await pendingRead;
+      if(passkey)await route.fallback();
+      else await route.fulfill({json:{methods:['email'],freshUntil:null}});
+    },{times:1});
+    const requested=entry==='late verification'?page.waitForRequest('**/action-proof'):undefined;
+    if(check&&!details){
+      await opener.click();
+      await dialog.getByRole('dialog',{name:'Choose name',exact:true}).waitFor();
+      await dialog.getByRole('textbox',{name:c.addressLabel}).waitFor();
+    }
     if(entry==='late verification'){
-      await page.route('**/action-proof',async route=>{
-        await pendingRead;
-        await route.fulfill({json:{methods:['email'],freshUntil:null}});
-      });
       await field.fill('casa');
       await page.locator('#address-check').click();
-      const requested=page.waitForRequest('**/action-proof');
-      await page.getByRole('button',{name:c.addressChoose}).click();
+      await dialog.getByRole('button',{name:c.addressChoose}).click();
       await requested;
+      await dialog.locator('[aria-busy=true]').first().waitFor();
       try{
         await navigate(emailPage);
         await reply.fill('writing@example.test');
@@ -178,7 +196,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await page.route('**/remote-access/'+(choose?'claim-name':'check-name'),route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
       await field.fill('casa');
       await page.locator('#address-check').click();
-      if(choose)await page.getByRole('button',{name:c.addressChoose}).click();
+      if(choose)await dialog.getByRole('button',{name:c.addressChoose}).click();
       const row=page.locator('wt-form-actions').filter({hasText:choose?c.addressChoose:c.addressCheck});
       await page.getByText(c.limited,{exact:true}).waitFor();
       assert.equal(await row.getByRole('alert').count(),1);
@@ -193,8 +211,6 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       return;
     }
     if(entry==='cursor'){
-      assert.ok(await page.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
-
       await field.press('Home');
       await field.pressSequentially('El');
       assert.equal(await field.inputValue(),'elcasa-nandu-cia');
@@ -213,7 +229,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
     const verify=step.locator('[data-confirm]:not([aria-disabled=true])').getByRole('button',{name:c.factorVerify});
     if(entry==='change action'){
       await field.press('Enter');
-      await page.getByRole('button',{name:c.addressChoose}).click();
+      await dialog.getByRole('button',{name:c.addressChoose}).click();
       const panel=page.locator('.remote-setup');
       await step.getByRole('button',{name:c.billingBackupCancel}).click();
       await panel.getByRole('button',{name:c.addressStop.replace('{a}',own)}).click();
@@ -274,9 +290,10 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         return;
       }
       if(entry==='domain without choice'){
+        await opener.click();
         await field.press('Enter');
-        await panel.getByText('New links and QR codes will keep using '+own+'.').waitFor();
-        await panel.getByRole('button',{name:c.billingBackupCancel}).click();
+        await dialog.getByText('New links and QR codes will keep using '+own+'.').waitFor();
+        await page.keyboard.press('Escape');
       }
       assert.equal(await input.count(),0);
       assert.equal(await panel.getByRole('button',{name:c.remoteReview}).count(),0);
@@ -331,16 +348,21 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       return;
     }
     if(save){
-      if(passkey)await page.route('**/action-proof',async route=>{
-        await pendingRead;
-        await route.fallback();
-      },{times:1});
       await field.press('Enter');
-      await page.getByRole('button',{name:c.addressChoose}).click();
+      const choose=dialog.getByRole('button',{name:c.addressChoose});
+      if(entry==='email only')assert.ok(await choose.isDisabled());
+      else await choose.click();
+      if(entry==='ineligible during claim'){
+        await dialog.waitFor({state:'hidden'});
+        await page.getByText(c.forbidden,{exact:true}).waitFor();
+        assert.deepEqual(errors,[]);
+        assert.equal(await opener.count(),0);
+        return;
+      }
       const panel=page.locator('.remote-setup');
       if(passkey){
         assert.equal(await panel.locator('.action-proof').count(),0);
-        assert.equal(await panel.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
+        assert.equal(await dialog.getByRole('button',{name:c.addressChoose}).getAttribute('aria-busy'),'true');
         releaseRead();
         if(entry==='no passkey support'){
           await step.getByText(c.passkeyUnavailable,{exact:true}).waitFor();
@@ -349,9 +371,9 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         }
       }
       if(entry==='email only'){
-        await panel.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSecurity}).waitFor();
+        await dialog.locator('wt-form-actions').filter({hasText:c.addressChoose}).getByRole('link',{name:c.accountSecurity}).waitFor();
         assert.equal(await page.getByText(c.actionProofEmail).count(),0);
-        await panel.getByRole('button',{name:c.billingBackupCancel}).click();
+        await dialog.getByRole('button',{name:'Back'}).click();
         await field.waitFor();
         assert.deepEqual(claims,[]);
         return;
@@ -385,13 +407,13 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         await verify.click();
       }
       if(entry==='lost'){
-        await panel.getByText('Waitron Cloud did not answer. The address may already be yours.').waitFor();
-        await panel.getByRole('heading',{name:'Choose casa-nandu-cia.es.waitron.io?'}).waitFor();
-        assert.equal(await panel.getByText(c.billingBackupCancel).count(),0);
-        await panel.getByRole('button',{name:c.remoteCheckAgain}).click();
+        await dialog.getByText('Waitron Cloud did not answer. The address may already be yours.').waitFor();
+        await dialog.getByRole('heading',{name:'Choose casa-nandu-cia.es.waitron.io?'}).waitFor();
+        assert.equal(await dialog.getByText(c.billingBackupCancel).count(),0);
+        await dialog.getByRole('button',{name:c.remoteCheckAgain}).click();
       }
       if(entry==='taken'||entry==='unsaved'){
-        await panel.getByText(entry==='taken'?c.addressTaken:c.requestFailed).waitFor();
+        await dialog.getByText(entry==='taken'?c.addressTaken:c.requestFailed).waitFor();
         assert.equal(await field.inputValue(),'casa-nandu-cia');
       }else{
         await panel.getByText('New links and QR codes will use it when it is ready.',{exact:true}).waitFor();
@@ -399,7 +421,8 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         await panel.getByText('casa-nandu-cia.es.waitron.io',{exact:true}).waitFor();
         assert.equal(await panel.getByRole('link',{name:'casa-nandu-cia.es.waitron.io'}).count(),0);
       }
-      if(['lost','unsaved','taken'].includes(entry))assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
+      if(entry==='taken'||entry==='unsaved')assert.ok(await field.evaluate(el=>el.matches(':focus')));
+      if(entry==='lost')assert.ok(await panel.locator('#remote-name-public').evaluate(el=>el.matches(':focus')));
       if(entry==='verify'){
         assert.equal(await panel.getByText(c.remoteNoAnswer,{exact:true}).count(),1);
         assert.equal(reads.length,2,'initial read and claim only');
@@ -409,7 +432,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       assert.deepEqual(claims,[{installationId,label:'casa-nandu-cia'}]);
     }else if(check){
       assert.equal(await field.inputValue(),'casa-nandu-cia');
-      const button=page.getByRole('button',{name:'Check address'});
+      const button=page.getByRole('button',{name:'Check name'});
       await page.getByText('casa-nandu-cia.es.waitron.io',{exact:true}).waitFor();
       await field.fill('casa-');
       assert.equal(await field.getAttribute('aria-invalid'),'false');
@@ -423,9 +446,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
         assert.equal(await button.isDisabled(),true);
         assert.equal(await page.getByText(value+'.es.waitron.io',{exact:true}).count(),0);
       }
-      await page.getByText(c.remoteCustom,{exact:true}).click();
       const draft=page.locator('wt-input[name=remoteHostname] input');
-      await draft.fill('draft.cafe.example');
       await field.fill('ADMIN');
       await field.press('Enter');
       await page.getByText('This address is unavailable.').waitFor();
@@ -447,9 +468,13 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await question.waitFor();
       assert.ok(await question.evaluate(el=>el.matches(':focus')));
       await page.getByText('You cannot change it later.').waitFor();
-      await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+      await dialog.getByRole('button',{name:'Back',exact:true}).click();
       assert.equal(await field.inputValue(),'new-name');
       assert.ok(await field.evaluate(el=>el.matches(':focus')));
+      await field.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      assert.deepEqual(claims,[]);
+      assert.ok(await opener.evaluate(el=>el.matches(':focus')));
       assert.deepEqual(checks,['admin','offline','new-name'].map(label=>({installationId,label})));
     }
     assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);

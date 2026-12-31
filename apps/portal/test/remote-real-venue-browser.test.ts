@@ -209,9 +209,11 @@ test('choosing an address reads the venue list again and keeps the state word, w
  try{
   view.venueName={eligible:true};
   await load('/remote-access');
-  await button(c.addressCheck).click();
-  const reads=list.reads;let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});
   await button(c.addressChoose).click();
+  const dialog=page.locator('wt-modal');
+  await dialog.getByRole('button',{name:c.addressCheck}).click();
+  const reads=list.reads;let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});
+  await dialog.getByRole('button',{name:c.addressChoose}).click();
   await panel.getByText(c.addressSettingUp,{exact:true}).waitFor();
   assert.deepEqual(await words(),['Working']);
   assert.equal(await panel.locator('#remote-name-public').evaluate(el=>el===document.activeElement),true);
@@ -392,16 +394,18 @@ for(const way of ['Open remote access','Check address','Check again'] as const)f
    await load('');await page.locator('main a.venue-fact[href$="/remote-access"]').click();
    await button(c.remoteSetup).waitFor();settings.fails=false;
   }else await load('/remote-access');
+  const inWindow=(name:string)=>page.locator('wt-modal').getByRole('button',{name,exact:true});
+  if(way!=='Open remote access')await button(c.addressChoose).click();
   if(way==='Check again'){
-   await button(c.addressCheck).click();
+   await inWindow(c.addressCheck).click();
    settings.claimLost=settings.fails=true;
-   await button(c.addressChoose).click();await button(c.remoteCheckAgain).waitFor();settings.fails=false;
+   await inWindow(c.addressChoose).click();await inWindow(c.remoteCheckAgain).waitFor();settings.fails=false;
   }
   view.revision=installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
   if(way!=='Open remote access'){settings.taken=true;view.venueName={eligible:true,hostname:'alba.example',state:'setting-up'};}
   list.fails=answer==='failed';list.limited=answer==='limited';
   const reads=list.reads;let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});
-  await button(way==='Open remote access'?c.remoteSetup:way==='Check address'?c.addressCheck:c.remoteCheckAgain).click();
+  await (way==='Open remote access'?button(c.remoteSetup):inWindow(way==='Check address'?c.addressCheck:c.remoteCheckAgain)).click();
   await panel.locator('#remote-name-public').waitFor();
   if(way!=='Open remote access')await panel.getByText(c.addressSettingUp,{exact:true}).waitFor();
   assert.deepEqual(await words(),[],'no old state word while the list is read');

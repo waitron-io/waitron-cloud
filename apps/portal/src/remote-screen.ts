@@ -1,4 +1,4 @@
-import {closeAction} from './action-window.ts';
+import {closeAction,openAction,submitAction} from './action-window.ts';
 import {remoteFaults} from './alert-screen.ts';
 import {copyText,factRow,dnsFields,enrollmentError,focusControl,focusRedLine} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
@@ -61,21 +61,62 @@ function addressChoice(app:PortalApp,disabled:boolean){
     ${choice.contactEmail?html`<dt>${c.menuBlockChallenge}</dt><dd>${before}<a href=${'mailto:'+encodeURIComponent(choice.contactEmail).replace('%40','@')}>${choice.contactEmail}</a>${after}</dd>`:nothing}
    </dl>`:name.current===name.assigned?html`<p>${c.addressSettingUp}</p>`:nothing}`;
  }
+ const open=(event:Event)=>{
+  const id=r.installationId;
+  let checked:string|undefined;
+  void openAction(app,{
+   name:'remote-address',ask:true,proof:'enrolled',opener:event.currentTarget as HTMLElement,
+   heading:()=>app.copy.addressChoose,verifyHeading:()=>app.copy.verifyPublicAddress,confirm:()=>app.copy.addressChoose,
+   valid:()=>r.installationId===id&&!!r.view?.venueName?.eligible&&!r.view.revoked&&!r.view.venueName.hostname,
+   ready:()=>!!checked&&checked===r.checkedAddress&&!r.pending&&!r.waiting,
+   question:{
+    render:()=>html`<wt-modal class="action-window" size="compact" open .heading=${app.copy.addressChoose}
+      .dismissible=${!r.pending&&!r.addressUnknown&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
+      ${addressForm(app,()=>{checked=r.checkedAddress;void submitAction(app);})}</wt-modal>`,
+    restoreFocus:()=>!r.view?.venueName?.hostname,
+    focusRetry:async()=>{
+     if(!r.checkedAddress)await focusControl(app.root,'wt-input[name=addressLabel]');
+     else if(r.addressUnknown)await focusControl(app.root,'#address-again');
+     else focusRedLine(app.root);
+    }
+   },
+   closed:()=>{if(!r.addressUnknown&&r.installationId===id)r.editAddress(r.addressLabel);},
+   after:()=>app.root.querySelector('#remote-name-public'),
+   run:async()=>{
+    await r.claimAddress(checked);
+    if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+    if(r.view?.venueName?.hostname)void app.installations.load();
+    else{
+     app.readOlderList();
+     if(r.view)return {error:r.error??r.addressError??'requestFailed'};
+    }
+    return 'done';
+   }
+  });
+ };
+ return html`<wt-button .disabled=${disabled} @click=${open}>${c.addressChoose}</wt-button>`;
+}
+function addressForm(app:PortalApp,confirm:()=>void){
+ const r=app.remote,c=app.copy,name=r.view?.names?.public;
+ if(!name)return nothing;
+ const disabled=r.pending||!!r.waiting||!!app.action?.sending;
+ const unenrolled=app.action?.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email');
  const focusName=()=>focusControl(app.root,'wt-input[name=addressLabel]');
  const cancel=async()=>{
+  if(app.action)app.action.error=undefined;
   r.editAddress(r.addressLabel);
   await focusName();
  };
- const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.billingBackupCancel}</wt-button>`;
+ const stop=html`<wt-button slot="cancel" .disabled=${disabled} @click=${cancel}>${c.addressBack}</wt-button>`;
  const [before,after]=c.addressQuestion.split('{a}');
  if(r.checkedAddress)return html`<div>
   <h2 tabindex="-1" id="address-question">${before}${r.addressLabel}<wbr>${r.checkedAddress.slice(r.addressLabel.length)}${after}</h2>
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
   ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
-  <wt-button variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
-   :html`<wt-form-actions class="in-place" .error=${verificationError(app,'address')}>${stop}
-    <wt-button variant="primary" .loading=${r.pending||app.action?.request.name==='remote-address'&&!!app.action.hidden} .disabled=${disabled||app.actionProof.pending} @click=${(e:Event)=>app.saveRemote('address',e.currentTarget as HTMLElement)}>${c.addressChoose}</wt-button>
+  <wt-button id="address-again" variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();if(!r.addressUnknown)app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
+   :html`<wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>${stop}
+    <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${confirm}>${c.addressChoose}</wt-button>
    </wt-form-actions>`}
  </div>`;
  const preview=r.addressPreview;
@@ -90,6 +131,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
   @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
   ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
   <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:r.failedAction==='check'&&r.error?c[r.error]:''}>
+   <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async(event:Event)=>{
     const button=event.currentTarget as HTMLElement;
     if(await r.checkAddress())app.root.querySelector<HTMLElement>('#address-question')?.focus();

@@ -978,21 +978,19 @@ export class PortalApp {
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
-  async saveRemote(kind:'address'|'domain',opener:HTMLElement){
-    const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;
-    const choosing=kind==='address';
-    if(!id||r.pending||r.waiting||this.actionProof.pending||(choosing?!hostname:!change))return;
+  async saveRemote(kind:'domain',opener:HTMLElement){
+    const r=this.remote,id=r.installationId,change=r.confirmation;
+    if(!id||r.pending||r.waiting||this.actionProof.pending||!change)return;
     r.error=undefined;r.verificationError=undefined;
     await openAction(this,{
       name:'remote-'+kind,ask:false,proof:'enrolled',opener,
-      heading:()=>choosing?this.copy.verifyPublicAddress:change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
-      confirm:()=>choosing?this.copy.addressChoose:this.copy.remoteConfirm,
-      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&(choosing?r.checkedAddress===hostname:r.confirmation===change),
+      heading:()=>change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
+      confirm:()=>this.copy.remoteConfirm,
+      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&r.confirmation===change,
       run:async()=>{
-        if(choosing)await r.claimAddress(hostname);
-        else await r.apply();
+        await r.apply();
         if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
-        if(choosing?r.view?.venueName?.hostname:r.notice)void this.installations.load();
+        if(r.notice)void this.installations.load();
         else this.readOlderList();
         return 'done';
       },
@@ -1007,7 +1005,7 @@ export class PortalApp {
           focusRedLine(opener);
           return null;
         }
-        return choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null;
+        return null;
       },
     });
   }
