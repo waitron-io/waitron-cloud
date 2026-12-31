@@ -102,16 +102,15 @@ function addressForm(app:PortalApp,confirm:()=>void){
   await focusName();
  };
  const stop=html`<wt-button id="address-back" slot="cancel" .disabled=${disabled} @click=${cancel}>${c.connectAppBack}</wt-button>`;
- if(r.checkedAddress)return html`<div>
+ if(r.checkedAddress)return html`
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
-  ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
+  ${r.addressUnknown?html`<div slot="footer" class="remote-actions"><wt-form-actions .error=${c.addressNoAnswer}>
    <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
-  <wt-button id="address-again" variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();if(!r.addressUnknown)app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
-   :html`<wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>${stop}
+  <wt-button id="address-again" variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();if(!r.addressUnknown)app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions></div>`
+   :html`<div slot="footer" class="remote-actions"><wt-form-actions .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>${stop}
     <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${confirm}>${c.addressChoose}</wt-button>
-   </wt-form-actions>`}
- </div>`;
+   </wt-form-actions></div>`}`;
  const preview=r.addressPreview;
  const error=r.addressTried&&r.addressLabel&&!preview?c.addressInvalid:r.addressError==='addressTaken'?c.addressTaken:'';
  return html`<wt-input name="addressLabel" .label=${c.addressLabel} .maxlength=${63} .required=${true}
@@ -123,7 +122,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
   }}
   @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#address-check'))}></wt-input>
   ${preview?html`<p><strong>${r.addressLabel}<wbr>${preview.slice(r.addressLabel.length)}</strong></p>`:nothing}
-  <wt-form-actions class="in-place" .error=${r.addressError==='requestFailed'?c.requestFailed:r.failedAction==='check'&&r.error?c[r.error]:''}>
+  <div slot="footer" class="remote-actions"><wt-form-actions .error=${r.addressError==='requestFailed'?c.requestFailed:r.failedAction==='check'&&r.error?c[r.error]:''}>
    <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
    <wt-button id="address-check" variant="primary" .loading=${r.checkingAddress} .disabled=${disabled||(r.addressTried&&!preview)} @click=${async(event:Event)=>{
     const button=event.currentTarget as HTMLElement;
@@ -132,7 +131,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
     else if(r.view?.venueName?.hostname){app.focusPublicAddress();app.readOlderList();}
     else if(!r.addressPreview||r.addressError==='addressTaken')await focusName();
    }}>${c.addressCheck}</wt-button>
-  </wt-form-actions>`;
+  </wt-form-actions></div>`;
 }
 function domainRecords(app:PortalApp,disabled:boolean){
  const r=app.remote,c=app.copy;
@@ -177,16 +176,16 @@ function openDomain(app:PortalApp,opener:HTMLElement){
      .dismissible=${!r.pending&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
      ${r.confirmation?html`<div class="remote-confirmation">
       ${r.confirmation.records.length?nothing:html`<p><strong>${r.confirmation.hostname}</strong></p>`}
-      <p>${c.remoteInterruption}${r.confirmation.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(app,disabled)}
-      <wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>
+      <p>${c.remoteInterruption}${r.confirmation.kind==='staff'?' '+c.remoteInterruptionLan:nothing}</p>${domainRecords(app,disabled)}</div>
+      <div slot="footer" class="remote-actions"><wt-form-actions .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>
        <wt-button id="domain-back" slot="cancel" .disabled=${disabled} @click=${back}>${c.connectAppBack}</wt-button>
        <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${()=>{checked=r.confirmation;void submitAction(app);}}>${c.remoteConfirm}</wt-button>
       </wt-form-actions></div>`
      :html`${domainInput(app,disabled)}
-      <wt-form-actions class="in-place" .error=${r.previewFailed&&r.error&&r.error!=='remoteInvalid'?c[r.error]:''}>
+      <div slot="footer" class="remote-actions"><wt-form-actions .error=${r.previewFailed&&r.error&&r.error!=='remoteInvalid'?c[r.error]:''}>
        <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
        <wt-button id="remote-review" variant="primary" .disabled=${disabled||!r.hostnameChanged} @click=${review}>${c.remoteReview}</wt-button>
-      </wt-form-actions>`}
+      </wt-form-actions></div>`}
     </wt-modal>`;
    }
   },

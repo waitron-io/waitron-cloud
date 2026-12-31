@@ -484,6 +484,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       await question.waitFor();
       assert.equal(await dialog.getByRole('dialog',{name:'Choose new-name.es.waitron.io?',exact:true}).count(),1);
       assert.equal(await dialog.getByRole('heading').count(),1);
+      assert.equal(await dialog.locator('wt-form-actions').evaluate(row=>row.parentElement?.assignedSlot?.name),'footer');
       assert.ok(await dialog.getByRole('button',{name:'Back',exact:true}).evaluate(el=>el.matches(':focus')));
       await page.getByText('You cannot change it later.').waitFor();
       await dialog.getByRole('button',{name:'Back',exact:true}).click();

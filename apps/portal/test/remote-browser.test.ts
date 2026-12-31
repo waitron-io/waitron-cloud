@@ -43,7 +43,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    await page.setViewportSize({width:375,height:812});await page.emulateMedia({colorScheme:locale==='en'?'light':'dark'});
   }
   if(!replyDelayMs){
-   const question=dialog.locator('.remote-confirmation');
+   const question=dialog.filter({has:page.locator('.remote-confirmation')});
    const cancel=question.getByRole('button',{name:c.connectAppBack,exact:true});
    assert.equal(await question.locator('wt-button[slot=cancel]').evaluate(el=>{
     const range=document.createRange();
@@ -56,7 +56,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    const review=dialog.getByRole('button',{name:c.remoteReview,exact:true});
    assert(await input.evaluate(button=>button.matches(':focus')));
    await review.click();
-   await question.waitFor();
+   await question.locator('.remote-confirmation').waitFor();
    assert.equal((await page.requests()).filter(request=>request.url().endsWith('/remote-access/apply')).length,0);
   }
   const confirm=page.getByRole('button',{name:locale==='en'?'Check and use':'Comprobar y usar',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();

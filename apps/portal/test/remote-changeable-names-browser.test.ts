@@ -80,14 +80,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const kind=only?'public':'staff',hostname=only?'menu.cafe.example':own;
    assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
    await input.fill(hostname);await form.getByRole('button',{name:c.remoteReview,exact:true}).click();
-   const preview=form.locator('.remote-confirmation');
-   await preview.waitFor();
+   const preview=form.filter({has:page.locator('.remote-confirmation')});
+   await preview.locator('.remote-confirmation').waitFor();
    assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);
    assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),!only);
    await preview.getByRole('button',{name:c.remoteConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
    if(!only){
-    await chooser.selectOption('public');await open.click();await input.fill('menu.cafe.example');await form.getByRole('button',{name:c.remoteReview,exact:true}).click();await preview.waitFor();
+    await chooser.selectOption('public');await open.click();await input.fill('menu.cafe.example');await form.getByRole('button',{name:c.remoteReview,exact:true}).click();await preview.locator('.remote-confirmation').waitFor();
     assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),false,'the local network help is about the staff address only');
    }
   }finally{await browser.close();}

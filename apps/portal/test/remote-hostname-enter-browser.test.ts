@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
       const section = page.locator('wt-modal.action-window'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
       const review = section.getByRole('button', {name: c.remoteReview, exact: true});
-      const confirmation = section.locator('.remote-confirmation');
+      const confirmation = section.filter({has:page.locator('.remote-confirmation')});
       if (width === 390 && theme === 'dark') assert.equal(await section.locator('#remote-review').evaluate(el => {
         const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length;
       }), 1, 'phone action fits on one line');
@@ -78,12 +78,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(dnsRequests.length, 1, 'Enter cannot repeat a pending review');
       assert.deepEqual(applyRequests, []);
       releaseDns();
-      await confirmation.waitFor();
+      await confirmation.locator('.remote-confirmation').waitFor();
       await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
       assert.equal(await confirmation.getByText('CNAME', {exact: true}).count(), 1);
       const title = locale === 'en' ? 'Add this record at your domain provider' : 'Añade este registro en tu proveedor de dominio';
       assert.equal(await section.getByRole('dialog', {name: title, exact: true}).count(), 1);
       assert.equal(await section.getByRole('heading').count(), 1);
+      assert.equal(await section.locator('wt-form-actions').evaluate(row=>row.parentElement?.assignedSlot?.name),'footer');
       assert.ok(await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).evaluate(el=>el.matches(':focus')));
       if (handler === 'ordinary' && width === 390 && theme === 'light') {
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -106,7 +107,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).click();
       assert.ok(await input.evaluate(el=>el.matches(':focus')));
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/dns')), input.press('Enter')]);
-      await confirmation.waitFor();
+      await confirmation.locator('.remote-confirmation').waitFor();
       assert.equal(dnsRequests.length, 2, 'Enter reviews again after Back');
       assert.deepEqual(applyRequests, [], 'Enter never applies a reviewed change');
       const confirm = confirmation.getByRole('button', {name: c.remoteConfirm, exact: true});
