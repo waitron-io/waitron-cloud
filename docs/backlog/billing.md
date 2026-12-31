@@ -81,9 +81,12 @@ describes the earlier page.
 The [supplier inventory](../cloud-data-processing-register.md#trace-the-current-payment-test-paths)
 records SumUp card and Stripe SEPA test paths; both suppliers and their live country
 flows remain unqualified. The test tax-details save checks Spanish tax numbers.
-Before showing the paid journey, check zero-value card setup in the SumUp sandbox.
+The [zero-value setup check](../billing-provider-test.md) in the SumUp sandbox awaits owner clearance.
 The local [Start tests](../../packages/account-http/test/billing-start.test.ts) use a provider substitute.
-Opening the paid page to customers, automatic collection after the trial, Stop and Keep, account closure, hosting enrolment,
+The [portal tests](../../apps/portal/test/billing-steps-browser.test.ts) cover clearing a trial choice
+and stopping and keeping a plan during the first debit or a paid month, including a shared month.
+Opening the paid page to customers, automatic collection after the trial, Keep with a payment due,
+account closure, hosting enrolment,
 supplier qualification and production billing remain open. When Billing can cancel, the
 **Remove** confirmation gains the instruction to cancel in Billing before
 removing the venue to stop charges.

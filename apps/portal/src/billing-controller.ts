@@ -27,7 +27,7 @@ export class BillingController{
   this.#stage='quiet';
  }
  #error:keyof Copy|undefined;
- errorAction:'plan'|'trial'|'tax'|'start'|'verify'|undefined;
+ errorAction:'stop'|'keep'|'plan'|'trial'|'tax'|'start'|'verify'|undefined;
  get error(){return this.#error;}
  set error(value:keyof Copy|undefined){this.readFailure=undefined;this.#error=value;this.errorAction=undefined;}
  checkingMethod=false;
@@ -107,19 +107,25 @@ export class BillingController{
  }
  async start(){
   if(!this.#account||!this.venue?.canStartTrial||this.busy||this.waiting)return;
-  await this.#start(this.venue.venueId,'trial');
+  await this.#changePlan(this.venue.venueId,'trial');
  }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
   if(!this.#account||!venue?.connectedPrice||venue.dueNowCents===undefined||!venue.paymentMethods?.selected||this.busy||this.waiting||this.readFailure)return;
   await this.saveTax();
   if(generation!==this.#generation||!this.taxSaved||this.selected!==venue.venueId)return;
-  await this.#start(venue.venueId,'plan',venue.dueNowCents);
+  await this.#changePlan(venue.venueId,'plan',venue.dueNowCents);
  }
- async #start(venueId:string,action:'trial'|'plan',dueNowCents?:number){
+ async changeChoice(action:'stop'|'keep'){
+  const venue=this.venue;
+  if(!this.#account||!venue||this.busy||this.waiting||this.readFailure)return;
+  this.planSaved=false;
+  await this.#changePlan(venue.venueId,action);
+ }
+ async #changePlan(venueId:string,action:'trial'|'plan'|'stop'|'keep',dueNowCents?:number){
   const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
-  const result=await this.#request<BillingView>(action==='trial'?'/billing/start-trial':'/billing/start',
-   action==='trial'?{venueId}:{venueId,dueNowCents:String(dueNowCents)});
+  const result=await this.#request<BillingView>(action==='trial'?'/billing/start-trial':action==='plan'?'/billing/start':'/billing/'+action,
+   action==='plan'?{venueId,dueNowCents:String(dueNowCents)}:{venueId});
   if(generation!==this.#generation)return;
   this.pending=false;
   if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
@@ -134,7 +140,8 @@ export class BillingController{
    }
    await this.load();
    if(generation!==this.#generation)return;
-   const unchanged=action==='trial'?this.venue?.canStartTrial:this.offersPlan||!this.venue?.planChosen;
+   const unchanged=action==='trial'?this.venue?.canStartTrial:
+    action==='stop'?this.venue?.planChosen:action==='keep'?this.venue?.stoppingOn:this.offersPlan||!this.venue?.planChosen;
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){

@@ -679,3 +679,67 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
  started=false;await page.reload();await move.waitFor();
  assert.equal(await alert.innerText(),c.billingNotPaid);
 });
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
+for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid plan and return to '+kind+' '+locale+' '+theme+' '+width,async t=>{
+ const browser=await chromium.launch();t.after(()=>browser.close());
+ const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(2500);
+ await fixture(page);
+ const c=translations[locale],dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ const picture=async(step:string)=>{
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(dir)await page.screenshot({animations:'disabled',path:`${dir}/${step}-${kind}-${locale}-${theme}-${width}.png`,fullPage:true});
+ };
+ let stopped=false,refuse=kind==='paid';
+ const writes:string[]=[];
+ await page.route('**/billing/{read,stop,keep}',route=>{
+  const action=route.request().url().split('/').at(-1)!;
+  if(action!=='read'){
+   assert.deepEqual(route.request().postDataJSON(),{venueId:first});
+   if(refuse){refuse=false;return route.fulfill({status:409,json:{error:'conflict'}});}
+   writes.push(action);stopped=action==='stop';
+   if(kind==='shared'&&stopped)return route.abort();
+  }
+  return route.fulfill({json:{venues:[{venueId:first,venueName:'River',level:'connected',canStartTrial:false,planChosen:!stopped,
+   trial:null,dueNowCents:0,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
+   paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},taxProfile:{legalName:'Test business',address:'Office',taxNumber:'B12345674'},
+   ...kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
+    :stopped?{stoppingOn:'2027-01-31'}:{},
+   ...kind==='debit'?{debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',firstPayment:{state:'pending',grossCents:1210}}
+    :kind==='paid'?{lastPaidDay:'2027-01-31',firstPayment:{state:'succeeded',grossCents:1210}}:kind==='shared'?{sharedLastDay:'2027-01-31'}:{}
+  }]}});
+ });
+ await page.goto('https://portal.test/account/billing');
+ const plan=page.locator('#connected-trial'),dialog=page.locator('.action-window');
+ await plan.waitFor();
+ const stop=plan.getByRole('button',{name:c.billingStop,exact:true});
+ assert.equal(await stop.count(),1);
+ await stop.click();
+ await dialog.getByRole('button',{name:c.connectAppBack,exact:true}).click();
+ assert.deepEqual(writes,[]);
+ await stop.click();
+ await dialog.getByText(locale==='en'?/31\sJan\s2027/:/31\sene\s2027/).first().waitFor();
+ if(kind==='debit')await dialog.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
+ await picture('question');
+ if(kind==='paid'){
+  await dialog.locator('[data-confirm]').click();
+  await dialog.getByText(c.requestFailed,{exact:true}).waitFor();
+  await dialog.getByText(/River/).first().waitFor();
+  await picture('refused-stop');
+ }
+ await dialog.locator('[data-confirm]').click();
+ await dialog.waitFor({state:'hidden'});
+ assert.deepEqual(writes,['stop']);
+ await plan.getByRole('button',{name:kind==='trial'?c.billingMove:c.billingKeep,exact:true}).waitFor();
+ await picture('stopped');
+ if(kind==='trial'){
+  assert.equal(await plan.locator('time[datetime="2027-01-31"]').count(),1);
+  return;
+ }
+ if(kind==='debit')await plan.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
+ assert.equal(await plan.getByText(c.billingPrice,{exact:true}).count(),1);
+ assert.equal(await plan.getByText(c.billingPaidUntil,{exact:true}).count(),kind==='paid'?1:0);
+ await plan.getByRole('button',{name:c.billingKeep,exact:true}).click();
+ await stop.waitFor();
+ assert.deepEqual(writes,['stop','keep']);
+});
