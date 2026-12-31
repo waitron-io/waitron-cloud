@@ -9,25 +9,34 @@ Read Cloud `758c2cd5f` for [Waitron A2736 part 3, “New work behind it”](http
 
 ## Proposed Cloud contract
 
-**Older boxes** send names only, with `existing` and `missing`. Preserve strict v1 parsing, prompts, batch numbering and results for queued, interrupted and completed jobs. Keep signed envelopes and replies at v1.
+**Older boxes** keep the exact v1 names-only body, prompts, batches and results, including on restart. Signed envelopes and replies stay v1. Body v2 keeps the other keys. Each row adds `again` and `descriptionOf`. For Spanish as main and English enabled, an example `items` array is
 
-**Job body v2** adds three required keys per row, e.g. `"field":"description","again":["en"],"improveMain":false`. Give each name and description a unique `ref` in the same family. Descriptions need nonblank source text in `existing`. Request only distinct enabled languages. Use `missing` for blanks, `again` for saved translations outside the main language and `improveMain: true` only for saved main text. Reject mismatches. Translate all sends only blanks without suggestions (`again: []`, `improveMain: false`). Waitron excludes inherited and locked targets.
+```json
+[{"ref":"p","family":"p","kind":"product","category":null,"staffName":"Pan","existing":{"es":"Pan","en":"Bread"},"missing":[],"again":["es","en"],"descriptionOf":null},
+ {"ref":"d","family":"p","kind":"product","category":null,"staffName":"Pan","existing":{"es":"Con aceite"},"missing":["en"],"again":[],"descriptionOf":"p"}]
+```
 
-**Limits.** Keep 2,113,536 request bytes, 1 MiB per job, 1–1,000 rows including context, 1–20 languages, 128 characters per ref or family and 300 saved name examples. Use JavaScript string length. Allow 1–2,000 for descriptions both ways. Keep 1–500 for names, staff names and non-null categories.
+- Request distinct enabled languages only. `missing` selects blanks. `again` selects saved texts, including the main language only when improvement is wanted. Reject mismatches. Translate all selects only blanks without suggestions. Waitron omits inherited and locked targets.
+- A description needs a nonblank source and points to its own unique name row of the same kind and family, even for a section. Allow that name as context. Keep the existing kinds, with Waitron supplying descriptions only where the item owns one. Keep refs unique. Count and collect each requested ref once, in submit order.
+- Keep 2,113,536 request bytes, 1 MiB per job, 1–1,000 rows including context, 1–20 languages, 128 characters per ref or family and 300 saved name examples. Waitron sends larger menus in successive jobs. Keep 1–500 for names, staff names and categories. Propose 1–4,000 for saved descriptions and replies, aiming for at most 2,000 in drafts to allow expansion (JavaScript string length). Reject longer replies through existing batch retries. Check box limits before rollout.
 
-**Monthly cost.** Count one unit per requested row across languages, including Suggest again. Name plus description costs two, context zero. Use this count for progress, reservations and `fits`. Keep the initial US$0.000146 estimate per row. Check actual spending against US$5 per venue per UTC month before each attempt (`job-store.ts:30–40`, `worker.ts:142–152`).
+**Monthly limit.** One unit per requested row across languages, including repeats. Name plus description costs two, context zero. Use this count for progress, reservations and `fits`. Keep the stored estimate for v1. For v2 propose at least US$0.003 per row (A2736 line 13, estimated single name). At migration 039 rates, 13k input and 1k output tokens cost $0.0018, while 20 languages × 4,000 characters at an assumed four characters per token cost $0.010 in output alone per pass. These are examples, not bounds. Keep recorded-spend checks where they apply ($5 monthly default). Jobs can stop partway. Measure before launch.
 
-**Both passes.** Record `translate-all-v2`. Split even large families at 90 rows or 80,000 possible output characters, repeating heads as context only. Keep the 4 MiB AI reply limit. Draft faithful descriptions without inventing ingredients or claims. Improve spelling or clarity without changing meaning. Review drafts alongside originals. Mark only unrequested originals as fixed. Enforce targets and lengths in both passes. Keep valid drafts if review fails. Return suggestions by ref and language in `names`, empty for placeholders. Reserve v2 `corrections` for staff spelling notes. Waitron decides what to save.
+**Both passes.** Record `translate-all-v2`. For v2 split at 90 rows or 12,000 characters summed over targets using main text length (else first saved, else staff name), carrying name and family context without repeat requests. Send an oversized single row alone. Check against the 120-second and 4 MiB limits in trial.
+
+> Write only requested languages. Use the saved original as the source even when improving it. Improve clarity or spelling without changing meaning. Keep good wording unchanged. Aim for descriptions under 2,000 characters without losing facts. Translate descriptions faithfully. Preserve quantities, warnings and allergens. Invent no ingredients or claims. Review against the original under the same rules.
+
+Enforce targets and lengths twice. Keep valid drafts if review fails. Return suggestions by ref and language in `names`, empty for placeholders. Keep spelling corrections for staff and unrequested saved names. Only Waitron can apply them.
 
 ## Fail first, then rerun each layer
 
-- [ ] `job-body`, `batching`, account HTTP `translation` — signed mixed jobs, repeats alone, main alone, invalid targets, size boundaries and large families.
-- [ ] `prompt`, `reply`, `batch-runner` — fake replies for both versions, protected languages, oversized drafts and failed review.
-- [ ] PostgreSQL `billing-allowance-translation`, `worker` — exact fits, one debit on retry, v1 restart and partial failure. `collect-page` — whole results or failures once in submit order across repeatable 16 MiB pages.
+- [ ] `job-body`, `batching`, HTTP `translation` — signed mixed jobs, repeats alone, main alone, invalid links and targets, boundaries and large families.
+- [ ] `prompt`, `reply`, `batch-runner` — fake replies for both versions, protected languages, corrections, oversized drafts and failed review.
+- [ ] PostgreSQL `billing-allowance-translation`, `worker` — exact fits, one debit on retry, v1 restart and partial failure. `collect-page` — results or failures once across repeatable 16 MiB pages.
 
-Document both versions. Keep `outbound-disabled.test.ts` passing and the `test-box-worker` trial v1-only. No real AI in tests or venue activation. Trial descriptions and improved names with the owner before launch. Whoever lands second integrates D846 consent.
+**Before use.** Document both versions. No venue activation or real AI in tests. Keep outbound disabled. The scoped test-box worker must finish v2 as consent required before any call under today's names-only agreement. Test that refusal. Separate launch work needs fresh consent covering descriptions and all three actions (portal locale.ts:373–376, consent.ts:6), coordinated with D846. With the owner, extend quality/trial.ts for v2, score both recorded sets and grade new descriptions, repeats and improved names before enabling them (translation README, Quality harness).
 
-Replace only **Rota solver (paid)** in `docs/backlog/service-candidates.md:12` with the [Waitron design](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/specs/2026-12-31-rota-planner-design.md), time limit measured on Cloud machines, price and monthly allowance. No planner work.
+Replace only **Rota solver (paid)** in docs/backlog/service-candidates.md with the [Waitron design](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/specs/2026-12-31-rota-planner-design.md), time limit measured on Cloud machines, price and monthly allowance. No planner work.
 
 <details><summary>Land-check for one Cloud pull request</summary>
 
