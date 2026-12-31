@@ -264,6 +264,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns th
     await page.locator('#edit-email').click();
     assert.equal(await page.locator('.credential-settings').getByText(locale === 'en' ? 'Changing either will cancel your pending transfer.' : 'Cambiar cualquiera de los dos cancelará tu traspaso pendiente.', {exact: true}).isVisible(), warned, JSON.stringify(offers));
     assert.equal(await page.locator('#change-email').innerText().then(text => text.trim()), locale === 'en' ? 'Send verification link' : 'Enviar enlace de verificación');
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('.passkeys').getByText(locale === 'en' ? 'Adding a passkey will cancel your pending transfer.' : 'Añadir una llave de acceso cancelará tu traspaso pendiente.').isVisible(), warned);
     assert.equal(await page.locator('.authenticator').getByText(locale === 'en' ? 'Changing your authenticator will cancel your pending transfer.' : 'Cambiar el autenticador cancelará tu traspaso pendiente.').isVisible(), warned);
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
@@ -294,8 +295,11 @@ test('the window waits until everything it says has been read again', () => acco
   release(); assert.deepEqual(await says(), [`${signIn.en.neither} ${signIn.en.codesEnd}`]);
   await page.waitForFunction(() => document.querySelector('.action-window [slot=cancel]')?.matches(':focus-within')); assert.deepEqual(writes, []);
   // The page behind is right again too.
-  assert.equal(await page.locator('.passkey-list li').count(), 1); await page.getByText(c.factorOff, {exact: true}).waitFor();
+  assert.equal(await page.locator('.passkey-list li').count(), 1);
+  const off = page.locator('.authenticator').getByText(c.factorOff, {exact: true});
+  assert.equal(await off.count(), 1);
   await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
+  await off.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label')?.endsWith('Office') || document.activeElement?.shadowRoot?.activeElement?.getAttribute('aria-label')?.endsWith('Office'));
 }));
 
@@ -581,18 +585,20 @@ for (const locale of ['en', 'es'] as const) test(locale + ': verification names 
   account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
     const en = locale === 'en';
     await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
-    await page.locator('#edit-password').click();
-    await page.locator('#edit-email').click();
-    await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
-    await page.locator('input[name=newAccountEmail]').fill('new@example.test');
-    for (const [button, name] of [
-      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña'],
-      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo'],
+    for (const [button, name, kind] of [
+      [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña', 'password'],
+      [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo', 'email'],
       [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
       [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
     ] as const) {
+      if (kind) {
+        await page.locator('#edit-' + kind).click();
+        if (kind === 'password') await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
+        else await page.locator('input[name=newAccountEmail]').fill('new@example.test');
+      }
       await button.click(); await dialog.getByRole('dialog').waitFor();
       assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
       await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});
+      if (kind) await page.keyboard.press('Escape');
     }
   }));

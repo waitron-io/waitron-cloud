@@ -66,7 +66,6 @@ for (const locale of ['en', 'es'] as const) for (const [size, width, text] of [[
         await page.locator('#sessions-heading').click({timeout: 3000});
         await page.locator('.session-list li').first().waitFor({timeout: 3000});
         await page.locator('#alerts-tab').click();
-        await page.locator('#alerts-tab-panel wt-button[aria-controls]').click();
         await page.locator('#alert-language').waitFor({timeout: 3000});
         found.push(...await faults(page));
       }
@@ -159,12 +158,12 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   await openAccountSettings(page, c);
   await page.locator('#edit-password').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
+  await page.keyboard.press('Escape');
   const finish = (element: Element) => {
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
     return {backgroundColor, borderRadius, boxShadow};
   };
   await page.getByRole('tab', {name: c.emailAlerts}).click();
-  await page.locator('#alerts-tab-panel').getByRole('button', {name: c.changeSetting}).click();
   const language=page.locator('#alert-language');
   const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});

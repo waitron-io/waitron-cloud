@@ -143,7 +143,7 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
-.account-settings { --wt-modal-compact-width: var(--wt-modal-standard-width); }
+.account-settings:not([full-screen])::part(dialog) { height: fit-content; }
 .account-settings[full-screen]::part(body) {
   overflow: auto; padding: var(--wt-space-3) var(--wt-modal-inline-padding);
 }
@@ -505,12 +505,13 @@ main > section:has(+ form .venue-group) > .venue-step { margin-block-end: var(--
 .billing-done { margin: 0 0 1rem; font-size: .875rem; }
 .billing-methods .first-read-notice { margin-block-start: .75rem; }
 #service-alerts-enabled {
-  appearance: none; flex: none; width: 44px; height: 26px; border-radius: 13px;
-  background: var(--wt-color-text-muted); padding: 3px; cursor: pointer;
+  appearance: none; flex: none; width: 44px; height: 44px; border-radius: 13px / 22px;
+  border-block: 9px solid transparent; background-clip: padding-box;
+  background-color: var(--wt-color-text-muted); padding: 3px; cursor: pointer;
 }
 #service-alerts-enabled::before {
   content: ""; display: block; background: var(--wt-color-bg); border-radius: 50%; width: 20px; height: 20px;
 }
-#service-alerts-enabled:checked { background: var(--wt-color-primary); }
+#service-alerts-enabled:checked { background-color: var(--wt-color-primary); }
 #service-alerts-enabled:checked::before { transform: translateX(18px); }
 #alert-language { min-height: var(--wt-field-height); }

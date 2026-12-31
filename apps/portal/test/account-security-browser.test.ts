@@ -30,6 +30,7 @@ test('password and verified email changes work in both languages, themes and wid
       await page.locator('wt-input[name=newAccountEmail]').waitFor();
       await prepareBrowserActionWindow(f,page);
       if(locale==='en'&&colorScheme==='light'&&width===390){
+        await page.keyboard.press('Escape');
         await page.locator('#edit-password').click();
         const field=page.locator('wt-input[name=newAccountPassword]'),input=field.locator('input');
         await input.fill('Too short');
@@ -46,6 +47,8 @@ test('password and verified email changes work in both languages, themes and wid
         assert.equal(await input.inputValue(),'Synthetic compromised password');
         await input.fill('');
         assert.equal(await input.getAttribute('aria-invalid'),'false');
+        await page.keyboard.press('Escape');
+        await page.locator('#edit-email').click();
         let locked=false;
         await page.route('**/api/account/security/email',async route=>{
           locked=await page.locator('#edit-email button').isDisabled() && await page.locator('#edit-password button').isEnabled();
@@ -53,7 +56,7 @@ test('password and verified email changes work in both languages, themes and wid
         },{times:1});
         await page.getByLabel(c.newEmail,{exact:true}).fill(next);
         await page.locator('#change-email').click();
-        await page.locator('wt-input[name=newAccountEmail] + wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        await page.locator('#email-fields wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
         assert.equal(locked,true,'the email step cannot fold while saving');
         assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
       }

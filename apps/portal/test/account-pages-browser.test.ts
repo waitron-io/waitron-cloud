@@ -127,13 +127,20 @@ test('secondary account controls start collapsed and remain available', async t 
   assert.deepEqual(await rows.locator('.fact-label').allTextContents(), ['Email', 'Password']);
   assert.equal(await rows.last().locator('.fact-value').innerText(), 'Set');
   await rows.first().getByRole('button').click();
-  await security.getByLabel('New email', {exact: true}).waitFor();
+  const step = page.getByRole('dialog', {name: 'Email', exact: true});
+  await step.waitFor();
+  await page.locator('#email-fields').getByLabel('New email', {exact: true}).waitFor();
+  assert.ok(await step.evaluate(el => el.matches(':modal')));
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await security.getByRole('link', {name: 'Forgot your password?'}).count(), 0);
-  await rows.first().getByRole('button').click();
+  await page.locator('#email-fields [slot=cancel]').click();
+  assert.ok(await rows.first().getByRole('button').evaluate(el => el.matches(':focus')));
   await rows.last().getByRole('button').click();
   await security.getByRole('link', {name: 'Forgot your password?'}).waitFor();
   await credentials.waitFor();
+  await page.getByRole('dialog', {name:'Password', exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await rows.last().getByRole('button').evaluate(el => el.matches(':focus')));
   const devices = security.locator('summary').filter({hasText: 'Signed-in devices'});
   assert.match(await devices.innerText(), /1 device\b/);
   await devices.getByText('View', {exact: true}).click();
@@ -2163,6 +2170,7 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   await page.locator('#edit-password').click();
   const password = page.getByLabel('New password', {exact: true});
   await password.fill('unfinished');
+  await page.keyboard.press('Escape');
   const signIn = page.getByRole('tab', {name: 'Sign-in'});
   const alerts = page.getByRole('tab', {name: 'Email alerts'});
   const length = await page.evaluate(() => history.length);
@@ -2182,7 +2190,9 @@ test('settings tabs keep edits and replace the address so reload opens Email ale
   await page.locator('#alert-language').selectOption('es');
   await alerts.press('ArrowLeft');
   assert.equal(page.url(), origin + '/account/settings');
+  await page.locator('#edit-password').click();
   assert.equal(await password.inputValue(), 'unfinished');
+  await page.keyboard.press('Escape');
   await alerts.click();
   assert.equal(await page.locator('#alert-language').inputValue(), 'es');
   assert.equal(await panel.locator('option:checked').textContent(), 'Español');
@@ -2265,4 +2275,16 @@ test('settings leaves browser Back shortcuts alone', async t => {
       {key: 'ArrowLeft', [key]: true, bubbles: true, cancelable: true})), modifier), true);
     assert.equal(page.url(), origin + '/account/settings');
   }
+});
+
+test('email confirmation explains sign-out once and Cancel leaves an ordinary email change', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account#change=' + 'A'.repeat(43));
+  const step = page.locator('#email-fields');
+  await step.getByRole('button', {name: 'Confirm new email'}).waitFor();
+  assert.equal((await step.innerText()).match(/signs you out/g)?.length, 1);
+  await step.locator('[slot=cancel]').click();
+  await page.locator('#edit-email').click();
+  await step.getByLabel('New email', {exact: true}).waitFor();
+  assert.equal(await step.getByRole('button', {name: 'Confirm new email'}).count(), 0);
 });
