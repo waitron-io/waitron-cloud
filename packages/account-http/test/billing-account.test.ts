@@ -581,3 +581,25 @@ test('billing refuses a duplicate tax ID in another business of the owner withou
  assert.deepEqual(await response.json(),{error:'duplicate_tax_number'});
  assert.deepEqual(await taxRow(f.legalBusinessId),before);
 });
+
+test('two sessions saving the same tax ID for different businesses keep only the first save',async()=>{
+ const first=await owner(),other=await secondBusiness(first.accountId),target=app([first.accountId]);
+ const session=await transaction(db.pool,client=>createSession(client,first.accountId));
+ const blocker=await db.secondPool.connect();
+ let a:Promise<Response>|undefined,b:Promise<Response>|undefined;
+ try{
+  await blocker.query('BEGIN');
+  await blocker.query('SELECT id FROM legal_businesses WHERE id=$1 FOR UPDATE',[first.legalBusinessId]);
+  a=request(target,first.session,taxPath,{venueId:first.venueId,...taxProfile});
+  await waitForBillingLock('FROM legal_businesses');
+  b=request(target,session,taxPath,{venueId:other.venueId,...taxProfile});
+  await waitForBillingLock('FROM cloud_accounts');
+  await blocker.query('COMMIT');
+  assert.equal((await a).status,200);
+  const refused=await b;
+  assert.equal(refused.status,409);
+  assert.deepEqual(await refused.json(),{error:'duplicate_tax_number'});
+  assert.equal((await taxRow(first.legalBusinessId)).tax_number,taxProfile.taxNumber);
+  assert.equal((await taxRow(other.legalBusinessId)).tax_number,null);
+ }finally{await blocker.query('ROLLBACK');blocker.release();await Promise.allSettled([a,b]);}
+});
