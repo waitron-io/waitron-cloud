@@ -71,7 +71,7 @@ function addressChoice(app:PortalApp,disabled:boolean){
    ready:()=>!!checked&&checked===r.checkedAddress&&!r.pending&&!r.waiting,
    question:{
     render:()=>html`<wt-modal class="action-window" size="compact" open .heading=${app.copy.addressChoose}
-      .dismissible=${!r.pending&&!r.addressUnknown&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
+      .dismissible=${!r.pending&&!app.action?.sending} @wt-close=${()=>closeAction(app)}>
       ${addressForm(app,()=>{checked=r.checkedAddress;void submitAction(app);})}</wt-modal>`,
     restoreFocus:()=>!r.view?.venueName?.hostname,
     focusRetry:async()=>{
@@ -114,6 +114,7 @@ function addressForm(app:PortalApp,confirm:()=>void){
   <p>${name.current===name.assigned?c.addressEffect:c.addressKeep.replace('{a}',name.current)}</p>
   <p><strong>${c.addressPermanent}</strong></p>
   ${r.addressUnknown?html`<wt-form-actions class="in-place" .error=${c.addressNoAnswer}>
+   <wt-button slot="cancel" .disabled=${r.pending} @click=${()=>closeAction(app)}>${c.billingBackupCancel}</wt-button>
   <wt-button id="address-again" variant="primary" .loading=${r.pending} .disabled=${disabled} @click=${async()=>{await r.load();if(!r.addressUnknown)app.focusPublicAddress();app.readOlderList();}}>${c.remoteCheckAgain}</wt-button></wt-form-actions>`
    :html`<wt-form-actions class="in-place" .error=${unenrolled?enrollmentError(app):app.action?.error?c[app.action.error]:''}>${stop}
     <wt-button variant="primary" .loading=${!!app.action?.sending} .disabled=${disabled||unenrolled} @click=${confirm}>${c.addressChoose}</wt-button>

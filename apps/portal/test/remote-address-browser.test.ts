@@ -421,7 +421,15 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       if(entry==='lost'){
         await dialog.getByText('Waitron Cloud did not answer. The address may already be yours.').waitFor();
         await dialog.getByRole('heading',{name:'Choose casa-nandu-cia.es.waitron.io?'}).waitFor();
-        assert.equal(await dialog.getByText(c.billingBackupCancel).count(),0);
+        const cancel=dialog.getByRole('button',{name:c.billingBackupCancel});
+        assert.equal(await cancel.count(),1);
+        await cancel.click();
+        await dialog.waitFor({state:'hidden'});
+        await opener.click();
+        await dialog.getByText(c.addressNoAnswer).waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        await opener.click();
         await dialog.getByRole('button',{name:c.remoteCheckAgain}).click();
       }
       if(entry==='taken'||entry==='unsaved'){
